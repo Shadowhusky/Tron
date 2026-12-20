@@ -1,0 +1,266 @@
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { motion } from "framer-motion";
+import { ArrowLeft } from "lucide-react";
+import { SessionsButton } from "../../components/layout/PaneHead";
+import { useConfig } from "../../contexts/ConfigContext";
+import { useMachines } from "../../contexts/MachineContext";
+import { assignColours } from "../../utils/machines";
+import { isTouchDevice } from "../../utils/platform";
+import type { Ways } from "./attempt";
+import { draftOf, type Draft } from "./draft";
+import { searchMachines, typedMachine, type Listed, type Source } from "./machineList";
+import { MachineRow } from "./MachineRow";
+import { noteFor } from "./note";
+import { parseTarget } from "./target";
+import { useAccount } from "./useAccount";
+import { keyOf, useConnect } from "./useConnect";
+import { useLatency } from "./useLatency";
+import { useMachineList } from "./useMachineList";
+
+interface ConnectPageProps extends Ways {
+  /** Open straight on a saved machine. */
+  machine?: { ssh?: string; remote?: string };
+  /** Leave out when the page is a pane of its own. */
+  onClose?: () => void;
+}
+
+interface Section {
+  label: string;
+  machines: Listed[];
+}
+
+const LABELS: Record<Source, string> = {
+  tailscale: "On your Tailscale network",
+  openssh: "From your SSH config",
+  saved: "Saved",
+};
+
+/** The form comes first while the machine still lacks something only a person knows. */
+const asks = ({ source, ssh, saved }: Listed, draft: Draft) =>
+  draft.via === "ssh" &&
+  (!draft.username ||
+    (!ssh?.username && source !== "openssh") ||
+    (!!saved && "ssh" in saved && saved.ssh.authMethod === "password" && !saved.ssh.savedPassword));
+
+export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPageProps) {
+  const straight = machine?.ssh || machine?.remote ? machine : undefined;
+  const { groups, ready, looking, problems, lookAgain } = useMachineList();
+  const { groups: opened, setColour } = useMachines();
+  const { config } = useConfig();
+  const account = useAccount();
+  const page = useRef<HTMLElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  const [text, setText] = useState("");
+  const [refused, setRefused] = useState(false);
+  const [pointed, setPointed] = useState<string | null>(null);
+
+  const all = useMemo(() => groups.flatMap((g) => g.machines), [groups]);
+  const latency = useLatency(all);
+  const target = useMemo(() => parseTarget(text), [text]);
+  const typed = useMemo(() => typedMachine(target, all), [target, all]);
+  const sections = useMemo<Section[]>(() => {
+    if (!text.trim()) return groups.map(({ source, machines }) => ({ label: LABELS[source], machines }));
+    const matches = searchMachines(all, text).filter((m) => m.key !== typed?.key);
+    if (typed && typed.source !== "typed") return [{ label: "Matches", machines: [typed, ...matches] }];
+    return [
+      { label: "New machine", machines: typed ? [typed] : [] },
+      { label: "Matches", machines: matches },
+    ].filter((s) => s.machines.length);
+  }, [text, groups, all, typed]);
+  const rows = sections.flatMap((s) => s.machines);
+  const here = rows.find((m) => m.key === pointed) ?? (text.trim() ? rows[0] : undefined);
+
+  const colours = useMemo(() => {
+    const listed = [...all, ...(typed ? [typed] : [])];
+    return assignColours(
+      listed.map(({ key, name, tronUrl }) => ({ key, name, kind: tronUrl ? "remote" : "ssh" })),
+      { ...config.machineColours, ...Object.fromEntries(opened.map((g) => [g.key, g.colour])) },
+    );
+  }, [all, typed, opened, config.machineColours]);
+
+  const connect = useConnect({ onSsh, onRemote }, (key, draft) => {
+    setColour(keyOf(draft), colours[key]);
+    setText("");
+  });
+  const { active, busy } = connect;
+
+  const runsTron = (m: Listed) => m.source === "tailscale" && !!latency(m)?.tron && location.protocol !== "https:";
+  const draftFor = (m: Listed) => draftOf(m, account, runsTron(m));
+  const rowOf = (key: string) =>
+    [...page.current!.querySelectorAll<HTMLElement>("[data-key]")].find((el) => el.dataset.key === key);
+  const focusRow = (key: string) => rowOf(key)?.querySelector<HTMLElement>(".connect-pick")?.focus();
+
+  const pick = (m: Listed) => {
+    if (active?.key === m.key) {
+      if (!busy) connect.stop();
+      return;
+    }
+    const draft = draftFor(m);
+    if (asks(m, draft)) connect.open(m.key, draft, false);
+    else connect.start(m.key, draft);
+  };
+  const options = (m: Listed) => (active?.key === m.key ? connect.stop() : connect.open(m.key, draftFor(m), true));
+
+  const save = async (m: Listed) => {
+    const draft = await connect.save();
+    if (!draft) return;
+    setColour(keyOf(draft), colours[m.key]);
+    setText("");
+    setTimeout(() => focusRow(keyOf(draft)), 60);
+  };
+
+  const [wanted, setWanted] = useState(straight);
+  if (wanted && ready) {
+    setWanted(undefined);
+    const row = all.find(({ saved }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote));
+    if (row) connect.open(row.key, draftFor(row), true);
+  }
+
+  const type = (value: string) => {
+    setText(value);
+    setRefused(false);
+    setPointed(null);
+    connect.stop();
+  };
+
+  const back = () => {
+    if (!active) return onClose?.();
+    const { key } = active;
+    connect.cancel();
+    if (!active.attempt || active.attempt.step === "passed" || active.attempt.step === "failed") connect.stop();
+    requestAnimationFrame(() => focusRow(key));
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const at = e.target as HTMLElement;
+    if (!e.currentTarget.contains(at) || e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      return back();
+    }
+    if (at.closest(".connect-body") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const picks = [...e.currentTarget.querySelectorAll<HTMLElement>(".connect-pick")];
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step) {
+      e.preventDefault();
+      const next = picks.findIndex((el) => el.closest<HTMLElement>("[data-key]")!.dataset.key === here?.key) + step;
+      if (next < 0) field.current?.focus();
+      else picks[next]?.focus();
+    } else if (e.key.length === 1 && e.key !== " " && at !== field.current) field.current?.focus();
+  };
+
+  // Like in a menu, the highlight follows the mouse and takes the focus along, so Enter means what is highlighted.
+  const point = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== "mouse" || (!e.movementX && !e.movementY)) return;
+    const row = (e.target as Element).closest<HTMLElement>("[data-key]");
+    setPointed(row?.dataset.key ?? null);
+    const focused = document.activeElement;
+    if (row && focused?.matches(".connect-pick") && !row.contains(focused))
+      row.querySelector<HTMLElement>(".connect-pick")?.focus({ preventScroll: true });
+  };
+
+  const note = noteFor(target, { refused, nothing: !!text.trim() && ready && !rows.length });
+  const moved = `${active?.key} ${active?.open} ${active?.more} ${active?.draft.via} ${active?.draft.useKey} ${active?.attempt?.step}`;
+
+  return (
+    <section
+      ref={page}
+      className="pane connect"
+      tabIndex={-1}
+      data-testid="connect-page"
+      aria-labelledby="connect-title"
+      onKeyDown={onKeyDown}
+    >
+      <header className="pane-head drag-region">
+        {onClose ? (
+          <button type="button" className="icon-button connect-leave" aria-label="Back" title="Back (Esc)" onClick={onClose}>
+            <ArrowLeft />
+          </button>
+        ) : (
+          <SessionsButton />
+        )}
+      </header>
+      <motion.div className="connect-scroll" layoutScroll>
+        <div className="connect-column">
+          <h1 id="connect-title">Connect a machine</h1>
+          <form
+            className="connect-ask"
+            data-line={here && colours[here.key]}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (here) pick(here);
+              else setRefused(true);
+            }}
+          >
+            <input
+              ref={field}
+              className="connect-address"
+              data-testid="remote-address"
+              aria-label="Machine"
+              aria-describedby="connect-note"
+              placeholder="user@host, a name, or a link"
+              inputMode="email"
+              enterKeyHint="go"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              autoFocus={!isTouchDevice() && !straight}
+              value={text}
+              onChange={(e) => type(e.target.value)}
+            />
+            <p id="connect-note" className="connect-note" role="status" data-failed={note.failed || undefined}>{note.text}</p>
+          </form>
+          <div
+            onPointerMove={point}
+            onPointerLeave={() => setPointed(null)}
+            onFocus={(e) => setPointed(e.target.closest<HTMLElement>("[data-key]")?.dataset.key ?? null)}
+            onBlur={() => setPointed(null)}
+          >
+            {sections.map(({ label, machines }) => (
+              <section key={label} className="connect-group" aria-label={label}>
+                <motion.h2 layout="position" layoutDependency={moved}>{label}</motion.h2>
+                <ul>
+                  {machines.map((m) => (
+                    <MachineRow
+                      key={m.key}
+                      machine={m}
+                      colour={colours[m.key]}
+                      health={latency(m)}
+                      here={here?.key === m.key}
+                      active={active?.key === m.key ? active : null}
+                      connect={connect}
+                      moved={moved}
+                      onPick={() => pick(m)}
+                      onOptions={() => options(m)}
+                      onBack={back}
+                      onSave={() => void save(m)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+          {!text.trim() && (
+            <>
+              {Object.entries(problems).map(([source, problem]) => (
+                <motion.p key={source} layout="position" layoutDependency={moved} className="connect-quiet">
+                  {problem}
+                  <button type="button" onClick={() => void lookAgain(source as Source)}>Look again</button>
+                </motion.p>
+              ))}
+              {looking && (
+                <p className="connect-quiet"><i className="spinner" aria-hidden />Looking for more machines</p>
+              )}
+              {ready && !looking && !all.length && <p className="connect-quiet">Machines you connect to are kept here.</p>}
+            </>
+          )}
+          <motion.p layout="position" layoutDependency={moved} className="connect-foot">
+            Another computer running Tron shows its link in Settings, under Remote access.
+          </motion.p>
+        </div>
+      </motion.div>
+    </section>
+  );
+}

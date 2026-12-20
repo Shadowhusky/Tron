@@ -139,7 +139,7 @@ function readLink(text: string): Target {
   }
   if (link.username || link.password) return invalid("Leave the user name and password out of the link.");
   const whole = /^\/(ws\/?)?$/.test(link.pathname) && !link.search && !link.hash;
-  return { kind: "tron", url: link.origin, ...(!whole && { note: `Connects to ${link.origin}. The rest of the link is not used.` }) };
+  return { kind: "tron", url: link.origin, ...(!whole && { note: "Only the address is used." }) };
 }
 
 export function parseTarget(raw: string): Target {

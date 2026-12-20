@@ -1,7 +1,7 @@
 import type { SSHConnectionConfig } from "../../types";
 import type { Listed } from "./machineList";
 import { newId, pinnedKey, type SshProfile } from "./profiles";
-import { parseTarget, tronUrl, validPort } from "./target";
+import { parseTarget, TRON_PORT, tronUrl, validPort } from "./target";
 
 /** The form of an open row. */
 export interface Draft {
@@ -26,15 +26,20 @@ export interface Draft {
 
 export type Need = "host" | "port" | "username" | "password" | "key" | "passphrase" | "url";
 
+/** What a machine is called until somebody names it. */
+export const tronName = (url: string) => url.replace(/^https?:\/\//, "").replace(new RegExp(`:${TRON_PORT}$`), "");
+const sshName = ({ username, host }: { username?: string; host: string }) => `${username}@${host}`;
+
 export function draftOf(machine: Listed, user: string, runsTron = false): Draft {
   const profile = machine.saved && "ssh" in machine.saved ? machine.saved.ssh : undefined;
   const tron = machine.saved && "tron" in machine.saved ? machine.saved.tron : undefined;
   const { host = "", port = 22, username = user, privateKeyPath = "" } = machine.ssh ?? {};
   const secure = location.protocol === "https:";
+  const unnamed = machine.source === "typed" || machine.name === (tron ? tronName(tron.url) : sshName({ host, username }));
   return {
     via: machine.tronUrl || runsTron ? "tron" : "ssh",
     id: profile?.id ?? tron?.id ?? newId(),
-    name: machine.source === "typed" ? "" : machine.name,
+    name: unnamed ? "" : machine.name,
     host,
     port: String(port),
     username,
@@ -55,6 +60,19 @@ export function change(draft: Draft, changes: Partial<Draft>): Draft {
   return { ...draft, ...fresh, ...changes };
 }
 
+/** An address field also takes user@host and ssh commands, and puts every part where it belongs. */
+export function readInto(text: string): Partial<Draft> {
+  const target = /@|^ssh[\s:]/.test(text) ? parseTarget(text) : null;
+  if (target?.kind !== "ssh") return { host: text };
+  const { host, port, username, privateKeyPath } = target.address;
+  return {
+    host,
+    ...(port && { port: String(port) }),
+    ...(username && { username }),
+    ...(privateKeyPath && { useKey: true, keyPath: privateKeyPath }),
+  };
+}
+
 const bare = (host: string) => host.trim().replace(/^\[|\]$/g, "");
 
 export function toProfile(draft: Draft, profiles: SshProfile[]): SSHConnectionConfig {
@@ -66,7 +84,7 @@ export function toProfile(draft: Draft, profiles: SshProfile[]): SSHConnectionCo
   const authMethod = draft.useKey ? "key" : password ? "password" : "agent";
   return {
     id: draft.id,
-    name: draft.name.trim() || `${username}@${host}`,
+    name: draft.name.trim() || sshName({ username, host }),
     host,
     port,
     username,
@@ -84,6 +102,13 @@ export const tronOrigin = (draft: Draft) => {
   const target = parseTarget(/^\w+:\/\//.test(link) ? link : `http://${link}`);
   return target.kind === "tron" ? target.url : null;
 };
+
+/** The name a machine gets when the field for it stays empty. */
+export function defaultName(draft: Draft): string {
+  if (draft.via === "ssh") return sshName({ username: draft.username.trim() || "user", host: bare(draft.host) });
+  const url = tronOrigin(draft);
+  return url ? tronName(url) : "";
+}
 
 /** The first thing that keeps the form from being used, with what to say about it. */
 export function problemWith(draft: Draft): { need: Need; text: string } | null {
