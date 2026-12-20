@@ -55,7 +55,6 @@ interface Window {
         error?: string;
       }>;
       // SSH
-      connectSSH: (config: any) => Promise<{ sessionId: string }>;
       testSSHConnection: (config: any) => Promise<{ success: boolean; error?: string }>;
       disconnectSSH: (sessionId: string) => Promise<boolean>;
       readSSHProfiles: () => Promise<any[]>;
