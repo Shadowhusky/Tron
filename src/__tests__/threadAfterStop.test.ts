@@ -28,12 +28,30 @@ describe("threadAfterStop", () => {
     ]);
   });
 
+  it.each(["thinking", "streaming_thinking", "streaming_response"] as const)(
+    "retains an explicit stop when %s is the only activity",
+    (step) => {
+      expect(
+        threadAfterStop([
+          { step: "separator", output: "task" },
+          { step, output: "…" },
+        ]),
+      ).toEqual([
+        { step: "separator", output: "task" },
+        { step: "stopped", output: "Stopped" },
+      ]);
+    },
+  );
+
   it("adds a Stopped marker when nothing was in flight", () => {
     const thread: AgentStep[] = [
       { step: "separator", output: "task" },
       { step: "executed", output: "ls" },
     ];
-    expect(threadAfterStop(thread).at(-1)).toEqual({ step: "stopped", output: "Stopped" });
+    expect(threadAfterStop(thread).at(-1)).toEqual({
+      step: "stopped",
+      output: "Stopped",
+    });
   });
 
   it("does not treat an earlier run's leftovers as in flight", () => {
@@ -42,6 +60,9 @@ describe("threadAfterStop", () => {
       { step: "executing", output: "never closed" },
       { step: "separator", output: "new" },
     ];
-    expect(threadAfterStop(thread)).toEqual([...thread, { step: "stopped", output: "Stopped" }]);
+    expect(threadAfterStop(thread)).toEqual([
+      ...thread,
+      { step: "stopped", output: "Stopped" },
+    ]);
   });
 });
