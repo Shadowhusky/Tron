@@ -1,43 +1,87 @@
-# The line
+# One box, one key
 
-Tron's interface is one idea applied everywhere: **a machine is a line, and what happens on it are stops.**
+Tron is one idea applied everywhere: **you read above and act below.** The terminal and the conversation are for reading. Everything you decide happens in one box under them: typing a command, saying what you want, approving a command, adding the next thing, stopping.
 
-A session is a thick coloured line that starts at a terminus beside its name, runs down the gutter of the terminal, turns the corner at the bottom and becomes the baseline you type on. Each command is a stop. When you ask in plain words, a branch leaves the line, does its work in the thread beside the terminal, and joins the baseline again when it is finished. The colour always says which machine you are on, so "am I on production?" is answered before you read anything.
+The button at the end of the box is **the key**. It says what Enter will do, before you press it: Run, Ask, Plan, Queue, Stop. It takes the colour of the machine it acts on, so a red key means production.
 
-Prototypes are in [`prototypes/`](prototypes). Built screens are compared with them, not the other way round.
+Prototypes are in [`prototypes/`](prototypes). Built screens are compared with them. Generated pictures contain small mistakes; where a picture and this page disagree, this page wins.
 
 | Prototype | Covers |
 | --- | --- |
-| `line-light`, `line-dark` | The workspace: sidebar, rail, branch, the Line |
-| `approval` | A command waiting for permission, pane header |
-| `connect` | Connect a machine |
-| `settings` | Settings, with provider setup inline |
-| `phones`, `duo` | Phone, iPhone Duo open and closed |
+| `tiles-dark`, `tiles-light` | The workspace: sidebar, terminal, conversation, box |
+| `ask-dark` | A command that waits for a yes |
+| `states` | Every state of the box and its key |
+| `connect`, `settings` | Connect a machine, settings |
+| `phones`, `duo` | Phone, iPhone Duo open both ways |
 | `colour` | The Colour theme |
-| `overview` | All machines at once |
+| `overview` | Every session at once |
 
 ## Rules
 
-1. **Colour means machine. Shape means state.** A filled stop is current or done, a hollow one is idle, a larger hollow red one failed, a gap in the line means it is waiting for you. Never use colour alone for state, and never use a machine's colour for something that is not about that machine.
-2. **One place to type.** Commands, questions, approvals and follow-ups all happen on the Line. The thread never grows a second input.
-3. **The terminal never resizes for chrome.** The Line grows upward over a translated terminal. Opening the thread and dragging dividers resize once, at the end.
-4. **Nothing shifts.** Slots have fixed sizes before their content arrives. Status text uses fixed-width or right-aligned slots.
-5. **Quiet everywhere else.** Flat neutral surfaces, one hairline weight, no cards, shadows only on things that float. The line is the only loud thing on screen.
+1. **One place to act.** Nothing above the box asks for input. Approvals, questions, the queue and suggestions all open inside it.
+2. **The key tells the truth.** Its word is what Enter does right now. It is the only strong colour on screen. With nothing to send it is neutral and shows only the return sign.
+3. **Nothing touches the box.** No line, rail, badge or handle crosses or wraps an input. Nothing is connected with drawn lines anywhere: things belong together because they are close, aligned and share a tone.
+4. **State left, result right.** What something is doing sits in a 14 px slot left of its name: a spinner, a check, a red dot. How it went sits at the right edge. This is the same in the sidebar, the terminal margin and the conversation.
+5. **Mark only what needs a look.** A failed command gets a red dot in the margin. Success is silent.
+6. **The terminal never resizes for the box.** The box grows upward over the sheets, and the terminal slides up only as far as it takes to keep the cursor in view. Opening the conversation and dragging a divider resize it once, at the end.
+7. **Nothing shifts.** Slots have their size before their content arrives. The key has a fixed minimum width. Status text uses tabular figures.
+8. **Colour means machine.** It appears as a small dot beside the machine's name and as the fill of the key, nowhere else. Red as a state is only ever a 6 px dot or a word.
 
-## Line anatomy
+## Surfaces
 
-| Part | Desktop | Phone |
+| Surface | Token | What it is |
 | --- | --- | --- |
-| Line weight | 5 px | 5 px |
-| Rail centre from the pane edge | 22.5 px | 16.5 px |
-| Terminal text inset | 46 px | 34 px |
-| Corner radius | 22 px | 18 px |
-| Terminus | 20 px ring, 5 px stroke | same |
-| Command stop | 12 px filled, 3 px gap above and below | 11 px |
-| Failed stop | 16 px ring, 4 px stroke, red | same |
-| Waiting stop | 16 px ring, 4 px stroke | same |
+| Desk | `--side` | The window. The sidebar sits straight on it, without a border |
+| Sheet | `--bg` | Terminal, conversation, settings, pages. Flat, 12 px corners, 8 px apart |
+| Box | `--raised` | The input. Also menus and dialogs, which float with `--lift` |
+| Field | `--field` | Code, output and form fields inside a sheet |
 
-Splits under 520 px wide use the phone column.
+A hairline (`--hair`) is for long lists and menu groups. Everything else is separated by space and tone.
+
+## Workspace
+
+| Part | Size |
+| --- | --- |
+| Sidebar | 232 px. Machine row 30 px, session row 32 px, names aligned at 39 px |
+| Gap between sheets and around them | 8 px. Between two sheets the gap is the divider you drag |
+| Sheet header | 46 px, 52 px on touch. Name 600, then path and branch in `--ink-2`, tools at the right |
+| Text inset in sheets and box | 22 px, 16 px on phones |
+| Conversation | 38% of the pane, between 340 and 560 px |
+| Box | 92 px at rest, 14 px corners. Text 17/26, control row 34 px |
+| Key | 34 px high, at least 84 px wide, 9 px corners |
+
+| Pane | Layout |
+| --- | --- |
+| 880 px and wider | Terminal and conversation beside each other |
+| 640 to 879 px and at least 700 px high | Terminal above, conversation below |
+| smaller | One at a time, with a button in the header and a sideways swipe between them |
+
+iPhone Duo: open landscape puts the gap between the two sheets on the fold, open portrait stacks them with the gap on the fold. The closed phone's status column is respected through `safe-area-inset-right`.
+
+## The key
+
+| Situation | Word | Fill |
+| --- | --- | --- |
+| Nothing typed | return sign only | neutral |
+| Reads as a command | Run | machine |
+| Reads as a request | Ask | machine |
+| Answer only, plan first, suggest a command | Answer, Plan, Suggest | machine |
+| The agent asked something | Reply | machine |
+| Working, nothing typed | Stop | neutral |
+| Working, something typed | Queue | neutral |
+| A command waits for a yes | Run | machine |
+| Enter goes to the program in the terminal | return sign only | neutral |
+
+Text reads as a request until it is recognised as a command. Then the typed text turns monospaced and the key turns from Ask to Run. The small arrow on the key fixes the choice by hand.
+
+## The conversation
+
+Each request is a heading, followed by what was done and then the answer.
+
+- Heading: 15/20, 600. It stays at the top while its answer scrolls.
+- Step: 30 px row, 13.5 px, `--ink-2`. State slot, label, result at the right. A click opens the output below it on `--field`.
+- Answer: 14.5/1.6, `--ink`.
+- Steps of earlier requests fold into one row.
 
 ## Machines
 
@@ -45,33 +89,10 @@ A machine is this computer, an SSH host, or another computer running Tron. Each 
 
 Browser pages and editors belong to the machine they were opened from. Pages opened on their own sit in a neutral "Pages" group.
 
-## Tokens
+## Type and motion
 
-Defined in [`src/styles/tokens.css`](../../src/styles/tokens.css).
+**Geist** for people, **Geist Mono** for machines: commands, paths in output, keys, code. Weights 400, 500 and 600. Both are under the SIL Open Font License, see [`src/assets/fonts`](../../src/assets/fonts).
 
-| Token | Light | Dark |
-| --- | --- | --- |
-| `--bg` | `#ffffff` | `#17181b` |
-| `--side` | `#f3f4f6` | `#202225` |
-| `--ink` | `#111417` | `#eceef0` |
-| `--ink-2` | `#4a5057` | `#a9aeb5` |
-| `--ink-3` | `#666c74` | `#8d939b` |
-| `--hair` | ink at 10% | white at 10% |
-| `--field` | `#f3f4f6` | `#24262a` |
-| `--raised` | `#ffffff` | `#25272b` |
+Critically damped springs, 0.3 to 0.4 s, always interruptible. Only transform and opacity move, apart from the box itself, which is small and isolated. Nothing animates because it is on screen; things move when someone does something. Reduced motion swaps movement for a short fade.
 
-Line colours are set in OKLCH so every machine carries the same visual weight: lightness 0.62 on light, 0.71 on dark. Filled buttons use a darker step on light so white text keeps 4.5:1, and dark text on the line colour on dark.
-
-**Type.** Recursive, in one family for both voices: proportional for people, monospaced for machines. Typed text slides from one to the other along Recursive's own axis the moment Tron recognises a command. Box drawing and Powerline glyphs come from JetBrains Mono so full-screen programs keep unbroken frames. Both fonts are under the SIL Open Font License.
-
-**Motion.** Critically damped springs, 0.3 to 0.4 s, always interruptible. Only transform and opacity move. A branch draws itself once, when the work starts. Reduced motion swaps every movement for a short fade.
-
-## Sizes
-
-| Width | Layout |
-| --- | --- |
-| 900 and up | Sidebar, terminal, thread beside it |
-| 640 to 899 | Terminal and thread, side by side when the pane is wide enough. Machines in a drawer |
-| under 640 | One surface. Thread and terminal swap on the same rail. Machines in a drawer |
-
-iPhone Duo: open landscape puts the fold between terminal and thread; open portrait stacks the terminal above the thread; the status column on the closed phone is respected through `safe-area-inset-right`.
+Values for every token are in [`src/styles/tokens.css`](../../src/styles/tokens.css).

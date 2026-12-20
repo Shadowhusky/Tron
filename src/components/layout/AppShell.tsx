@@ -15,10 +15,10 @@ import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
-import { isElectronApp, isWindows } from "../../utils/platform";
+import { isElectronApp, isMacOS, isWindows } from "../../utils/platform";
 import CommandPalette from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
-import { TabWheel, type WheelStop } from "../ui/TabWheel";
+import { TabWheel, type WheelItem } from "../ui/TabWheel";
 import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
@@ -43,12 +43,12 @@ interface Palette {
 }
 
 /** The session wheel: opens while its keys are held. The keys never reach the terminal. */
-function useWheel(stops: number) {
+function useWheel(count: number) {
   const { hotkeys } = useConfig();
   const [open, setOpen] = useState(false);
   const combo = hotkeys.tabWheel;
   useEffect(() => {
-    if (!combo || stops < 2) return;
+    if (!combo || count < 2) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!matchesHotkey(e, combo)) return;
       e.preventDefault();
@@ -57,7 +57,7 @@ function useWheel(stops: number) {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [combo, stops]);
+  }, [combo, count]);
   return { open, combo, close: () => setOpen(false) };
 }
 
@@ -149,7 +149,7 @@ export function AppShell() {
     }
   };
 
-  const wheelStops = useMemo<WheelStop[]>(
+  const wheelItems = useMemo<WheelItem[]>(
     () =>
       groups.flatMap((g) =>
         g.tabs.map((tab) => {
@@ -159,7 +159,7 @@ export function AppShell() {
       ),
     [groups, names],
   );
-  const wheel = useWheel(wheelStops.length);
+  const wheel = useWheel(wheelItems.length);
 
   const onScreen = useMemo(() => {
     const tab = tabs.find((t) => t.id === activeTabId);
@@ -181,7 +181,9 @@ export function AppShell() {
     <div
       className="app"
       data-line={activeSessionId ? machineOf(activeSessionId).colour : "green"}
-      data-strip={(isElectronApp() && (isWindows() || (docked && hideSidebar))) || undefined}
+      data-sidebar={docked ? (hideSidebar ? "hidden" : "docked") : "drawer"}
+      data-strip={(isElectronApp() && isWindows()) || undefined}
+      data-lights={(isElectronApp() && isMacOS()) || undefined}
     >
       {docked ? (
         <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar}>
@@ -208,7 +210,7 @@ export function AppShell() {
       />
       {wheel.open && (
         <TabWheel
-          stops={wheelStops}
+          items={wheelItems}
           currentTabId={activeTabId}
           combo={wheel.combo}
           onCommit={(tabId) => {

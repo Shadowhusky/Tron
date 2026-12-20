@@ -5,7 +5,7 @@ import type { LineColour } from "../../types";
 import { arcPath, comboKeyReleased, polarPoint, wheelSectorIndex } from "../../utils/tabWheel";
 import { spring } from "../../utils/motion";
 
-export interface WheelStop {
+export interface WheelItem {
   tabId: string;
   name: string;
   machine: string;
@@ -13,7 +13,7 @@ export interface WheelStop {
 }
 
 interface TabWheelProps {
-  stops: WheelStop[];
+  items: WheelItem[];
   currentTabId: string;
   /** The held combination that opened the wheel. Letting go of any key picks. */
   combo: string;
@@ -21,14 +21,14 @@ interface TabWheelProps {
   onCommit: (tabId: string | null) => void;
 }
 
-/** How far the mouse must leave the centre before its direction picks a stop. */
+/** How far the mouse must leave the centre before its direction picks a session. */
 const DEADZONE = 24;
 
-/** Sessions on a circle line. Hold the keys, point at a stop, let go. */
-export function TabWheel({ stops, currentTabId, combo, onCommit }: TabWheelProps) {
-  const count = stops.length;
+/** Every session around the middle of the screen. Hold the keys, point at one, let go. */
+export function TabWheel({ items, currentTabId, combo, onCommit }: TabWheelProps) {
+  const count = items.length;
   const step = 360 / count;
-  const [at, setAt] = useState(() => Math.max(0, stops.findIndex((s) => s.tabId === currentTabId)));
+  const [at, setAt] = useState(() => Math.max(0, items.findIndex((s) => s.tabId === currentTabId)));
   const picked = useRef(at);
   const done = useRef(false);
   const radius = Math.min(168, Math.floor(window.innerHeight * 0.24));
@@ -55,7 +55,7 @@ export function TabWheel({ stops, currentTabId, combo, onCommit }: TabWheelProps
     const onKeyUp = (e: KeyboardEvent) => {
       if (!comboKeyReleased(e, combo)) return;
       e.preventDefault();
-      commitRef.current(stops[picked.current]?.tabId ?? null);
+      commitRef.current(items[picked.current]?.tabId ?? null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -71,26 +71,23 @@ export function TabWheel({ stops, currentTabId, combo, onCommit }: TabWheelProps
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [combo, count, stops]);
+  }, [combo, count, items]);
 
-  const current = stops[at];
+  const current = items[at];
 
   return createPortal(
     <div className="wheel" onMouseDown={(e) => e.target === e.currentTarget && commit(null)}>
       <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
         <svg viewBox="-400 -260 800 520" width={800} height={520}>
-          {stops.map((s, i) => (
-            <path key={s.tabId} d={arcPath(0, 0, radius, (i - 0.5) * step, (i + 0.5) * step)} data-line={s.colour} />
-          ))}
-          {stops.map((s, i) => {
+          {items.map((s, i) => {
             const angle = i * step;
-            const stop = polarPoint(0, 0, radius, angle);
-            const label = polarPoint(0, 0, radius + 30, angle);
+            const centre = polarPoint(0, 0, radius, angle);
+            const label = polarPoint(0, 0, radius + 38, angle);
             const side = Math.abs(label.x) < 40 ? "middle" : label.x > 0 ? "start" : "end";
             return (
               <g key={s.tabId} data-line={s.colour} data-at={i === at || undefined} onMouseDown={() => commit(s.tabId)}>
-                <circle className="wheel-halo" cx={stop.x} cy={stop.y} r={i === at ? 17 : 8} />
-                <circle className="wheel-stop" cx={stop.x} cy={stop.y} r={i === at ? 10 : 8} />
+                <path d={arcPath(0, 0, radius, angle - step / 2 + 0.6, angle + step / 2 - 0.6)} />
+                <circle cx={centre.x} cy={centre.y} r={5} />
                 <text x={label.x} y={label.y + (side === "middle" ? Math.sign(label.y) * 8 : 0)} textAnchor={side} dominantBaseline="middle">
                   {s.name.length > 24 ? `${s.name.slice(0, 23)}…` : s.name}
                 </text>

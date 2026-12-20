@@ -71,6 +71,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
           setMenu({ x: e.clientX, y: e.clientY });
         }}
       >
+        <i className="dot" aria-hidden />
         <h2>{group.name}</h2>
         <button
           type="button"

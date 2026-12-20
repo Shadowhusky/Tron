@@ -1,10 +1,9 @@
 :root {
   color-scheme: dark;
-  background: var(--bg);
+  background: var(--side);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-feature-settings: "ss08";
-  letter-spacing: -.01em;
+  letter-spacing: -.006em;
   line-height: 1.5;
   font-synthesis: none;
   text-rendering: geometricPrecision;
@@ -21,7 +20,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--side);
   color: var(--ink);
 }
 .app[data-strip] { --strip: 36px; }
@@ -32,19 +31,54 @@
   height: var(--strip);
   -webkit-app-region: drag;
 }
-.workspace { position: relative; flex: 1; min-width: 0; margin-top: var(--strip); }
+.workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: max(var(--gap), var(--strip), env(safe-area-inset-top, 0px)) max(var(--gap), env(safe-area-inset-right, 0px)) var(--gap) 0;
+}
+.app[data-sidebar="drawer"] > .workspace { margin-left: max(var(--gap), env(safe-area-inset-left, 0px)); }
 .workspace-tab { position: absolute; inset: 0; z-index: 0; visibility: hidden; }
 .workspace-tab[data-active] { z-index: 1; visibility: visible; }
 
+.sheet {
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bg) padding-box;
+}
+
+/* A phone has no desk to show: one sheet fills the screen. */
+@media (max-width: 599px) {
+  .app { background: var(--bg); }
+  .app[data-sidebar="drawer"] > .workspace { margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+  .sheet { border: 0; border-radius: 0; }
+}
+
+.dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.spinner {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border: 1.75px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: turn .8s linear infinite;
+}
+.spin { animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  :is(.spin, .spinner) { animation-duration: 3s; }
+}
+
 .notices {
   position: absolute;
-  top: calc(var(--head-h) + 10px);
-  right: max(12px, env(safe-area-inset-right, 0px));
+  top: calc(var(--head-h) + 8px);
+  right: 10px;
   z-index: 50;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(320px, calc(100% - 24px));
+  width: min(320px, calc(100% - 20px));
   pointer-events: none;
 }
 .notice {
@@ -62,16 +96,15 @@
   gap: 11px;
   flex: 1;
   min-width: 0;
-  padding: 8px 8px 9px 11px;
+  padding: 8px 8px 9px 12px;
   text-align: left;
 }
 .notice span { min-width: 0; }
 .notice :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice b { font-size: 13.5px; font-weight: 650; line-height: 1.35; }
+.notice b { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
 .notice small { color: var(--ink-2); font-size: 13px; }
-.notice .dot { margin-top: 3px; background: var(--line); }
+.notice .dot { margin-top: 5px; }
 .notice[data-kind="failed"] { --line: var(--danger); }
-.notice:is([data-kind="failed"], [data-kind="waiting"]) .dot { background: none; }
 
 .wheel {
   position: fixed;
@@ -79,18 +112,18 @@
   z-index: 300;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  background: color-mix(in srgb, var(--side) 88%, transparent);
   user-select: none;
 }
 .wheel > div { position: relative; pointer-events: none; }
 .wheel svg { display: block; overflow: visible; }
-.wheel path { fill: none; stroke: var(--line); stroke-width: 9; }
 .wheel g { cursor: pointer; pointer-events: auto; }
-.wheel-halo { fill: var(--bg); }
-.wheel-stop { fill: var(--bg); stroke: var(--line); stroke-width: 5.5; }
-.wheel [data-at] .wheel-stop { fill: var(--line); }
+.wheel path { fill: none; stroke: var(--raised); stroke-width: 44; transition: stroke .08s; }
+.wheel circle { fill: var(--line); }
 .wheel text { fill: var(--ink-2); font-size: 15px; }
-.wheel [data-at] text { fill: var(--ink); font-weight: 650; }
+.wheel [data-at] path { stroke: var(--fill); }
+.wheel [data-at] circle { fill: var(--on-fill); }
+.wheel [data-at] text { fill: var(--ink); font-weight: 600; }
 .wheel p { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 2px; }
-.wheel p b { max-width: 210px; font-size: 19px; font-weight: 650; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.wheel p b { max-width: 190px; font-size: 18px; font-weight: 600; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 .wheel p span { color: var(--ink-2); font-size: 14px; }

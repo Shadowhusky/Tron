@@ -1,21 +1,21 @@
-/* Tron Sans and Tron Mono are Recursive, Tron Box is JetBrains Mono's box
-   drawing. Both are under the SIL Open Font License, see src/assets/fonts. */
+/* Tron Sans and Tron Mono are Geist, Tron Box is drawn to join across rows.
+   All under the SIL Open Font License, see src/assets/fonts. */
 @font-face {
   font-family: "Tron Sans";
   src: url("../assets/fonts/tron-sans.woff2") format("woff2");
-  font-weight: 300 800;
+  font-weight: 100 900;
   font-display: block;
 }
 @font-face {
   font-family: "Tron Mono";
   src: url("../assets/fonts/tron-mono.woff2") format("woff2");
-  font-weight: 300 800;
+  font-weight: 100 900;
   font-display: block;
 }
 @font-face {
   font-family: "Tron Mono";
   src: url("../assets/fonts/tron-box.woff2") format("woff2");
-  font-weight: 300 800;
+  font-weight: 100 900;
   font-display: block;
   unicode-range: U+2500-259F, U+E0A0-E0B3;
 }
@@ -31,6 +31,7 @@
   --color-hair: var(--hair);
   --color-hover: var(--hover);
   --color-press: var(--press);
+  --color-here: var(--here);
   --color-field: var(--field);
   --color-raised: var(--raised);
   --color-line: var(--line);
@@ -41,62 +42,70 @@
 }
 
 :root {
+  /* The window, the sheets on it, and what floats above them. */
+  --side: #101113;
   --bg: #17181b;
-  --side: #202225;
-  --ink: #eceef0;
-  --ink-2: #a9aeb5;
-  --ink-3: #8d939b;
-  --hair: rgb(255 255 255 / .1);
-  --hover: rgb(255 255 255 / .06);
-  --press: rgb(255 255 255 / .1);
-  --field: #24262a;
+  --field: #202226;
   --raised: #25272b;
+
+  --ink: #eceef0;
+  --ink-2: #a4aab2;
+  --ink-3: #8b9199;
+  --hair: rgb(255 255 255 / .09);
+  --edge: rgb(255 255 255 / .045);
+  --hover: rgb(255 255 255 / .05);
+  --press: rgb(255 255 255 / .09);
+  --here: rgb(255 255 255 / .085);
+  --here-shadow: none;
   --lift: 0 0 0 1px rgb(255 255 255 / .08), 0 12px 40px rgb(0 0 0 / .5);
+  --rest: 0 0 0 1px rgb(255 255 255 / .07), 0 6px 20px rgb(0 0 0 / .22);
   --scrim: rgb(0 0 0 / .5);
   --thumb: rgb(255 255 255 / .18);
-  --danger: #f45a56;
-  --danger-fill: #f45a56;
+  --danger: #f4605b;
+  --danger-fill: #d63f41;
 
-  --green: #24c27d;
-  --blue: #4a91f8;
-  --pink: #f263ab;
-  --orange: #f78a47;
-  --teal: #36babb;
-  --sky: #3cb5eb;
-  --slate: #889ab1;
-  --red: #f45a56;
+  --green: #2bc87c;
+  --blue: #4c93fa;
+  --pink: #f368ae;
+  --orange: #f98f4c;
+  --teal: #38bebd;
+  --sky: #40b8ee;
+  --slate: #8d9fb6;
+  --red: #f4605b;
 
   --line: var(--green);
   --fill: var(--line);
-  --on-fill: #0d1013;
+  --on-fill: #0b1013;
 
-  --rail-x: 22.5px;
-  --text-x: 46px;
-  --line-w: 5px;
-  --corner: 22px;
-  --head-h: 44px;
-  --slot-h: 88px;
-  --meta-h: 36px;
+  --gap: 8px;
+  --radius: 12px;
+  --inset: 22px;
+  --head-h: 46px;
 }
 
 :root.light {
+  --side: #eceef1;
   --bg: #ffffff;
-  --side: #f3f4f6;
-  --ink: #111417;
-  --ink-2: #4a5057;
-  --ink-3: #666c74;
-  --hair: rgb(17 20 23 / .1);
-  --hover: rgb(17 20 23 / .05);
-  --press: rgb(17 20 23 / .09);
-  --field: #f3f4f6;
+  --field: #f4f5f7;
   --raised: #ffffff;
-  --lift: 0 0 0 1px rgb(17 20 23 / .08), 0 12px 36px rgb(17 20 23 / .16);
-  --scrim: rgb(17 20 23 / .28);
-  --thumb: rgb(17 20 23 / .22);
+
+  --ink: #14171a;
+  --ink-2: #4f565e;
+  --ink-3: #666d75;
+  --hair: rgb(20 23 26 / .1);
+  --edge: rgb(20 23 26 / .07);
+  --hover: rgb(20 23 26 / .045);
+  --press: rgb(20 23 26 / .08);
+  --here: #ffffff;
+  --here-shadow: 0 0 0 1px rgb(20 23 26 / .05), 0 1px 2px rgb(20 23 26 / .07);
+  --lift: 0 0 0 1px rgb(20 23 26 / .08), 0 12px 36px rgb(20 23 26 / .16);
+  --rest: 0 0 0 1px rgb(20 23 26 / .09), 0 6px 20px rgb(20 23 26 / .06);
+  --scrim: rgb(20 23 26 / .28);
+  --thumb: rgb(20 23 26 / .22);
   --danger: #ce222c;
   --danger-fill: #ce222c;
 
-  --green: #00a062;
+  --green: #10a062;
   --blue: #1e72e4;
   --pink: #d94393;
   --orange: #df6e1b;
@@ -118,7 +127,7 @@
 [data-line="teal"] { --line: var(--teal); }
 [data-line="sky"] { --line: var(--sky); }
 [data-line="slate"] { --line: var(--slate); }
-[data-line="red"] { --line: var(--red); }
+[data-line="red"] { --line: var(--red); --fill: #d63f41; --on-fill: #ffffff; }
 
 /* White text needs a darker step of the same hue to stay readable. */
 .light { --fill: #00824c; }
@@ -132,7 +141,8 @@
 .light [data-line="red"] { --fill: #ce222c; }
 
 @media (pointer: coarse) {
-  :root {
-    --head-h: 48px;
-  }
+  :root { --head-h: 52px; }
+}
+@media (max-width: 599px) {
+  :root { --inset: 16px; }
 }
