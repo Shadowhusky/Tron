@@ -108,7 +108,7 @@ interface LayoutContextType {
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
   lockTabTitle: (sessionId: string) => void;
   duplicateTab: (tabId: string) => Promise<void>;
-  createSSHTab: (config: SSHConnectionConfig) => Promise<void>;
+  createSSHTab: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
@@ -815,17 +815,21 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  const createSSHTab = async (config: SSHConnectionConfig) => {
+  const createSSHTab = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
     const ipc = window.electron?.ipcRenderer;
     if (!ipc) return;
 
-    const connectFn = (ipc as any).connectSSH || ((c: any) => ipc.invoke("ssh.connect", c));
-    const result = await connectFn({
-      ...config,
-      cols: 80,
-      rows: 30,
-    });
-    const sessionId = result.sessionId;
+    // Chosen here, so that the attempt can be called off before the host has answered.
+    const sessionId = `ssh-${uuid()}`;
+    const cancel = () => void ipc.invoke(IPC.SSH_DISCONNECT, sessionId);
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 });
+      signal?.throwIfAborted();
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
     const newTabId = uuid();
 
     const defaultConfig = aiService.getConfig();
