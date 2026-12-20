@@ -165,6 +165,26 @@
 .update-progress progress:indeterminate { background: linear-gradient(90deg, transparent, var(--line), transparent) 0 0 / 40% 100% no-repeat var(--hair); animation: sweep 1.4s ease-in-out infinite; }
 @keyframes sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 
+/* Back to the newest line. Floats over the end of a sheet that was scrolled up. */
+.jump {
+  position: absolute;
+  bottom: calc(12px + var(--grow, 0px));
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--ink-2);
+  box-shadow: var(--lift);
+}
+.jump:hover { color: var(--ink); }
+.jump svg { width: 16px; height: 16px; stroke-width: 1.75; }
+@media (pointer: coarse) { .jump { width: 44px; height: 44px; margin-left: -22px; } }
+
 .toast {
   position: fixed;
   left: 50%;
