@@ -47,17 +47,21 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
   const fields = { draft, locked: busy, onEdit };
 
   useEffect(() => {
+    if (!isTouchDevice()) form.current?.querySelector<HTMLInputElement>(`[data-need="${begin}"]`)?.focus({ preventScroll: true });
+  }, [begin]);
+  useEffect(() => {
     if (isTouchDevice()) return;
     const wanted = failed ? (failed.need ? `[data-need="${failed.need}"]` : "[type=submit]") : null;
     if (wanted) form.current?.querySelector<HTMLElement>(wanted)?.focus({ preventScroll: true });
   }, [failed]);
-  useEffect(() => {
-    if (!isTouchDevice()) form.current?.querySelector<HTMLInputElement>(`[data-need="${begin}"]`)?.focus({ preventScroll: true });
-  }, [begin]);
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (!busy && !removing) onSubmit("connect");
+  };
+  const cancel = () => {
+    onCancel();
+    form.current?.querySelector<HTMLElement>("[type=submit]")?.focus({ preventScroll: true });
   };
   const text = attempt && attempt.step !== "key" ? attempt.text : removing ? `Remove ${draft.name || defaultName(draft)} from your saved machines?` : hint(draft);
 
@@ -122,7 +126,7 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
                 <button type="button" className="button" data-kind="ghost" onClick={onSave}>Save</button>
               </span>
             )}
-            {busy && <button type="button" className="button" data-kind="ghost" onClick={onCancel}>Cancel</button>}
+            {busy && <button type="button" className="button" data-kind="ghost" onClick={cancel}>Cancel</button>}
             <button type="submit" className="button" data-kind="primary" aria-disabled={busy}>
               {busy ? (attempt.goal === "test" ? "Testing" : "Connecting") : "Connect"}
             </button>

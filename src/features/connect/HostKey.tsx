@@ -42,7 +42,7 @@ export function HostKey({ host, attempt, onTrust, onForget, onCancel }: HostKeyP
         </>
       ) : (
         <>
-          <p>Tron has not connected to {host} before. The machine that answered has this key:</p>
+          <p>You have not confirmed {host} yet. The machine that answered has this key:</p>
           <code>{pin}</code>
           <p>Compare it with the keys of the machine itself. This command shows them there:</p>
           <code>{SHOW_KEYS}</code>

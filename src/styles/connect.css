@@ -61,10 +61,10 @@
   font-weight: 500;
   line-height: 30px;
 }
-.connect-group ul { margin: 0 -6px; }
+.connect-group ul { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
 
-.connect-row { position: relative; }
-.connect-back { position: absolute; inset: 0; pointer-events: none; }
+.connect-row { position: relative; margin-bottom: calc(var(--covered, 0) * -1px); }
+.connect-back { position: absolute; inset: 0 0 calc(var(--covered, 0) * 1px); border-radius: 8px; pointer-events: none; }
 .connect-row[data-here] > .connect-back { background: var(--hover); }
 .connect-row[data-open] > .connect-back { background: var(--here); box-shadow: var(--here-shadow); }
 .connect-bar {
@@ -127,7 +127,7 @@
   .connect-row:is([data-here], [data-open], :focus-within) .connect-options { opacity: 1; }
 }
 
-.connect-body { position: relative; padding: 6px 14px 14px 38px; }
+.connect-body { position: relative; padding: 6px 14px 14px 38px; clip-path: inset(0 0 calc(var(--covered, 0) * 1px)); }
 .connect-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 14px; }
 .connect-cell[data-wide] { grid-column: 1 / -1; }
 .connect-pair { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; }
@@ -177,6 +177,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0 20px;
   min-height: 46px;
   font-size: 13px;

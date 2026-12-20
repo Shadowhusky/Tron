@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -161,7 +160,6 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   };
 
   const note = noteFor(target, { refused, nothing: !!text.trim() && ready && !rows.length });
-  const moved = `${active?.key} ${active?.open} ${active?.more} ${active?.draft.via} ${active?.draft.useKey} ${active?.attempt?.step}`;
 
   return (
     <section
@@ -181,7 +179,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
           <SessionsButton />
         )}
       </header>
-      <motion.div className="connect-scroll" layoutScroll>
+      <div className="connect-scroll">
         <div className="connect-column">
           <h1 id="connect-title">Connect a machine</h1>
           <form
@@ -220,7 +218,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
           >
             {sections.map(({ label, machines }) => (
               <section key={label} className="connect-group" aria-label={label}>
-                <motion.h2 layout="position" layoutDependency={moved}>{label}</motion.h2>
+                <h2>{label}</h2>
                 <ul>
                   {machines.map((m) => (
                     <MachineRow
@@ -231,7 +229,6 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
                       here={here?.key === m.key}
                       active={active?.key === m.key ? active : null}
                       connect={connect}
-                      moved={moved}
                       onPick={() => pick(m)}
                       onOptions={() => options(m)}
                       onBack={back}
@@ -245,10 +242,10 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
           {!text.trim() && (
             <>
               {Object.entries(problems).map(([source, problem]) => (
-                <motion.p key={source} layout="position" layoutDependency={moved} className="connect-quiet">
+                <p key={source} className="connect-quiet">
                   {problem}
                   <button type="button" onClick={() => void lookAgain(source as Source)}>Look again</button>
-                </motion.p>
+                </p>
               ))}
               {looking && (
                 <p className="connect-quiet"><i className="spinner" aria-hidden />Looking for more machines</p>
@@ -256,11 +253,11 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
               {ready && !looking && !all.length && <p className="connect-quiet">Machines you connect to are kept here.</p>}
             </>
           )}
-          <motion.p layout="position" layoutDependency={moved} className="connect-foot">
+          <p className="connect-foot">
             Another computer running Tron shows its link in Settings, under Remote access.
-          </motion.p>
+          </p>
         </div>
-      </motion.div>
+      </div>
     </section>
   );
 }

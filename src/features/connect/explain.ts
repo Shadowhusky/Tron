@@ -18,7 +18,7 @@ const SSH: [RegExp, (d: Draft) => Failure][] = [
   [/too many authentication failures/i, (d) => ({ text: `${d.host} stopped listening after too many attempts. Type the password, or use a key file.`, need: "password" })],
   [/no passphrase given/i, () => ({ text: "That key is locked. Type its passphrase.", need: "passphrase" })],
   [/bad passphrase|bad decrypt|integrity check/i, () => ({ text: "That passphrase does not open the key.", need: "passphrase" })],
-  [/cannot parse privatekey|unsupported key format/i, () => ({ text: "That file is not a private key. Choose the one without .pub at the end.", need: "key" })],
+  [/cannot parse privatekey|unsupported key format|valid\) private key/i, () => ({ text: "That file is not a private key. Choose the one without .pub at the end.", need: "key" })],
   [/key file not found|cannot read key file|ENOENT|EISDIR|EACCES/i, (d) => ({ text: `Could not read the key file at ${d.keyPath}. Check the path and its permissions.`, need: "key" })],
   [/agent not available|SSH_AUTH_SOCK/i, () => ({ text: "Tron found no SSH keys to try. Type the password, or use a key file.", need: "password" })],
   [/agent has no key|no saved password/i, noKeys],
