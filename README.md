@@ -1,23 +1,22 @@
- <h1 align="center">Tron — Vibe Code Anywhere</h1>  
+<h1 align="center">Tron — Your terminal, with an AI agent</h1>
 <img width="1440" height="900" alt="Tron with a live zsh session and the agent panel" src="docs/design/workspace.png" />
 
-<h3 align="center">The open-source AI terminal that runs it for you.<br/>An autonomous agent in your real shell — plus a built-in web server, so your coding environment is available from any browser: phone, tablet, or another machine.</h3>
+<h3 align="center">Write code, run commands, and manage remote servers in one open-source terminal.</h3>
 
 <p align="center">
   <a href="https://github.com/Shadowhusky/Tron/stargazers"><img src="https://img.shields.io/github/stars/Shadowhusky/Tron?style=flat&color=yellow" alt="Stars" /></a>
   <a href="https://github.com/Shadowhusky/Tron/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Shadowhusky/Tron?style=flat" alt="License" /></a>
-  <a href="https://discord.gg/EeTCS7A6"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://github.com/Shadowhusky/Tron/releases"><img src="https://img.shields.io/github/v/release/Shadowhusky/Tron?style=flat&color=blue" alt="Release" /></a>
 </p>
 
 <p align="center">
-  <a href="https://tronai.dev"><strong>Website</strong></a> · <a href="https://github.com/Shadowhusky/Tron/releases">Download</a> · <a href="https://discord.gg/EeTCS7A6">Discord</a>
+  <a href="https://tronai.dev"><strong>Website</strong></a> · <a href="https://github.com/Shadowhusky/Tron/releases">Download</a> · <a href="https://github.com/Shadowhusky/Tron/issues">Issues</a>
 </p>
 
 ---
 
 <p align="center">
-  <em>Vibe code from your phone — sessions persist even if you close the browser</em>
+  <em>Use the built-in web server to access your terminal from a phone.</em>
 </p>
 <p align="center">
   <img src="screenshots/mobile-web.jpg" width="280" />
@@ -27,14 +26,12 @@
 
 **You choose where the model runs.** The terminal and web server run on your computer. A cloud model receives the prompt and context used for a request. Choose a local provider to keep inference on your machine.
 
-- **Vibe code everywhere** — built-in web server starts automatically; open any browser on your phone, tablet, or another PC and you're in
-- **Sessions never die** — close the browser, reopen it hours later, everything is exactly where you left it: terminal output, agent threads, scroll position
-- **AI agent in your real shell** — the agent plans, executes step by step, reads the real output, and fixes its own mistakes — with live output and permission controls
-- **Steer it mid-task** — queue follow-ups while it works, or press `⌥⏎` to inject your message into the running task at its next step; the plan adapts without restarting
-- **Any model** — Ollama, LM Studio, OpenAI, Anthropic, Gemini, DeepSeek, Kimi, Qwen, GLM, MiniMax, or any compatible API
-- **SSH remote** — connect to remote servers; terminal, agent, and all features work identically over SSH
-- **Private & secure** — everything runs on your machine, dangerous command detection, permission prompts, loop guards
-- **Cross-platform** — macOS, Windows, Linux. Desktop (Electron) or browser
+- **Desktop and web** — run the app on macOS, Windows or Linux. Enable the web server to connect over a trusted private network.
+- **Project context** — attach selected text, terminal output or a command result to a question.
+- **Agent controls** — review proposed actions, queue follow-ups and stop a turn. A canceled turn stays marked as stopped.
+- **Local or cloud models** — connect a provider, discover available models and test the connection before saving it.
+- **Remote terminals** — use SSH or open your shell in a browser. The command field stays editable during network delays.
+- **Session recovery** — save tabs and reconnect to the running server after a brief interruption.
 
  
 
@@ -62,11 +59,13 @@ https://github.com/user-attachments/assets/3f83279e-21ea-4b1e-b5a2-786d14d637e5
 
 ## Getting Started
 
-**Prerequisites:** Node.js 18+. Optionally [Ollama](https://ollama.ai) for free local AI.
+[Download the latest desktop release](https://github.com/Shadowhusky/Tron/releases/latest) or [try the interactive demo](https://tronai.dev/#demo). The demo uses a sample project and scripted responses.
+
+To build from source, use Node.js 22 with npm. A model is optional.
 
 ```bash
 git clone https://github.com/Shadowhusky/Tron.git
-cd tron && npm install
+cd Tron && npm ci
 
 # Desktop app
 npm run dev
@@ -102,25 +101,22 @@ The zsh integration reports the Git branch and exit code. After a failure, **Dia
 
 The **built-in web server** is the easiest way to access Tron from another device — toggle it on in Settings, and it shows your local IPs and port. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH connections only, making it safe for multi-user cloud deployments.
 
-### Remote Access with Tailscale (2 minutes setup)
+### Remote access over a private network
 
-Want to code from your phone on the bus, or SSH into your home machine from a coffee shop? [Tailscale](https://tailscale.com) makes this ridiculously easy — no port forwarding, no dynamic DNS, no firewall rules. It just works.
+1. Connect your devices to a trusted private network, such as a shared [Tailscale](https://tailscale.com) network.
+2. On the host computer, enable **Settings → Web Server** and check the configured port.
+3. Open the host’s private address in the other device’s browser. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
 
-1. **Install Tailscale** on your computer (the one running Tron) and your phone/tablet — [tailscale.com/download](https://tailscale.com/download)
-2. **Sign in** with the same account on both devices (Google, GitHub, etc.)
-3. **Find your computer's Tailscale IP** — it looks like `100.x.y.z`, shown in the Tailscale app
-4. **Open Tron** on your phone's browser: `http://100.x.y.z:3888`
-
-That's it. Encrypted, peer-to-peer, works from anywhere in the world. Free for personal use (up to 100 devices).
-
-> **Tip:** Tailscale IPs are stable — bookmark it once and it works forever, even if your home network changes.
+Restrict access to your own devices. Anyone who can reach the server may have access to the terminal. Keep this port off the public internet.
 
 ### Docker
 
-Run the web server as a persistent Docker service with auto-restart:
+Review the Compose file first. The default service is privileged, can write to the host filesystem and has access to the Docker socket. Use a trusted host and restrict network access before starting it.
 
 ```bash
-# Quick start
+# Create a configuration file only if one does not already exist
+test -f .env || cp .env.example .env
+# Review .env and docker-compose.yml before continuing
 docker compose up -d
 
 # Rebuild after pulling updates
@@ -368,8 +364,7 @@ Electron, React 19, TypeScript, Vite, xterm.js, Tailwind CSS, Framer Motion, Tan
 
 ## Community
 
-- [Discord](https://discord.gg/EeTCS7A6) — questions, feedback, feature requests
-- [GitHub Issues](https://github.com/Shadowhusky/Tron/issues) — bug reports
+- [GitHub Issues](https://github.com/Shadowhusky/Tron/issues) — report bugs or request a feature
 
 ## License
 
