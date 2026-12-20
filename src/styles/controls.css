@@ -78,18 +78,17 @@
 }
 .swatch::after {
   content: "";
-  width: 13px;
-  height: 13px;
-  border: 4px solid var(--line);
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  transition: border-width .14s ease-out;
+  background: var(--line);
 }
 .swatch:hover { background: var(--hover); }
-.swatch[aria-checked="true"]::after { border-width: 6.5px; }
+.swatch[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--line); }
 @media (pointer: coarse) {
   .swatches { justify-content: space-between; }
-  .swatch { width: 34px; height: 40px; }
-  .swatch::after { width: 17px; height: 17px; }
+  .swatch { width: 36px; height: 36px; }
+  .swatch::after { width: 18px; height: 18px; }
 }
 
 .button {
@@ -141,7 +140,7 @@
   outline: none !important;
 }
 .dialog-head { padding: 20px 22px 4px; }
-.dialog-head h3 { font-size: 17px; font-weight: 650; line-height: 1.35; text-wrap: balance; }
+.dialog-head h3 { font-size: 17px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
 .dialog-head p { margin-top: 5px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
 .dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 18px 18px 18px 22px; }
 @media (pointer: coarse) {
@@ -165,6 +164,26 @@
 .update-progress progress::-webkit-progress-value { background: var(--line); transition: inline-size .3s ease-out; }
 .update-progress progress:indeterminate { background: linear-gradient(90deg, transparent, var(--line), transparent) 0 0 / 40% 100% no-repeat var(--hair); animation: sweep 1.4s ease-in-out infinite; }
 @keyframes sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+
+/* Back to the newest line. Floats over the end of a sheet that was scrolled up. */
+.jump {
+  position: absolute;
+  bottom: calc(12px + var(--grow, 0px));
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--ink-2);
+  box-shadow: var(--lift);
+}
+.jump:hover { color: var(--ink); }
+.jump svg { width: 16px; height: 16px; stroke-width: 1.75; }
+@media (pointer: coarse) { .jump { width: 44px; height: 44px; margin-left: -22px; } }
 
 .toast {
   position: fixed;

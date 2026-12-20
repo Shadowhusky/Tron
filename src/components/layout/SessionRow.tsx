@@ -27,10 +27,13 @@ function lastLine(sessionId: string): string {
   return lines.map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
 }
 
-function Stop({ sessionId, active, page }: { sessionId: string; active: boolean; page: boolean }) {
+function State({ sessionId }: { sessionId: string }) {
   const status = useStatuses().get(sessionId);
-  const state = status?.permission ? "waiting" : status?.active ? "working" : active ? "here" : undefined;
-  return <i className="stop" data-state={state} data-page={page || undefined} aria-hidden />;
+  return (
+    <span className="session-state" aria-hidden>
+      {status?.active && !status.permission && <i className="spinner" />}
+    </span>
+  );
 }
 
 function Note({ sessionId }: { sessionId: string }) {
@@ -122,8 +125,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
               setMenu({ x: e.clientX, y: e.clientY });
             }}
           >
-            <b className="rail" aria-hidden />
-            <Stop sessionId={id} active={here} page={page} />
+            <State sessionId={id} />
             {i === 0 && draft !== null ? (
               <input
                 autoFocus

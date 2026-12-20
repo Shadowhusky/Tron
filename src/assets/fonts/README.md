@@ -2,10 +2,10 @@
 
 | File | Source | Contents |
 | --- | --- | --- |
-| `tron-sans.woff2` | [Recursive](https://github.com/arrowtype/recursive), variable | Latin, weight 300 to 800 and the MONO axis 0 to 1 |
-| `tron-mono.woff2` | Recursive with MONO fixed at 1 | Latin, weight 300 to 800 |
-| `tron-box.woff2` | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) Regular | Box drawing, blocks and Powerline symbols |
+| `tron-sans.woff2` | [Geist](https://github.com/vercel/geist-font) 1.10, variable | Latin and Cyrillic, weight 100 to 900 |
+| `tron-mono.woff2` | Geist Mono 1.10, variable | Latin and Cyrillic, weight 100 to 900 |
+| `tron-box.woff2` | Geist Mono box drawing and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) Powerline symbols | U+2500-259F, U+E0A0-E0B3 |
 
-Subset copies. Both families are licensed under the SIL Open Font License 1.1, https://openfontlicense.org. Copyright 2020 The Recursive Project Authors, copyright 2020 The JetBrains Mono Project Authors.
+Subset copies, licensed under the SIL Open Font License 1.1, https://openfontlicense.org. Copyright 2023 Vercel, in collaboration with basement.studio. Copyright 2020 The JetBrains Mono Project Authors.
 
-`tron-mono` exists as its own file because xterm measures glyphs on a canvas, which ignores the MONO axis.
+The vertical strokes in `tron-box` reach past the top and bottom of the character, so frames drawn by terminal programs join up at any line height.

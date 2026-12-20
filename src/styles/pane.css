@@ -5,44 +5,43 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bg) padding-box;
   color: var(--ink);
 }
+@media (max-width: 599px) { .pane { border: 0; border-radius: 0; } }
+
 .pane-head {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   flex-shrink: 0;
   height: var(--head-h);
-  padding-right: max(8px, env(safe-area-inset-right, 0px));
-  border-bottom: 1px solid var(--hair);
+  padding: 0 8px 0 calc(var(--inset) - 1px);
 }
+.pane-menu { display: none; margin-left: -8px; margin-right: 4px; }
+.app:is([data-sidebar="hidden"], [data-sidebar="drawer"]) .pane-menu { display: grid; }
+.split-child:not(:first-child) .pane-menu { display: none !important; }
+/* The window buttons sit on the first pane once the sidebar is gone. */
+.app[data-lights][data-sidebar="hidden"] .pane-head { padding-left: 82px; }
+.app[data-lights][data-sidebar="hidden"] .split-child:not(:first-child) .pane-head { padding-left: calc(var(--inset) - 1px); }
+
 .pane-name {
-  display: flex;
-  align-items: center;
   flex: 0 1 auto;
   min-width: 0;
-  height: 100%;
-  padding: 0 10px 0 var(--text-x);
-  -webkit-app-region: no-drag;
+  margin-right: 12px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.pane-name:focus-visible { outline-offset: -4px; border-radius: 10px; }
-.terminus {
-  --size: 19px;
-  position: absolute;
-  left: calc(var(--rail-x) - var(--size) / 2);
-  top: calc(50% - var(--size) / 2);
-  width: var(--size);
-  height: var(--size);
-  border: var(--line-w) solid var(--line);
-  border-radius: 50%;
-}
-.pane-name b { overflow: hidden; font-size: 14.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.pane-name svg { display: none; flex-shrink: 0; width: 16px; height: 16px; margin-left: 4px; color: var(--ink-2); }
 .pane-detail {
   display: flex;
   flex: 1;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   overflow: hidden;
   color: var(--ink-2);
@@ -52,6 +51,6 @@
 .pane-detail > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
 @media (pointer: coarse) {
-  .pane-name b { font-size: 17px; }
-  .pane-name svg { display: block; }
+  .pane-name { font-size: 16px; }
+  .pane-detail { font-size: 14px; }
 }

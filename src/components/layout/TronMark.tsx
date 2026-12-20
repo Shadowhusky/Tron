@@ -1,5 +1,4 @@
-/** The husky, drawn with the same strokes as the line. The small one leaves out
- *  what would fill in below about 40px. */
+/** The husky. The small one leaves out what would fill in below about 40px. */
 export function TronMark({ detailed = false }: { detailed?: boolean }) {
   return (
     <svg
