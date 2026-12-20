@@ -275,7 +275,7 @@ test.describe("Agent Status Bar", () => {
     await expect(dot).toContainText("idle");
   });
 
-  test("external agent (Claude Code): terminal output triggers active status", async ({ electronApp, page }) => {
+  test("external agent (Claude Code): a live spinner triggers active status", async ({ electronApp, page }) => {
     // Wait for history grace period (3s) to pass since terminal starts producing data on page load
     await page.waitForTimeout(4_000);
 
@@ -293,7 +293,7 @@ test.describe("Agent Status Bar", () => {
     await electronApp.evaluate(({ BrowserWindow }, { sid }) => {
       const win = BrowserWindow.getAllWindows()[0];
       if (win) {
-        win.webContents.send("terminal.incomingData", { id: sid, data: "\n\u23FA Read src/main.ts\r\n" });
+        win.webContents.send("terminal.incomingData", { id: sid, data: "\n\u23FA Read src/main.ts\r\n✻ Cogitating… (5s · ↑ 2.3k tokens · esc to interrupt)" });
       }
     }, { sid: sessionId });
 
@@ -326,7 +326,7 @@ test.describe("Agent Status Bar", () => {
     await electronApp.evaluate(({ BrowserWindow }, { sid }) => {
       const win = BrowserWindow.getAllWindows()[0];
       if (win) {
-        win.webContents.send("terminal.incomingData", { id: sid, data: "\n\u23FA Bash ls -la\r\n" });
+        win.webContents.send("terminal.incomingData", { id: sid, data: "\n\u23FA Bash ls -la\r\n✻ Cogitating… (5s · ↑ 2.3k tokens · esc to interrupt)" });
       }
     }, { sid: sessionId });
 
@@ -335,8 +335,14 @@ test.describe("Agent Status Bar", () => {
     const dot = page.locator(`[data-testid="agent-dot-${sessionId}"]`);
     await expect(dot).toHaveAttribute("data-status", "active", { timeout: 5_000 });
 
-    // Wait for EXTERNAL_IDLE_MS (5000ms) to pass — the session should go idle
-    await page.waitForTimeout(6_000);
+    // A static tool transcript is not a heartbeat. Remove the spinner
+    // the way a CLI does when it stops working, then wait for the idle gap.
+    await electronApp.evaluate(({ BrowserWindow }, sid) => {
+      BrowserWindow.getAllWindows()[0].webContents.send("terminal.incomingData", {
+        id: sid, data: "\r\x1b[2K"
+      });
+    }, sessionId);
+    await page.waitForTimeout(2_000);
 
     await expect(dot).toHaveAttribute("data-status", "idle", { timeout: 3_000 });
   });
