@@ -123,6 +123,8 @@ class SSHSession implements PtyLike {
 
   get connected() { return this._connected; }
   get sshClient() { return this.client; }
+  /** Gives up at once, also while the host has not answered yet. */
+  abandon() { this.client.destroy(); }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
     const trust = connections.verify(config, readProfiles());
@@ -318,6 +320,8 @@ class SSHSession implements PtyLike {
 
 export const sshSessionIds = new Set<string>();
 export const sshSessions = new Map<string, SSHSession>();
+/** Still connecting, so that `ssh.disconnect` can cancel them. */
+const connecting = new Map<string, SSHSession>();
 /** sessionId → SSH profile id, so forwards can be remembered per profile. */
 const sshSessionProfiles = new Map<string, string>();
 
@@ -387,6 +391,7 @@ export function registerSSHHandlers(
   };
 
   ipcMain.handle("connections.discover", (_, data) => connections.discover(data.source, data.refresh));
+  ipcMain.handle("connections.reach", (_, config) => connections.reach(config));
   ipcMain.handle("ssh.inspectHost", (_, config) => connections.inspectHost(config));
   ipcMain.handle("ssh.chooseKey", async () => {
     const { dialog } = await import("electron");
@@ -397,7 +402,12 @@ export function registerSSHHandlers(
     const session = new SSHSession();
     const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    await session.connect(config, config.cols || 80, config.rows || 30);
+    connecting.set(sessionId, session);
+    try {
+      await session.connect(config, config.cols || 80, config.rows || 30);
+    } finally {
+      connecting.delete(sessionId);
+    }
 
     // Reconnecting a pane in place: retire whatever is still registered under its id
     const stale = sshSessions.get(sessionId);
@@ -564,6 +574,7 @@ export function registerSSHHandlers(
   });
 
   ipcMain.handle("ssh.disconnect", (_event, sessionId: string) => {
+    connecting.get(sessionId)?.abandon();
     const session = sshSessions.get(sessionId);
     if (!session) return false;
     session.kill();

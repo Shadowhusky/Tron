@@ -36,6 +36,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "system.flushStorage",
   "log.saveSessionLog",
   "connections.discover",
+  "connections.reach",
   "ssh.inspectHost",
   "ssh.chooseKey",
   "ssh.connect",

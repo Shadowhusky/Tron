@@ -53,8 +53,16 @@ export const IPC = {
   // CLI agent — main→renderer events
   CLI_AGENT_EVENT: "cliAgent.event",
 
+  // Connections — invoke
+  CONNECTIONS_DISCOVER: "connections.discover",
+  CONNECTIONS_REACH: "connections.reach",
+  REMOTE_PROFILES_READ: "remote.profiles.read",
+  REMOTE_PROFILES_WRITE: "remote.profiles.write",
+
   // SSH — invoke
   SSH_CONNECT: "ssh.connect",
+  SSH_INSPECT_HOST: "ssh.inspectHost",
+  SSH_CHOOSE_KEY: "ssh.chooseKey",
   SSH_TEST_CONNECTION: "ssh.testConnection",
   SSH_DISCONNECT: "ssh.disconnect",
   SSH_PROFILES_READ: "ssh.profiles.read",
