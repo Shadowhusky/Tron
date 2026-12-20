@@ -1,0 +1,44 @@
+name: Desktop artifacts
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux
+          - os: windows-latest
+            target: win
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Check native terminal module
+        run: node -e "require('node-pty')"
+      - name: Package on the target platform
+        run: npx electron-builder --${{ matrix.target }} --x64 --publish never --config.npmRebuild=false
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tron-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/*.AppImage
+            release/*.deb
+            release/latest*.yml

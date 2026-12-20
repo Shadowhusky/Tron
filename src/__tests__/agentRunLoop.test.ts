@@ -833,3 +833,23 @@ describe("runAgent — model degeneration", () => {
     expect(steps.some((s) => s.step === "error")).toBe(true);
   });
 });
+
+describe("runAgent tool boundaries",()=>{
+  it("ignores commands that only appeared in internal reasoning",async()=>{
+    const previous=svc.streamOpenAIChat;
+    const dispatched:string[]=[];
+    let calls=0;
+    svc.streamOpenAIChat=async()=> ++calls===1 ? {content:"",thinking:exec("echo discarded")} : {content:'{"tool":"final_answer","content":"The answer is four."}',thinking:""};
+    try{
+      await run("What is two plus two?",async cmd=>{dispatched.push(cmd);return ""});
+      expect(dispatched).toEqual([]);
+    }finally{svc.streamOpenAIChat=previous}
+  });
+  it("rejects a wrong command type before execution",async()=>{
+    const dispatched:string[]=[];
+    scriptModel(['{"tool":"execute_command","command":{"invalid":true}}',exec("pwd"),'{"tool":"final_answer","content":"The current directory is /tmp."}']);
+    const {steps}=await run("Print the current directory",async cmd=>{dispatched.push(cmd);return "/tmp"});
+    expect(steps.some(s=>s.output.includes("invalid argument types")),JSON.stringify({steps,dispatched}).slice(0,1200)).toBe(true);
+    expect(dispatched).toEqual(["pwd"]);
+  });
+});

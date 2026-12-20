@@ -117,6 +117,7 @@ export class ToolCallAssembler {
 
   push(delta: { index?: number; function?: { name?: string; arguments?: string } }): string {
     const i = delta.index ?? 0;
+    if (!Number.isInteger(i) || i < 0 || i >= 32) throw new Error("Invalid tool call index");
     while (this.calls.length <= i) this.calls.push({ name: "", args: "", opened: false });
     const call = this.calls[i];
     let out = "";
@@ -138,6 +139,17 @@ export class ToolCallAssembler {
       out += frag;
     }
     return out;
+  }
+
+  /** The agent processes exactly one action per step. Never attempt to repair
+   * a truncated payload into a command or a partial file write. */
+  complete(): string {
+    if (this.calls.length !== 1) throw new Error("Expected one tool call per step");
+    const [call] = this.calls;
+    if (!AGENT_TOOL_NAMES.includes(call.name)) throw new Error("Unknown tool call");
+    const input = JSON.parse(call.args || "{}");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid tool arguments");
+    return this.text();
   }
 
   text(): string {
@@ -183,12 +195,29 @@ export const REQUIRED_TOOL_ARGS: Record<string, string[]> = Object.fromEntries(
 /** Names of required arguments that are missing or blank on an action. */
 export function missingToolArgs(action: Record<string, unknown>): string[] {
   const required = REQUIRED_TOOL_ARGS[String(action.tool)];
-  if (!required) return [];
+  if (!Array.isArray(required)) return [];
   return required.filter((key) => {
     const v = action[key];
     if (v === undefined || v === null) return true;
     if (typeof v === "string") return v.trim() === "";
     if (Array.isArray(v)) return v.length === 0;
     return false;
+  });
+}
+
+// The same guard applies to native function calls and text-only JSON models.
+export function invalidToolFields(action: Record<string, unknown>) {
+  const schema = AGENT_TOOLS.find(t => t.function.name === action.tool)?.function.parameters;
+  if (!schema) return [];
+  const properties = schema.properties as Record<string, JsonSchema>;
+  return Object.keys(properties).filter(key => {
+    const value = action[key];
+    if (value === undefined) return false;
+    switch (properties[key].type) {
+      case "integer": return !Number.isSafeInteger(value);
+      case "array": return !Array.isArray(value);
+      case "string": return typeof value !== "string";
+      default: return false;
+    }
   });
 }

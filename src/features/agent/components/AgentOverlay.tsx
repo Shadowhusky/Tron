@@ -1,3 +1,4 @@
+import { linkifyPaths } from "../linkifyPaths";
 import React, {
   useState,
   useEffect,
@@ -29,6 +30,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { useTheme } from "../../../contexts/ThemeContext";
 import type { AgentStep } from "../../../types";
 import { slideUp } from "../../../utils/motion";
@@ -225,7 +227,8 @@ const handleLinkClick = (e: React.MouseEvent) => {
   e.preventDefault();
   e.stopPropagation();
   if (href.startsWith("file://")) {
-    const filePath = decodeURI(href.slice(7));
+    let filePath: string;
+    try { filePath = decodeURI(href.slice(7)); } catch { return; }
     const ext = filePath.split(".").pop()?.toLowerCase() || "";
     const baseName = filePath.split(/[/\\]/).pop() || "";
     if (EDITOR_EXTENSIONS.has(ext) || EDITOR_EXTENSIONS.has(baseName)) {
@@ -245,6 +248,17 @@ const handleLinkClick = (e: React.MouseEvent) => {
   }
 };
 
+// Terminal excerpts and model answers may contain arbitrary markup. Only
+// allow the formatting and explicit link actions supported in this panel.
+function renderAssistantMarkdown(content: string) {
+  return DOMPurify.sanitize(marked.parse(content, { async: false }), {
+    ALLOWED_TAGS: ["p", "br", "em", "strong", "del", "ul", "ol", "li", "a", "pre", "code",
+      "hr", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"],
+    ALLOWED_ATTR: ["href", "title", "start"],
+    ALLOWED_URI_REGEXP: /^(?:https?|file):\/\//i,
+  });
+}
+
 /** Renders markdown string as HTML. Memoized to avoid re-parsing identical content. */
 const MarkdownContent: React.FC<{ content: string; className?: string }> = ({
   content,
@@ -252,9 +266,9 @@ const MarkdownContent: React.FC<{ content: string; className?: string }> = ({
 }) => {
   const html = useMemo(() => {
     try {
-      return marked.parse(content, { async: false }) as string;
+      return renderAssistantMarkdown(content);
     } catch {
-      return content;
+      return content.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
     }
   }, [content]);
 
@@ -313,111 +327,6 @@ function extToLang(filePath: string): string {
   return map[ext] || "";
 }
 
-/** Pre-process text to linkify absolute file paths for markdown rendering.
- *  Aligned with Terminal.tsx link provider — supports ~, $, @, +, [], {},
- *  spaces in interior path segments, and trailing punctuation cleanup.
- *  Also joins paths that wrap across lines (newline + optional whitespace
- *  between path segments). */
-function linkifyPaths(text: string): string {
-  // Step 0: Join paths broken across lines.
-  // A path segment ending at EOL followed by optional whitespace + continuation
-  // that starts with a valid path char (not a new sentence) is rejoined.
-  // e.g. "src/services/\n  league/file.ts" → "src/services/league/file.ts"
-  // Only join when the line ends with "/" or "\" (clear path continuation).
-  const joined = text.replace(/([/\\])[ \t]*\n[ \t]*/g, "$1");
-
-  // Segment chars: \w . $ @ + ~ - [ ] { } '
-  // Deliberately excludes ( ) to avoid matching wrapper syntax like Update(path)
-  // Includes ' for possessives/names like "Husky's SSD"
-  const S = "[\\w.$@+~\\-\\[\\]{}\']";
-  const interiorSeg = "/" + S + "+(?:\\s+" + S + "+)*(?=/)";
-  const finalSeg = "/" + S + "+";
-  const absUnixRe = new RegExp(
-    "(?<![\\[:@\\w/])" + // skip markdown links, URLs, word chars, prior slash
-    "(?:" + interiorSeg + ")+" + finalSeg + "(?:\\.\\w+)?",
-    "g",
-  );
-  const winRe = new RegExp(
-    "(?<![\\[\\w])" +
-    "[A-Z]:\\\\(?:" + S + "+\\\\)*" + S + "+(?:\\.\\w+)?",
-    "gi",
-  );
-  // Relative paths: must contain a slash and end with an extension.
-  // Since ( ) are excluded from S, the match can't swallow wrapper syntax
-  // like "Update(src/path.ts)" — it correctly extracts just "src/path.ts".
-  const relRe = new RegExp(
-    "(?<![\\[:@\\w])" +
-    "(?:\\.\\/)?(?:" + S + "+\\/){1,}" + S + "+\\.\\w+",
-    "g",
-  );
-
-  const knownExts = new Set([
-    "js","mjs","cjs","jsx","ts","mts","cts","tsx","py","pyw","json","jsonc",
-    "c","h","cpp","cc","cxx","hpp","hxx","html","htm","svg","xml",
-    "css","scss","less","md","mdx","rs","java","yaml","yml","toml","ini",
-    "cfg","conf","sh","bash","zsh","fish","txt","log","env","sql",
-    "vue","svelte","rb","php","go","swift","kt","kts",
-    "app","dmg","exe","pkg","deb","rpm","zip","tar","gz","bz2","xz",
-    "7z","rar","iso","img","bin","so","dylib","dll","o","a","wasm","map","lock","pid",
-  ]);
-
-  const cleanTrailing = (p: string): string => {
-    let cleaned = p;
-    // Strip trailing punctuation and balanced wrappers that aren't part of the path
-    while (/[.,;:!?)\]}>]$/.test(cleaned)) {
-      const ext = cleaned.split(".").pop()?.toLowerCase() || "";
-      if (knownExts.has(ext)) break;
-      cleaned = cleaned.slice(0, -1);
-    }
-    return cleaned;
-  };
-
-  // Collect all matches with offsets, deduplicate overlaps
-  const rawMatches: { start: number; end: number; text: string }[] = [];
-  for (const regex of [absUnixRe, winRe, relRe]) {
-    regex.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(joined)) !== null) {
-      let matched = m[0];
-      if (/^https?:\/\//i.test(matched)) continue;
-      matched = cleanTrailing(matched);
-      if (matched.length < 3) continue;
-      const segments = matched.split(/[/\\]/).filter(Boolean);
-      if (segments.length < 2) continue;
-      rawMatches.push({ start: m.index, end: m.index + matched.length, text: matched });
-    }
-  }
-
-  // Deduplicate: overlapping matches keep longest
-  rawMatches.sort((a, b) => a.start - b.start || b.end - a.end);
-  const deduped: typeof rawMatches = [];
-  for (const m of rawMatches) {
-    const prev = deduped[deduped.length - 1];
-    if (prev && m.start < prev.end) {
-      if (m.end - m.start > prev.end - prev.start) deduped[deduped.length - 1] = m;
-    } else {
-      deduped.push(m);
-    }
-  }
-
-  // Build result by replacing matches with markdown links (right-to-left to preserve offsets)
-  let result = joined;
-  for (let i = deduped.length - 1; i >= 0; i--) {
-    const { start, text: matched } = deduped[i];
-    const end = start + matched.length;
-    // Skip if already inside a markdown link
-    const before = result.slice(Math.max(0, start - 2), start);
-    if (before.endsWith("](") || before.endsWith("](file://")) continue;
-    const isWin = /^[A-Z]:\\/i.test(matched);
-    const encodePath = (p: string) => encodeURI(p).replace(/'/g, "%27");
-    const uri = isWin
-      ? `file:///${encodePath(matched.replace(/\\/g, "/"))}`
-      : `file://${encodePath(matched)}`;
-    result = result.slice(0, start) + `[${matched}](${uri})` + result.slice(end);
-  }
-  return result;
-}
-
 /** Renders "done" step content with clickable URLs and file paths */
 const LinkifiedDoneContent: React.FC<{
   content: string;
@@ -426,9 +335,9 @@ const LinkifiedDoneContent: React.FC<{
   const html = useMemo(() => {
     try {
       const processed = linkifyPaths(content);
-      return marked.parse(processed, { async: false }) as string;
+      return renderAssistantMarkdown(processed);
     } catch {
-      return content;
+      return content.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
     }
   }, [content]);
 
@@ -1301,10 +1210,16 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
     [],
   );
 
+  const turnMode = useMemo(() => {
+    for (let i = agentThread.length - 1; i >= 0; i--) {
+      if (agentThread[i].step === "separator") return agentThread[i].payload?.mode;
+    }
+  }, [agentThread]);
+  const answerOnly = turnMode === "ask" || turnMode === "plan";
   const statusText = isThinking
     ? "Agent is thinking..."
     : isAgentRunning
-      ? "Agent working..."
+      ? answerOnly ? (turnMode === "plan" ? "Planning…" : "Answering…") : "Agent working…"
       : (() => {
           const last = agentThread[agentThread.length - 1];
           if (!last) return "Idle";
@@ -1314,7 +1229,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
               ? "Task Aborted"
               : "Task Failed";
           if (last.step === "question") return "Awaiting Input";
-          if (last.step === "done") return "Task Completed";
+          if (last.step === "done" && answerOnly) return turnMode === "plan" ? "Plan ready" : "Answered";
           return "Task Completed";
         })();
 
@@ -1582,7 +1497,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
             {/* Controls - Only show when expanded, logic for minimize/expand handled by container click when collapsed */}
             {isExpanded && (
               <div className="flex items-center gap-1 flex-wrap justify-end">
-                {modelCapabilities?.includes("thinking") && (
+                {!answerOnly && modelCapabilities?.includes("thinking") && (
                   <button
                     data-testid="thinking-toggle"
                     onClick={onToggleThinking}
@@ -1605,7 +1520,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                     {"Thinking " + (thinkingEnabled ? "ON" : "OFF")}
                   </button>
                 )}
-                <button
+                {!answerOnly && <button
                   data-testid="autoexec-toggle"
                   onClick={onToggleAutoExecute}
                   className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors flex items-center gap-1 shrink-0 ${
@@ -1626,7 +1541,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                   {panelNarrow
                     ? "Exec"
                     : "Auto Exec " + (autoExecuteEnabled ? "ON" : "OFF")}
-                </button>
+                </button>}
                 {!isAgentRunning && agentThread.length > 0 && (
                   <button
                     data-testid="agent-clear"
@@ -1864,7 +1779,8 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                         return (
                           <div
                             key={key}
-                            className={`border-l-2 pl-4 py-2 ${isLight ? "border-blue-300" : "border-blue-500/30"}`}
+                            data-step={step.step}
+                        className={`border-l-2 pl-4 py-2 ${isLight ? "border-blue-300" : "border-blue-500/30"}`}
                           >
                             <div className="flex items-center gap-1.5 mb-1.5">
                               <ListOrdered className={`w-3 h-3 ${isLight ? "text-blue-500" : "text-blue-400"}`} />
@@ -1944,6 +1860,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                             : thoughtPhase === "visible"
                               ? { opacity: 0.7, maxHeight: measuredH ?? 200, overflow: "hidden", transition: "opacity 0.3s ease-in" }
                               : undefined}
+                        data-step={step.step}
                         className={`border-l-2 pl-4 py-2 ${
                           isError
                             ? isLight
@@ -2063,7 +1980,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                                     ? `${streamInfo!.label}...`
                                     : isExecuted && execCommand
                                       ? summarizeCommand(execCommand)
-                                      : step.step}
+                                      : step.payload?.mode === "plan" ? "Proposed plan" : step.payload?.mode === "ask" ? "Tron" : step.step}
                           </span>
                           {isCollapsed && (
                             <span
@@ -2497,7 +2414,8 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                       return (
                         <div className="py-1">
                           <div
-                            className="flex items-center gap-1.5 cursor-pointer select-none"
+                            className="turn-heading flex items-center gap-1.5 cursor-pointer select-none"
+                            title={promptText}
                             onClick={() => toggleRunCollapse(item.runIdx)}
                           >
                             <span className={`text-[9px] opacity-50 transition-transform ${isCurrentCollapsed ? "" : "rotate-90"}`}>
@@ -2507,7 +2425,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                             <span
                               className={`text-[10px] truncate flex-1 min-w-0 ${isLight ? "text-gray-400" : "text-gray-500"}`}
                             >
-                              {displayTitle}
+                              {isCurrentCollapsed ? displayTitle : promptText}
                             </span>
                             {isCurrentCollapsed && item.steps.length > 0 && (
                               <span className={`text-[9px] shrink-0 ${isLight ? "text-gray-400" : "text-gray-500"} opacity-60`}>
@@ -2565,7 +2483,8 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                     return (
                       <div>
                         <div
-                          className="flex items-center gap-1.5 py-1 cursor-pointer select-none"
+                          className="turn-heading flex items-center gap-1.5 py-1 cursor-pointer select-none"
+                          title={promptText}
                           onClick={() => toggleRunCollapse(item.runIdx)}
                         >
                           <span className={`text-[9px] opacity-50 transition-transform ${isRunCollapsed ? "" : "rotate-90"}`}>
@@ -2579,7 +2498,7 @@ const AgentOverlay: React.FC<AgentOverlayProps> = ({
                           <span
                             className={`text-[10px] truncate flex-1 min-w-0 ${isLight ? "text-gray-400" : "text-gray-500"}`}
                           >
-                            {displayTitle}
+                            {isRunCollapsed ? displayTitle : promptText}
                           </span>
                           {isRunCollapsed && item.steps.length > 0 && (
                             <span className={`text-[9px] shrink-0 ${isLight ? "text-gray-400" : "text-gray-500"} opacity-60`}>

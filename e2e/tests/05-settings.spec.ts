@@ -121,21 +121,20 @@ test.describe("Settings", () => {
     await expect(baseUrlInput).toBeVisible({ timeout: 5_000 });
   });
 
-  test("auto-saves changes and shows saved indicator", async ({ page }) => {
-    // Switch to anthropic for consistent api-key-input rendering
-    const providerSelect = page.locator(sel.providerSelect);
-    await providerSelect.selectOption("anthropic");
-
-    // Change an input field to trigger dirty state & auto-save
-    const apiKeyInput = page.locator(sel.apiKeyInput);
-    await apiKeyInput.fill("12345");
-
-    // Auto-save triggers after 1000ms debounce
-    // Verify the Saved indicator fades in (opacity-100)
-    const savedIndicator = page.locator('span:has-text("Saved")');
-    await expect(savedIndicator).toHaveClass(/opacity-100/, { timeout: 3000 });
-
-    // Wait for the indicator to fade out (~2000ms timeout mapped)
-    await expect(savedIndicator).toHaveClass(/opacity-0/, { timeout: 4000 });
+  test("switching providers preserves drafts and does not save untested edits", async ({ page }) => {
+    const stored = () => page.evaluate(() => localStorage.getItem("tron_ai_config"));
+    const before = await stored();
+    const provider = page.locator(sel.providerSelect);
+    await provider.selectOption("anthropic");
+    const key = page.locator(sel.apiKeyInput);
+    await key.fill("test-draft");
+    await provider.selectOption("openai");
+    await expect(key).not.toHaveValue("test-draft");
+    await provider.selectOption("anthropic");
+    await expect(key).toHaveValue("test-draft");
+    await page.waitForTimeout(1150);
+    expect(await stored()).toEqual(before);
+    await page.getByTestId("provider-reset").click();
+    await expect(key).not.toHaveValue("test-draft");
   });
 });

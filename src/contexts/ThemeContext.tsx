@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useLayoutEffect, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
 import { useConfig } from "./ConfigContext";
 
@@ -31,7 +31,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   const [theme, setThemeState] = useState<Theme>(() => {
     // Read from localStorage for fast synchronous init (prevents flash)
     const stored = localStorage.getItem(STORAGE_KEYS.THEME);
-    return (stored as Theme) || "system";
+    return (stored as Theme) || "dark";
   });
 
   const [viewMode, setViewModeState] = useState<ViewMode>(() => {
@@ -40,7 +40,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   });
 
   // When file-based config arrives, sync from it (source of truth)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isLoaded) return;
     if (config.theme && config.theme !== theme) {
       setThemeState(config.theme as Theme);
@@ -68,7 +68,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
     // Synchronously resolve initial theme to prevent flash
     const stored = localStorage.getItem(STORAGE_KEYS.THEME) as Theme | null;
-    const pref = stored || "system";
+    const pref = stored || "dark";
 
     if (pref === "system") {
       return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -79,7 +79,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     return pref as ResolvedTheme;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = window.document.documentElement;
     root.classList.remove("light", "dark", "modern");
 

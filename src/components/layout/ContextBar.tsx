@@ -1,3 +1,5 @@
+import { useTerminalLink } from "../../services/terminalLink";
+import { networkLatency, watchLatency } from "../../services/ws-bridge";
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -5,16 +7,17 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { aiService, providerUsesBaseUrl } from "../../services/ai";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useConfig } from "../../contexts/ConfigContext";
-import { Folder, X, Loader2, Trash2, Search, Settings, ChevronDown } from "lucide-react";
+import { Folder, X, Loader2, Trash2, Terminal, GitBranch, ChevronDown } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
 import { IPC } from "../../constants/ipc";
-import { abbreviateHome, isElectronApp, isTouchDevice } from "../../utils/platform";
+import { useDisplayCwd } from "../../hooks/useDisplayCwd";
+import { isElectronApp, isTouchDevice } from "../../utils/platform";
 import { contextCharsFor, tokensToChars } from "../../utils/modelContext";
 import { CLI_CONTEXT_TOKENS, isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { themeClass } from "../../utils/theme";
 import { stripAnsi } from "../../utils/contextCleaner";
 import { classifyTerminalOutput, detectTuiProgram } from "../../utils/terminalState";
-import { useQueryClient } from "@tanstack/react-query";
+import { ModelPicker } from "./ModelPicker";
 import { useAllConfiguredModels, useThinkingModelInvalidation } from "../../hooks/useModels";
 import FolderPickerModal from "../ui/FolderPickerModal";
 
@@ -66,6 +69,8 @@ const ContextRing: React.FC<{ percent: number; size?: number }> = ({
 interface ContextBarProps {
   sessionId: string;
   hasAgentThread: boolean;
+  docked?: boolean;
+  branch?: string;
   isOverlayVisible: boolean;
   onShowOverlay: () => void;
   /** Collapse the footer (panel-chrome). When provided, a chevron button shows. */
@@ -75,11 +80,13 @@ interface ContextBarProps {
 const ContextBar: React.FC<ContextBarProps> = ({
   sessionId,
   hasAgentThread,
+  docked,
+  branch,
   isOverlayVisible,
   onShowOverlay,
   onHide,
 }) => {
-  const { sessions, updateSessionConfig, updateSession, openSettingsTab, refreshCwd } = useLayout();
+  const { sessions, updateSessionConfig, updateSession, refreshCwd } = useLayout();
   const { resolvedTheme: theme } = useTheme();
   const { config: appConfig } = useConfig();
   const { agentThread, setAgentThread, isAgentRunning, setIsOverlayVisible } = useAgent(sessionId);
@@ -127,59 +134,11 @@ const ContextBar: React.FC<ContextBarProps> = ({
   // Track initial thread length to prevent auto-summarize on app load before user sends a prompt
   const initialThreadLenRef = useRef(agentThread.length);
   const hasUserPromptedRef = useRef(false);
-  const [showModelMenu, setShowModelMenu] = useState(false);
   const [showCtxTooltip, setShowCtxTooltip] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const ctxRingRef = useRef<HTMLDivElement>(null);
-  const modelBtnRef = useRef<HTMLDivElement>(null);
   const { data: availableModels = [] } = useAllConfiguredModels();
-  const queryClient = useQueryClient();
   useThinkingModelInvalidation();
   const activeModel = rawModel || null;
-
-  const displayModels = React.useMemo(() => {
-    let filtered = availableModels;
-    const globalCfg = aiService.getConfig();
-    const favs = globalCfg.favoritedModels || [];
-
-    const grouped: Record<string, typeof availableModels> = {};
-
-    // 1. Filter by search query
-    if (searchQuery) {
-      const lower = searchQuery.toLowerCase();
-      filtered = filtered.filter(m => m.name.toLowerCase().includes(lower) || m.provider.toLowerCase().includes(lower));
-      // Limit to 50 models to prevent dropped frames when searching
-      filtered = filtered.slice(0, 50);
-
-      filtered.forEach((current) => {
-        if (!grouped[current.provider]) grouped[current.provider] = [];
-        grouped[current.provider].push(current);
-      });
-
-      return grouped;
-    }
-
-    // 2. Default View: Favorites/Active first, then top 3 per provider
-    const favoriteModels = filtered.filter(m => favs.includes(m.name) || m.name === activeModel);
-    // Ensure uniqueness
-    const uniqueFavs = favoriteModels.filter((m, i, self) => i === self.findIndex((t) => t.name === m.name));
-
-    if (uniqueFavs.length > 0) {
-      grouped["Favorites & Active"] = uniqueFavs;
-    }
-
-    filtered.forEach((current) => {
-      // Exclude favorites from the popular lists
-      if (favs.includes(current.name) || current.name === activeModel) return;
-
-      if (!grouped[current.provider]) grouped[current.provider] = [];
-      if (grouped[current.provider].length < 3) {
-        grouped[current.provider].push(current);
-      }
-    });
-
-    return grouped;
-  }, [availableModels, searchQuery, activeModel, showModelMenu]);
 
   // Auto-select a model only when the session has no saved model. A configured
   // model can be temporarily absent while providers are still loading or a
@@ -487,7 +446,9 @@ const ContextBar: React.FC<ContextBarProps> = ({
     }
   };
 
-  const displayCwd = abbreviateHome(cwd);
+  const displayCwd = useDisplayCwd(session);
+  const online = useTerminalLink(sessionId);
+  const latency = React.useSyncExternalStore(watchLatency, networkLatency);
   // Short path: show just the last folder name for tight spaces
   const shortCwd = (() => {
     const parts = displayCwd.replace(/\/$/, "").split("/");
@@ -499,6 +460,15 @@ const ContextBar: React.FC<ContextBarProps> = ({
   );
 
   // Track container width for responsive layout
+  const [shell, setShell] = useState("");
+  useEffect(() => {
+    let active = true;
+    window.electron?.ipcRenderer?.getSystemInfo?.(sessionId)?.then(info => {
+      if (active && info?.shell) setShell(info.shell.split(/[\\/]/).pop() ?? "");
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [sessionId]);
+
   const barRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   useEffect(() => {
@@ -530,7 +500,7 @@ const ContextBar: React.FC<ContextBarProps> = ({
       ref={barRef}
       data-tutorial="context-bar"
       data-testid="context-bar"
-      className={`w-full h-8 border-t flex items-center justify-between px-3 transition-all duration-200 select-none shrink-0 overflow-hidden whitespace-nowrap ${themeClass(
+      className={`workspace-status w-full h-8 border-t flex items-center justify-between px-3 transition-all duration-200 select-none shrink-0 overflow-hidden whitespace-nowrap ${themeClass(
         theme,
         {
           dark: "bg-[#0a0a0a] border-white/5 text-gray-500",
@@ -541,7 +511,12 @@ const ContextBar: React.FC<ContextBarProps> = ({
     >
       {/* Left: Identity + Path */}
       <div className="flex items-center gap-4 min-w-0 overflow-hidden flex-1">
-        <div
+        {!compact && (
+          <span className="session-origin" data-offline={!online || !!session?.disconnected || session?.exited != null}>
+            <i />{!online ? "Offline" : session?.sshProfileId ? "SSH" : session?.remoteUrl ? "Remote" : "Local"}
+          </span>
+        )}
+        <button
           data-testid="cwd-display"
           className="flex items-center gap-1.5 overflow-hidden cursor-pointer group/path"
           title={`Current directory: ${cwd}\nClick to change`}
@@ -561,8 +536,11 @@ const ContextBar: React.FC<ContextBarProps> = ({
           <span className="font-mono truncate opacity-80 group-hover/path:opacity-100 group-hover/path:underline transition-opacity text-[10px]" style={{ minWidth: `${Math.min(shortCwd.length, 12)}ch` }}>
             {compact ? shortCwd : displayCwd}
           </span>
-        </div>
+        </button>
 
+        {branch && !compact && <span className="git-branch" title={branch}>
+          <GitBranch size={14}/><span className="truncate">{branch}</span>
+        </span>}
         {/* Agent Toggle Button */}
         <AnimatePresence>
           {hasAgentThread && !isOverlayVisible && (
@@ -668,163 +646,9 @@ const ContextBar: React.FC<ContextBarProps> = ({
         {!compact && <div className="h-3 w-px bg-current opacity-20" />}
         </>
 
-        {/* Model Switcher */}
-        <div ref={modelBtnRef} className={`min-w-0 overflow-hidden ${compact ? "max-w-[60px]" : ""}`}>
-          <div
-            data-testid="model-selector"
-            className="flex items-center gap-1 min-w-0 opacity-70 hover:opacity-100 transition-opacity cursor-pointer text-blue-400 text-[10px]"
-            onClick={() => {
-              // Refresh the model lists from every configured provider each time
-              // the dropdown opens; placeholderData keeps the current list visible
-              // while the background fetch runs (static fallback on failure).
-              if (!showModelMenu) {
-                queryClient.invalidateQueries({ queryKey: ["allConfiguredModels"] });
-              }
-              setShowModelMenu(!showModelMenu);
-            }}
-          >
-            <span className={`font-medium truncate ${!activeModel ? "opacity-50 italic" : ""}`}>{activeModel || "No model"}</span>
-          </div>
-
-          {/* Model Menu — portal to escape overflow-hidden */}
-          {showModelMenu &&
-            createPortal(
-              <>
-                <div
-                  className="fixed inset-0 z-[998]"
-                  onClick={() => setShowModelMenu(false)}
-                />
-                <motion.div
-                  data-testid="model-menu"
-                  initial={{ opacity: 0, scale: 0.95, y: 4 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: "spring", bounce: 0 }}
-                  className={`fixed w-64 pt-0 rounded-xl shadow-xl z-[999] max-h-60 overflow-y-auto ${themeClass(
-                    theme,
-                    {
-                      dark: "bg-[#1a1a1a] border border-white/10",
-                      modern:
-                        "bg-[#101828] border border-white/[0.12]",
-                      light: "bg-white border border-black/[0.08]",
-                    },
-                  )}`}
-                  style={{
-                    ...(modelBtnRef.current
-                      ? (() => {
-                        const rect =
-                          modelBtnRef.current!.getBoundingClientRect();
-                        return {
-                          bottom: window.innerHeight - rect.top + 6,
-                          right: window.innerWidth - rect.right,
-                        };
-                      })()
-                      : {}),
-                  }}
-                >
-                  <div className={`sticky top-0 z-10 px-2 py-1.5 border-b mb-1 shadow-sm rounded-t-xl ${themeClass(theme, {
-                    dark: "bg-[#1a1a1a] border-white/[0.08]",
-                    modern: "bg-[#101828] border-white/[0.08]",
-                    light: "bg-gray-50 border-black/[0.06]",
-                  })}`}>
-                    <div className="relative flex items-center">
-                      <Search className="w-3 h-3 absolute left-2 opacity-50" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search models..."
-                        className={`w-full bg-transparent text-xs py-1 pl-7 pr-2 outline-none placeholder:opacity-50 ${theme === "light" ? "text-gray-900" : "text-white"}`}
-                        autoFocus={!isTouchDevice()}
-                      />
-                    </div>
-                  </div>
-                  {Object.entries(displayModels).map(([provider, models]) => (
-                    <div key={provider} className="mb-2">
-                      <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-gray-500 font-medium mb-0.5 opacity-60">
-                        {provider}
-                      </div>
-                      {models.map((m) => (
-                        <button
-                          key={`${m.provider}-${m.name}`}
-                          data-testid={`model-option-${m.name}`}
-                          onClick={() => {
-                            const update: Record<string, any> = {
-                              provider: m.provider as any,
-                              model: m.name,
-                            };
-                            const globalCfg = aiService.getConfig();
-                            let providerCfg:
-                              | { apiKey?: string; baseUrl?: string; cliMode?: string }
-                              | undefined;
-                            try {
-                              providerCfg = (appConfig.providerConfigs || {} as any)[m.provider];
-                            } catch { }
-                            const apiKey =
-                              providerCfg?.apiKey ||
-                              (m.provider === globalCfg.provider
-                                ? globalCfg.apiKey
-                                : undefined);
-                            const baseUrl =
-                              providerCfg?.baseUrl ||
-                              (m.provider === globalCfg.provider
-                                ? globalCfg.baseUrl
-                                : undefined);
-                            if (apiKey) update.apiKey = apiKey;
-                            if (providerUsesBaseUrl(m.provider) && baseUrl)
-                              update.baseUrl = baseUrl;
-                            if (providerCfg?.cliMode) update.cliMode = providerCfg.cliMode;
-                            updateSessionConfig(sessionId, update);
-                            setShowModelMenu(false);
-                            setSearchQuery("");
-                          }}
-                          className={`w-[calc(100%-8px)] mx-1 rounded-md text-left px-2.5 py-1.5 text-[13px] flex items-center gap-2 group transition-colors ${themeClass(theme, { dark: "hover:bg-white/10", modern: "hover:bg-white/10", light: "hover:bg-black/[0.05]" })} ${activeModel === m.name ? "text-blue-400 bg-blue-500/10" : themeClass(theme, { dark: "text-gray-400", modern: "text-gray-400", light: "text-gray-600" })}`}
-                        >
-                          <span className="flex-1 truncate">{m.name}</span>
-                          <div className="flex gap-1 shrink-0">
-                            {m.capabilities?.map((cap) => (
-                              <span
-                                key={cap}
-                                className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${cap === "thinking"
-                                  ? "bg-blue-500/20 text-blue-400"
-                                  : cap === "vision"
-                                    ? "bg-blue-500/20 text-blue-400"
-                                    : cap === "tools"
-                                      ? "bg-green-500/20 text-green-400"
-                                      : "bg-gray-500/20 text-gray-400"
-                                  }`}
-                              >
-                                {cap}
-                              </span>
-                            ))}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                  {Object.keys(displayModels).length === 0 && (
-                    <div className="px-3 py-4 text-gray-500 text-center italic text-xs">
-                      No models found
-                    </div>
-                  )}
-                  {/* Settings shortcut */}
-                  <div className={`sticky bottom-0 px-2 py-1.5 border-t ${themeClass(theme, {
-                    dark: "bg-[#1a1a1a] border-white/10",
-                    modern: "bg-[#101828] border-white/8",
-                    light: "bg-gray-50 border-gray-200",
-                  })}`}>
-                    <button
-                      onClick={() => { setShowModelMenu(false); setSearchQuery(""); openSettingsTab("ai"); }}
-                      className={`w-full flex justify-center items-center gap-1.5 px-2 py-1 rounded-md text-[12px] text-gray-500 transition-colors ${themeClass(theme, { dark: "hover:text-gray-300 hover:bg-white/10", modern: "hover:text-gray-300 hover:bg-white/10", light: "hover:text-gray-700 hover:bg-black/[0.05]" })}`}
-                    >
-                      <Settings className="w-3 h-3" />
-                      Model Settings
-                    </button>
-                  </div>
-                </motion.div>
-              </>,
-              document.body,
-            )}
-        </div>
+        {!docked && <ModelPicker sessionId={sessionId} compact={compact} />}
+        {!isElectronApp() && !compact && <span className="web-latency" title="Round trip to the Tron server">{online && latency!==null ? latency+" ms" : "—"}</span>}
+        {!compact && <span className="shell-label"><Terminal size={15}/>{shell || "…"}</span>}
         {onHide && (
           <button
             type="button"

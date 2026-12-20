@@ -1,6 +1,9 @@
+import { pause } from "../services/ai/agent/transport";
+import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, AttachedImage, AIConfig } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
+import { readOnlyInstructions, withContext, type AssistantMode, type Attachment } from "../features/agent/assistant";
 import { useHistory } from "../contexts/HistoryContext";
 import { useAgent } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
@@ -101,10 +104,10 @@ export function useAgentRunner(
           const lastIdx = prev.length - 1;
           if (lastIdx >= 0 && prev[lastIdx].step === "streaming") {
             const updated = [...prev];
-            updated[lastIdx] = { step: "streaming", output };
+            updated[lastIdx] = { step: "streaming", output, payload: { plainText: stepType === "streaming_plain" } };
             return updated;
           }
-          return [...prev, { step: "streaming", output }];
+          return [...prev, { step: "streaming", output, payload: { plainText: stepType === "streaming_plain" } }];
         });
       }
     });
@@ -188,46 +191,22 @@ export function useAgentRunner(
    * @param cmd The command string
    * @param skipInterrupt If true, skips sending Ctrl+C (useful for injecting comments/context without resetting prompt)
    */
-  const writeCommandToTerminal = (
-    cmd: string,
-    skipInterrupt = false,
-    addNewLine = true,
-  ): Promise<void> => {
-    return new Promise((resolve) => {
-      if (!window.electron) {
-        resolve();
-        return;
-      }
-
-      const sendCommand = () => {
-        window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-          id: sessionId,
-          data: addNewLine ? cmd + "\r" : cmd,
-        });
-        resolve();
-      };
-
-      if (skipInterrupt) {
-        sendCommand();
-      } else {
-        // Ctrl+C aborts heredocs, multiline input, or hung foreground processes
-        window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-          id: sessionId,
-          data: "\x03",
-        });
-        // Brief delay for shell to process interrupt and show a new prompt
-        setTimeout(() => {
-          // Clear current input line before sending the command
-          window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-            id: sessionId,
-            data: isWindows() ? "\x1b" : "\x15", // Esc for Win, Ctrl+U for Unix
-          });
-          // On Windows, Esc must be a standalone keypress — delay before sending
-          // the command so PSReadLine doesn't merge it with the next characters
-          setTimeout(sendCommand, isWindows() ? 50 : 0);
-        }, 80);
-      }
-    });
+  const writeCommandToTerminal = async (
+    cmd: string, skipInterrupt = false, addNewLine = true, signal?: AbortSignal,
+  ) => {
+    const write = (data: string) => {
+      signal?.throwIfAborted();
+      if (!window.electron || !canSendInput(sessionId)) throw new Error("Terminal disconnected. Check its state before retrying.");
+      window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail: sessionId}));
+      window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {id:sessionId, data});
+    };
+    if (!skipInterrupt) {
+      write("\x03");
+      await pause(80,signal);
+      write(isWindows() ? "\x1b" : "\x15");
+      if (isWindows()) await pause(50,signal);
+    }
+    write(addNewLine ? cmd + "\r" : cmd);
   };
 
   const handleCommand = async (
@@ -245,6 +224,7 @@ export function useAgentRunner(
       renameTab(sessionId, title);
     }
 
+    if (!canSendInput(sessionId)) return;
     await writeCommandToTerminal(cmd, true);
     addToHistory(cmd);
   };
@@ -490,7 +470,7 @@ export function useAgentRunner(
     prompt: string,
     queueCallback?: (item: { type: "agent"; content: string; images?: AttachedImage[] }) => void,
     images?: AttachedImage[],
-    opts?: { fromQueue?: boolean },
+    opts?: { fromQueue?: boolean; mode?: AssistantMode; attachment?: Attachment | null },
   ): Promise<boolean> => {
     if (isAgentRunning && queueCallback) {
       queueCallback({ type: "agent", content: prompt, images });
@@ -512,6 +492,7 @@ export function useAgentRunner(
     // Cooldown: prevent rapid-fire runs (min 500ms between starts). Queue
     // drains are exempt — they are paced by isAgentRunning transitions, and
     // throttling one used to silently DROP the dequeued prompt.
+    if (!canSendInput(sessionId)) return false;
     const now = Date.now();
     if (!opts?.fromQueue && now - lastAgentRunRef.current < 500) {
       console.warn("handleAgentRun: throttled (too fast)");
@@ -519,14 +500,25 @@ export function useAgentRunner(
     }
     lastAgentRunRef.current = now;
 
+    const mode = opts?.mode ?? "agent";
+    const readOnly = mode !== "agent";
+    const cliConfig = session?.aiConfig ?? aiService.getConfig();
+    // Do not fall back to a tool-capable CLI when the user asked for a tool-free response.
+    if (readOnly && isCliAgentProvider(cliConfig.provider)) return false;
     // Create and register controller
     const controller = new AbortController();
     registerAbortController(controller);
+    controller.signal.addEventListener("abort", () => {
+      const buf = streamBufferRef.current;
+      if (buf.timer) clearTimeout(buf.timer);
+      buf.timer = null;
+      buf.output = null;
+    }, { once: true });
 
     setIsAgentRunning(true);
     window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: true } }));
     const modelSupportsThinking = modelCapabilities?.includes("thinking") ?? false;
-    if (thinkingEnabled && modelSupportsThinking) {
+    if (!readOnly && thinkingEnabled && modelSupportsThinking) {
       setIsThinking(true);
     }
     setIsOverlayVisible(true);
@@ -535,19 +527,20 @@ export function useAgentRunner(
     const separatorOutput = images && images.length > 0
       ? prompt + "\n---images---\n" + JSON.stringify(images.map(img => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })))
       : prompt;
-    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput }]);
+    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label } }]);
+    const userPrompt = prompt;
+    prompt = withContext(prompt, opts?.attachment ?? null);
 
     // Tab title will be generated after agent finishes (local models can't handle concurrent requests)
     const shouldGenerateTitle = !isTabTitleLocked(sessionId) && sessionId && prompt.trim() && aiBehavior.aiTabTitles;
 
-    const cliConfig = session?.aiConfig ?? aiService.getConfig();
     if (isCliAgentProvider(cliConfig.provider)) {
       await runCliAgentTurn(cliConfig, cliConfig.provider, prompt, images, controller, !!shouldGenerateTitle);
       return true;
     }
 
-    // --- Image analysis shortcut: bypass agent loop entirely ---
-    if (images && images.length > 0) {
+    // Tool-free turns never collect shell history, enumerate files or invoke the agent.
+    if (readOnly || images?.length) {
       // Build conversation history from recent interactions so model has context
       const recentInteractions = (session?.interactions || []).slice(-10);
       const conversationHistory = recentInteractions.map((i) => ({
@@ -557,15 +550,16 @@ export function useAgentRunner(
 
       try {
         let accumulated = "";
-        const result = await aiService.analyzeImages(
+        const result = await aiService.streamAnswer(
           prompt,
-          images,
+          images ?? [],
           (token) => {
+            if (controller.signal.aborted) return;
             accumulated += token;
             // Throttle: buffer streaming updates instead of calling setAgentThread per token
             const buf = streamBufferRef.current;
             buf.output = accumulated;
-            buf.step = "streaming_response";
+            buf.step = "streaming_plain";
             const now = Date.now();
             const elapsed = now - buf.lastFlush;
             if (elapsed >= 100) {
@@ -577,37 +571,35 @@ export function useAgentRunner(
           session?.aiConfig,
           controller.signal,
           conversationHistory,
+          readOnly ? readOnlyInstructions(mode) : undefined,
         );
+        if (controller.signal.aborted) return true;
         flushStreamBuffer(); // Flush remaining buffer before finalizing
-        const finalText = result || accumulated || "Could not analyze the image.";
+        const finalText = result || accumulated || "The model returned an empty response.";
         setAgentThread((prev) => {
           const updated = [...prev];
-          // Replace streaming entry with done
-          for (let j = updated.length - 1; j >= 0; j--) {
-            if (updated[j].step === "streaming") {
-              updated[j] = { step: "done", output: finalText };
-              return updated;
-            }
-          }
-          return [...prev, { step: "done", output: finalText }];
+          if (updated.at(-1)?.step === "streaming") updated.pop();
+          return [...updated, { step: "done", output: finalText, payload: { mode } }];
         });
         // Persist to session interactions using addInteraction (avoids stale closure)
         if (sessionId) {
-          addInteraction(sessionId, { role: "user", content: prompt, timestamp: Date.now() });
+          addInteraction(sessionId, { role: "user", content: userPrompt, timestamp: Date.now() });
           addInteraction(sessionId, { role: "agent", content: finalText, timestamp: Date.now() });
         }
       } catch (error: any) {
-        const isAbort = error.name === "AbortError" || error.message?.toLowerCase().includes("abort");
-        if (!isAbort) {
+        if (!controller.signal.aborted) {
+          flushStreamBuffer();
           setAgentThread((prev) => [
-            ...prev,
+            ...(prev.at(-1)?.step === "streaming" ? prev.slice(0, -1) : prev),
             { step: "error", output: `Error: ${error.message}` },
           ]);
         }
       } finally {
-        setIsAgentRunning(false);
-        window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
-        setIsThinking(false);
+        if (!controller.signal.aborted) {
+          setIsAgentRunning(false);
+          window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
+          setIsThinking(false);
+        }
       }
       return true;
     }
@@ -839,26 +831,29 @@ ${prompt}
         }
       } // end else (new run — not continuing from question)
 
+      const assertLive = () => {
+        controller.signal.throwIfAborted();
+        if (!canSendInput(sessionId)) throw new Error("Terminal disconnected. Review the session before retrying.");
+      };
+      const requestPermission = async (description: string, file = false) => {
+        assertLive();
+        if (file ? alwaysAllowRef.current : !requiresPrompt(description)) return;
+        setPendingCommand(description);
+        const allowed = await new Promise<boolean>(resolve => setPermissionResolve(resolve));
+        controller.signal.throwIfAborted();
+        setPendingCommand(null);
+        setPermissionResolve(null);
+        if (!allowed) throw new Error(file ? "User denied file operation." : "User denied command execution.");
+        assertLive();
+      };
+      assertLive();
       const finalAnswer = await aiService.runAgent(
         finalPrompt,
         async (cmd) => {
           // Helper: Check Permissions — use ref for latest value
           // Dangerous commands always require confirmation, even with auto-exec on
-          const checkPermission = async (command: string) => {
-            if (!requiresPrompt(command)) return;
-            setPendingCommand(command);
-            const allowed = await new Promise<boolean>((resolve) => {
-              setPermissionResolve(resolve);
-            });
-            setPendingCommand(null);
-            setPermissionResolve(null);
-
-            if (!allowed) {
-              throw new Error("User denied command execution.");
-            }
-          };
-
-          await checkPermission(cmd);
+          await requestPermission(cmd);
+          assertLive();
 
           if (!sessionId) {
             throw new Error("No terminal session found.");
@@ -894,25 +889,23 @@ ${prompt}
         },
         async (cmd: string, isRawInput?: boolean, checkPerm?: boolean) => {
           // writeToTerminal: used for run_in_terminal AND send_text
-          // For send_text (isRawInput=true, no checkPerm): write directly, no permission
+          // Raw input can submit an entire line. Show the user any keystrokes before writing.
           // For run_in_terminal (isRawInput=true, checkPerm=true): check permission, then raw write
           if (isRawInput) {
             if (checkPerm) {
-              const displayCmd = cmd.replace(/\r$/, "");
-              // Skip permission only if auto-exec on AND command is not dangerous
-              if (requiresPrompt(displayCmd)) {
-                setPendingCommand(displayCmd);
-                const allowed = await new Promise<boolean>((resolve) => {
-                  setPermissionResolve(resolve);
-                });
-                setPendingCommand(null);
-                setPermissionResolve(null);
-                if (!allowed) {
-                  throw new Error("User denied command execution.");
-                }
-              }
+              await requestPermission(cmd.replace(/\r$/, ""));
+            } else if (cmd) {
+              const names: Record<string,string> = {
+                "\x03":"Ctrl+C","\x04":"Ctrl+D","\x15":"Ctrl+U","\x1b":"Esc",
+                "\r":"Enter","\n":"Enter","\t":"Tab","\x7f":"Backspace",
+              };
+              const visible = cmd.replace(/[\x00-\x1f\x7f]/g,ch =>
+                "[" + (names[ch] || JSON.stringify(ch).slice(1,-1)) + "]"
+              );
+              await requestPermission(visible.trim() ? visible : "Send whitespace");
             }
-            if (!window.electron) return;
+            assertLive();
+            window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail:sessionId}));
             // For run_in_terminal: clear any user-typed text before injecting command
             const sendRawCmd = () => {
               window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
@@ -931,30 +924,18 @@ ${prompt}
                 await new Promise((r) => setTimeout(r, 50));
               }
             }
+            assertLive();
             sendRawCmd();
             return;
           }
 
           // For other commands: check permission, send with Ctrl+C prefix
           // Dangerous commands always require confirmation, even with auto-exec on
-          const checkPermission = async (command: string) => {
-            if (!requiresPrompt(command)) return;
-            setPendingCommand(command);
-            const allowed = await new Promise<boolean>((resolve) => {
-              setPermissionResolve(resolve);
-            });
-            setPendingCommand(null);
-            setPermissionResolve(null);
-
-            if (!allowed) {
-              throw new Error("User denied command execution.");
-            }
-          }
-
-          await checkPermission(cmd);
+          await requestPermission(cmd);
+          assertLive();
 
           const cleaned = cmd.endsWith("\n") ? cmd.slice(0, -1) : cmd;
-          writeCommandToTerminal(cleaned);
+          await writeCommandToTerminal(cleaned, false, true, controller.signal);
           addToHistory(cmd.trim());
         },
         async (lines) => {
@@ -975,6 +956,7 @@ ${prompt}
           }
         },
         (step, output, payload) => {
+          if (controller.signal.aborted) return;
           const THROTTLE_MS = 100; // Max ~10 updates/sec for streaming
 
           // Streaming steps: buffer and throttle to reduce re-renders
@@ -1015,7 +997,9 @@ ${prompt}
           } else if (step === "thinking_done") {
             // No thinking content produced — remove placeholder thinking entry and clear state
             setAgentThread((prev) => {
-              const lastIdx = prev.length - 1;
+              // The final content chunk can follow the empty placeholder.
+              let lastIdx = prev.length - 1;
+              while (lastIdx >= 0 && prev[lastIdx].step === "streaming") lastIdx--;
               if (lastIdx >= 0 && prev[lastIdx].step === "thinking") {
                 const updated = [...prev];
                 updated.splice(lastIdx, 1);
@@ -1097,20 +1081,10 @@ ${prompt}
             .filter((i) => typeof i.content === "string")
             .map((i) => ({ role: i.role, content: i.content as string })),
         },
-        async (description: string) => {
-          if (alwaysAllowRef.current) return;
-          setPendingCommand(description);
-          const allowed = await new Promise<boolean>((resolve) => {
-            setPermissionResolve(resolve);
-          });
-          setPendingCommand(null);
-          setPermissionResolve(null);
-          if (!allowed) {
-            throw new Error("User denied file operation.");
-          }
-        },
+        (description: string) => requestPermission(description, true),
       );
 
+      controller.signal.throwIfAborted();
       // Flush any remaining streaming buffer before processing final answer
       flushStreamBuffer();
 
@@ -1167,6 +1141,7 @@ ${prompt}
         });
       }
     } catch (error: any) {
+      if (controller.signal.aborted) return true;
       // Clear streaming buffer (don't flush stale data on error/abort)
       clearStreamBuffer();
       // Only treat as abort if the controller was explicitly aborted by stopAgent()
@@ -1186,8 +1161,7 @@ ${prompt}
       }
       // For aborts, stopAgent() already set isAgentRunning=false and added the stopped step
     } finally {
-      setIsThinking(false);
-      // unregisterAbortController(controller); // Not available in context
+      if (!controller.signal.aborted) setIsThinking(false);
     }
     return true;
   };
@@ -1221,6 +1195,7 @@ ${prompt}
     thinkingEnabled,
     setThinkingEnabled,
     // True when agent returned ask_question and is waiting for user's answer
+    clearContinuation: () => { continuationRef.current = null; },
     awaitingAnswer: !!continuationRef.current,
     // Model info
     modelCapabilities,

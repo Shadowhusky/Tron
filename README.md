@@ -1,5 +1,5 @@
  <h1 align="center">Tron — Vibe Code Anywhere</h1>  
-<img width="2032" height="1167" alt="Screenshot 2026-02-26 at 20 37 54" src="https://github.com/user-attachments/assets/a21ea28c-c7f4-4496-92b2-d161e3961604" />
+<img width="1440" height="900" alt="Tron with a live zsh session and the agent panel" src="docs/design/workspace.png" />
 
 <h3 align="center">The open-source AI terminal that runs it for you.<br/>An autonomous agent in your real shell — plus a built-in web server, so your coding environment is available from any browser: phone, tablet, or another machine.</h3>
 
@@ -25,7 +25,7 @@
 
 ## Why Tron?
 
-**Your data never leaves your machine.** Tron runs locally — the AI agent, terminal, and web server all live on your computer. No cloud relay, no third-party servers. Add [Tailscale](https://tailscale.com) for encrypted remote access from anywhere, without exposing a single port.
+**You choose where the model runs.** The terminal and web server run on your computer. A cloud model receives the prompt and context used for a request. Choose a local provider to keep inference on your machine.
 
 - **Vibe code everywhere** — built-in web server starts automatically; open any browser on your phone, tablet, or another PC and you're in
 - **Sessions never die** — close the browser, reopen it hours later, everything is exactly where you left it: terminal output, agent threads, scroll position
@@ -75,7 +75,21 @@ npm run dev
 npm run dev:web
 ```
 
-On first launch, the setup wizard walks you through theme selection and AI provider configuration.
+Tron opens directly into a shell. Click the Tron mark or choose **Guided Setup** in the command palette to set the theme and connect a model. You can skip setup and use the terminal on its own. [Preview Guided Setup](docs/design/setup.png) or [see the phone layout](docs/design/setup-phone.png).
+
+### Working with the agent panel
+
+Open the command palette with `⌘P`, split a pane with `⌘D`, or toggle the agent with `⌘.` on macOS. Drag the divider or focus it and use the arrow keys to resize the panel. Double-click to reset the width. On narrow screens, close the panel to return to the shell. The greeting makes room for long output and full-screen terminal programs. Choose **Hide Session Greeting** in the palette to turn it off.
+
+| Mode | What happens when you send |
+| --- | --- |
+| Ask | Get a streamed answer without tools. **Insert in input** copies a suggested shell command into the command field for review. |
+| Plan | Get a proposed sequence of steps without tools. **Use plan in Agent** prepares a follow-up you can edit before sending. |
+| Agent | Work in the active terminal using the selected model and the session's tool permissions. **Review my changes** prepares a Git review request in this mode. |
+
+Ask and Plan support API models, including local servers. CLI integrations use Agent. Use **+** in the composer to attach selected text, visible output, or the last completed command when shell integration is available. Click an attachment to preview it or remove it before sending. Check for secrets before sharing output. The selected model receives recent conversation history along with your prompt and any attached context.
+
+The zsh integration reports the Git branch and exit code. After a failure, **Diagnose failed command** prepares a question with the command and captured output. [See a local model explain Git output](docs/design/assistant.png).
 
 ## Deployment Modes
 
@@ -195,7 +209,22 @@ environment:
 ### Providers
 Ollama, LM Studio, OpenAI, Anthropic, Gemini, DeepSeek, Kimi, Qwen, GLM, MiniMax, OpenAI Compatible, Anthropic Compatible.
 
-Model lists are fetched live from each provider's API when you pick a provider or open the model switcher, with a bundled fallback list when offline.
+Open **Settings → AI providers** or use the Intelligence step in Guided Setup. [View the connection form](docs/design/settings.png).
+
+1. Pick a provider. For a local server, use an address the Tron host can reach. For a compatible API, you can paste the base URL or its full chat endpoint. Changing the endpoint clears the key in that draft.
+2. Enter the API key if required. **Find models** looks up the catalog. Use the arrow next to the model field to filter choices, or paste an exact model ID when a deployment hides its catalog. Some providers have bundled suggestions.
+3. **Test connection** sends a short prompt to the selected model. The provider may charge for this request. For Claude Code and Codex, the check verifies installation and sign-in.
+4. Choose **Save provider** to update the default and sessions that followed it. **Apply to all** also replaces pinned selections after confirmation. In Guided Setup, finish with **Get Started**. **Skip for now** preserves your existing AI configuration.
+
+Switching providers keeps draft values in the open form. **Reset** discards edits. Saved keys are kept with the app configuration and browser storage. Use a trusted host and browser profile.
+
+### Remote input
+
+Use **Settings → Remote Servers → Connect server** to open a separate terminal. Enter a host and port, a server URL, or a WebSocket URL ending in `/ws`. [View the connection dialog](docs/design/remote.png). The dialog can save a named connection for reuse. HTTP connections are unencrypted.
+
+In the web terminal, the command field edits locally. During a disconnect, keep working on the draft and press Enter after the connection returns. Tron does not queue disconnected keystrokes. If the link drops just after sending, check the shell before resubmitting.
+
+On integrated zsh and OSC 133 prompts, simple characters at the end of the line can appear immediately while the PTY echo is in flight. The preview stays separate from history and model context. Interactive programs, complex edits and unsupported prompts use remote echo. Network latency still affects execution and output. [Run the workflow checks](docs/design/workflow-checks.md).
 
 ### Model Recommendations
 

@@ -108,7 +108,7 @@ test.describe("Keyboard Shortcuts Settings", () => {
   test("shortcuts section has a Reset button", async ({ page }) => {
     // The shortcuts section header has a Reset button
     // Look for a button containing "Reset" text near the shortcuts section
-    const resetButton = page.locator('#shortcuts button:has-text("Reset")');
+    const resetButton = page.getByTitle("Reset all shortcuts to defaults");
     await expect(resetButton).toBeVisible({ timeout: 5_000 });
   });
 });

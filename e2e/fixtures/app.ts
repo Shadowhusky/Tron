@@ -1,5 +1,6 @@
 import { test as base, _electron, type ElectronApplication, type Page } from "@playwright/test";
 import path from "path";
+import fs from "node:fs";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +44,15 @@ export const test = base.extend<AppFixture>({
     // Isolate test data from the user's real application data
     const profilePath = path.join(__dirname, `../.test-profile-${Date.now()}`);
 
+    // Keep desktop tests local, including the first launch before page setup.
+    fs.mkdirSync(profilePath, { recursive: true });
+    const { TEST_PROVIDER: provider, TEST_MODEL: model, TEST_BASE_URL: baseUrl, TEST_API_KEY: apiKey } = process.env;
+    const aiConfig = provider && model ? { provider, model, baseUrl, apiKey, contextWindow: 4000, maxAgentSteps: 100 } : undefined;
+    fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({
+      webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+      ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
+    }));
+
     // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
     // (e.g. from a prior Tron web server fork) and prevents Electron from loading
     // its main process modules (app, ipcMain, etc.).
@@ -56,8 +66,19 @@ export const test = base.extend<AppFixture>({
         TRON_TEST_PROFILE: profilePath,
       },
     });
-    await use(app);
-    await app.close();
+    try {
+      await use(app);
+    } finally {
+      // Dirty shells normally require an interactive discard confirmation.
+      // Only the isolated test profile can be discarded without that dialog.
+      if (app.process().exitCode === null) {
+        await app.evaluate(({ BrowserWindow }) => {
+          for (const win of BrowserWindow.getAllWindows()) win.destroy();
+        });
+        await app.close();
+      }
+      fs.rmSync(profilePath, { recursive: true, force: true });
+    }
   },
 
   page: async ({ electronApp }, use) => {

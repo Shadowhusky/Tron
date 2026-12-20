@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./workspace.css";
+@import "./setup.css";
 
 @theme {
   /* App chrome uses the platform UI font (SF Pro on macOS); terminal and

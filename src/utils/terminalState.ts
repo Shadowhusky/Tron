@@ -242,6 +242,11 @@ export function classifyTerminalOutput(output: string): TerminalState {
   const lines = trimmed.split("\n");
   const lastLines = lines.slice(-3).join("\n");
   const lastLine = lines.filter(l => l.trim()).slice(-1)[0]?.trim() || "";
+  // The compact zsh prompt can be the only text on the current line.
+  // Match the final glyph only, never a selection such as "❯ 1. Yes".
+  if (/(?:^|\s)❯$/.test(lastLine)) return "idle";
+  // Never infer an idle shell from an earlier command above a password prompt.
+  if (INPUT_PROMPT_PATTERNS.some(p => p.test(lastLine))) return "input_needed";
   // Shell prompt at end → process finished, terminal idle
   // Use [$%#] (not >) for generic prompt detection — bare ">" is too greedy
   // (matches TUI output, command fragments, etc.)
@@ -256,8 +261,6 @@ export function classifyTerminalOutput(output: string): TerminalState {
   // Check a wider window (last 15 lines) because error output may push server URLs off screen
   const serverWindow = lines.slice(-15).join("\n");
   if (/localhost:\d+|127\.0\.0\.1:\d+|ready in|listening on|VITE.*ready|press h.*enter|Registered tunnel connection|tunnel.*running|Starting.*server|vite\/dist\/node|webpack.*compiled|next.*ready on/i.test(serverWindow)) return "server";
-  // Input prompt detection — process waiting for user to type something
-  if (INPUT_PROMPT_PATTERNS.some((p) => p.test(lastLine))) return "input_needed";
   // TUI menu detection — interactive selection menus (npm create, inquirer, clack, etc.)
   // Check across the last 5 lines since TUI menus span multiple lines
   const tuiWindow = lines.slice(-5).join("\n");

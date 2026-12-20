@@ -117,9 +117,10 @@ test.describe("SmartInput", () => {
     await page.waitForTimeout(500);
     await expect(page.locator(sel.modeMenu)).toBeVisible({ timeout: 3_000 });
 
-    // Click somewhere else (the textarea area)
-    await page.locator(sel.smartInputTextarea).click();
-    await page.waitForTimeout(500);
+    // Click over the input. The menu backdrop receives this outside click.
+    const rect = await page.locator(sel.smartInputTextarea).boundingBox();
+    if (!rect) throw new Error("Command field is hidden");
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
 
     // Menu should be closed
     await expect(page.locator(sel.modeMenu)).not.toBeVisible({ timeout: 3_000 });

@@ -17,6 +17,13 @@ describe("classifyTerminalOutput", () => {
     expect(classifyTerminalOutput("user@host:~/project$ ")).toBe("idle");
   });
 
+  it("recognizes compact zsh prompts without interrupting an idle shell", () => {
+    expect(classifyTerminalOutput("~ ❯ ")).toBe("idle");
+    expect(classifyTerminalOutput("project ❯ pwd\n/tmp/project\nproject ❯ ")).toBe("idle");
+    expect(classifyTerminalOutput("Select an option\n❯ 1. Yes")).toBe("input_needed");
+    expect(classifyTerminalOutput("user@mac ~ %\nPassword: ")).toBe("input_needed");
+  });
+
   it("detects zsh prompt ending with %", () => {
     expect(classifyTerminalOutput("user@macbook ~/project % ")).toBe("idle");
   });

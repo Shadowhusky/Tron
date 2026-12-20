@@ -1,3 +1,4 @@
+import { TronMark } from "./TronMark";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Reorder, AnimatePresence, motion, DragControls } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
@@ -5,10 +6,11 @@ import type { Tab } from "../../types";
 import type { ResolvedTheme } from "../../contexts/ThemeContext";
 import { themeClass } from "../../utils/theme";
 import { canArmTabDrag, shouldPromoteToDrag } from "../../utils/tabDrag";
-import { FileCode, Globe } from "lucide-react";
+import { FileCode, Globe, Terminal, Command, Settings } from "lucide-react";
 import { isWindows, isMacOS, isElectronApp, isTouchDevice } from "../../utils/platform";
 import { isSshOnly } from "../../services/mode";
-import logoSvg from "../../assets/logo.svg";
+import { useConfig } from "../../contexts/ConfigContext";
+import { formatHotkey } from "../../hooks/useHotkey";
 
 interface TabBarProps {
   tabs: Tab[];
@@ -52,6 +54,7 @@ const TabBar: React.FC<TabBarProps> = ({
   onCreateRemote,
   onCreateBrowser,
 }) => {
+  const { hotkeys } = useConfig();
   // Confirm helper — uses styled modal if available, falls back to window.confirm
   const confirm = async (msg: string) =>
     onConfirmClose ? onConfirmClose(msg) : window.confirm(msg);
@@ -287,7 +290,7 @@ const TabBar: React.FC<TabBarProps> = ({
     <div
       data-tutorial="tab-bar"
       data-testid="tab-bar"
-      className={`flex h-10 shrink-0 items-stretch select-none ${themeClass(
+      className={`workspace-tabs flex h-10 shrink-0 items-stretch select-none ${themeClass(
         resolvedTheme,
         {
           dark: "bg-[#0e0e0e]",
@@ -300,12 +303,9 @@ const TabBar: React.FC<TabBarProps> = ({
       {/* Traffic Lights Spacer (macOS Electron only) */}
       {isElectronApp() && !isWindows() && <div className="w-16 shrink-0" />}
 
-      {/* App icon (web mode only — Electron has native title bar / traffic lights) */}
-      {!isElectronApp() && (
-        <div className="flex items-center pl-3 pr-2 shrink-0">
-          <img src={logoSvg} alt="Tron" className="w-5 h-5" draggable={false} />
-        </div>
-      )}
+      <button type="button" className="tron-mark" title="Guided setup" onClick={() => window.dispatchEvent(new Event("tron:setup"))}>
+        <TronMark />
+      </button>
 
       {/* Tabs — scrollable container wraps both reorder group and new-tab button */}
       <div
@@ -374,7 +374,8 @@ const TabBar: React.FC<TabBarProps> = ({
                       : "0 2px 16px rgba(0,0,0,0.6)",
                 }}
                 style={{ WebkitAppRegion: "no-drag" } as any}
-                className={`group relative flex max-w-[200px] min-w-[100px] cursor-grab items-center gap-2 border-r px-3 text-xs transition-colors duration-150 active:cursor-grabbing ${isFirst ? "border-l" : ""} ${borderCls} ${
+                aria-current={isActive ? "page" : undefined}
+                className={`workspace-tab group relative flex max-w-[200px] min-w-[100px] cursor-grab items-center gap-2 border-r px-3 text-xs transition-colors duration-150 active:cursor-grabbing ${isFirst ? "border-l" : ""} ${borderCls} ${
                   draggingTabId === tab.id
                     ? themeClass(resolvedTheme, {
                         dark: "!bg-[#151515]",
@@ -492,7 +493,10 @@ const TabBar: React.FC<TabBarProps> = ({
                     {tab.root.type === "leaf" && tab.root.contentType === "browser" && (
                       <Globe className="h-3 w-3 shrink-0 opacity-60" />
                     )}
-                    <span className="truncate">{tab.title}</span>
+                    {tab.root.type === "leaf" && (!tab.root.contentType || tab.root.contentType === "terminal") && (
+                      <Terminal className="mr-1 h-4 w-4 shrink-0" />
+                    )}
+                    <span className="truncate">{tab.title === "New Tab" ? "Local" : tab.title}</span>
                   </span>
                 )}
                 {renamingTabId !== tab.id && !isOnlyConnectTab(tab) && (
@@ -541,7 +545,7 @@ const TabBar: React.FC<TabBarProps> = ({
 
         {/* New Tab + Dropdown — outside Reorder.Group so tabs can't be dragged over it */}
         <div
-          className={`flex items-stretch shrink-0 z-10 ${themeClass(
+          className={`tab-add flex items-stretch shrink-0 z-10 ${themeClass(
             resolvedTheme,
             {
               dark: "bg-[#0e0e0e]",
@@ -782,43 +786,15 @@ const TabBar: React.FC<TabBarProps> = ({
       </div>
       </div>
 
-      {/* Settings Button */}
-      <button
-        data-testid="tab-settings"
-        onClick={() => onOpenSettings()}
-        className={`flex items-center px-2.5 transition-colors ${themeClass(
-          resolvedTheme,
-          {
-            dark: "text-gray-500 hover:bg-white/[0.06]",
-            modern:
-              "text-gray-400 hover:bg-white/[0.04] hover:text-gray-200",
-            light: "text-gray-400 hover:bg-black/[0.04]",
-          },
-        )}`}
-        title="Settings (Cmd+,)"
-        style={{ WebkitAppRegion: "no-drag" } as any}
-      >
-        <svg
-          className="h-5 w-5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-          />
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-          />
-        </svg>
-      </button>
-
+      <div className="workspace-tools">
+        <button className="tool-icon palette-action" title={`Command palette (${formatHotkey(hotkeys.commandPalette)})`} onClick={() => window.dispatchEvent(new Event("tron:openCommandPalette"))}>
+          <Command/>
+        </button>
+        <div id="pane-tools" />
+        <button className="tool-icon" data-testid="tab-settings" title={`Settings (${formatHotkey(hotkeys.openSettings)})`} onClick={() => onOpenSettings()}>
+          <Settings/>
+        </button>
+      </div>
       {/* Windows title bar overlay spacer (min/max/close buttons are on the right, Electron only) */}
       {isElectronApp() && isWindows() && <div className="w-36 shrink-0" />}
 

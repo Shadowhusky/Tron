@@ -16,6 +16,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
+    launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

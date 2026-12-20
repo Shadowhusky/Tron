@@ -150,3 +150,51 @@ export function subscribeBlocks(listener: Listener): () => void {
     listeners.delete(listener);
   };
 }
+
+/**
+ * Parse before xterm batches writes. A command and its output can arrive in
+ * the same PTY chunk, and a marker can straddle any two chunks. Decorations
+ * still use xterm's OSC handlers so they follow the rendered cursor.
+ */
+export function createBlockCapture(sessionId: string) {
+  const prefix = "\x1b]1337;TronBlock";
+  let carry = "";
+  return (chunk: string) => {
+    const data = carry + chunk;
+    carry = "";
+    let pos = 0;
+    while (pos < data.length) {
+      const start = data.indexOf(prefix, pos);
+      if (start === -1) {
+        const escape = data.lastIndexOf("\x1b");
+        if (escape >= pos && data.length - escape < prefix.length && prefix.startsWith(data.slice(escape))) {
+          carry = data.slice(escape);
+        }
+        appendBlockOutput(sessionId, data.slice(pos, data.length - carry.length));
+        break;
+      }
+      appendBlockOutput(sessionId, data.slice(pos, start));
+      const rest = data.slice(start + prefix.length);
+      const end = /\x07|\x1b\\/.exec(rest);
+      if (!end) {
+        // Never retain an unbounded unterminated OSC payload.
+        if (rest.length < MAX_OUTPUT_BYTES) carry = data.slice(start);
+        break;
+      }
+      pos = start + prefix.length + end.index + end[0].length;
+      const [kind, pid, index, ...fields] = rest.slice(0, end.index).split(";");
+      if (!/^\d+$/.test(pid) || !/^\d+$/.test(index)) continue;
+      const id = pid + "-" + index;
+      try {
+        if (kind === "Start" && fields.length) {
+          startBlock(sessionId, id, decodeURIComponent(fields.join(";")));
+        } else if (kind === "End" && fields.length >= 2) {
+          const code = Number(fields.shift());
+          endBlock(sessionId, id, Number.isInteger(code) ? code : -1, decodeURIComponent(fields.join(";")));
+        }
+      } catch {
+        // Malformed markers must not interrupt the output stream.
+      }
+    }
+  };
+}

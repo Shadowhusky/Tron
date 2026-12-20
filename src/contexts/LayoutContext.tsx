@@ -22,7 +22,7 @@ import { useInheritPanelChrome } from "./AgentContext";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { isElectronApp } from "../utils/platform";
-import { connectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
+import { connectRemote, disconnectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
 
 // --- Mock UUID if crypto not avail in browser (though we use electron) ---
 function uuid() {
@@ -82,7 +82,7 @@ interface LayoutContextType {
   openEditorTab: (filePath: string, sourceSessionId?: string) => void;
   /** Open the file editor in a split beside the active pane (side-by-side). */
   openEditorSplit: (filePath: string, sourceSessionId?: string) => void;
-  createRemoteTab: (url: string) => Promise<void>;
+  createRemoteTab: (url: string, signal?:AbortSignal) => Promise<void>;
   /** Which settings section to show when settings tab opens. */
   pendingSettingsSection: string | null;
   clearPendingSettingsSection: () => void;
@@ -950,12 +950,21 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     insertTabAfterActive(newTab);
   };
 
-  const createRemoteTab = async (url: string) => {
-    // Connect to the remote Tron server via WebSocket
-    const connectionId = await connectRemote(url);
-
-    // Create a PTY session on the remote server
-    const { sessionId } = await createRemotePTY(connectionId, 80, 30);
+  const createRemoteTab = async (url: string, signal?:AbortSignal) => {
+    const connectionId = await connectRemote(url,signal);
+    let sessionId: string;
+    const cancel = () => disconnectRemote(connectionId);
+    signal?.addEventListener("abort",cancel,{once:true});
+    try {
+      signal?.throwIfAborted();
+      ({sessionId}=await createRemotePTY(connectionId,80,30));
+      signal?.throwIfAborted();
+    } catch(e) {
+      cancel();
+      throw e;
+    } finally {
+      signal?.removeEventListener("abort",cancel);
+    }
 
     let label = "Remote";
     try { label = new URL(url).host || "Remote"; } catch { /* use default */ }

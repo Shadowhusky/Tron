@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef, useMemo } from "react";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import { LayoutProvider, useLayout } from "./contexts/LayoutContext";
-import type { LayoutNode, SSHConnectionConfig } from "./types";
+import type { AIConfig, LayoutNode, SSHConnectionConfig } from "./types";
 import { ThemeProvider, useTheme } from "./contexts/ThemeContext";
 import { HistoryProvider } from "./contexts/HistoryContext";
 import { AgentProvider, useAgentContext } from "./contexts/AgentContext";
@@ -129,7 +129,7 @@ const AppContent = () => {
     maximizedSessionId,
     toggleMaximizePane,
   } = useLayout();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme, viewMode } = useTheme();
   const { config, updateConfig, hotkeys, isLoaded: configLoaded } = useConfig();
   const { crossTabNotifications, dismissNotification, setActiveSessionForNotifications, getSessionPersistable, restoreAgentSession, stopAgentForSession } = useAgentContext();
   const invalidateModels = useInvalidateModels();
@@ -139,6 +139,7 @@ const AppContent = () => {
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [showSSHModal, setShowSSHModal] = useState(false);
   const [showSavedTabs, setShowSavedTabs] = useState(false);
+  const [remoteProfile,setRemoteProfile]=useState<string>();
   const [showRemoteModal, setShowRemoteModal] = useState(false);
   const [sshToast, setSshToast] = useState("");
   const [updateReady, setUpdateReady] = useState(false);
@@ -208,29 +209,30 @@ const AppContent = () => {
       return;
     }
 
-    if (!config.configured) {
-      setShowOnboarding(true);
-      // Clear server-side SSH profiles so fresh setup starts clean
-      window.electron?.ipcRenderer?.invoke?.("ssh.profiles.write", [])?.catch?.(() => { });
-    }
+    // The shell is available immediately. Guided setup stays available from
+    // the Tron mark and command palette, including after the first launch.
+    if (params.get("setup") === "true") setShowOnboarding(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [configLoaded]);
 
-  const handleOnboardingComplete = () => {
-    updateConfig({ configured: true });
+  useEffect(() => {
+    const open = () => setShowOnboarding(true);
+    window.addEventListener("tron:setup", open);
+    return () => window.removeEventListener("tron:setup", open);
+  }, []);
+
+  const handleOnboardingComplete = (newConfig?: AIConfig) => {
     setShowOnboarding(false);
-    // Apply the newly saved config to all existing sessions
-    const newConfig = aiService.getConfig();
-    sessions.forEach((_, sessionId) => {
-      if (sessionId !== "settings") {
-        updateSessionConfig(sessionId, newConfig);
-      }
-    });
-    // Refresh model list so ContextBar picks up the newly configured models
-    invalidateModels();
-    // Show tutorial if not previously completed
-    if (!config.tutorialCompleted) {
-      setShowTutorial(true);
+    if (newConfig) {
+      const { provider, apiKey, baseUrl, model, cliMode } = newConfig;
+      const providerConfigs = { ...config.providerConfigs, [provider]: { apiKey, baseUrl, model, cliMode } };
+      aiService.saveConfig(newConfig);
+      updateConfig({ tutorialCompleted:true, configured: true, ai: newConfig, providerConfigs });
+      // Reopening setup must not overwrite the model selected in another terminal.
+      if (activeSessionId && sessions.has(activeSessionId)) updateSessionConfig(activeSessionId, newConfig);
+      invalidateModels();
+    } else {
+      updateConfig({ tutorialCompleted:true, configured: true });
     }
   };
 
@@ -262,7 +264,7 @@ const AppContent = () => {
 
   // Listen for Remote modal open requests (from Settings)
   useEffect(() => {
-    const handler = () => setShowRemoteModal(true);
+    const handler = (event: Event) => {setRemoteProfile((event as CustomEvent).detail?.id);setShowRemoteModal(true)};
     window.addEventListener("tron:open-remote-modal", handler);
     return () => window.removeEventListener("tron:open-remote-modal", handler);
   }, []);
@@ -626,6 +628,15 @@ const AppContent = () => {
         // on another machine, and web mode can't open local folders.
         { id: "open-cwd", label: `Reveal Current Folder (${activeCwd.split("/").pop() || activeCwd})`, section: "Terminal", run: () => { window.electron?.ipcRenderer?.invoke("shell.openPath", activeCwd)?.catch(() => {}); } },
       ] : []),
+      ...(activeSessionId && activeSess && viewMode === "terminal" && !activeSessionId.startsWith("ssh-connect") ? [
+        { id: "toggle-agent", label: "Toggle Agent Panel", hint: fmt("toggleOverlay"), section: "AI", run: evt("tron:toggleAgent") },
+        ...[["explain", "Explain Terminal Output"], ["review", "Review My Changes"], ["generate", "Generate a Command"]].map(([action, label]) => ({
+          id: "assist-" + action, label, section: "AI", run: evt("tron:assist", { sessionId: activeSessionId, action }),
+        })),
+      ] : []),
+      { id:"tutorial",label:"Quick tutorial",section:"App",run:()=>setShowTutorial(true) },
+      { id: "setup", label: "Guided Setup", section: "App", run: () => setShowOnboarding(true) },
+      { id: "greeting", label: config.hideGreeting ? "Show Session Greeting" : "Hide Session Greeting", section: "Appearance", run: () => updateConfig({ hideGreeting: !config.hideGreeting }) },
       // ── Appearance ──
       { id: "theme-dark", label: "Theme: Dark", section: "Appearance", run: () => setTheme("dark") },
       { id: "theme-light", label: "Theme: Light", section: "Appearance", run: () => setTheme("light") },
@@ -640,7 +651,7 @@ const AppContent = () => {
       { id: "check-updates", label: "Check for Updates", section: "App", run: () => { window.dispatchEvent(new Event("tron:manual-update-check")); window.electron?.ipcRenderer?.checkForUpdates?.()?.catch?.(() => {}); } },
     ];
     return acts;
-  }, [hotkeys, createTab, closeTab, activeTabId, duplicateTab, saveTab, getSessionPersistable, splitUserAction, sshProfilesForPalette, activeSessionId, sessions, closePane, focusPane, stopAgentForSession, setTheme, openSettingsTab, openBrowserTab, maximizedSessionId, toggleMaximizePane]);
+  }, [viewMode, config.hideGreeting, updateConfig, hotkeys, createTab, closeTab, activeTabId, duplicateTab, saveTab, getSessionPersistable, splitUserAction, sshProfilesForPalette, activeSessionId, sessions, closePane, focusPane, stopAgentForSession, setTheme, openSettingsTab, openBrowserTab, maximizedSessionId, toggleMaximizePane]);
 
   // Check if any session in a tab's tree is dirty
   const isTabDirty = useCallback(
@@ -697,16 +708,16 @@ const AppContent = () => {
 
   // Remove loading indicator once hydrated (covers both Electron and web mode)
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || !configLoaded) return;
     const loader = document.getElementById("tron-loader");
     if (loader) {
       loader.classList.add("fade-out");
       setTimeout(() => loader.remove(), 300);
     }
-  }, [isHydrated]);
+  }, [isHydrated,configLoaded]);
 
   // Prevent initial flash/blink by waiting for hydration
-  if (!isHydrated) return null;
+  if (!isHydrated || !configLoaded) return null;
 
   // Collect ALL session IDs in the active tab's layout tree for notification filtering.
   // This covers split panes — the agent may be running in a non-focused pane.
@@ -723,7 +734,7 @@ const AppContent = () => {
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.4 }}
       className={`flex flex-col h-full w-full overflow-hidden ${getTheme(resolvedTheme).appBg}`}
@@ -824,7 +835,7 @@ const AppContent = () => {
             animate="visible"
             exit="exit"
           >
-            <OnboardingWizard onComplete={handleOnboardingComplete} />
+            <OnboardingWizard onComplete={handleOnboardingComplete} onDismiss={() => setShowOnboarding(false)} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -872,20 +883,15 @@ const AppContent = () => {
         onClose={() => setShowSavedTabs(false)}
       />
 
-      <RemoteConnectionModal
-        show={showRemoteModal}
-        resolvedTheme={resolvedTheme}
-        onConnect={async (url) => {
-          try {
-            await createRemoteTab(url);
-            setShowRemoteModal(false);
-          } catch (err: any) {
-            // Error is shown in the modal
-            throw err;
-          }
+      {showRemoteModal && <RemoteConnectionModal
+        profileId={remoteProfile}
+        onConnect={async (url,signal) => {
+          await createRemoteTab(url,signal);
+          setShowRemoteModal(false);
+          setRemoteProfile(undefined);
         }}
-        onClose={() => setShowRemoteModal(false)}
-      />
+        onClose={() => {setShowRemoteModal(false);setRemoteProfile(undefined)}}
+      />}
 
       {/* Generic confirm modal (replaces window.confirm for tab close etc.) */}
       <Modal

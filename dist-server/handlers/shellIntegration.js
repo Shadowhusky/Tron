@@ -93,7 +93,7 @@ unset __TRON_ZDOTDIR
 # parses to bracket each command's output. URL-encode command + cwd so
 # embedded semicolons don't break the wire format.
 __tron_url_encode() {
-  local s="$1" out="" c
+  local LC_ALL=C s="$1" out="" c i
   # Note: in zsh, \${s:i:1} is parsed as a modifier; we need \${s:$i:1} so the
   # offset is read as an arithmetic value. Same goes for the loop bound.
   for ((i=0; i<\${#s}; i++)); do
@@ -106,6 +106,28 @@ __tron_url_encode() {
   printf '%s' "$out"
 }
 
+# Preserve custom prompts. Give stock zsh prompts a directory and exit indicator.
+if [[ "$PS1" == '%n@%m %1~ %# ' || "$PS1" == '%m%# ' ]]; then
+  PS1='%F{green}%~%f %(?.%F{green}.%F{red})❯%f '
+fi
+
+# Report the branch as data, never as evaluated prompt text. Skip spawning
+# git outside a worktree, and honor the user's shell integration opt-out.
+__tron_branch() {
+  local dir="$PWD" branch=""
+  while [[ -n "$dir" && "$dir" != / ]]; do
+    if [[ -e "$dir/.git" ]]; then
+      branch="$(command git --no-optional-locks symbolic-ref --quiet --short HEAD 2>/dev/null)"
+      break
+    fi
+    dir="\${dir:h}"
+  done
+  if [[ "$branch" != "$__TRON_BRANCH" ]]; then
+    __TRON_BRANCH="$branch"
+    printf '\\x1b]1337;TronBranch;%s\\x07' "$(__tron_url_encode "$branch")"
+  fi
+}
+
 typeset -gi __TRON_BLOCK_ID=0
 __tron_preexec() {
   __TRON_BLOCK_ID=$((__TRON_BLOCK_ID + 1))
@@ -116,6 +138,8 @@ __tron_precmd() {
   if (( __TRON_BLOCK_ID > 0 )); then
     printf '\\x1b]1337;TronBlockEnd;%s;%d;%d;%s\\x07' "$$" "$__TRON_BLOCK_ID" "$exit_code" "$(__tron_url_encode "$PWD")"
   fi
+  __tron_branch
+  printf '\\x1b]1337;TronPrompt\\x07'
   return $exit_code
 }
 

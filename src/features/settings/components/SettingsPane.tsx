@@ -1,11 +1,15 @@
+import {motion} from "framer-motion";
+import type {ResolvedTheme} from "../../../contexts/ThemeContext";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import type { AIConfig, AIModel, AIProvider } from "../../../types";
-import { aiService, getCloudProvider, getCloudProviderList, providerUsesBaseUrl, isProviderUsable } from "../../../services/ai";
+import type { AIProvider } from "../../../types";
+import { aiService, isProviderUsable } from "../../../services/ai";
+import { normalizeProvider, providerDraft, providerIssue } from "../../../services/ai/providerSetup";
+import {useProviderSetup} from "./useProviderSetup";
+import { ProviderSetup } from "./ProviderSetup";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { getTheme } from "../../../utils/theme";
 import { useLayout } from "../../../contexts/LayoutContext";
-import { useModelsWithCaps, useInvalidateModels, useInvalidateProviderModels } from "../../../hooks/useModels";
+import { useInvalidateModels } from "../../../hooks/useModels";
 import { useConfig, DEFAULT_HOTKEYS } from "../../../contexts/ConfigContext";
 import { formatHotkey, eventToCombo } from "../../../hooks/useHotkey";
 import { isElectronApp } from "../../../utils/platform";
@@ -16,7 +20,6 @@ import {
   Sun,
   SlidersHorizontal,
   Save,
-  ChevronDown,
   Check,
   Terminal,
   Bot,
@@ -25,7 +28,6 @@ import {
   Cpu,
   Palette,
   Monitor,
-  Star,
   Sparkles,
   Globe,
   Trash2,
@@ -38,14 +40,6 @@ import {
   HardDrive,
 } from "lucide-react";
 import Modal from "../../../components/ui/Modal";
-import { CliProviderSettings } from "./CliProviderSettings";
-import { CLI_AGENT_PROVIDER_IDS, CLI_AGENT_PROVIDERS, isCliAgentProvider } from "../../../services/ai/cliAgent/providers";
-import type { ResolvedTheme } from "../../../contexts/ThemeContext";
-
-
-// Per-provider saved configs (model, apiKey, baseUrl)
-type ProviderCache = Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string }>;
-
 const HOTKEY_LABELS: Record<string, string> = {
   newTab: "New Tab",
   closeTab: "Close Tab",
@@ -91,7 +85,7 @@ const HOTKEY_LABELS: Record<string, string> = {
 };
 
 const NAV_SECTIONS_BASE = [
-  { id: "ai", label: "AI", icon: Cpu },
+  { id: "ai", label: "AI providers", icon: Cpu },
   { id: "ai-features", label: "AI Features", icon: Sparkles },
   { id: "view", label: "View Mode", icon: Monitor },
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -183,7 +177,7 @@ function SSHProfilesSection({ cardClass, t, resolvedTheme }: {
           title="New SSH Connection"
         >
           <Plus className="w-3 h-3" />
-          New
+          Connect server
         </button>
       </div>
       {profiles.length === 0 ? (
@@ -252,17 +246,6 @@ function RemoteServersSection({ cardClass, t, resolvedTheme }: {
       window.removeEventListener("tron:remote-profiles-changed", refreshProfiles);
     };
   }, [refreshProfiles]);
-  const deleteProfile = async (id: string) => {
-    const updated = profiles.filter((p: any) => p.id !== id);
-    const ipc = window.electron?.ipcRenderer;
-    if ((ipc as any)?.writeRemoteProfiles) {
-      await (ipc as any).writeRemoteProfiles(updated);
-    } else {
-      await ipc?.invoke("remote.profiles.write", updated);
-    }
-    setProfiles(updated);
-    window.dispatchEvent(new CustomEvent("tron:remote-profiles-changed"));
-  };
   const openRemoteModal = () => {
     window.dispatchEvent(new CustomEvent("tron:open-remote-modal"));
   };
@@ -279,7 +262,7 @@ function RemoteServersSection({ cardClass, t, resolvedTheme }: {
           title="New Remote Connection"
         >
           <Plus className="w-3 h-3" />
-          New
+          Connect server
         </button>
       </div>
       {profiles.length === 0 ? (
@@ -299,11 +282,10 @@ function RemoteServersSection({ cardClass, t, resolvedTheme }: {
               </div>
               <div className="flex items-center gap-1.5 ml-2">
                 <button
-                  onClick={() => deleteProfile(p.id)}
-                  className={`p-1 rounded transition-colors ${t.surfaceHover} text-red-400 hover:text-red-300`}
-                  title="Delete server"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  onClick={() => window.dispatchEvent(new CustomEvent("tron:open-remote-modal",{detail:{id:p.id}}))}
+                  className="text-xs p-2 rounded hover:bg-white/5"
+                  style={{color:"var(--mint)"}}
+                >Open connection
                 </button>
               </div>
             </div>
@@ -936,19 +918,11 @@ const SettingsPane = () => {
   const { sessions, updateSessionConfig, pendingSettingsSection, clearPendingSettingsSection } = useLayout();
   const { config: appConfig, hotkeys, updateHotkey, resetHotkeys, aiBehavior, updateAIBehavior, updateConfig: updateAppConfig } = useConfig();
   const t = getTheme(resolvedTheme);
-  const [config, setConfig] = useState<AIConfig>(aiService.getConfig());
-  const [initialConfig, setInitialConfig] = useState<string>(
-    JSON.stringify(aiService.getConfig()),
-  );
-  const [testStatus, setTestStatus] = useState<
-    "idle" | "testing" | "success" | "error"
-  >("idle");
-  const [testError, setTestError] = useState<string>("");
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saved">("idle");
-  const [modelToast, setModelToast] = useState("");
-  const [applyAllModel, setApplyAllModel] = useState<string | null>(null);
-  const providerCacheRef = useRef<ProviderCache>({ ...appConfig.providerConfigs });
-
+  const setup = useProviderSetup();
+  const config = setup.draft;
+  const setConfig = setup.change;
+  const invalidateModels = useInvalidateModels();
+  const [confirm,setConfirm] = useState<"clear"|"apply"|null>(null);
   // Hotkey recording state
   const [recordingAction, setRecordingAction] = useState<string | null>(null);
 
@@ -983,230 +957,44 @@ const SettingsPane = () => {
     return () => window.removeEventListener("keydown", handler, true);
   }, [recordingAction, updateHotkey]);
 
-  // Debounced baseUrl and apiKey — delays model fetches until user stops typing (1s)
-  const [debouncedBaseUrl, setDebouncedBaseUrl] = useState(config.baseUrl);
-  const [debouncedApiKey, setDebouncedApiKey] = useState(config.apiKey);
-  const baseUrlTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const apiKeyTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  // Flush debounce immediately (used by confirm/refresh buttons)
-  const flushDebounce = useCallback(() => {
-    clearTimeout(baseUrlTimerRef.current);
-    clearTimeout(apiKeyTimerRef.current);
-    setDebouncedBaseUrl(config.baseUrl);
-    setDebouncedApiKey(config.apiKey);
-  }, [config.baseUrl, config.apiKey]);
-
-  // Debounce baseUrl/apiKey edits so model fetches fire after typing stops.
-  useEffect(() => {
-    clearTimeout(baseUrlTimerRef.current);
-    baseUrlTimerRef.current = setTimeout(() => setDebouncedBaseUrl(config.baseUrl), 1000);
-    return () => clearTimeout(baseUrlTimerRef.current);
-  }, [config.baseUrl]);
-  useEffect(() => {
-    clearTimeout(apiKeyTimerRef.current);
-    apiKeyTimerRef.current = setTimeout(() => setDebouncedApiKey(config.apiKey), 1000);
-    return () => clearTimeout(apiKeyTimerRef.current);
-  }, [config.apiKey]);
-
-  const isLocal = config.provider === "ollama" || config.provider === "lmstudio";
-  const isCompatProvider = config.provider === "openai-compat" || config.provider === "anthropic-compat";
-  // Cloud providers fetch their latest model list live (falling back to the
-  // static models.json list inside getModels when the endpoint is unreachable).
-  const isCloudLive = !isLocal && !isCompatProvider && !!getCloudProvider(config.provider) && !!debouncedApiKey;
-  const { data: allModels = [], isFetching: isModelsFetching } = useModelsWithCaps(
-    isLocal ? debouncedBaseUrl : undefined,
-    isLocal || isCloudLive,
-    config.provider,
-    debouncedApiKey,
-  );
-  const invalidateModels = useInvalidateModels();
-  const invalidateProviderModels = useInvalidateProviderModels();
-  const ollamaModels = allModels.filter((m) => m.provider === "ollama");
-  const lmstudioModels = allModels.filter((m) => m.provider === "lmstudio");
-  const [compatScannedModels, setCompatScannedModels] = useState<AIModel[]>([]);
-
-  // Load initial config
-  useEffect(() => {
-    const current = aiService.getConfig();
-    setConfig(current);
-    setInitialConfig(JSON.stringify(current));
-    // Sync debounced values so the saved provider's live model fetch can run
-    // immediately (the debounced states were initialized before config loaded).
-    setDebouncedBaseUrl(current.baseUrl);
-    setDebouncedApiKey(current.apiKey);
-  }, []);
-
-  const hasChanges = JSON.stringify(config) !== initialConfig;
-
-  const toggleFavorite = (e: React.MouseEvent, modelName: string) => {
-    e.stopPropagation();
-    setConfig((prev) => {
-      const favs = prev.favoritedModels || [];
-      const newFavs = favs.includes(modelName)
-        ? favs.filter((m) => m !== modelName)
-        : [...favs, modelName];
-      // Automatically save favorited models to global storage without requiring "Save Settings" click
-      const newConfig = { ...prev, favoritedModels: newFavs };
-      aiService.saveConfig(newConfig);
-      return newConfig;
-    });
-  };
-
-  // When switching providers, save current config to cache and load the new provider's cached config
-  const handleProviderChange = (newProvider: string) => {
-    // Save current provider's config to cache
-    const cache = providerCacheRef.current;
-    cache[config.provider] = {
-      model: config.model,
-      apiKey: config.apiKey,
-      baseUrl: config.baseUrl,
-      ...(config.cliMode ? { cliMode: config.cliMode } : {}),
-    };
-    updateAppConfig({ providerConfigs: { ...cache } });
-
-    // Load cached config for new provider (or defaults)
-    const cached = cache[newProvider];
-    const providerInfo = getCloudProvider(newProvider);
-    const defaultBaseUrls: Record<string, string> = {
-      ollama: "http://localhost:11434",
-      lmstudio: "http://127.0.0.1:1234",
-    };
-    const newConfig = {
-      ...config,
-      provider: newProvider as AIProvider,
-      model: cached?.model || providerInfo?.defaultModels?.[0] || (isCliAgentProvider(newProvider) ? "default" : ""),
-      cliMode: cached?.cliMode,
-      apiKey: cached?.apiKey || "",
-      baseUrl: providerUsesBaseUrl(newProvider)
-        ? (cached?.baseUrl || defaultBaseUrls[newProvider] || "")
-        : (cached?.baseUrl || undefined),
-    };
-    setConfig(newConfig);
-    setInitialConfig(JSON.stringify(newConfig));
-    setTestStatus("idle");
-    setCompatScannedModels([]);
-    // Sync debounced values immediately on provider switch (for local providers)
-    setDebouncedBaseUrl(newConfig.baseUrl);
-    setDebouncedApiKey(newConfig.apiKey);
-
-    // Auto-save the provider switch so new tabs immediately use the new provider
-    const configToSave = { ...newConfig };
-    if (!providerUsesBaseUrl(newProvider)) {
-      configToSave.baseUrl = undefined;
+  const commit = (action: "save" | "clear" | "apply") => {
+    setConfirm(null);
+    const issue = providerIssue(config);
+    if (action !== "clear" && issue) {
+      setup.setStatus({kind:"error",message:issue});
+      return;
     }
-    aiService.saveConfig(configToSave);
-
-    // Propagate to all existing sessions
-    sessions.forEach((session, sessionId) => {
-      if (sessionId !== "settings") {
-        const update: Partial<AIConfig> = {};
-        if (configToSave.contextWindow !== undefined) update.contextWindow = configToSave.contextWindow;
-        if (configToSave.maxAgentSteps !== undefined) update.maxAgentSteps = configToSave.maxAgentSteps;
-
-        if (session.aiConfig?.provider === configToSave.provider) {
-          update.apiKey = configToSave.apiKey;
-          update.baseUrl = configToSave.baseUrl;
-          if (configToSave.cliMode) update.cliMode = configToSave.cliMode;
-        }
-
-        if (Object.keys(update).length > 0) {
-          updateSessionConfig(sessionId, update);
-        }
+    const previous = aiService.getConfig();
+    const providerConfigs = {...appConfig.providerConfigs};
+    let next = normalizeProvider(config);
+    const {provider,model,apiKey,baseUrl,cliMode} = next;
+    if(action === "clear"){
+      delete providerConfigs[provider];
+      const fallback = Object.keys(providerConfigs).find(k=>providerConfigs[k]?.model && isProviderUsable(k,providerConfigs[k])) as AIProvider | undefined;
+      next = previous.provider !== provider ? previous : providerDraft(previous,fallback ?? "ollama",providerConfigs);
+    } else {
+      providerConfigs[provider]={model,apiKey,baseUrl,cliMode};
+    }
+    aiService.saveConfig(next);
+    updateAppConfig({ai:next,providerConfigs});
+    sessions.forEach((session,id)=>{
+      if (/^(settings|ssh-connect|browser-|editor-|pixel-agents)/.test(id))return;
+      const current = session.aiConfig;
+      const followsDefault = !current || (current.provider===previous.provider && current.model===previous.model);
+      if(action==="apply" || followsDefault || (action==="clear" && current?.provider===provider)){
+        updateSessionConfig(id,next);
+      } else if(action!=="clear"){
+        updateSessionConfig(id,{
+          contextWindow:next.contextWindow,maxAgentSteps:next.maxAgentSteps,favoritedModels:next.favoritedModels,
+          ...(current?.provider===provider ? {apiKey,baseUrl,cliMode} : {})
+        });
       }
     });
-  };
-
-  const handleSave = async () => {
-    // Save current provider config to cache too
-    const cache = providerCacheRef.current;
-    cache[config.provider] = {
-      model: config.model,
-      apiKey: config.apiKey,
-      baseUrl: config.baseUrl,
-      ...(config.cliMode ? { cliMode: config.cliMode } : {}),
-    };
-    updateAppConfig({ providerConfigs: { ...cache } });
-
-    // For non-baseUrl providers, explicitly clear baseUrl so it doesn't leak
-    const configToSave = { ...config };
-    if (!providerUsesBaseUrl(config.provider)) {
-      configToSave.baseUrl = undefined;
-    }
-
-    // Save globally — in-memory + localStorage cache + file-based config
-    aiService.saveConfig(configToSave);
-    updateAppConfig({ ai: configToSave });
-    setInitialConfig(JSON.stringify(config));
-    setSaveStatus("saved");
-    setTimeout(() => setSaveStatus("idle"), 2000);
-
-    // For local providers, flush debounce so model query uses latest values
-    if (isLocal) flushDebounce();
-
-    // For compat providers, scan models from server after save
-    const isCompat = config.provider === "openai-compat" || config.provider === "anthropic-compat";
-    if (isCompat && config.baseUrl) {
-      try {
-        const models = await aiService.getModels(config.baseUrl, config.provider, config.apiKey);
-        setCompatScannedModels(models);
-      } catch { /* user will see empty list */ }
-    }
-
-    // Refresh model queries (including ContextBar's allConfiguredModels)
     invalidateModels();
-
-    // Propagate to all existing sessions
-    sessions.forEach((session, sessionId) => {
-      if (sessionId !== "settings") {
-        const update: Partial<AIConfig> = {};
-        if (configToSave.contextWindow !== undefined) update.contextWindow = configToSave.contextWindow;
-        if (configToSave.maxAgentSteps !== undefined) update.maxAgentSteps = configToSave.maxAgentSteps;
-
-        if (session.aiConfig?.provider === configToSave.provider) {
-          update.apiKey = configToSave.apiKey;
-          update.baseUrl = configToSave.baseUrl;
-          if (configToSave.cliMode) update.cliMode = configToSave.cliMode;
-        }
-
-        if (Object.keys(update).length > 0) {
-          updateSessionConfig(sessionId, update);
-        }
-      }
-    });
+    setup.reset(next);
+    setup.setStatus({kind:"saved",message:action==="clear"?"Provider removed.":action==="apply"?"Applied to all terminal sessions.":"Saved as the default for new terminals."});
   };
 
-  // Auto-save changes with 1s debounce
-  useEffect(() => {
-    if (hasChanges) {
-      const handler = setTimeout(() => {
-        handleSave();
-      }, 1000);
-      return () => clearTimeout(handler);
-    }
-  }, [config, hasChanges]);
-
-  const handleTestConnection = async () => {
-    setTestStatus("testing");
-    setTestError("");
-    try {
-      const result = await window.electron.ipcRenderer.testAIConnection(config);
-      // Support both old (boolean) and new ({ success, error }) response formats
-      const success = typeof result === "boolean" ? result : result?.success;
-      const error = typeof result === "object" ? result?.error : undefined;
-      setTestStatus(success ? "success" : "error");
-      if (!success && error) setTestError(error);
-      setTimeout(() => { setTestStatus("idle"); setTestError(""); }, 5000);
-    } catch (e: any) {
-      setTestStatus("error");
-      setTestError(e.message || "Connection failed");
-      setTimeout(() => { setTestStatus("idle"); setTestError(""); }, 5000);
-    }
-  };
-
-  const inputClass = `w-full p-1.5 text-xs rounded-lg border outline-none transition-colors ${t.surfaceInput}`;
-  const selectClass = `w-full p-1.5 pr-7 text-xs rounded-lg border outline-none appearance-none transition-colors ${t.surfaceInput}`;
-  const labelClass = `text-xs font-medium ${t.textMuted}`;
   const cardClass = `p-3 rounded-xl ${t.surface} ${t.glass}`;
 
   return (
@@ -1228,7 +1016,7 @@ const SettingsPane = () => {
           <button
             key={id}
             data-testid={`settings-nav-${id}`}
-            onClick={() => setActiveSection(id)}
+            aria-current={activeSection===id?"page":undefined} onClick={() => setActiveSection(id)}
             title={label}
             className={`flex items-center justify-center sm:justify-start gap-2 px-1 sm:px-2 py-1.5 rounded-lg text-xs transition-colors text-left ${activeSection === id
               ? resolvedTheme === "light"
@@ -1242,469 +1030,21 @@ const SettingsPane = () => {
           </button>
         ))}
 
-        {/* Auto-save status indicator at bottom of sidebar */}
-        <div className="mt-auto pt-3 h-8 flex items-center justify-center">
-          <span
-            className={`text-[11px] flex items-center gap-1.5 transition-opacity duration-500 ${saveStatus === "saved" ? "text-green-500 opacity-100" : "opacity-0"
-              }`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Saved</span>
-          </span>
-        </div>
       </nav>
-
-      {/* Content */}
-      <div className="flex-1 min-w-0 overflow-y-auto p-2 sm:p-4 flex flex-col items-center">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeSection}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.3 }}
-            className="w-full max-w-xl flex flex-col gap-4 sm:gap-6 pb-16"
-          >
-            {/* Model selection toast */}
-            {modelToast && (
-              <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-xl text-xs shadow-xl transition-opacity ${
-                resolvedTheme === "light"
-                  ? "bg-white/95 text-gray-700 border border-black/[0.08]"
-                  : "bg-gray-800/95 text-gray-200 border border-white/10"
-              }`}>
-                {modelToast}
-              </div>
-            )}
-
-            {/* AI Configuration */}
-            {activeSection === "ai" && (
-              <div
-                className="space-y-3"
-              >
-                <h3
-                  className={`text-[11px] font-medium ${t.textFaint} uppercase tracking-wide flex items-center gap-2`}
-                >
-                  <Cpu className="w-3.5 h-3.5" />
-                  AI Configuration
-                </h3>
-
-                <div className={`grid gap-3 ${cardClass}`}>
-                  {/* Provider */}
-                  <div className="flex flex-col gap-1">
-                    <label className={labelClass}>Provider</label>
-                    <div className="relative">
-                      <select
-                        data-testid="provider-select"
-                        value={config.provider}
-                        onChange={(e) => handleProviderChange(e.target.value)}
-                        className={selectClass}
-                      >
-                        <optgroup label="Local">
-                          <option value="ollama">Ollama (Local)</option>
-                          <option value="lmstudio">LM Studio (Local)</option>
-                        </optgroup>
-                        <optgroup label="Cloud">
-                          {getCloudProviderList()
-                            .filter(({ id }) => !["lmstudio", "openai-compat", "anthropic-compat"].includes(id))
-                            .map(({ id, info }) => (
-                              <option key={id} value={id}>{info.label}</option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="Subscriptions">
-                          {CLI_AGENT_PROVIDER_IDS.map((id) => (
-                            <option key={id} value={id}>{CLI_AGENT_PROVIDERS[id].label}</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Custom">
-                          <option value="openai-compat">OpenAI Compatible</option>
-                          <option value="anthropic-compat">Anthropic Compatible</option>
-                        </optgroup>
-                      </select>
-                      <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none opacity-50">
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <AnimatePresence mode="wait">
-                    {config.provider === "ollama" || config.provider === "lmstudio" ? (
-                      <motion.div
-                        key="local-settings"
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="space-y-3 overflow-hidden"
-                      >
-                        {/* Models List with Capability Badges */}
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between">
-                            <label className={labelClass}>Model</label>
-                            <button
-                              onClick={() => { flushDebounce(); invalidateProviderModels(); }}
-                              title="Refresh Models"
-                              className={`p-1 rounded-lg ${t.surface} ${t.surfaceHover} transition-colors`}
-                            >
-                              <svg
-                                className="w-3.5 h-3.5 opacity-70"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                                />
-                              </svg>
-                            </button>
-                          </div>
-                          {(() => {
-                            const localModels = config.provider === "lmstudio" ? lmstudioModels : ollamaModels;
-                            const serverName = config.provider === "lmstudio" ? "LM Studio" : "Ollama";
-                            const defaultUrl = config.provider === "lmstudio" ? "http://127.0.0.1:1234" : "http://localhost:11434";
-                            return (
-                              <div className={`rounded-lg border overflow-hidden max-h-48 overflow-y-auto ${t.surfaceInput}`}>
-                                {localModels.length === 0 && (
-                                  <div className={`px-3 py-2 text-xs ${t.textFaint}`}>
-                                    {isModelsFetching ? (
-                                      <span className="italic">Scanning models...</span>
-                                    ) : (
-                                      <span>
-                                        Could not reach {serverName} server at{" "}
-                                        <span className="font-mono opacity-80">{config.baseUrl || defaultUrl}</span>.
-                                        <br />
-                                        Make sure {serverName} is running and the URL is correct.
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-                                {localModels.map((m) => {
-                                  const isFav = config.favoritedModels?.includes(m.name);
-                                  return (
-                                    <div
-                                      key={m.name}
-                                      className={`w-full text-left px-3 py-1.5 text-xs flex items-center group transition-colors ${config.model === m.name
-                                        ? "bg-blue-500/10 text-blue-400"
-                                        : `${t.surfaceHover} ${t.textMuted}`
-                                        }`}
-                                    >
-                                      <button
-                                        data-testid={`model-item-${m.name}`}
-                                        onClick={() => { setConfig({ ...config, model: m.name }); setModelToast(`${m.name} set as default`); setTimeout(() => setModelToast(""), 2000); }}
-                                        className="flex-1 flex items-center gap-2 truncate text-left"
-                                      >
-                                        <span className="truncate">{m.name}</span>
-                                        <div className="flex gap-1 shrink-0">
-                                          {m.capabilities?.map((cap) => (
-                                            <span
-                                              key={cap}
-                                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${cap === "thinking"
-                                                ? "bg-blue-500/20 text-blue-400"
-                                                : cap === "vision"
-                                                  ? "bg-blue-500/20 text-blue-400"
-                                                  : cap === "tools"
-                                                    ? "bg-green-500/20 text-green-400"
-                                                    : "bg-gray-500/20 text-gray-400"
-                                                }`}
-                                            >
-                                              {cap}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      </button>
-                                      <button
-                                        onClick={(e) => { e.stopPropagation(); setApplyAllModel(m.name); }}
-                                        className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity mr-1 ${t.surfaceHover} ${resolvedTheme === "modern" ? "text-gray-300" : "text-gray-400"} hover:text-blue-400`}
-                                      >
-                                        Apply to all
-                                      </button>
-                                      <button
-                                        onClick={(e) => toggleFavorite(e, m.name)}
-                                        className={`shrink-0 p-1 opacity-50 hover:opacity-100 transition-opacity ${isFav ? "text-yellow-400 opacity-100" : "text-gray-400 group-hover:opacity-100 opacity-0"}`}
-                                      >
-                                        <Star className={`w-3.5 h-3.5 ${isFav ? "fill-current" : ""}`} />
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                                {!localModels.find((m) => m.name === config.model) &&
-                                  config.model && (
-                                    <div className={`px-3 py-1.5 text-xs ${t.textFaint}`}>
-                                      {config.model} (not found)
-                                    </div>
-                                  )}
-                              </div>
-                            );
-                          })()}
-                        </div>
-
-                        {/* API Key (optional for local providers) */}
-                        <div className="flex flex-col gap-1">
-                          <label className={labelClass}>API Key (optional)</label>
-                          <input
-                            data-testid="api-key-input"
-                            type="password"
-                            value={config.apiKey || ""}
-                            onChange={(e) =>
-                              setConfig({ ...config, apiKey: e.target.value })
-                            }
-                            placeholder="Leave empty if not required"
-                            className={inputClass}
-                          />
-                        </div>
-
-                        {/* Base URL Input */}
-                        <div className="flex flex-col gap-1">
-                          <label className={labelClass}>
-                            {config.provider === "lmstudio" ? "LM Studio" : "Ollama"} Base URL
-                          </label>
-                          <div className="flex gap-1.5">
-                            <input
-                              data-testid="base-url-input"
-                              type="text"
-                              value={config.baseUrl || (config.provider === "lmstudio" ? "http://127.0.0.1:1234" : "http://localhost:11434")}
-                              onChange={(e) =>
-                                setConfig({ ...config, baseUrl: e.target.value })
-                              }
-                              placeholder={config.provider === "lmstudio" ? "http://127.0.0.1:1234" : "http://localhost:11434"}
-                              className={`${inputClass} font-mono`}
-                            />
-                            <button
-                              data-testid="base-url-confirm"
-                              onClick={() => { flushDebounce(); invalidateProviderModels(); }}
-                              title="Confirm URL"
-                              className={`p-1.5 rounded-lg ${t.surface} ${t.surfaceHover} transition-colors`}
-                            >
-                              <Check className="w-4 h-4 opacity-70" />
-                            </button>
-                          </div>
-                        </div>
-                      </motion.div>
-                    ) : isCliAgentProvider(config.provider) ? (
-                      <motion.div
-                        key="cli-settings"
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="overflow-hidden"
-                      >
-                        <CliProviderSettings
-                          key={config.provider}
-                          provider={config.provider}
-                          model={config.model}
-                          mode={config.cliMode}
-                          onChange={(update) => setConfig({ ...config, ...update })}
-                          labelClass={labelClass}
-                          inputClass={inputClass}
-                          selectClass={selectClass}
-                          mutedClass={t.textFaint}
-                        />
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="cloud-settings"
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="space-y-3 overflow-hidden"
-                      >
-                        {(() => {
-                          const providerInfo = getCloudProvider(config.provider);
-                          const defaultModels = providerInfo?.defaultModels || [];
-                          const isCompat = config.provider === "openai-compat" || config.provider === "anthropic-compat";
-                          // For compat providers, show models scanned on save
-                          const scannedModels = isCompat ? compatScannedModels : [];
-                          // Cloud providers: prefer the live-fetched list (getModels already
-                          // falls back to the static models.json list on fetch failure).
-                          const liveModels = !isCompat
-                            ? allModels.filter((m) => m.provider === config.provider).map((m) => m.name)
-                            : [];
-                          const modelList = scannedModels.length > 0
-                            ? scannedModels.map((m) => m.name)
-                            : liveModels.length > 0
-                              ? liveModels
-                              : defaultModels;
-                          return (
-                            <>
-                              {isCompat && (
-                                <div className="flex flex-col gap-1">
-                                  <label className={labelClass}>Base URL</label>
-                                  <input
-                                    type="text"
-                                    value={config.baseUrl || ""}
-                                    onChange={(e) =>
-                                      setConfig({ ...config, baseUrl: e.target.value })
-                                    }
-                                    placeholder={config.provider === "anthropic-compat" ? "https://your-proxy.example.com" : "https://your-api.example.com/v1"}
-                                    className={`${inputClass} font-mono`}
-                                  />
-                                </div>
-                              )}
-                              <div className="flex flex-col gap-1">
-                                {(() => {
-                                  const isCustomModel = !!config.model && !modelList.includes(config.model);
-                                  const customValue = isCustomModel ? config.model : "";
-                                  return (
-                                    <>
-                                      <div className="flex items-center justify-between">
-                                        <label className={labelClass}>Model</label>
-                                        {!isCompat && isModelsFetching && (
-                                          <span className={`text-[11px] ${t.textFaint}`}>
-                                            Fetching latest models…
-                                          </span>
-                                        )}
-                                        {isCompat && modelList.length === 0 && config.baseUrl && !isModelsFetching && (
-                                          <span className={`text-[11px] ${t.textFaint}`}>
-                                            Could not list models from server — enter name below
-                                          </span>
-                                        )}
-                                      </div>
-                                      {modelList.length > 0 && (
-                                        <div className={`rounded-lg border overflow-hidden max-h-32 overflow-y-auto mb-1 ${t.surfaceInput}`}>
-                                          {modelList.map((name) => {
-                                            const isFav = config.favoritedModels?.includes(name);
-                                            return (
-                                              <div
-                                                key={name}
-                                                className={`w-full flex items-center px-3 py-1.5 text-xs transition-colors group ${config.model === name
-                                                  ? "bg-blue-500/10 text-blue-400"
-                                                  : `${t.surfaceHover} ${t.textMuted}`
-                                                  }`}
-                                              >
-                                                <button
-                                                  onClick={() => { setConfig({ ...config, model: name }); setModelToast(`${name} set as default`); setTimeout(() => setModelToast(""), 2000); }}
-                                                  className="flex-1 text-left truncate"
-                                                >
-                                                  {name}
-                                                </button>
-                                                <button
-                                                  onClick={(e) => { e.stopPropagation(); setApplyAllModel(name); }}
-                                                  className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity ml-2 mr-1 ${t.surfaceHover} ${resolvedTheme === "modern" ? "text-gray-300" : "text-gray-400"} hover:text-blue-400`}
-                                                >
-                                                  Apply to all
-                                                </button>
-                                                <button
-                                                  onClick={(e) => toggleFavorite(e, name)}
-                                                  className={`shrink-0 p-1 opacity-50 hover:opacity-100 transition-opacity ${isFav ? "text-yellow-400 opacity-100" : "text-gray-400 group-hover:opacity-100 opacity-0"}`}
-                                                >
-                                                  <Star className={`w-3.5 h-3.5 ${isFav ? "fill-current" : ""}`} />
-                                                </button>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                      <label className={`${labelClass} mt-1`}>Custom Model Name</label>
-                                      <input
-                                        data-testid="custom-model-input"
-                                        type="text"
-                                        value={customValue}
-                                        placeholder={providerInfo?.placeholder || "model-name"}
-                                        onChange={(e) =>
-                                          setConfig({ ...config, model: e.target.value })
-                                        }
-                                        className={`${inputClass} font-mono`}
-                                      />
-                                    </>
-                                  );
-                                })()}
-                              </div>
-                              <div className="flex flex-col gap-1">
-                                <label className={labelClass}>API Key{isCompat ? " (optional)" : ""}</label>
-                                <input
-                                  data-testid="api-key-input"
-                                  type="password"
-                                  value={config.apiKey || ""}
-                                  onChange={(e) =>
-                                    setConfig({ ...config, apiKey: e.target.value })
-                                  }
-                                  className={inputClass}
-                                />
-                              </div>
-                            </>
-                          );
-                        })()}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  {/* Test Connection + Clear Config */}
-                  <div className="flex justify-between items-center pt-1">
-                    <button
-                      onClick={() => {
-                        // Clear this provider from cache
-                        const cache = providerCacheRef.current;
-                        delete cache[config.provider];
-                        updateAppConfig({ providerConfigs: { ...cache } });
-
-                        // Find first usable provider from remaining cache
-                        let nextProvider = "ollama";
-                        let nextModel = "";
-                        let nextApiKey = "";
-                        let nextBaseUrl: string | undefined = "http://localhost:11434";
-
-                        for (const [id, cfg] of Object.entries(cache)) {
-                          if (isProviderUsable(id, cfg)) {
-                            const info = getCloudProvider(id);
-                            nextProvider = id;
-                            nextModel = cfg.model || info?.defaultModels?.[0] || "";
-                            nextApiKey = cfg.apiKey || "";
-                            nextBaseUrl = providerUsesBaseUrl(id) ? cfg.baseUrl : undefined;
-                            break;
-                          }
-                        }
-
-                        const newConfig = {
-                          ...config,
-                          provider: nextProvider as AIProvider,
-                          model: nextModel,
-                          apiKey: nextApiKey,
-                          baseUrl: nextBaseUrl,
-                        };
-                        setConfig(newConfig);
-                        setTestStatus("idle");
-                      }}
-                      data-testid="clear-provider-button"
-                      className={`text-[11px] px-3 py-1 rounded-lg border transition-colors ${t.border} ${t.textMuted} ${t.surfaceHover}`}
-                    >
-                      <span className="flex items-center gap-1">
-                        <RotateCcw className="w-3 h-3" />
-                        Clear Provider
-                      </span>
-                    </button>
-                    {(config.provider === "ollama" || config.provider === "lmstudio") && (
-                      <button
-                        data-testid="test-connection-button"
-                        onClick={handleTestConnection}
-                        disabled={testStatus === "testing" || !config.model}
-                        className={`text-[11px] px-3 py-1 rounded-lg border transition-colors ${testStatus === "success"
-                          ? "border-green-500/50 text-green-400 bg-green-500/10"
-                          : testStatus === "error"
-                            ? "border-red-500/50 text-red-400 bg-red-500/10"
-                            : `${t.border} ${t.textMuted} ${t.surfaceHover}`
-                          }`}
-                      >
-                        {testStatus === "testing"
-                          ? "Testing..."
-                          : testStatus === "success"
-                            ? "Connection Verified"
-                            : testStatus === "error"
-                              ? "Connection Failed"
-                              : "Test Connection"}
-                      </button>
-                    )}
-                  </div>
-                  {testError && testStatus === "error" && (
-                    <div data-testid="test-status" className="text-[10px] text-red-400 bg-red-500/10 rounded-lg px-2 py-1.5 break-all max-h-20 overflow-y-auto">
-                      {testError}
-                    </div>
-                  )}
-                </div>
-
+      <div className="settings-scroll" key={activeSection}>
+        <div className="settings-page">
+          <h2>{NAV_SECTIONS.find(section=>section.id===activeSection)?.label}</h2>
+          {activeSection==="ai" && (
+            <div className="space-y-3">
+              <section className="connection-card">
+                <ProviderSetup key={config.provider} setup={setup}/>
+                <footer className="setup-actions">
+                  {appConfig.providerConfigs?.[config.provider] && <button onClick={()=>setConfirm("clear")} title="Remove saved provider" aria-label="Remove saved provider"><Trash2 size={15}/></button>}
+                  <button data-testid="provider-reset" disabled={!setup.dirty} onClick={()=>setup.reset()}>Reset</button>
+                  <button className="all-terminals" disabled={setup.status.kind==="testing" || !!providerIssue(config)} onClick={()=>setConfirm("apply")}>Apply to all</button>
+                  <button className="primary" data-testid="save-provider" disabled={setup.status.kind==="testing" || !!providerIssue(config)} onClick={()=>commit("save")}><Save size={14}/> Save provider</button>
+                </footer>
+              </section>
                 {/* Context Window Setting */}
                 <div className={`${cardClass} flex flex-col gap-2`}>
                   <div className="flex items-center justify-between">
@@ -2163,49 +1503,16 @@ const SettingsPane = () => {
                 </div>
               </div>
             )}
-          </motion.div>
-        </AnimatePresence>
+        </div>
       </div>
-      <Modal
-        show={!!applyAllModel}
-        resolvedTheme={resolvedTheme as ResolvedTheme}
-        onClose={() => setApplyAllModel(null)}
-        title="Apply Model to All Sessions?"
-        description={`This will replace the model in all terminal sessions with ${config.provider} / ${applyAllModel}.`}
+      <Modal show={!!confirm} resolvedTheme={resolvedTheme} onClose={()=>setConfirm(null)}
+        title={confirm==="clear"?"Remove saved provider?":"Apply to all terminals?"}
+        description={confirm==="clear"?"This removes the saved connection and switches affected terminals to the default provider.":"Use "+config.model+" in all terminals, including those with a different model selected."}
         maxWidth="max-w-sm"
         buttons={[
-          { label: "Cancel", type: "ghost", onClick: () => setApplyAllModel(null) },
-          {
-            label: "Apply to All",
-            type: "primary",
-            onClick: () => {
-              if (!applyAllModel) return;
-              const baseUrl = providerUsesBaseUrl(config.provider) ? config.baseUrl : undefined;
-              // Apply to all existing sessions
-              sessions.forEach((_, sid) => {
-                if (sid === "settings" || sid.startsWith("ssh-connect") || sid.startsWith("browser-") || sid.startsWith("editor-") || sid.startsWith("pixel-agents")) return;
-                updateSessionConfig(sid, {
-                  provider: config.provider,
-                  model: applyAllModel,
-                  apiKey: config.apiKey,
-                  baseUrl,
-                });
-              });
-              // Also save as global default for new sessions
-              const newConfig = { ...config, model: applyAllModel };
-              if (!providerUsesBaseUrl(config.provider)) newConfig.baseUrl = undefined;
-              setConfig(newConfig);
-              aiService.saveConfig(newConfig);
-              updateAppConfig({ ai: newConfig });
-              // Update provider cache
-              const cache = providerCacheRef.current;
-              cache[config.provider] = { model: applyAllModel, apiKey: config.apiKey, baseUrl: config.baseUrl };
-              updateAppConfig({ providerConfigs: { ...cache } });
-              setApplyAllModel(null);
-            },
-          },
-        ]}
-      />
+          { label: "Cancel", type: "ghost", onClick: () => setConfirm(null) },
+          { label: confirm==="clear"?"Remove":"Apply to all", type: "primary", onClick: () => confirm && commit(confirm) },
+        ]}/>
     </div >
   );
 };

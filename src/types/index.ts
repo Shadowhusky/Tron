@@ -123,6 +123,8 @@ export interface TronConfig {
   ai?: AIConfig;
   providerConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string }>;
   theme?: string;
+  hideAgentDock?: boolean;
+  hideGreeting?: boolean;
   viewMode?: string;
   configured?: boolean;
   tutorialCompleted?: boolean;

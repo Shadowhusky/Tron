@@ -1,3 +1,4 @@
+import { ProviderFailure, fetchModel, incomplete, modelLines, parseRecord, pause, readAnthropic, retryDelay } from "./agent/transport";
 import type {
   AIConfig,
   AIModel,
@@ -27,7 +28,7 @@ import { searchQualityHint } from "../../utils/searchQuality";
 import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { smartQuotePaths } from "../../utils/commandClassifier";
-import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, type OpenAITool } from "./toolSchemas";
+import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
 import { parseAction } from "./agent/parse";
@@ -333,17 +334,21 @@ function messagesToResponsesInput(messages: any[]): { instructions: string; inpu
 function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
   // Only proxy in web mode (WS bridge exposes fetchModels, Electron preload does not)
   const isWebMode = !!(window as any).electron?.ipcRenderer?.fetchModels;
-  if (!isWebMode) return fetch(url, init);
+  if (!isWebMode) return fetchModel(url, init);
 
   try {
     const parsed = new URL(url);
     const proxyPath = `/api/ai-proxy${parsed.pathname}${parsed.search}`;
     const headers = new Headers(init?.headers as HeadersInit);
     headers.set("X-Target-Base", `${parsed.protocol}//${parsed.host}`);
-    return fetch(proxyPath, { ...init, headers });
+    return fetchModel(proxyPath, { ...init, headers });
   } catch {
-    return fetch(url, init);
+    return fetchModel(url, init);
   }
+}
+
+function catalogFetch(url:string,init:RequestInit) {
+  return proxyFetch(url,{...init,signal:AbortSignal.timeout(8000)});
 }
 
 /** Resolve the Anthropic Messages API URL for anthropic or anthropic-compat. */
@@ -424,9 +429,11 @@ class AIService {
   }
 
   saveConfig(config: Partial<AIConfig>) {
-    this.config = { ...this.config, ...config };
-    // Keep localStorage as fast cache for synchronous init on next load
-    localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config));
+    const changed=(config.provider && config.provider!==this.config.provider) ||
+      ("baseUrl" in config && this.config.baseUrl!==config.baseUrl);
+    this.config = { ...this.config, ...(changed?{apiKey:undefined,baseUrl:undefined,cliMode:undefined}:{}), ...config };
+    // Cache access may be unavailable in a private browsing context.
+    try { localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config)); } catch { /* file-backed config remains authoritative */ }
     // File-based persistence handled by the caller via ConfigContext.updateConfig()
   }
 
@@ -526,7 +533,7 @@ class AIService {
     provider?: string,
     apiKey?: string,
   ): Promise<string[]> {
-    const effectiveApiKey = apiKey ?? this.config.apiKey;
+    const effectiveApiKey = apiKey ?? ((!provider || provider===this.config.provider) && (!baseUrl || baseUrl===this.config.baseUrl) ? this.config.apiKey : undefined);
 
     if (isCliAgentProvider(provider)) return ["vision"];
 
@@ -537,7 +544,7 @@ class AIService {
         const headers: Record<string, string> = {};
         if (effectiveApiKey)
           headers.Authorization = `Bearer ${effectiveApiKey}`;
-        const response = await proxyFetch(`${url}/api/v1/models`, { headers });
+        const response = await catalogFetch(`${url}/api/v1/models`, { headers });
         if (!response.ok) return [];
         const data = await response.json();
         const allModels: any[] = data.models || data.data || [];
@@ -565,9 +572,9 @@ class AIService {
 
     // Ollama: fetch from /api/show
     if (provider === "ollama" || !provider) {
-      const url = baseUrl || this.config.baseUrl || "http://localhost:11434";
+      const url = baseUrl || (this.config.provider==="ollama" && this.config.baseUrl) || "http://localhost:11434";
       try {
-        const response = await proxyFetch(`${url}/api/show`, {
+        const response = await catalogFetch(`${url}/api/show`, {
           method: "POST",
           headers: this.jsonHeaders(effectiveApiKey),
           body: JSON.stringify({ model: modelName }),
@@ -660,7 +667,7 @@ class AIService {
     apiKey?: string,
   ): Promise<AIModel[]> {
     const provider = providerOverride || this.config.provider;
-    const effectiveApiKey = apiKey ?? this.config.apiKey;
+    const effectiveApiKey = apiKey ?? ((!provider || provider===this.config.provider) && (!baseUrl || baseUrl===this.config.baseUrl) ? this.config.apiKey : undefined);
 
     if (isCliAgentProvider(provider)) {
       const names = [...CLI_AGENT_PROVIDERS[provider].models];
@@ -673,11 +680,11 @@ class AIService {
     // Ollama
     if (provider === "ollama" || !provider) {
       try {
-        const url = baseUrl || this.config.baseUrl || "http://localhost:11434";
+        const url = baseUrl || (this.config.provider==="ollama" && this.config.baseUrl) || "http://localhost:11434";
         const headers: Record<string, string> = {};
         if (effectiveApiKey)
           headers.Authorization = `Bearer ${effectiveApiKey}`;
-        const response = await proxyFetch(`${url}/api/tags`, { headers });
+        const response = await catalogFetch(`${url}/api/tags`, { headers });
         if (response.ok) {
           const data = await response.json();
           return (data.models || []).map((m: any) => ({
@@ -696,13 +703,13 @@ class AIService {
       try {
         const url = (
           baseUrl ||
-          this.config.baseUrl ||
+          (this.config.provider==="lmstudio" && this.config.baseUrl) ||
           "http://127.0.0.1:1234"
         ).replace(/\/+$/, "");
         const lmsHeaders: Record<string, string> = {};
         if (effectiveApiKey)
           lmsHeaders.Authorization = `Bearer ${effectiveApiKey}`;
-        const response = await proxyFetch(`${url}/api/v1/models`, {
+        const response = await catalogFetch(`${url}/api/v1/models`, {
           headers: lmsHeaders,
         });
         if (response.ok) {
@@ -735,7 +742,7 @@ class AIService {
         const headers: Record<string, string> = {};
         if (effectiveApiKey)
           headers.Authorization = `Bearer ${effectiveApiKey}`;
-        const response = await proxyFetch(`${url}/v1/models`, { headers });
+        const response = await catalogFetch(`${url.endsWith("/v1") ? url : url + "/v1"}/models`, { headers });
         if (response.ok) {
           const data = await response.json();
           return (data.data || []).map((m: any) => ({
@@ -755,7 +762,7 @@ class AIService {
       try {
         const url = baseUrl.replace(/\/+$/, "");
         const headers = this.anthropicHeaders(effectiveApiKey);
-        const response = await proxyFetch(`${url}/v1/models`, { headers });
+        const response = await catalogFetch(`${url.endsWith("/v1") ? url : url + "/v1"}/models`, { headers });
         if (response.ok) {
           const data = await response.json();
           return (data.data || []).map((m: any) => ({
@@ -789,7 +796,7 @@ class AIService {
                 headers.Authorization = `Bearer ${effectiveApiKey}`;
               }
             }
-            const response = await proxyFetch(url, { headers });
+            const response = await catalogFetch(url, { headers });
             if (response.ok) {
               const data = await response.json();
               const rawModels = data.data || data.models || [];
@@ -856,25 +863,19 @@ class AIService {
       const baseUrl =
         cached?.baseUrl ||
         (provider === activeProvider ? this.config.baseUrl : undefined);
-      const apiKey =
-        cached?.apiKey ||
-        (provider === activeProvider ? this.config.apiKey : undefined);
+      const apiKey = cached ? cached.apiKey ?? "" : (provider===activeProvider ? this.config.apiKey : undefined);
 
       const models = await this.getModels(baseUrl, provider, apiKey);
 
-      // Enrich Ollama models with capabilities (sequential to avoid spam)
-      if (provider === "ollama") {
-        const url = baseUrl || this.config.baseUrl || "http://localhost:11434";
-        for (const m of models) {
-          try {
-            m.capabilities = await this.getModelCapabilities(
-              m.name,
-              url,
-              "ollama",
-              apiKey,
-            );
-          } catch { }
-        }
+      // Private deployments can permit inference while hiding their catalog.
+      if(cached?.model && !models.some(m=>m.name===cached.model)){
+        models.unshift({name:cached.model,provider:provider as AIProvider});
+      }
+      const selected = models.find(m=>m.name===(cached?.model || this.config.model));
+      if(provider==="ollama" && selected) {
+        try {
+          selected.capabilities=await this.getModelCapabilities(selected.name,baseUrl,"ollama",apiKey);
+        } catch { /* Model selection still works without capability information. */ }
       }
 
       return models;
@@ -1104,40 +1105,23 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       });
     }
 
-    if (!response.ok) throw new Error(`Ollama Error: ${response.status}`);
-    if (!response.body) throw new Error("No response body for streaming");
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = "";
-    let thinkingText = "";
-    let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const chunk = JSON.parse(line);
-          const msg = chunk.message;
-          if (msg?.thinking) {
-            thinkingText += msg.thinking;
-            if (onToken) onToken("", msg.thinking);
-          }
-          if (msg?.content) {
-            fullText += msg.content;
-            if (onToken) onToken(msg.content);
-          }
-        } catch {
-          /* skip malformed lines */
-        }
+    let fullText = "", thinkingText = "";
+    for await (const line of modelLines(response)) {
+      if (!line) continue;
+      const chunk = parseRecord(line);
+      if (chunk.error) throw new ProviderFailure(String(chunk.error));
+      if (chunk.message?.thinking) {
+        thinkingText += chunk.message.thinking;
+        onToken?.("", chunk.message.thinking);
       }
+      if (chunk.message?.content) {
+        fullText += chunk.message.content;
+        onToken?.(chunk.message.content);
+      }
+      if (chunk.done_reason === "length") throw incomplete();
+      if (chunk.done) return { content: fullText, thinking: thinkingText };
     }
-    return { content: fullText, thinking: thinkingText };
+    throw incomplete();
   }
 
   // ---------------------------------------------------------------------------
@@ -1319,6 +1303,15 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       signal,
     });
 
+    if (!response.ok) {
+      const failure = await ProviderFailure.from(response);
+      if (/not a chat model/i.test(failure.message) && !useResponses) {
+        responsesModelCache.add(model.toLowerCase());
+        return this.streamOpenAIChat(provider, model, apiKey, messages, onToken, signal, responseFormat, baseUrl, thinking, tools, maxTokens);
+      }
+      throw failure;
+    }
+
     // Fallback: If the server returned a 200 but it's a flat JSON error instead of a stream
     // (e.g. Minimax returning balance errors disguised as 200 OK Json)
     const contentType = response.headers.get("content-type") || "";
@@ -1339,12 +1332,17 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         );
       }
       if (errJson.choices && errJson.choices.length > 0) {
+        const choice = errJson.choices[0];
+        if (["length","content_filter","error"].includes(choice.finish_reason)) throw incomplete();
+        const native = new ToolCallAssembler();
+        for (const [index,call] of (choice.message?.tool_calls ?? []).entries()) native.push({...call,index});
         return {
-          content: errJson.choices[0].message?.content || "",
+          content: native.size ? native.complete() : choice.message?.content || choice.text || "",
           thinking: "",
         };
       }
       // Responses API non-streaming fallback
+      if (errJson.status==="incomplete" || errJson.status==="failed") throw incomplete();
       if (errJson.output_text || errJson.output) {
         const text = errJson.output_text || errJson.output?.[0]?.content?.[0]?.text || "";
         return { content: text, thinking: "" };
@@ -1362,22 +1360,12 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     response: Response,
     onToken?: (token: string, thinking?: string) => void,
   ): Promise<{ content: string; thinking: string }> {
-    if (!response.body) throw new Error("No response body for streaming");
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let fullText = "";
-    let thinkingText = "";
-    let buffer = "";
-    let currentEventType = ""; // Track SSE event type for Responses API
-    const toolCalls = new ToolCallAssembler(); // native tool_calls → agent JSON
+    let fullText = "", thinkingText = "";
+    let currentEventType = "";
+    const toolCalls = new ToolCallAssembler();
     let nextDegenerationCheck = 800;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
+    let completed = false;
+    for await (const trimmed of modelLines(response)) {
       // Abandon a model that has locked into repetition instead of waiting for
       // it to fill its whole context window (observed: "}Now:{" … "}EMIT:{" …
       // repeating forever). Checked periodically — the scan is O(tail), and a
@@ -1385,35 +1373,25 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       if (fullText.length >= nextDegenerationCheck) {
         nextDegenerationCheck = fullText.length + 800;
         if (looksDegenerate(fullText)) {
-          await reader.cancel().catch(() => {});
           throw new Error(
             "Model degeneration: the model locked into repeating output and was stopped.",
           );
         }
       }
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-
-      for (const line of lines) {
-        const trimmed = line.trim();
         if (!trimmed) { currentEventType = ""; continue; }
-
-        // Track SSE event type (Responses API uses "event: <type>" lines)
-        if (trimmed.startsWith("event: ")) {
-          currentEventType = trimmed.slice(7);
+        if (trimmed.startsWith("event:")) {
+          currentEventType = trimmed.slice(6).trim();
           continue;
         }
-
-        if (!trimmed.startsWith("data: ")) continue;
-        const payload = trimmed.slice(6);
-        if (payload === "[DONE]") continue;
-
-        let chunk: any;
-        try {
-          chunk = JSON.parse(payload);
-        } catch {
-          continue; // skip malformed SSE lines
-        }
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === "[DONE]") { completed = true; break; }
+        const chunk = parseRecord(payload);
+        currentEventType = chunk.type || currentEventType;
+        const finish = chunk.choices?.[0]?.finish_reason;
+        if (["length", "content_filter", "error"].includes(finish) || currentEventType === "response.incomplete") throw incomplete();
+        if (finish && !["stop","tool_calls","function_call","end_turn","eos","completed"].includes(finish)) throw incomplete();
+        if (finish || currentEventType === "response.completed") completed = true;
 
         // Error handling (shared across all API formats)
         if (chunk.error) {
@@ -1472,13 +1450,9 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         } else {
           continue;
         }
-      }
     }
-    // A native tool call IS the model's answer — hand it back as agent JSON so
-    // the loop's parser/guards see exactly what a JSON-protocol model would send.
-    if (toolCalls.size > 0 && !fullText.trim()) {
-      fullText = toolCalls.text();
-    }
+    if (!completed) throw incomplete();
+    if (toolCalls.size > 0) fullText = toolCalls.complete();
     return { content: fullText, thinking: thinkingText };
   }
 
@@ -1653,7 +1627,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const cfg = sessionConfig || this.config;
     const provider = cfg.provider;
     const model = cfg.model;
-    const apiKey = cfg.apiKey || this.config.apiKey;
+    const apiKey = cfg.apiKey;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     if (!model) return "";
     // Spawning a CLI on every typing pause is too slow and burns plan usage.
@@ -1802,7 +1776,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const cfg = sessionConfig || this.config;
     const provider = cfg.provider;
     const model = cfg.model;
-    const apiKey = cfg.apiKey || this.config.apiKey;
+    const apiKey = cfg.apiKey;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     const systemPrompt = `Generate a short tab name that summarizes the conversation below. Output ONLY the name, nothing else.`;
 
@@ -1937,7 +1911,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const cfg = sessionConfig || this.config;
     const provider = cfg.provider;
     const model = cfg.model;
-    const apiKey = cfg.apiKey || this.config.apiKey;
+    const apiKey = cfg.apiKey;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     if (!model) return "";
 
@@ -2017,23 +1991,24 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
 
   /**
    * Direct vision API call — bypasses the agent loop entirely.
-   * Used when user attaches images. No tool definitions, no JSON constraint.
+   * Stream text or images directly, without tools or an agent loop.
    */
-  async analyzeImages(
+  async streamAnswer(
     prompt: string,
     images: AttachedImage[],
     onToken: (token: string) => void,
     sessionConfig?: AIConfig,
     signal?: AbortSignal,
     conversationHistory?: { role: "user" | "assistant"; content: string }[],
+    instructions?: string,
   ): Promise<string> {
     const cfg = sessionConfig || this.config;
     const provider = cfg.provider;
     const model = cfg.model;
-    const apiKey = cfg.apiKey || this.config.apiKey;
+    const apiKey = cfg.apiKey;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
 
-    const systemPrompt =
+    const systemPrompt = instructions ??
       "You are a helpful vision assistant. Describe what you see in the user's image(s) and answer their question. Be detailed and specific.";
 
     // Build prior conversation messages (text only — previous images not re-sent)
@@ -2046,7 +2021,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       const userMsg: any = {
         role: "user",
         content: prompt,
-        images: images.map((img) => img.base64),
+        ...(images.length ? { images: images.map((img) => img.base64) } : {}),
       };
       const result = await this.streamOllamaChat(
         baseUrl || "http://localhost:11434",
@@ -2091,38 +2066,13 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
           system: systemPrompt,
           messages: [
             ...anthropicHistory,
-            { role: "user", content: userContent },
+            { role: "user", content: images.length ? userContent : prompt },
           ],
           stream: true,
         }),
         signal,
       });
-      if (!response.ok) throw new Error(`Anthropic error (${response.status})`);
-      if (!response.body) throw new Error("No response body");
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let fullText = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith("data: ")) continue;
-          try {
-            const evt = JSON.parse(trimmed.slice(6));
-            if (evt.type === "content_block_delta" && evt.delta?.text) {
-              fullText += evt.delta.text;
-              onToken(evt.delta.text);
-            }
-          } catch { }
-        }
-      }
-      return fullText;
+      return readAnthropic(response, onToken);
     }
 
     // OpenAI-compatible providers
@@ -2144,7 +2094,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
         [
           { role: "system", content: systemPrompt },
           ...priorMessages,
-          { role: "user", content: userContent },
+          { role: "user", content: images.length ? userContent : prompt },
         ],
         (token) => {
           if (token) onToken(token);
@@ -2156,7 +2106,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       return result.content;
     }
 
-    throw new Error(`Provider ${provider} not configured for image analysis.`);
+    throw new Error(`Provider ${provider} not configured for answers.`);
   }
 
   async runAgent(
@@ -2182,7 +2132,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const model = cfg.model;
     // Fall back to global apiKey if session config doesn't have one (e.g.
     // model selected via ContextBar before settings propagated).
-    const apiKey = cfg.apiKey || this.config.apiKey;
+    const apiKey = cfg.apiKey;
     // Only send baseUrl for providers that use it — prevents Ollama localhost leak.
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
 
@@ -2516,7 +2466,7 @@ ${agentPrompt}
       for (const strategy of strategies) {
         await writeToTerminal(strategy.keys, true);
         for (let check = 0; check < 3; check++) {
-          await new Promise((r) => setTimeout(r, strategy.delay));
+          await pause(strategy.delay, signal);
           const state = classifyTerminalOutput(await readTerminal(10) || "");
           if (state === "idle") {
             // Belt-and-suspenders: send Ctrl+U to wipe any partial input
@@ -2524,7 +2474,7 @@ ${agentPrompt}
             // Output reads "idle" — the prompt redraws on \r before the
             // input buffer is cleared.
             await writeToTerminal("\x15", true);
-            await new Promise((r) => setTimeout(r, 50));
+            await pause(50, signal);
             return true;
           }
         }
@@ -3013,7 +2963,6 @@ ${agentPrompt}
       let responseText = "";
 
       // 1. Get LLM Response (streaming for Ollama)
-      let thinkingText = "";
       // True once this attempt has streamed reasoning to the UI — lets the
       // API-error path retract the half-finished thinking entry (instead of
       // leaving it spinning) without touching an earlier completed thought.
@@ -3114,7 +3063,6 @@ ${agentPrompt}
           );
           // Use intercepted content if thinking tags were detected in token stream
           responseText = thinkAcc.value ? contentAcc.value : result.content;
-          thinkingText = result.thinking || thinkAcc.value;
           if (thinkingAccumulated || thinkAcc.value) {
             onUpdate("thinking_complete", thinkingAccumulated || thinkAcc.value);
           } else {
@@ -3143,60 +3091,21 @@ ${agentPrompt}
             body: JSON.stringify(anthropicBody),
             signal,
           });
-          if (!response.ok) {
-            const errBody = await response.text().catch(() => "");
-            // If thinking failed (model doesn't support it), retry without
-            if (thinkingEnabled && response.status === 400) {
-              delete anthropicBody.thinking;
-              anthropicBody.max_tokens = 16384;
-              response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-                method: "POST",
-                headers: this.anthropicHeaders(apiKey),
-                body: JSON.stringify(anthropicBody),
-                signal,
-              });
-              if (!response.ok) {
-                const retryErr = await response.text().catch(() => "");
-                throw new Error(
-                  `${CLOUD_PROVIDERS[provider]?.label || provider} server error (${response.status}): ${retryErr.slice(0, 300)}`,
-                );
-              }
-            } else {
-              throw new Error(
-                `${CLOUD_PROVIDERS[provider]?.label || provider} server error (${response.status}): ${errBody.slice(0, 300)}`,
-              );
-            }
+          if (thinkingEnabled && response.status === 400) {
+            await response.body?.cancel().catch(() => {});
+            delete anthropicBody.thinking;
+            anthropicBody.max_tokens = 16384;
+            response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
+              method: "POST", headers: this.anthropicHeaders(apiKey), body: JSON.stringify(anthropicBody), signal,
+            });
           }
-          if (!response.body) throw new Error("No response body from server");
-
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = "";
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() || "";
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith("data: ")) continue;
-              try {
-                const evt = JSON.parse(trimmed.slice(6));
-                if (evt.type === "content_block_delta") {
-                  if (evt.delta?.type === "thinking_delta" && evt.delta?.thinking) {
-                    thinkingAccumulated += evt.delta.thinking;
-                    emitThinking(thinkingAccumulated);
-                  } else if (evt.delta?.text) {
-                    contentAccumulated += evt.delta.text;
-                    onUpdate("streaming_response", contentAccumulated);
-                  }
-                }
-              } catch { }
-            }
-          }
-          responseText = contentAccumulated;
-          thinkingText = thinkingAccumulated;
+          responseText = await readAnthropic(response, text => {
+            contentAccumulated += text;
+            onUpdate("streaming_response", contentAccumulated);
+          }, thought => {
+            thinkingAccumulated += thought;
+            emitThinking(thinkingAccumulated);
+          });
           if (thinkingAccumulated) {
             onUpdate("thinking_complete", thinkingAccumulated);
           } else {
@@ -3241,7 +3150,6 @@ ${agentPrompt}
             AGENT_MAX_TOKENS,
           );
           responseText = oaiThinkAcc.value ? oaiContentAcc.value : result.content;
-          thinkingText = result.thinking || oaiThinkAcc.value;
           if (thinkingAccumulated || oaiThinkAcc.value) {
             onUpdate("thinking_complete", thinkingAccumulated || oaiThinkAcc.value);
           } else {
@@ -3249,7 +3157,7 @@ ${agentPrompt}
           }
         } else {
           throw new Error(
-            `${CLOUD_PROVIDERS[provider]?.label || provider} requires an API key.Configure it in Settings.`,
+            `${CLOUD_PROVIDERS[provider]?.label || provider} requires an API key. Configure it in Settings.`,
           );
         }
       } catch (e: any) {
@@ -3264,13 +3172,6 @@ ${agentPrompt}
           return { success: false, message: `${label}: ${safeMsg}` };
         }
         const label = CLOUD_PROVIDERS[provider]?.label || provider;
-        // "Failed to fetch" = CORS/network failure — unrecoverable, fail immediately
-        const isFetchError = e.message === "Failed to fetch" || e instanceof TypeError;
-        if (isFetchError) {
-          const detail = "Network error — could not reach the API. Check your internet connection and API key.";
-          onUpdate("error", `${label} error: ${detail} `);
-          return { success: false, message: `${label}: ${detail}` };
-        }
         // API/model errors (engine failure, transient 5xx, etc.) — silent retry
         // of the SAME request. Nothing is pushed to history: an "(API error)"
         // placeholder turn taught weak models to echo it back as their
@@ -3303,7 +3204,8 @@ ${agentPrompt}
         // retrying it just repeats the same repetition loop. Fail once, with
         // advice the user can act on.
         const isDegeneration = /Model degeneration:/i.test(safeErrMsg);
-        if (apiErrors >= MAX_API_ERRORS || isContextOverflow || isDegeneration) {
+        const wait = retryDelay(e, apiErrors);
+        if (wait === null || apiErrors >= MAX_API_ERRORS || isContextOverflow || isDegeneration) {
           const hint = isDegeneration
             ? " — this usually means the model is too small or too heavily quantized for tool-calling. Try a larger model, a less aggressive quantization, or lower the temperature."
             : isContextOverflow
@@ -3319,17 +3221,19 @@ ${agentPrompt}
         // and tell the user why the next attempt starts over.
         if (sawReasoning) onUpdate("retract_thought", "");
         onUpdate("failed", `${label} error: ${safeErrMsg.slice(0, 200)} — retrying (${apiErrors}/${MAX_API_ERRORS})`);
+        if (e instanceof ProviderFailure || e instanceof TypeError) await pause(wait, signal);
         continue;
       }
 
+      signal?.throwIfAborted();
       // Strip any remaining thinking tags from response text (providers that embed them inline)
-      responseText = responseText.replace(/<(think|thinking|thought)>[\s\S]*?<\/(think|thinking|thought)>/gi, "").trim();
+      responseText = responseText.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/(think|thinking|thought)>|$)/gi, "").trim();
 
-      // 2. Parse Tool Call — content first, then reasoning text, then coercion.
+      // Only the final assistant message can request actions. Reasoning may contain rejected commands.
       // The whole recovery stack (escape repair, markdown fences, balanced
       // scan, bare-argument inference, XML/bracket calls) lives in
       // ./agent/parse — pure and unit-tested.
-      let action: any = parseAction(responseText, thinkingText);
+      let action: any = parseAction(responseText);
 
       if ((!action || !action.tool) && !(action && action._plan)) {
         parseFailures++;
@@ -3376,7 +3280,7 @@ ${agentPrompt}
         }
 
         // All retries exhausted — fall back gracefully
-        const fallbackText = (responseText || thinkingText || "").trim();
+        const fallbackText = responseText.trim();
         // If we got plain text that isn't a confused tool call (JSON or XML
         // style), use it as the answer — echoing an attempted tool call as
         // "done" is a false completion (log d3f522fd6d).
@@ -3464,6 +3368,20 @@ ${agentPrompt}
       }
 
       history.push({ role: "assistant", content: JSON.stringify(action) });
+
+      // Validate before loop detection. Its action keys assume typed
+      // arguments, including for commands nested inside a plan.
+      const candidates = action._plan && action._action ? [action, action._action] : [action];
+      const problems = candidates.flatMap(candidate =>
+        invalidToolFields(candidate).map(field => String(candidate.tool) + "." + field)
+      );
+      if (problems.length) {
+        const message = "Received invalid argument types for " + problems.join(", ");
+        onUpdate("failed", message, action);
+        history.push({ role: "user", content: "<tool_use_error>" + message + ". Correct the types using the tool schema.</tool_use_error>" });
+        consecutiveGuardBlocks++;
+        continue;
+      }
 
       const actionIsTerminal = isTerminalTool(action.tool);
       if (!actionIsTerminal) {
@@ -3672,6 +3590,7 @@ ${agentPrompt}
 
       // 3. Execute Tool
 
+      signal?.throwIfAborted();
       // A non-terminal action made it past every loop guard: the model is
       // following the protocol again, so the bounce counters start fresh.
       if (!actionIsTerminal) {
@@ -4315,7 +4234,13 @@ ${agentPrompt}
           // Pre-flight check — catch running servers/TUI programs before writing to terminal
           if (!terminalBusy) {
             const pfOutput = await readTerminal(30);
-            const pfState = classifyTerminalOutput(pfOutput || "");
+            if (options?.isAlternateBuffer?.()) {
+            onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
+            history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
+            consecutiveGuardBlocks++;
+            continue;
+          }
+          const pfState = classifyTerminalOutput(pfOutput || "");
 
             // Server/daemon or busy process — stop it first
             if (pfState === "server" || pfState === "busy") {
@@ -4417,7 +4342,7 @@ ${agentPrompt}
                 // Process still running (installing, building) — DON'T kill it, wait with backoff
                 consecutiveBusy++;
                 const waitMs = Math.min(2000 * consecutiveBusy, 8000);
-                await new Promise((r) => setTimeout(r, waitMs));
+                await pause(waitMs, signal);
                 // Re-check after waiting — it may have finished
                 const freshState = await detectTerminalState();
                 if (freshState === "idle") {
@@ -4544,7 +4469,7 @@ ${agentPrompt}
           breakerTrips = 0;
           await writeToTerminal(runCmd + "\r", true, true);
           // Wait briefly for output to arrive, then snapshot the terminal
-          await new Promise((r) => setTimeout(r, 1500));
+          await pause(1500, signal);
           const snapshot = await readTerminal(15);
           // Only mark as scaffolded if the command didn't fail or get cancelled
           if (
@@ -4642,7 +4567,7 @@ ${agentPrompt}
           // Prefer LLM-provided description, fall back to key analysis
           const desc = action.description || describeKeysUtil(processedText);
           // Wait briefly for terminal to update, then snapshot
-          await new Promise((r) => setTimeout(r, 1500));
+          await pause(1500, signal);
           const snapshot = await readTerminal(10);
           onUpdate("executed", desc + "\n---\n" + (snapshot || "(no output)"), action);
           if (stoppedProcess) {
@@ -4739,7 +4664,7 @@ ${agentPrompt}
 
             if (!shouldPollInternally) break; // Terminal done or special state — return to LLM
 
-            await new Promise((r) => setTimeout(r, backoffMs));
+            await pause(backoffMs, signal);
           }
 
           // Already handled by "Continue" button above
@@ -4834,7 +4759,7 @@ ${agentPrompt}
         // Throttle: when terminal is busy, delay before next LLM call to avoid rapid API calls
         if (terminalBusy) {
           const throttleMs = Math.min(2000 + 1000 * readTerminalCount, 8000);
-          await new Promise((r) => setTimeout(r, throttleMs));
+          await pause(throttleMs, signal);
         }
         continue;
       }
@@ -4892,6 +4817,7 @@ ${agentPrompt}
           if (checkFilePermission) {
             await checkFilePermission(`Write file: ${filePath}`);
           }
+          signal?.throwIfAborted();
           onUpdate("executing", `Writing file: ${filePath}`, action);
           let result: any;
           if (options?.isSSH && options.sessionId) {
@@ -5016,6 +4942,7 @@ ${agentPrompt}
           if (checkFilePermission) {
             await checkFilePermission(`Edit file: ${filePath}`);
           }
+          signal?.throwIfAborted();
           onUpdate("executing", `Editing file: ${filePath}`, action);
           let result: any;
           if (options?.isSSH && options.sessionId) {
@@ -5357,6 +5284,12 @@ ${agentPrompt}
         let stoppedServerForExec = false;
         if (!terminalBusy) {
           const pfOutput = await readTerminal(30);
+          if (options?.isAlternateBuffer?.()) {
+            onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
+            history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
+            consecutiveGuardBlocks++;
+            continue;
+          }
           const pfState = classifyTerminalOutput(pfOutput || "");
 
           // Server/daemon or busy process — stop it first so the command can
@@ -5457,7 +5390,7 @@ ${agentPrompt}
               // Process still running (installing, building) — DON'T kill it, wait with backoff
               consecutiveBusy++;
               const waitMs = Math.min(2000 * consecutiveBusy, 8000);
-              await new Promise((r) => setTimeout(r, waitMs));
+              await pause(waitMs, signal);
               // Re-check after waiting
               const freshState = await detectTerminalState();
               if (freshState === "idle") {

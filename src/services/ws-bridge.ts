@@ -16,6 +16,27 @@ interface PendingInvoke {
 }
 
 let ws: WebSocket | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let lastRx = 0;
+let pingAt = 0;
+let retryMs = 500;
+let latestRtt: number | null = null;
+const latencyListeners = new Set<() => void>();
+export const networkLatency = () => latestRtt;
+export function watchLatency(cb: () => void) {
+  latencyListeners.add(cb);
+  return () => { latencyListeners.delete(cb); };
+}
+function measure(value: number | null) {
+  latestRtt=value;
+  latencyListeners.forEach(cb=>cb());
+}
+function ping() {
+  if (ws?.readyState !== WebSocket.OPEN || pingAt) return;
+  pingAt=performance.now();
+  ws.send('{"type":"ping"}');
+}
+
 let connected = false;
 let connectionFailed = false;
 let reconnectAttempts = 0;
@@ -30,7 +51,7 @@ export function onConnectionChange(cb: (connected: boolean) => void): () => void
   cb(connected && !connectionFailed);
   return () => { _connectionListeners.delete(cb); };
 }
-export function isServerConnected(): boolean { return connected && !connectionFailed; }
+export function isServerConnected(): boolean { return connected && !connectionFailed && ws?.readyState === WebSocket.OPEN; }
 function _notifyConnectionChange() {
   const state = connected && !connectionFailed;
   for (const cb of _connectionListeners) cb(state);
@@ -73,21 +94,19 @@ function uuid(): string {
 }
 
 function connect() {
-  ws = new WebSocket(getWsUrl());
+  clearTimeout(reconnectTimer);
+  const socket = ws = new WebSocket(getWsUrl());
+  lastRx=Date.now();
+  pingAt=0;
 
   ws.onopen = () => {
-    connected = true;
-    connectionFailed = false;
-    reconnectAttempts = 0;
-    _notifyConnectionChange();
-    console.log("[WS Bridge] Connected");
-    // Flush queued messages
-    while (messageQueue.length > 0) {
-      ws!.send(messageQueue.shift()!);
-    }
+    if(ws!==socket) return;
+    lastRx=Date.now();
   };
 
   ws.onmessage = (event) => {
+    if(ws!==socket) return;
+    lastRx=Date.now();
     let msg: any;
     try {
       msg = JSON.parse(event.data);
@@ -95,7 +114,24 @@ function connect() {
       return;
     }
 
+    if(msg.type === "pong"){
+      if(pingAt) measure(Math.round(performance.now()-pingAt));
+      pingAt=0;
+      return;
+    }
     if (msg.type === "mode") {
+      if(connected)return;
+      connected = true;
+      ping();
+      connectionFailed = false;
+      reconnectAttempts = 0;
+      _notifyConnectionChange();
+      console.log("[WS Bridge] Connected");
+      // Flush queued messages
+      while (messageQueue.length > 0) {
+        ws!.send(messageQueue.shift()!);
+      }
+      retryMs=500;
       // Server tells us its deployment mode and access restrictions
       const mode = msg.mode as TronMode;
       setMode(mode);
@@ -133,25 +169,15 @@ function connect() {
   };
 
   ws.onclose = () => {
-    connected = false;
-    reconnectAttempts++;
+    if(ws!==socket) return;
+    ws=null;
+    connected=false;
+    measure(null);
+    connectionFailed=++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
+    rejectPendingInvokes("Connection interrupted. Check the terminal before retrying.");
     _notifyConnectionChange();
-    if (reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL && !connectionFailed) {
-      connectionFailed = true;
-      _notifyConnectionChange();
-      console.warn("[WS Bridge] Server unreachable after", MAX_RECONNECT_BEFORE_FAIL, "attempts.");
-      // Reject all pending invokes so the app doesn't hang
-      for (const [id, pending] of pendingInvokes) {
-        clearTimeout(pending.timer);
-        pending.reject(new Error("WebSocket server unreachable. Start the server with: npm run dev:web"));
-        pendingInvokes.delete(id);
-      }
-      messageQueue.length = 0;
-    }
-    // Keep trying to reconnect (server may come up later)
-    const delay = connectionFailed ? 5000 : 1000;
-    console.log(`[WS Bridge] Disconnected, reconnecting in ${delay / 1000}s...`);
-    setTimeout(connect, delay);
+    reconnectTimer=setTimeout(connect, retryMs);
+    retryMs=Math.min(5000,retryMs*2);
   };
 
   ws.onerror = () => {
@@ -159,16 +185,25 @@ function connect() {
   };
 }
 
+function rejectPendingInvokes(reason:string){
+  for(const pending of pendingInvokes.values()){
+    clearTimeout(pending.timer);
+    pending.reject(new Error(reason));
+  }
+  pendingInvokes.clear();
+  messageQueue.length=0;
+}
+
 function sendRaw(data: string) {
   if (connected && ws && ws.readyState === WebSocket.OPEN) {
     ws.send(data);
   } else {
-    messageQueue.push(data);
+    if (!modeResolved && messageQueue.length < 256) messageQueue.push(data);
   }
 }
 
 function invoke(channel: string, data?: any): Promise<any> {
-  if (connectionFailed) {
+  if (connectionFailed || (modeResolved && !isServerConnected()) || (!connected && messageQueue.length >= 256)) {
     return Promise.reject(new Error("WebSocket server unreachable. Start the server with: npm run dev:web"));
   }
   return new Promise((resolve, reject) => {
@@ -177,6 +212,8 @@ function invoke(channel: string, data?: any): Promise<any> {
     // Short timeout caused premature failures for legitimate operations.
     const timer = setTimeout(() => {
       pendingInvokes.delete(id);
+      const queued=messageQueue.findIndex(raw=>JSON.parse(raw).id===id);
+      if(queued>=0)messageQueue.splice(queued,1);
       reject(new Error(`IPC invoke timeout: ${channel}`));
     }, 120000);
 
@@ -186,6 +223,7 @@ function invoke(channel: string, data?: any): Promise<any> {
 }
 
 function send(channel: string, data: any) {
+  if (!isServerConnected()) return; // Never replay stale terminal input after reconnect.
   sendRaw(JSON.stringify({ type: "send", channel, data }));
 }
 
@@ -224,22 +262,13 @@ export function initWebSocketBridge() {
   console.log("[WS Bridge] No Electron detected, installing WebSocket shim");
   connect();
 
-  // bfcache restoration — mobile browsers freeze/unfreeze pages, leaving a dead WS
-  /** Reject all pending invokes so callers don't hang waiting for a dead WS. */
-  function rejectPendingInvokes(reason: string) {
-    for (const [id, pending] of pendingInvokes) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error(reason));
-      pendingInvokes.delete(id);
-    }
-  }
-
   /** Tear down the current WS (null handlers, close) and reject orphaned invokes. */
   function forceReconnect(logMsg: string) {
     console.log(logMsg);
     connected = false;
     connectionFailed = false;
-    reconnectAttempts = 0;
+    measure(null);
+    _notifyConnectionChange();
     if (ws) {
       ws.onopen = null;
       ws.onmessage = null;
@@ -258,25 +287,21 @@ export function initWebSocketBridge() {
     }
   });
 
-  // Visibility change — handle tab switch + sleep/wake on mobile.
-  // Mobile browsers freeze JS when a tab is backgrounded. The WS dies but
-  // readyState still reports OPEN because the close frame was never processed.
-  // We track how long the page was hidden and force-reconnect if >2s.
-  let hiddenSince = 0;
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      hiddenSince = Date.now();
-      return;
+  // Probe on resume. A healthy socket keeps its PTYs, subscriptions and
+  // in-flight requests, even if the tab was in the background for a while.
+  const check = () => {
+    if(document.hidden) return;
+    if(ws?.readyState===WebSocket.OPEN && connected) {
+      if(pingAt && performance.now()-pingAt > 12000 && Date.now()-lastRx > 12000) {
+        forceReconnect("[WS Bridge] Heartbeat expired");
+      } else ping();
+    } else if(ws && ws.readyState<=WebSocket.OPEN && Date.now()-lastRx>15000) {
+      forceReconnect("[WS Bridge] Connection timed out");
     }
-    // visible
-    const elapsed = hiddenSince ? Date.now() - hiddenSince : 0;
-    hiddenSince = 0;
-
-    // Short tab switches (< 2s) with WS still open — likely fine, skip
-    if (elapsed < 2000 && ws?.readyState === WebSocket.OPEN) return;
-
-    forceReconnect(`[WS Bridge] Tab visible after ${Math.round(elapsed / 1000)}s, forcing reconnect...`);
-  });
+  };
+  setInterval(check,5000);
+  document.addEventListener("visibilitychange",check);
+  window.addEventListener("online",()=>{if(!ws || ws.readyState>=WebSocket.CLOSING) connect();else check()});
 
   (window as any).electron = {
     ipcRenderer: {

@@ -31,16 +31,8 @@ initWebSocketBridge()
 installRemoteRouting()
 
 async function boot() {
-  // In Electron mode, initWebSocketBridge is a no-op and modeReady
-  // never resolves — so we race with a short timeout.
-  if ((window as any).electron) {
-    // Electron — remove loader immediately (fast local IPC, no WS wait)
-    const loader = document.getElementById('tron-loader');
-    if (loader) {
-      loader.classList.add('fade-out');
-      setTimeout(() => loader.remove(), 300);
-    }
-  } else {
+  // The web shim also sets window.electron. Only the preload exposes the native bridge.
+  if (!(window as any)._electronBridge) {
     // Web — wait for server mode message, but don't block forever if server is down.
     // After 5s timeout, render anyway so the user sees their tabs with a retry overlay.
     await Promise.race([

@@ -1,10 +1,10 @@
+import { canSendInput } from "../../../services/terminalLink";
 import {
   useState,
   useEffect,
   useLayoutEffect,
   useRef,
   useCallback,
-  useTransition,
   useMemo,
 } from "react";
 import type { KeyboardEvent } from "react";
@@ -48,6 +48,7 @@ import { isTouchDevice } from "../../../utils/platform";
 import { stripAnsi } from "../../../utils/contextCleaner";
 
 interface SmartInputProps {
+  online?: boolean;
   onSend: (value: string) => void;
   onRunAgent: (prompt: string, images?: AttachedImage[]) => Promise<void>;
   isAgentRunning: boolean;
@@ -210,6 +211,7 @@ function classifyAtEnter(finalVal: string): "command" | "agent" {
 }
 
 const SmartInput: React.FC<SmartInputProps> = ({
+  online = true,
   onSend,
   onRunAgent,
   isAgentRunning,
@@ -254,7 +256,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
 
   const { history, addToHistory } = useHistory();
   const [reactValue, setReactValue] = useState("");
-  const [, startTransition] = useTransition();
+
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const resizeRafRef = useRef<number>(0);
 
@@ -674,7 +676,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
     const cmd = parsedSuggestion.command;
     const handler = (e: globalThis.KeyboardEvent) => {
       // Skip if input already focused — its own onKeyDown handles it
-      if (document.activeElement === inputRef.current) return;
+      if (!canSendInput(sessionId) || document.activeElement === inputRef.current || document.activeElement?.closest(".agent-dock")) return;
       if (e.key === "Tab") {
         e.preventDefault();
         setValue(cmd);
@@ -708,7 +710,10 @@ const SmartInput: React.FC<SmartInputProps> = ({
       focusTarget !== "terminal"
     ) {
       // Small timeout to ensure layout is ready
-      setTimeout(() => inputRef.current?.focus(), 50);
+      const timer = setTimeout(() => {
+        if (!document.activeElement?.closest(".agent-dock, [role=dialog]")) inputRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
     }
   }, [activeSessionId, sessionId, focusTarget]);
 
@@ -729,7 +734,9 @@ const SmartInput: React.FC<SmartInputProps> = ({
   useEffect(() => {
     if (!isAuto) return;
 
+    let current = true;
     const classifyAndSet = (m: "command" | "advice" | "agent") => {
+      if (!current || inputRef.current?.value !== value) return;
       setMode(m);
       modeClassifiedForRef.current = value;
     };
@@ -810,7 +817,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
       }
     }, 150);
 
-    return () => clearTimeout(checkTimeout);
+    return () => { current = false; clearTimeout(checkTimeout); };
   }, [value, isAuto]);
 
   // Fetch completions — works in command mode and auto mode
@@ -1063,6 +1070,12 @@ const SmartInput: React.FC<SmartInputProps> = ({
   };
 
   const handleKeyDown = async (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && (!e.shiftKey || e.metaKey || e.ctrlKey) && (!online || !canSendInput(sessionId))) {
+      e.preventDefault();
+      setFeedbackMsg("Offline · draft kept");
+      return;
+    }
     // Ctrl+R: fuzzy history search (readline muscle memory — only while the
     // INPUT is focused; Ctrl+R in the terminal still reaches the shell's own).
     if (e.key === "r" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
@@ -1465,9 +1478,9 @@ const SmartInput: React.FC<SmartInputProps> = ({
       }
 
       // Read from DOM textarea directly — React state `value` may be stale
-      // when the user types fast and hits Enter before startTransition flushes.
+      // when the user types fast and hits Enter before React renders.
       const domVal = (inputRef.current?.value ?? "").trim();
-      const finalVal = domVal || value.trim();
+      const finalVal = inputRef.current ? domVal : value.trim();
       const hasImages = attachedImages.length > 0;
       if (finalVal === "" && !hasImages) return;
 
@@ -1729,7 +1742,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
           if (!supportsVision || !e.dataTransfer.files.length) return;
           handleImageFiles(e.dataTransfer.files);
         }}
-        className={`group/inputcard relative z-10 flex w-full flex-col gap-1 rounded-lg border px-3 py-2 transition-all duration-300 ${
+        className={`command-card group/inputcard relative z-10 flex w-full flex-col gap-1 rounded-lg border px-3 py-2 transition-all duration-300 ${
           isDragOver
             ? theme === "light"
               ? "border-dashed border-blue-400 bg-blue-50 shadow-sm ring-2 ring-blue-300/50"
@@ -1851,6 +1864,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
           {/* Mode Switcher */}
           <div className="relative">
             <button
+              aria-label="Input mode" aria-expanded={showModeMenu}
               ref={modeBtnRef}
               data-tutorial="mode-switcher"
               data-testid="mode-button"
@@ -1865,15 +1879,8 @@ const SmartInput: React.FC<SmartInputProps> = ({
               }`}
               onClick={() => setShowModeMenu((v) => !v)}
             >
-              {isAuto ? (
-                <Zap className="h-3 w-3" />
-              ) : mode === "agent" ? (
-                <Bot className="h-4 w-4" />
-              ) : mode === "advice" ? (
-                <Lightbulb className="h-4 w-4" />
-              ) : (
-                <ChevronRight className="h-4 w-4" />
-              )}
+              {isAuto || mode === "command" ? <Terminal size={17}/> : mode === "agent" ? <Bot size={17}/> : <Lightbulb size={17}/>}
+              <span className="command-mode">{isAuto ? "Auto" : mode}<ChevronDown size={14}/></span>
             </button>
 
             {/* Mode Dropdown — portal to escape stacking context */}
@@ -2021,7 +2028,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
                 aiPlaceholder
                   ? "" // AI suggestion shown via ghost text overlay
                   : isAuto
-                    ? "Type a command or ask a question..."
+                    ? "Type a command or ask AI…"
                     : mode === "command"
                       ? "Type a command..."
                       : mode === "agent"
@@ -2029,7 +2036,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
                         : "Ask AI for advice..."
               }
               // Value is deliberately uncontrolled to allow native DOM updates for typing performance
-              // while React state catches up in a transition
+              // while completion requests run independently
               onChange={(e) => {
                 const val = e.target.value;
                 inputTriggeredByUserRef.current = true;
@@ -2040,15 +2047,12 @@ const SmartInput: React.FC<SmartInputProps> = ({
                   setGhostText("");
                   setAiPlaceholder("");
                 }
-                startTransition(() => {
-                  setReactValue(val);
+                setReactValue(val);
                   setHistoryIndex(-1);
                   setSuggestedCommand(null);
                   navigatedCompletionsRef.current = false;
                   if (val.trim() !== "") setAiPlaceholder("");
-                  // Note: onDraftChange fires via the useEffect on reactValue — no need to call here
-                });
-                resizeTextarea(e.target);
+
               }}
               onFocus={() => onFocusInput?.()}
               onKeyDown={handleKeyDown}
@@ -2240,7 +2244,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
                 <div className="h-2.5 w-2.5 rounded-sm bg-current" />
               </div>
             ) : (
-              <ChevronRight className="h-4 w-4" />
+              <CornerDownLeft className="h-4 w-4" />
             )}
           </button>
         </div>
@@ -2251,7 +2255,7 @@ const SmartInput: React.FC<SmartInputProps> = ({
           Shows mode + shortcut hints, plus the panel-toggle hotkeys/buttons. */}
       <Collapsible visible={hintsVisible && aiBehavior.inputHints && !isTouchDevice()}>
         <div
-          className={`flex h-5 items-center justify-between overflow-hidden px-2 text-[11px] whitespace-nowrap select-none ${
+          className={`command-hints flex h-5 items-center justify-between overflow-hidden px-2 text-[11px] whitespace-nowrap select-none ${
             theme === "light"
               ? "text-gray-500"
               : theme === "modern"

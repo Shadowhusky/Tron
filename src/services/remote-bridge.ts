@@ -36,7 +36,7 @@ class RemoteConnection {
   private lastMessageTime = 0;
   private pendingInvokes = new Map<string, PendingInvoke>();
   private eventListeners = new Map<string, Set<Listener>>();
-  private messageQueue: string[] = [];
+
   private _stateListeners = new Set<(state: RemoteConnectionState) => void>();
   private healthCheckWaiters = new Set<HealthCheckWaiter>();
   readonly url: string;
@@ -86,31 +86,25 @@ class RemoteConnection {
       return;
     }
 
-    this.ws = new WebSocket(wsUrl);
-
-    // Connection timeout (only for initial connect — reconnect has its own backoff)
-    const connectTimeout = onFail
-      ? setTimeout(() => {
-          onFail(new Error(`Connection timeout: ${this.url}`));
-          this.ws?.close();
-        }, 10_000)
-      : null;
-
-    this.ws.onopen = () => {
-      if (connectTimeout) clearTimeout(connectTimeout);
-      this.connected = true;
-      this.wasEverConnected = true;
-      this.reconnectAttempts = 0;
-      this.startHeartbeat();
-      // Flush queued messages
-      while (this.messageQueue.length > 0) {
-        this.ws!.send(this.messageQueue.shift()!);
-      }
-      // Don't resolve yet — wait for the mode message from server
-    };
-
+    let socket: WebSocket;
+    try { socket = this.ws = new WebSocket(wsUrl); }
+    catch {
+      if(onFail)onFail(new Error("Unable to open the socket. Check the server address and HTTPS settings."));
+      else this.scheduleReconnect();
+      return;
+    }
+    // A WebSocket upgrade alone does not establish a Tron session. Bound
+    // both stages, including reconnects to proxies that fail silently.
     let modeReceived = false;
-    this.ws.onmessage = (event) => {
+    const connectTimeout = setTimeout(() => {
+      if(this.ws!==socket || this.intentionalClose || modeReceived)return;
+      onFail?.(new Error("The server did not complete the Tron handshake within 10 seconds."));
+      this.ws=null;
+      socket.close();
+      if(this.wasEverConnected)this.scheduleReconnect();
+    }, 10_000);
+    socket.onmessage = (event) => {
+      if(this.ws!==socket || this.intentionalClose)return;
       let msg: any;
       try { msg = JSON.parse(event.data); } catch { return; }
 
@@ -120,7 +114,12 @@ class RemoteConnection {
 
       if (msg.type === "mode") {
         if (!modeReceived) {
+          clearTimeout(connectTimeout);
           modeReceived = true;
+          this.connected = true;
+          this.wasEverConnected = true;
+          this.reconnectAttempts = 0;
+          this.startHeartbeat();
           if (onReady) {
             onReady();
           } else {
@@ -162,8 +161,12 @@ class RemoteConnection {
       }
     };
 
-    this.ws.onclose = () => {
-      if (connectTimeout) clearTimeout(connectTimeout);
+    socket.onclose = () => {
+      clearTimeout(connectTimeout);
+      if(this.ws!==socket)return;
+      this.ws=null;
+      if(!modeReceived)onFail?.(new Error("Connection closed before the server identified itself as Tron."));
+      this.resolveHealthChecks(false);
       this.connected = false;
       this.stopHeartbeat();
       // Reject all pending invokes so callers don't hang
@@ -172,16 +175,14 @@ class RemoteConnection {
         pending.reject(new Error(`Remote connection closed: ${this.url}`));
         this.pendingInvokes.delete(id);
       }
-      // Clear stale queued messages (their corresponding invokes are rejected)
-      this.messageQueue.length = 0;
 
       if (!this.intentionalClose && this.wasEverConnected) {
         this.scheduleReconnect();
       }
     };
 
-    this.ws.onerror = () => {
-      if (connectTimeout) clearTimeout(connectTimeout);
+    socket.onerror = () => {
+      if(this.ws!==socket)return;
       if (!this.connected && onFail) {
         onFail(new Error(`Failed to connect to remote server: ${this.url}`));
       }
@@ -237,7 +238,7 @@ class RemoteConnection {
       pending.reject(new Error(`Remote connection lost: ${this.url}`));
       this.pendingInvokes.delete(id);
     }
-    this.messageQueue.length = 0;
+
     this.scheduleReconnect();
   }
 
@@ -270,6 +271,7 @@ class RemoteConnection {
     // Reset to aggressive mode so visibility-change retries are fast
     this.reconnectAttempts = 0;
     if (!this.connected) {
+      if(this.ws && this.ws.readyState<=WebSocket.OPEN)return Promise.resolve(false);
       // Not connected — cancel any patient-phase timer and retry aggressively
       if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
       this.scheduleReconnect();
@@ -306,7 +308,7 @@ class RemoteConnection {
 
   invoke(channel: string, data?: any): Promise<any> {
     // Fast-fail when disconnected and not actively reconnecting
-    if (!this.connected && !this.reconnectTimer) {
+    if (!this.isConnected()) {
       return Promise.reject(new Error(`Remote server unreachable: ${this.url}`));
     }
     return new Promise((resolve, reject) => {
@@ -314,7 +316,7 @@ class RemoteConnection {
       const timer = setTimeout(() => {
         this.pendingInvokes.delete(id);
         reject(new Error(`Remote IPC invoke timeout: ${channel}`));
-      }, 120_000);
+      }, channel==="terminal.create"?15_000:120_000);
 
       this.pendingInvokes.set(id, { resolve, reject, timer });
       this.sendRaw(JSON.stringify({ type: "invoke", id, channel, data }));
@@ -322,6 +324,7 @@ class RemoteConnection {
   }
 
   send(channel: string, data: any): void {
+    if (!this.isConnected()) return; // Never defer keystrokes across a reconnect.
     this.sendRaw(JSON.stringify({ type: "send", channel, data }));
   }
 
@@ -353,12 +356,12 @@ class RemoteConnection {
       pending.reject(new Error("Remote connection disconnected"));
     }
     this.pendingInvokes.clear();
-    this.messageQueue.length = 0;
+
     this.notifyState("disconnected");
   }
 
   isConnected(): boolean {
-    return this.connected;
+    return this.connected && this.ws?.readyState === WebSocket.OPEN;
   }
 
   // ---- State observability ----
@@ -376,7 +379,7 @@ class RemoteConnection {
     if (this.connected && this.ws?.readyState === WebSocket.OPEN) {
       return Promise.resolve(true);
     }
-    if (!this.reconnectTimer && !this.intentionalClose) {
+    if (!this.reconnectTimer && !this.intentionalClose && !this.ws) {
       this.scheduleReconnect();
     }
     return new Promise((resolve) => {
@@ -408,8 +411,6 @@ class RemoteConnection {
   private sendRaw(data: string): void {
     if (this.connected && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(data);
-    } else {
-      this.messageQueue.push(data);
     }
   }
 }
@@ -428,10 +429,22 @@ const sessionRoutes = new Map<string, string>();
 const routedListeners = new Set<{ channel: string; func: Listener }>();
 
 /** Connect to a remote Tron server. Returns a connection ID. */
-export async function connectRemote(serverUrl: string): Promise<string> {
+export async function connectRemote(serverUrl: string,signal?:AbortSignal): Promise<string> {
   const connectionId = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
   const conn = new RemoteConnection(serverUrl);
-  await conn.connect();
+  signal?.throwIfAborted();
+  let cancel:()=>void=()=>{};
+  try {
+    const opening = conn.connect();
+    if(signal){
+      const abort = new Promise<never>((_,reject)=>{
+        cancel=()=>reject(signal.reason);
+        signal.addEventListener("abort",cancel,{once:true});
+      });
+      await Promise.race([opening,abort]);
+    }else await opening;
+  } catch(e){conn.disconnect();throw e}
+  finally {signal?.removeEventListener("abort",cancel)}
   connections.set(connectionId, conn);
   for (const { channel, func } of routedListeners) conn.on(channel, func);
   return connectionId;
@@ -798,6 +811,7 @@ export async function createRemotePTY(
     ? result.sessionId
     : result as string;
   const reconnected = typeof result === "object" && !!result?.reconnected;
+  if(typeof sessionId!=="string" || !sessionId)throw new Error("The host did not return a terminal session.");
   registerRemoteSession(sessionId, connectionId);
 
   return { sessionId, reconnected };

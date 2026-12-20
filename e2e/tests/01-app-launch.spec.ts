@@ -9,12 +9,12 @@ test.describe("App Launch", () => {
     // The app should have some title (Tron or similar)
     expect(title).toBeTruthy();
 
-    // Verify the window is visible
+    // Headless launches intentionally start hidden. A GUI launch must be visible.
     const isVisible = await electronApp.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
       return win?.isVisible() ?? false;
     });
-    expect(isVisible).toBe(true);
+    expect(isVisible).toBe(process.env.SHOW_UI === "true");
   });
 
   test("tab bar is visible with at least one tab", async ({ page }) => {

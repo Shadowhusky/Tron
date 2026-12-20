@@ -2,9 +2,11 @@ import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 
 test.describe("Onboarding Wizard", () => {
-  // NOTE: We do NOT skip onboarding in this suite — we want the wizard to appear.
+  // Setup is now available on demand, including on a fresh launch.
 
-  test("shows wizard when tron_configured is not set", async ({ page }) => {
+  test("starts at the shell and opens guided setup from the Tron mark", async ({
+    page,
+  }) => {
     // Ensure configured flag is absent
     await page.evaluate(() => {
       localStorage.removeItem("tron_configured");
@@ -13,7 +15,9 @@ test.describe("Onboarding Wizard", () => {
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
 
-    // Wizard should be visible
+    await expect(page.locator(sel.onboardingWizard)).not.toBeVisible();
+    await expect(page.locator(sel.smartInput)).toBeVisible();
+    await page.getByTitle("Guided setup", { exact: true }).click();
     const wizard = page.locator(sel.onboardingWizard);
     await expect(wizard).toBeVisible({ timeout: 15_000 });
   });
@@ -26,6 +30,7 @@ test.describe("Onboarding Wizard", () => {
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
 
+    await page.getByTitle("Guided setup", { exact: true }).click();
     const wizard = page.locator(sel.onboardingWizard);
     await expect(wizard).toBeVisible({ timeout: 15_000 });
 
@@ -76,6 +81,7 @@ test.describe("Onboarding Wizard", () => {
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
 
+    await page.getByTitle("Guided setup", { exact: true }).click();
     const wizard = page.locator(sel.onboardingWizard);
     await expect(wizard).toBeVisible({ timeout: 15_000 });
 
@@ -120,6 +126,7 @@ test.describe("Onboarding Wizard", () => {
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
 
+    await page.getByTitle("Guided setup", { exact: true }).click();
     const wizard = page.locator(sel.onboardingWizard);
     await expect(wizard).toBeVisible({ timeout: 15_000 });
 
@@ -156,6 +163,7 @@ test.describe("Onboarding Wizard", () => {
     await page.reload();
     await page.waitForLoadState("domcontentloaded");
 
+    await page.getByTitle("Guided setup", { exact: true }).click();
     const wizard = page.locator(sel.onboardingWizard);
     await expect(wizard).toBeVisible({ timeout: 15_000 });
 
@@ -174,42 +182,64 @@ test.describe("Onboarding Wizard", () => {
     expect(options.some((o) => o.includes("Ollama"))).toBe(true);
   });
 
-  test("skip to completion via double-click Get Started", async ({ page }) => {
-    await page.evaluate(() => {
-      localStorage.removeItem("tron_configured");
-      localStorage.removeItem("tron_tutorial_completed");
+  for (const offline of [true, false]) {
+    test(`skip setup with ${offline ? "an offline local provider" : "no model selected"}`, async ({
+      page,
+    }) => {
+      await page.evaluate(() => {
+        localStorage.removeItem("tron_configured");
+        localStorage.removeItem("tron_tutorial_completed");
+      });
+      await page.reload();
+      await page.waitForLoadState("domcontentloaded");
+
+      await page.getByTitle("Guided setup", { exact: true }).click();
+      const wizard = page.locator(sel.onboardingWizard);
+      await expect(wizard).toBeVisible({ timeout: 15_000 });
+
+      const nextBtn = page.locator(sel.onboardingNext);
+
+      // Step 1 -> Step 2 -> Step 3
+      await nextBtn.click();
+      await nextBtn.click();
+      await expect(wizard).toContainText("Intelligence", { timeout: 5_000 });
+
+      const before = await page.evaluate(() =>
+        localStorage.getItem("tron_ai_config"),
+      );
+      const provider = page.locator(sel.onboardingProviderSelect);
+      if (offline) {
+        await expect(provider).toHaveValue("ollama");
+        await wizard
+          .locator('input[placeholder*="11434"]')
+          .fill("http://127.0.0.1:1");
+      } else {
+        await provider.selectOption("openai-compat");
+      }
+      await nextBtn.click();
+      await expect(wizard).toContainText(
+        offline ? "Connection failed" : "No model validated yet",
+        {
+          timeout: 5_000,
+        },
+      );
+
+      // Click again — skips validation, advances to the feature Highlights step
+      await nextBtn.click();
+      await expect(wizard).toContainText("Highlights", { timeout: 5_000 });
+
+      // "Get Started" completes the wizard
+      await nextBtn.click();
+      await expect(wizard).not.toBeVisible({ timeout: 10_000 });
+
+      // tron_configured should now be set
+      const configured = await page.evaluate(() =>
+        localStorage.getItem("tron_configured"),
+      );
+      expect(configured).toBe("true");
+      expect(
+        await page.evaluate(() => localStorage.getItem("tron_ai_config")),
+      ).toEqual(before);
     });
-    await page.reload();
-    await page.waitForLoadState("domcontentloaded");
-
-    const wizard = page.locator(sel.onboardingWizard);
-    await expect(wizard).toBeVisible({ timeout: 15_000 });
-
-    const nextBtn = page.locator(sel.onboardingNext);
-
-    // Step 1 -> Step 2 -> Step 3
-    await nextBtn.click();
-    await nextBtn.click();
-    await expect(wizard).toContainText("Intelligence", { timeout: 5_000 });
-
-    // Click "Continue" once — shows validation warning (no model configured)
-    await nextBtn.click();
-    await expect(wizard).toContainText("No model validated yet", {
-      timeout: 5_000,
-    });
-
-    // Click again — skips validation, advances to the feature Highlights step
-    await nextBtn.click();
-    await expect(wizard).toContainText("Highlights", { timeout: 5_000 });
-
-    // "Get Started" completes the wizard
-    await nextBtn.click();
-    await expect(wizard).not.toBeVisible({ timeout: 10_000 });
-
-    // tron_configured should now be set
-    const configured = await page.evaluate(() =>
-      localStorage.getItem("tron_configured"),
-    );
-    expect(configured).toBe("true");
-  });
+  }
 });

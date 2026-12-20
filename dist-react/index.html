@@ -54,17 +54,27 @@
       ]
     }
     </script>
-    <script type="module" crossorigin src="./assets/index-B2TOjK5y.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Bs5O_Bc7.css">
+    <script type="module" crossorigin src="./assets/index-CnsXxqiS.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Da77CRdt.css">
   </head>
   <body>
     <div id="root"></div>
     <!-- Loading indicator — shown instantly, removed when app is fully hydrated -->
-    <div id="tron-loader" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0a0a0a">
-      <img src="./logo.svg" width="64" height="64" alt="" style="opacity:.85">
-      <style>#tron-loader.fade-out{opacity:0;pointer-events:none;transition:opacity .3s ease-out}</style>
+    <div id="tron-loader" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#091116">
+      <svg width="52" viewBox="0 0 28 24" fill="#62efb6" aria-label="Loading Tron"><path d="M4 2H14L11 8H1Z M15 2H27L24 8H18L11 23H5Z"/></svg>
+      <style>#tron-loader.fade-out{opacity:0;pointer-events:none;transition:opacity .14s ease-out}</style>
     </div>
     <!-- SEO: static content for crawlers that don't execute JavaScript -->
+    <script>
+      try {
+        const theme=localStorage.getItem('tron_theme');
+        if (theme==='light' || (theme==='system' && matchMedia('(prefers-color-scheme:light)').matches)) {
+          const loader=document.getElementById('tron-loader');
+          loader.style.background='#f9fafb';
+          loader.querySelector('svg').setAttribute('fill','#097254');
+        }
+      } catch {}
+    </script>
     <noscript>
       <h1>Tron — Open-Source AI-Powered Terminal</h1>
       <p>A free, open-source desktop terminal with an embedded autonomous AI agent. Code, debug, manage remote servers via SSH, and automate DevOps workflows — all from one terminal.</p>

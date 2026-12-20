@@ -31,7 +31,9 @@ export function registerConfigHandlers() {
   ipcMain.handle("config.write", async (_event, data: Record<string, unknown>) => {
     try {
       const configPath = getConfigPath();
-      fs.writeFileSync(configPath, JSON.stringify(data, null, 2), "utf-8");
+      const tmp = configPath+".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), {encoding:"utf-8",mode:0o600});
+      fs.renameSync(tmp,configPath);
       return true;
     } catch (e) {
       console.error("Failed to write config:", e);

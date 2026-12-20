@@ -1,3 +1,5 @@
+import { installLocalEcho } from "../localEcho";
+import { canSendInput } from "../../../services/terminalLink";
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { Terminal as Xterm, type IBufferRange, type ILink, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -11,7 +13,7 @@ import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferRea
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
-import { startBlock, endBlock, appendBlockOutput, clearBlocks } from "../../../services/blocks";
+import { createBlockCapture, clearBlocks } from "../../../services/blocks";
 import { nextCommandLine } from "../../../utils/commandMarks";
 import { isElectronApp, isMacOS, isTouchDevice, normalizePath } from "../../../utils/platform";
 import { isRemoteSession } from "../../../services/remote-bridge";
@@ -37,6 +39,7 @@ interface TerminalProps {
   onActivity?: () => void;
   /** Called once when the user presses Enter in the terminal for the first time. */
   onFirstCommand?: () => void;
+  onScreenFilled?: () => void;
   isActive?: boolean;
   isAgentRunning?: boolean;
   stopAgent?: () => void;
@@ -59,10 +62,13 @@ const attemptedAgentResume = new Set<string>();
 
 const THEMES: Record<string, Xterm["options"]["theme"]> = {
   dark: {
-    background: "#0a0a0a",
-    foreground: "#e5e7eb",
-    cursor: "#e5e7eb",
-    selectionBackground: "#ffffff40",
+    background: "#091116",
+    foreground: "#e1e8ee",
+    cursor: "#60f3b9",
+    cursorAccent: "#091116",
+    green: "#5cebb4", brightGreen: "#77f7bd", cyan: "#65dcf2", blue: "#83bbff",
+    yellow: "#ffcf88", red: "#ff878f", magenta: "#d69aff", brightBlack: "#83929e",
+    selectionBackground: "#67dfbc48",
     overviewRulerBorder: "#00000000",
   },
   modern: {
@@ -97,7 +103,7 @@ const THEMES: Record<string, Xterm["options"]["theme"]> = {
   },
 };
 
-const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, onFirstCommand, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }) => {
+const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, onFirstCommand, onScreenFilled, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -208,6 +214,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       cursorBlink: true,
       fontFamily: '"JetBrains Mono", Menlo, Monaco, "Courier New", monospace',
       fontSize: 14,
+      lineHeight: 1.2,
       theme: termTheme,
       // Modern theme uses a translucent background so the app's luminous
       // backdrop shows through; opaque themes are unaffected.
@@ -484,6 +491,11 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     });
 
     term.open(el);
+    const echo = !isElectronApp() || isRemoteSession(sessionId) ? installLocalEcho(term) : undefined;
+    const resetEcho = (event: Event) => {
+      if ((event as CustomEvent).detail === sessionId) echo?.suspend();
+    };
+    window.addEventListener("tron:externalWrite",resetEcho);
 
     // Mouse/focus report-mode hygiene. A full-screen TUI (vim, htop, lazygit,
     // fullscreen agent CLIs) runs in the alternate buffer and enables mouse
@@ -525,15 +537,21 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // ⌘↑/⌘↓ jumps and anchor the overview-ruler exit ticks; xterm disposes
     // them when their line scrolls out of the scrollback.
     const commandMarks = new Map<string, IMarker>();
+    const captureBlocks = createBlockCapture(sessionId);
     term.parser.registerOscHandler(1337, (data: string) => {
       try {
+        if (data.startsWith("TronBranch;")) {
+          const branch = decodeURIComponent(data.slice("TronBranch;".length));
+          window.dispatchEvent(new CustomEvent("tron:branch", { detail: { sessionId, branch } }));
+          return true;
+        }
+        if (data==="TronPrompt") return false;
         if (data.startsWith("TronBlockStart;")) {
+          echo?.suspend();
           const parts = data.split(";");
           // [TronBlockStart, pid, id, urlencCmd, ...]
           if (parts.length >= 4) {
             const blockId = `${parts[1]}-${parts[2]}`;
-            const cmd = decodeURIComponent(parts.slice(3).join(";"));
-            startBlock(sessionId, blockId, cmd);
             const marker = term.registerMarker(-1);
             if (marker) {
               commandMarks.set(blockId, marker);
@@ -548,8 +566,6 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
           if (parts.length >= 5) {
             const blockId = `${parts[1]}-${parts[2]}`;
             const exitCode = parseInt(parts[3], 10);
-            const cwd = decodeURIComponent(parts.slice(4).join(";"));
-            endBlock(sessionId, blockId, isNaN(exitCode) ? -1 : exitCode, cwd);
             // The foreground command (possibly an agent CLI) is gone.
             clearAgentTitle(sessionId);
             const marker = commandMarks.get(blockId);
@@ -583,7 +599,13 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // Register screen buffer reader so the agent can read rendered TUI content
     registerScreenBufferReader(sessionId, (lines: number) => {
       const buf = term.buffer.active;
-      const totalRows = buf.length;
+      // Empty rows below the cursor in a tall, freshly opened terminal
+      // must not displace the prompt from the agent's history window.
+      let totalRows = buf.length;
+      while (totalRows > buf.baseY + buf.cursorY + 1 &&
+        !buf.getLine(totalRows - 1)?.translateToString(true).trim()) {
+        totalRows--;
+      }
       const start = Math.max(0, totalRows - lines);
       const result: string[] = [];
       for (let i = start; i < totalRows; i++) {
@@ -689,30 +711,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     };
 
     const syncWrite = (data: string) => {
-      // Feed incoming chunk into the block-store output capture. The OSC
-      // markers themselves are extracted with a regex to (a) bound which
-      // text gets attributed to which block and (b) keep the markers out
-      // of the captured output. xterm's OSC handler still fires for visual
-      // dispatch of the markers — they just don't render as text. We
-      // intentionally append even before xterm has rendered: the OSC
-      // handler runs synchronously inside term.write() so by the time
-      // syncWrite returns, the block-store transitions and xterm
-      // rendering are in lockstep.
-      try {
-        // eslint-disable-next-line no-control-regex
-        const OSC_RE = /\x1b\]1337;TronBlock(?:Start|End);[^\x07\x1b]*(?:\x07|\x1b\\)/g;
-        let lastIdx = 0;
-        let m: RegExpExecArray | null;
-        while ((m = OSC_RE.exec(data)) !== null) {
-          const between = data.slice(lastIdx, m.index);
-          if (between) appendBlockOutput(sessionId, between);
-          lastIdx = m.index + m[0].length;
-        }
-        const tail = data.slice(lastIdx);
-        if (tail) appendBlockOutput(sessionId, tail);
-      } catch {
-        /* never let block capture break terminal rendering */
-      }
+      captureBlocks(data);
       // Check for sync markers in the data
       if (!inSyncMode) {
         const beginIdx = data.indexOf(SYNC_BEGIN);
@@ -1342,7 +1341,9 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
           // Fallback: write raw history with alternate-buffer sections stripped.
           if (!usedSnapshot && effectiveHistory) {
             const cleanHistory = stripAltBuffer(effectiveHistory);
-            const hadTui = cleanHistory.length < effectiveHistory.length;
+            // Normal zsh prompts also include erase-line and bracketed-paste
+            // escapes. Only an alternate screen indicates a TUI history.
+            const hadTui = /\x1b\[\?(?:1049|1047|47)h/.test(effectiveHistory);
 
             if (hadTui) {
               // TUI content was stripped. Try the snapshot as a better restore
@@ -1372,7 +1373,10 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
               const safeHistory = stripInputReportEnables(
                 cleanHistory.replace(/\x1b\[[\?>]?[\d;]*[cn]/g, ""),
               );
-              if (safeHistory) term.write(safeHistory);
+              if (safeHistory) {
+                captureBlocks(safeHistory);
+                term.write(safeHistory);
+              }
             }
           }
 
@@ -1384,7 +1388,9 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
 
           // Web mode: flush early data that arrived during getHistory round-trip
           if (earlyDataBuf && earlyDataBuf.length > 0) {
-            for (const chunk of earlyDataBuf) term.write(chunk);
+            const early = earlyDataBuf.join("");
+            // WebSocket history can already include the initial prompt.
+            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) syncWrite(early);
           }
           earlyDataBuf = null; // switch to direct write mode
 
@@ -1589,7 +1595,16 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // Only re-serialize after new output, and never store an alt-buffer (TUI)
     // frame — restore ignores those, so they'd just burn quota.
     let snapshotDirty = true;
-    const disposableSnapshotDirty = term.onWriteParsed(() => { snapshotDirty = true; });
+    let filled = false;
+    const disposableSnapshotDirty = term.onWriteParsed(() => {
+      snapshotDirty = true;
+      if (filled || !onScreenFilled) return;
+      const screen = term.buffer.active;
+      if (screen.type === "alternate" || screen.baseY > 0 || screen.cursorY >= Math.max(5, term.rows - 3)) {
+        filled = true;
+        onScreenFilled();
+      }
+    });
     const saveSnapshot = () => {
       if (!snapshotDirty) return;
       snapshotDirty = false;
@@ -1615,7 +1630,8 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     let activityFired = false;
     const disposableOnData = term.onData((data) => {
       // Suppress outgoing writes during reconnect (prevents DSR corruption)
-      if (suppressOutgoingRef.current) return;
+      if (suppressOutgoingRef.current || !canSendInput(sessionId)) return;
+      echo?.type(data);
 
       // Real user input claims the session — abort any pending AI-CLI
       // auto-resume. Escape-prefixed data (DA/DSR responses, arrows) ignored.
@@ -1639,6 +1655,8 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
 
     return () => {
       mounted = false;
+      window.removeEventListener("tron:externalWrite",resetEcho);
+      echo?.dispose();
       cancelAgentResume();
       // Save final snapshot before unmount — must run BEFORE term.dispose()
       try { saveSnapshot(); } catch { /* term may already be disposed */ }

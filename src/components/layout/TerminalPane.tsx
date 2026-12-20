@@ -1,4 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useTerminalLink } from "../../services/terminalLink";
+import { createPortal } from "react-dom";
+import { AgentDock } from "../../features/agent/components/AgentDock";
+import { SessionGreeting } from "./SessionGreeting";
+import type { AssistantMode, Attachment } from "../../features/agent/assistant";
+import { useState, useLayoutEffect, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence, Reorder, useDragControls } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
 import { X, Bot, ChevronRight, ChevronUp, Folder, Columns2, Rows2, SquareSplitHorizontal, Copy, ClipboardPaste, TextCursorInput, TextSelect, Check, Monitor, Search, Maximize2, Minimize2, GripVertical, Play, CornerRightUp, ImageIcon, ArrowLeftRight } from "lucide-react";
@@ -37,6 +42,7 @@ import TuiKeyToolbar from "../../features/terminal/components/TuiKeyToolbar";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { readScreenBuffer, getTerminalSelection, readViewportText } from "../../services/terminalBuffer";
 import { aiService } from "../../services/ai";
+import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { stripAnsi } from "../../utils/contextCleaner";
 import { writeClipboardText } from "../../utils/clipboard";
 
@@ -50,6 +56,8 @@ interface QueueItem {
   type: "command" | "agent";
   content: string;
   images?: AttachedImage[];
+  mode?: AssistantMode;
+  attachment?: Attachment | null;
 }
 
 let queueItemIdCounter = 0;
@@ -96,6 +104,7 @@ const QueueRow: React.FC<{
       ) : (
         <ChevronRight className="h-3 w-3 shrink-0 opacity-50" />
       )}
+      {item.mode && <span className="text-[10px] opacity-70 capitalize">{item.mode}{item.attachment && " · " + item.attachment.label}</span>}
       {editing ? (
         <input
           autoFocus
@@ -127,7 +136,7 @@ const QueueRow: React.FC<{
           {item.images.length}
         </span>
       )}
-      {isAgentRunning && isAgentItem && !item.images?.length && (
+      {isAgentRunning && isAgentItem && !item.images?.length && !item.attachment && (!item.mode || item.mode === "agent") && (
         <button
           onClick={onSteer}
           title="Send now — steer the running agent with this message"
@@ -175,13 +184,22 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
   const isActive = sessionId === activeSessionId;
   const session = sessions.get(sessionId);
   const isConnectPane = sessionId.startsWith("ssh-connect");
-  const { hotkeys } = useConfig();
+  const { hotkeys, config, updateConfig } = useConfig();
   const paneTab = tabs.find((t) => subtreeContainsSession(t.root, sessionId));
   // Own tab's value, not the active tab's — panes in hidden tabs must keep
   // their maximize state (context maximizedSessionId is active-tab only).
   const isMaximized = paneTab?.maximizedSessionId === sessionId;
   const canMaximize = !!paneTab && countLeaves(paneTab.root) > 1;
   const maximizeTitle = `${isMaximized ? "Restore pane" : "Maximize pane"} (${formatHotkey(hotkeys.maximizePane)})`;
+  const [branch, setBranch] = useState("");
+  useEffect(() => {
+    const onBranch = (event: Event) => {
+      const d = (event as CustomEvent).detail;
+      if (d.sessionId === sessionId) setBranch(d.branch);
+    };
+    window.addEventListener("tron:branch", onBranch);
+    return () => window.removeEventListener("tron:branch", onBranch);
+  }, [sessionId]);
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   useEffect(() => {
     const onSearch = (e: Event) => {
@@ -216,13 +234,12 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     handleAgentRun,
     handlePermission,
     awaitingAnswer,
+    clearContinuation,
   } = useAgentRunner(sessionId, session);
 
   const {
     stopAgent: stopAgentRaw,
     resetSession,
-    overlayHeight,
-    setOverlayHeight,
     draftInput,
     setDraftInput,
     setAgentThread,
@@ -253,13 +270,75 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
 
   // ── Collapsible panel chrome (input / hints / footer) ──────────────────
   const paneRootRef = useRef<HTMLDivElement>(null);
-  const [panelHeight, setPanelHeight] = useState(0);
+  const [panelHeight, setPanelHeight] = useState(()=>canMaximize ? 0 : window.innerHeight - 46);
+  const [panelWidth, setPanelWidth] = useState(()=>canMaximize ? 0 : window.innerWidth);
+  const [greetingDone, setGreetingDone] = useState(false);
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const [dockWidth, setDockWidth] = useState<number | undefined>();
+  const online = useTerminalLink(sessionId) && !session?.disconnected && !serverDisconnected;
+  const canDock = panelWidth >= 880 && panelHeight >= 430;
+  // A side panel must not turn into a full-pane overlay just because we split.
+  const [compactRequested, setCompactRequested] = useState(false);
+  const openDock = () => {
+    setCompactRequested(!canDock);
+    setIsOverlayVisible(true);
+  };
+  const showDock = !isAgentMode && !isConnectPane && (
+    (isOverlayVisible && (canDock || compactRequested || !!pendingCommand || (!canMaximize && !!agentThread.length))) ||
+    (canDock && !canMaximize && !config.hideAgentDock && !agentThread.length));
+  const showGreeting = !greetingDone && !config.hideGreeting && !isConnectPane && !session?.disconnected &&
+    (!canMaximize || isMaximized) && !termSearchOpen && panelHeight >= 460;
+
+  const toggleDock = () => {
+    if (pendingCommand && showDock) return;
+    setCompactRequested(!showDock && !canDock);
+    setIsOverlayVisible(!showDock);
+    if (canDock) updateConfig({ hideAgentDock: showDock });
+    if (showDock) {
+      setFocusTarget("input");
+      requestAnimationFrame(() => paneRootRef.current?.querySelector<HTMLTextAreaElement>(".command-card textarea")?.focus());
+    }
+  };
+  const freshConversation = () => {
+    clearContinuation();
+    setAgentThread([]);
+    setAlwaysAllowSession(false);
+    clearInteractions(sessionId);
+    setScrollPosition(undefined);
+    setIsOverlayVisible(true);
+  };
+  const onDockSubmit = async (text: string, mode: AssistantMode, attachment: Attachment | null) => {
+    if (isAgentRunning) {
+      queueItem({ type: "agent", content: text, mode, attachment });
+      return true;
+    }
+    markSessionDirty(sessionId);
+    return handleAgentRun(text, undefined, undefined, { mode, attachment });
+  };
+
+  useLayoutEffect(() => {
+    setToolbar(document.getElementById("pane-tools"));
+  }, []);
   useEffect(() => {
+    if (pendingCommand) setIsOverlayVisible(true);
+  }, [pendingCommand]);
+  useEffect(() => {
+    if (!isActive || isAgentMode || isConnectPane) return;
+    window.addEventListener("tron:toggleAgent", toggleDock);
+    return () => window.removeEventListener("tron:toggleAgent", toggleDock);
+  });
+  useEffect(() => { setGreetingDone(false); }, [sessionId]);
+  useLayoutEffect(() => {
     const el = paneRootRef.current;
     if (!el) return;
-    setPanelHeight(el.getBoundingClientRect().height);
+    // The common single-pane case starts at viewport size. Avoid a forced
+    // layout read on every cold mount, then let ResizeObserver refine it.
+    if(canMaximize){
+      setPanelHeight(el.clientHeight);
+      setPanelWidth(el.clientWidth);
+    }
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) setPanelHeight(e.contentRect.height);
+      for (const e of entries) { setPanelHeight(e.contentRect.height); setPanelWidth(e.contentRect.width); }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -535,21 +614,9 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     !isConnectPane &&
     (isAgentMode ? showEmbeddedTerminal : focusTarget === "terminal");
 
-  // Toggle agent panel (no-op in agent view mode — overlay is always visible)
-  useHotkey(
-    "toggleOverlay",
-    () => {
-      if (!isActive || isAgentMode) return;
-      if (agentThread.length > 0) setIsOverlayVisible(!isOverlayVisible);
-    },
-    [
-      isActive,
-      isAgentMode,
-      isOverlayVisible,
-      agentThread.length,
-      setIsOverlayVisible,
-    ],
-  );
+  useHotkey("toggleOverlay", () => {
+    if (isActive && !isAgentMode && !isConnectPane) toggleDock();
+  }, [toggleDock, isActive, isAgentMode, isConnectPane]);
 
   // Stop running agent — only when focus is NOT inside the terminal (xterm textarea)
   // so that Ctrl+C in the terminal sends SIGINT to PTY without also stopping the agent
@@ -582,6 +649,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     "clearAgent",
     () => {
       if (!isActive) return;
+      clearContinuation();
       resetSession();
       clearInteractions(sessionId);
     },
@@ -628,6 +696,11 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     // Hold the drain while the user is editing the item that's up next — the
     // save/cancel updates editingQueueId, which re-triggers this effect.
     if (editingQueueId === nextItem.id) return;
+    if (!online) { setQueuePaused(true); return; }
+    if (nextItem.mode && nextItem.mode !== "agent" && isCliAgentProvider(session?.aiConfig?.provider ?? aiService.getConfig().provider)) {
+      setQueuePaused(true);
+      return;
+    }
     setInputQueue((prev) => prev.filter((it) => it.id !== nextItem.id));
 
     if (nextItem.type === "command") {
@@ -642,7 +715,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
         handleCommand(nextItem.content);
       }
     } else if (nextItem.content.trim() || nextItem.images?.length) {
-      void handleAgentRun(nextItem.content, undefined, nextItem.images, { fromQueue: true }).then(
+      void handleAgentRun(nextItem.content, undefined, nextItem.images, { fromQueue: true, mode: nextItem.mode, attachment: nextItem.attachment }).then(
         (accepted) => {
           if (accepted === false) {
             // Rejected (e.g. another run raced in) — put it back and retry
@@ -659,6 +732,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     queuePaused,
     drainNonce,
     editingQueueId,
+    online,
     handleCommand,
     handleCommandInOverlay,
     handleAgentRun,
@@ -685,7 +759,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
     return () => window.removeEventListener("tron:agentManuallyStopped", onStopped);
   }, [sessionId]);
 
-  const queueItem = (item: { type: "command" | "agent"; content: string; images?: AttachedImage[] }) => {
+  const queueItem = (item: Omit<QueueItem, "id">) => {
     setInputQueue((prev) => [...prev, { ...item, id: newQueueItemId() }]);
   };
   queueItemRef.current = queueItem;
@@ -707,7 +781,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
   const popQueuedForEdit = useCallback((): string | null => {
     const q = inputQueueRef.current;
     for (let i = q.length - 1; i >= 0; i--) {
-      if (q[i].images?.length) continue;
+      if (q[i].images?.length || q[i].mode || q[i].attachment) continue;
       const item = q[i];
       setInputQueue((prev) => prev.filter((it) => it.id !== item.id));
       return item.content;
@@ -782,6 +856,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
   const handleSlashCommand = useCallback(
     async (command: string) => {
       if (command === "/clear") {
+        clearContinuation();
         resetSession();
         clearInteractions(sessionId);
         window.dispatchEvent(
@@ -1039,9 +1114,14 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
       },
       { separator: true as const },
       {
-        label: "Ask Agent",
+        label: "Explain selection",
         icon: <Bot className="h-3.5 w-3.5 opacity-60" strokeWidth={1.5} />,
-        action: () => { if (hasSelection) stableOnRunAgent(selection); },
+        action: () => {
+          if (hasSelection && isAgentMode) { window.dispatchEvent(new CustomEvent("tron:addToInput", { detail: { sessionId, text: selection } })); return; }
+          if (hasSelection) window.dispatchEvent(new CustomEvent("tron:assist", {
+            detail: { sessionId, action: "explain", selection },
+          }));
+        },
         disabled: !hasSelection,
       },
       {
@@ -1121,34 +1201,9 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
       ref={paneRootRef}
       onMouseDown={handlePaneFocus}
       onFocusCapture={() => setFocusedSession(sessionId)}
-      className={`group/pane relative flex h-full w-full flex-col border border-transparent ${isActive ? "z-10" : "opacity-80 hover:opacity-100"}`}
+      className={`group/pane workspace-pane relative flex h-full w-full flex-col ${isActive ? "z-10" : "opacity-80 hover:opacity-100"}`}
     >
-      {/* Server disconnected overlay — shown when tabs are restored offline */}
-      {serverDisconnected && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70">
-          <div className={`flex flex-col items-center gap-3 rounded-xl px-8 py-6 ${themeClass(resolvedTheme, {
-            dark: "bg-gray-900/90 border border-white/10",
-            modern: "bg-gray-900/90 border border-white/10",
-            light: "bg-white/95 border border-gray-200 shadow-lg",
-          })}`}>
-            <div className={`text-sm font-medium ${resolvedTheme === "light" ? "text-gray-700" : "text-gray-200"}`}>
-              Server Disconnected
-            </div>
-            <div className={`text-xs ${resolvedTheme === "light" ? "text-gray-500" : "text-gray-400"}`}>
-              Reconnecting automatically...
-            </div>
-            <div className="flex gap-1">
-              {[0, 150, 300].map((d) => (
-                <div
-                  key={d}
-                  className="h-1.5 w-1.5 rounded-full bg-blue-400 animate-pulse"
-                  style={{ animationDelay: `${d}ms` }}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {!online && !session?.disconnected && <div className="offline-label" role="status">Reconnecting · Keep typing in the input below. Send when connected.</div>}
       {/* Shell-exited overlay — the pane's process died mid-session. Without
           this the pane silently ignores all input (no PTY behind it). */}
       {session?.exited != null && !serverDisconnected && !isConnectPane && (
@@ -1187,6 +1242,14 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
           onReconnectAll={reconnectAll}
         />
       )}
+      {toolbar && isActive && !isAgentMode && !isConnectPane && createPortal(
+        <>
+          <button className="tool-icon split-action" title={`Split pane (${formatHotkey(hotkeys.splitHorizontal)})`} onClick={() => splitUserAction("horizontal")}><Columns2 /></button>
+          <button className="tool-icon agent-toggle" aria-pressed={showDock} title={`Toggle agent (${formatHotkey(hotkeys.toggleOverlay)})`} onClick={toggleDock}><Bot /></button>
+        </>, toolbar)}
+      <div className="workspace-body" data-compact={!canDock}
+        style={{ "--dock-width": dockWidth ? Math.min(panelWidth * .55, dockWidth) + "px" : undefined } as React.CSSProperties}>
+      <div className="shell-column" inert={!canDock && showDock}>
       {isAgentMode ? (
         <>
           {/* Agent View Mode: info header + full-height overlay */}
@@ -1342,6 +1405,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
                   pendingHistory={session?.pendingHistory}
                   onScrolledUpChange={stableOnScrolledUpChange}
                   selectionMode={selectionMode}
+                onScreenFilled={() => setGreetingDone(true)}
                 />
               </motion.div>
             )}
@@ -1353,10 +1417,11 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
           </AnimatePresence>
         </>
       ) : (
-        /* Terminal View Mode: terminal + overlay share remaining space above input */
+        /* The xterm node stays mounted as the dock opens and closes. */
         <div className="flex min-h-0 flex-1 flex-col">
+          {showGreeting && <SessionGreeting split={() => splitUserAction("horizontal")} toggle={toggleDock} dismiss={() => setGreetingDone(true)}/>}
           <div
-            className="relative min-h-0 flex-1"
+            className="shell-screen relative min-h-0 flex-1"
             onMouseDown={() => setFocusTarget("terminal")}
             onContextMenu={handleContextMenu}
             onTouchStart={handleTouchStart}
@@ -1427,6 +1492,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
                 isDisconnected={!!session?.disconnected}
                 onScrolledUpChange={stableOnScrolledUpChange}
                 selectionMode={selectionMode}
+                onScreenFilled={() => setGreetingDone(true)}
               />
             )}
             {/* Selection mode: native text overlay for browser-native selection */}
@@ -1517,36 +1583,9 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
             {showTuiToolbar && <TuiKeyToolbar sessionId={sessionId} />}
           </AnimatePresence>
 
-          {/* Agent Overlay — in flex flow so terminal shrinks to fit */}
-          <AnimatePresence>
-            {(isOverlayVisible || isAgentRunning) && (
-              <AgentOverlay
-                isThinking={isThinking}
-                isAgentRunning={isAgentRunning}
-                agentThread={agentThread}
-                pendingCommand={pendingCommand}
-                autoExecuteEnabled={alwaysAllowSession}
-                onToggleAutoExecute={() =>
-                  setAlwaysAllowSession(!alwaysAllowSession)
-                }
-                thinkingEnabled={thinkingEnabled}
-                onToggleThinking={() => setThinkingEnabled(!thinkingEnabled)}
-                onClose={() => setIsOverlayVisible(false)}
-                onClear={() => resetSession()}
-                onPermission={handlePermission}
-                isExpanded={isOverlayVisible}
-                onExpand={() => setIsOverlayVisible(true)}
-                onRunAgent={(prompt) =>
-                  wrappedHandleAgentRun(prompt, queueItem as any)
-                }
-                modelCapabilities={modelCapabilities}
-                overlayHeight={overlayHeight}
-                onResizeHeight={setOverlayHeight}
-                scrollPosition={scrollPosition}
-                onScrollPositionChange={setScrollPosition}
-              />
-            )}
-          </AnimatePresence>
+          {!showDock && isAgentRunning && (
+            <button className="show-working-agent" onClick={openDock}><Bot size={15}/>Agent running · Show</button>
+          )}
         </div>
       )}
 
@@ -1629,7 +1668,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
       </AnimatePresence>
 
       <div
-        className={`relative shrink-0 border-t transition-[padding,border-color] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] ${pendingCommand ? "z-0" : "z-20"} ${themeClass(
+        className={`command-tray relative shrink-0 border-t transition-[padding,border-color] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] ${pendingCommand ? "z-0" : "z-20"} ${themeClass(
           resolvedTheme,
           {
             dark: "bg-[#0a0a0a]",
@@ -1641,6 +1680,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
           : "p-0 border-transparent"}`}
       >
         <SmartInput
+          online={online}
           onSend={stableOnSend}
           onRunAgent={stableOnRunAgent}
           isAgentRunning={isAgentRunning}
@@ -1670,13 +1710,60 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
           onToggleAllChrome={toggleAllChrome}
         />
       </div>
+      </div>
+      {!isAgentMode && !isConnectPane && <>
+        {showDock && canDock && <div role="separator" aria-label="Resize agent" aria-orientation="vertical"
+          tabIndex={0} className="dock-splitter"
+          onKeyDown={e => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              const width = e.currentTarget.nextElementSibling?.clientWidth ?? 380;
+              setDockWidth(Math.max(330, Math.min(panelWidth * .55, width + (e.key === "ArrowLeft" ? 24 : -24))));
+            }
+          }}
+          onDoubleClick={() => setDockWidth(undefined)}
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            window.dispatchEvent(new Event("tron:splitDragStart"));
+          }}
+          onPointerMove={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const right = paneRootRef.current?.getBoundingClientRect().right ?? window.innerWidth;
+            setDockWidth(Math.max(330, Math.min(panelWidth * .55, right - e.clientX)));
+          }}
+          onLostPointerCapture={() => window.dispatchEvent(new Event("tron:splitDragEnd"))}
+        />}
+        <AgentDock key={sessionId} sessionId={sessionId} open={showDock} onOpen={openDock}
+          onInsert={config.hidePanelInput ? undefined : (text) => {
+            if (!chromeVisible.input) toggleChrome("input");
+            if (!canDock) toggleDock();
+            requestAnimationFrame(() => {
+              window.dispatchEvent(new CustomEvent("tron:addToInput", { detail: { sessionId, text } }));
+            });
+          }}
+          onClose={toggleDock} onClear={freshConversation} onSubmit={onDockSubmit} onSteer={steerText} awaitingAnswer={awaitingAnswer}>
+          <AgentOverlay
+            fullHeight isExpanded isThinking={isThinking} isAgentRunning={isAgentRunning}
+            agentThread={agentThread} pendingCommand={pendingCommand}
+            autoExecuteEnabled={alwaysAllowSession} onToggleAutoExecute={() => setAlwaysAllowSession(!alwaysAllowSession)}
+            thinkingEnabled={thinkingEnabled} onToggleThinking={() => setThinkingEnabled(!thinkingEnabled)}
+            onClose={toggleDock} onClear={freshConversation} onPermission={handlePermission}
+            onExpand={() => setIsOverlayVisible(true)}
+            onRunAgent={stableOnRunAgent} modelCapabilities={modelCapabilities}
+            scrollPosition={scrollPosition} onScrollPositionChange={setScrollPosition}
+          />
+        </AgentDock>
+      </>}
+      </div>
       <Collapsible visible={chromeVisible.footer}>
         <div className="relative z-30 shrink-0">
           <ContextBar
             sessionId={sessionId}
             hasAgentThread={agentThread.length > 0}
-            isOverlayVisible={isOverlayVisible}
-            onShowOverlay={() => setIsOverlayVisible(true)}
+            branch={branch}
+            docked={showDock}
+            isOverlayVisible={showDock || isAgentMode}
+            onShowOverlay={openDock}
             onHide={() => stableToggleChrome("footer")}
           />
         </div>

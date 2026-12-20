@@ -73,7 +73,11 @@ function saveJsonMap(filePath: string, map: Map<string, Record<string, unknown>>
   for (const [k, v] of map) obj[k] = v;
   // Atomic write: tmp file + rename to avoid corruption on crash
   const tmpPath = filePath + ".tmp";
-  try { fs.writeFileSync(tmpPath, JSON.stringify(obj), "utf-8"); fs.renameSync(tmpPath, filePath); } catch { /* best effort */ }
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(obj), {encoding:"utf-8",mode:0o600});
+    fs.renameSync(tmpPath, filePath);
+    return true;
+  } catch { return false; }
 }
 
 const savedTabsFile = path.join(tronDataDir, "saved-tabs.json");
@@ -425,11 +429,11 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
   }
 
   const proxyPath = req.path.replace(/^\/api\/ai-proxy/, "") || "/";
-  const targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}`;
+  const targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}${new URL(req.originalUrl,"http://localhost").search}`;
 
   try {
     // Forward all headers except hop-by-hop and internal proxy headers
-    const skipHeaders = new Set(["host", "connection", "keep-alive", "transfer-encoding", "x-target-base", "origin", "referer", "accept-encoding"]);
+    const skipHeaders = new Set(["cookie", "host", "connection", "keep-alive", "transfer-encoding", "x-target-base", "origin", "referer", "accept-encoding"]);
     const headers: Record<string, string> = {};
     for (const [key, value] of Object.entries(req.headers)) {
       if (!skipHeaders.has(key) && typeof value === "string") {
@@ -442,12 +446,14 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
       init.body = (req.body as Buffer).toString();
     }
 
-    const response = await fetch(targetUrl, init);
+    const upstream = new AbortController();
+    res.once("close",()=>{if(!res.writableEnded)upstream.abort()});
+    const response = await fetch(targetUrl, {...init,signal:upstream.signal,redirect:"error"});
     res.status(response.status);
 
     // Forward response headers
     for (const [key, value] of response.headers.entries()) {
-      if (key !== "transfer-encoding" && key !== "connection" && key !== "content-encoding") {
+      if (["content-type","retry-after","cache-control","x-request-id"].includes(key)) {
         res.setHeader(key, value);
       }
     }
@@ -831,8 +837,7 @@ async function handleInvoke(
       return clientConfigs.get(clientId) || null;
     case "config.write":
       clientConfigs.set(clientId, data);
-      saveJsonMap(configsFile, clientConfigs);
-      return true;
+      return saveJsonMap(configsFile, clientConfigs);
     case "config.getSystemPaths": {
       const home = process.env.HOME || os.homedir();
       return {

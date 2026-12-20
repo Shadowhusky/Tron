@@ -69,10 +69,13 @@ function saveJsonMap(filePath, map) {
     // Atomic write: tmp file + rename to avoid corruption on crash
     const tmpPath = filePath + ".tmp";
     try {
-        fs.writeFileSync(tmpPath, JSON.stringify(obj), "utf-8");
+        fs.writeFileSync(tmpPath, JSON.stringify(obj), { encoding: "utf-8", mode: 0o600 });
         fs.renameSync(tmpPath, filePath);
+        return true;
     }
-    catch { /* best effort */ }
+    catch {
+        return false;
+    }
 }
 const savedTabsFile = path.join(tronDataDir, "saved-tabs.json");
 const remoteProfilesFile = path.join(tronDataDir, "remote-servers.json");
@@ -419,10 +422,10 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
         return;
     }
     const proxyPath = req.path.replace(/^\/api\/ai-proxy/, "") || "/";
-    const targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}`;
+    const targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}${new URL(req.originalUrl, "http://localhost").search}`;
     try {
         // Forward all headers except hop-by-hop and internal proxy headers
-        const skipHeaders = new Set(["host", "connection", "keep-alive", "transfer-encoding", "x-target-base", "origin", "referer", "accept-encoding"]);
+        const skipHeaders = new Set(["cookie", "host", "connection", "keep-alive", "transfer-encoding", "x-target-base", "origin", "referer", "accept-encoding"]);
         const headers = {};
         for (const [key, value] of Object.entries(req.headers)) {
             if (!skipHeaders.has(key) && typeof value === "string") {
@@ -433,11 +436,14 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
         if (req.method !== "GET" && req.method !== "HEAD" && req.body && req.body.length > 0) {
             init.body = req.body.toString();
         }
-        const response = await fetch(targetUrl, init);
+        const upstream = new AbortController();
+        res.once("close", () => { if (!res.writableEnded)
+            upstream.abort(); });
+        const response = await fetch(targetUrl, { ...init, signal: upstream.signal, redirect: "error" });
         res.status(response.status);
         // Forward response headers
         for (const [key, value] of response.headers.entries()) {
-            if (key !== "transfer-encoding" && key !== "connection" && key !== "content-encoding") {
+            if (["content-type", "retry-after", "cache-control", "x-request-id"].includes(key)) {
                 res.setHeader(key, value);
             }
         }
@@ -813,8 +819,7 @@ async function handleInvoke(channel, data, clientId, pushEvent) {
             return clientConfigs.get(clientId) || null;
         case "config.write":
             clientConfigs.set(clientId, data);
-            saveJsonMap(configsFile, clientConfigs);
-            return true;
+            return saveJsonMap(configsFile, clientConfigs);
         case "config.getSystemPaths": {
             const home = process.env.HOME || os.homedir();
             return {

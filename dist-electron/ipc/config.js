@@ -34,7 +34,9 @@ function registerConfigHandlers() {
     electron_1.ipcMain.handle("config.write", async (_event, data) => {
         try {
             const configPath = getConfigPath();
-            fs_1.default.writeFileSync(configPath, JSON.stringify(data, null, 2), "utf-8");
+            const tmp = configPath + ".tmp";
+            fs_1.default.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: "utf-8", mode: 0o600 });
+            fs_1.default.renameSync(tmp, configPath);
             return true;
         }
         catch (e) {
