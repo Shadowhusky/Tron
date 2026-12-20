@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -6,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.sshSessions = exports.sshSessionIds = void 0;
 exports.registerSSHHandlers = registerSSHHandlers;
 exports.cleanupAllSSHSessions = cleanupAllSSHSessions;
+const connections_cjs_1 = __importDefault(require("../../shared/connections.cjs"));
 const electron_1 = require("electron");
 const ssh2_1 = require("ssh2");
 const terminal_1 = require("./terminal");
@@ -64,7 +98,14 @@ class SSHSession {
     get connected() { return this._connected; }
     get sshClient() { return this.client; }
     async connect(config, cols, rows) {
+        const trust = connections_cjs_1.default.verify(config, readProfiles());
+        config.fingerprint = trust.pin;
+        if (config.authMethod === "agent" && !process.env.SSH_AUTH_SOCK)
+            throw new Error("SSH agent not available on the Tron host. Select a key file or password.");
+        if (config.authMethod === "password" && !config.password)
+            throw new Error("No saved password. Open SSH Connection and enter a password.");
         const connectConfig = {
+            ...trust.options,
             host: config.host,
             port: config.port || 22,
             username: config.username,
@@ -93,13 +134,14 @@ class SSHSession {
                 this.client.end();
             }, 15000);
             this.client.on("ready", () => {
-                clearTimeout(timeout);
-                this._connected = true;
                 this.client.shell({ term: "xterm-256color", cols, rows }, (err, stream) => {
+                    clearTimeout(timeout);
                     if (err) {
+                        this.client.end();
                         reject(err);
                         return;
                     }
+                    this._connected = true;
                     this.channel = stream;
                     stream.on("data", (data) => {
                         const str = data.toString("utf-8");
@@ -112,6 +154,7 @@ class SSHSession {
                             listener(str);
                     });
                     stream.on("close", () => {
+                        this.client.end();
                         this._connected = false;
                         for (const listener of this.exitListeners)
                             listener({ exitCode: 0 });
@@ -122,14 +165,22 @@ class SSHSession {
             this.client.on("error", (err) => {
                 clearTimeout(timeout);
                 this._connected = false;
-                reject(new Error(friendlySSHError(err, config)));
+                reject(new Error(trust.error() || friendlySSHError(err, config)));
             });
             this.client.on("close", () => {
+                clearTimeout(timeout);
+                reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
                 this._connected = false;
                 for (const listener of this.exitListeners)
                     listener({ exitCode: 0 });
             });
-            this.client.connect(connectConfig);
+            try {
+                this.client.connect(connectConfig);
+            }
+            catch (error) {
+                clearTimeout(timeout);
+                reject(error);
+            }
         });
     }
     onData(cb) {
@@ -278,7 +329,7 @@ function readProfiles() {
 }
 function writeProfiles(profiles) {
     try {
-        fs_1.default.writeFileSync(getProfilesPath(), JSON.stringify(profiles, null, 2), "utf-8");
+        fs_1.default.writeFileSync(getProfilesPath(), JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
         return true;
     }
     catch {
@@ -321,6 +372,13 @@ function registerSSHHandlers(getMainWindow, getSessions, getSessionHistory) {
         if (win && !win.isDestroyed())
             win.webContents.send("ssh.forwardsChanged", { sessionId, forwards });
     };
+    electron_1.ipcMain.handle("connections.discover", (_, data) => connections_cjs_1.default.discover(data.source, data.refresh));
+    electron_1.ipcMain.handle("ssh.inspectHost", (_, config) => connections_cjs_1.default.inspectHost(config));
+    electron_1.ipcMain.handle("ssh.chooseKey", async () => {
+        const { dialog } = await Promise.resolve().then(() => __importStar(require("electron")));
+        const result = await dialog.showOpenDialog({ title: "Choose SSH private key", defaultPath: path_1.default.join(os_1.default.homedir(), ".ssh"), properties: ["openFile", "showHiddenFiles"] });
+        return result.canceled ? null : result.filePaths[0];
+    });
     electron_1.ipcMain.handle("ssh.connect", async (_event, config) => {
         const session = new SSHSession();
         const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -434,8 +492,10 @@ function registerSSHHandlers(getMainWindow, getSessions, getSessionHistory) {
     });
     electron_1.ipcMain.handle("ssh.forward.list", (_event, sessionId) => forwardManager.list(sessionId));
     electron_1.ipcMain.handle("ssh.testConnection", async (_event, config) => {
+        const trust = connections_cjs_1.default.verify(config, readProfiles());
         const client = new ssh2_1.Client();
         const connectConfig = {
+            ...trust.options,
             host: config.host,
             port: config.port || 22,
             username: config.username,
@@ -475,7 +535,7 @@ function registerSSHHandlers(getMainWindow, getSessions, getSessionHistory) {
             });
             client.on("error", (err) => {
                 clearTimeout(timeout);
-                resolve({ success: false, error: err.message });
+                resolve({ success: false, error: trust.error() || err.message });
             });
             client.connect(connectConfig);
         });

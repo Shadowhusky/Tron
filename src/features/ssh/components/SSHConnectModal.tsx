@@ -1,536 +1,589 @@
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { fadeScale, overlay } from "../../../utils/motion";
-import { themeClass } from "../../../utils/theme";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Server,
+  X,
+  ArrowRight,
+  FileKey,
+  LockKeyhole,
+  KeyRound,
+  Fingerprint,
+  Trash2,
+  Folder,
+  LoaderCircle,
+} from "lucide-react";
 import type { ResolvedTheme } from "../../../contexts/ThemeContext";
 import type { SSHConnectionConfig, SSHAuthMethod } from "../../../types";
 import { isElectronApp } from "../../../utils/platform";
+import { isSshOnly } from "../../../services/mode";
+import {
+  sshTarget,
+  type Destination,
+} from "../../../services/connectionTargets";
+import { cleanConnectError } from "../../../utils/reconnect";
 import FolderPickerModal from "../../../components/ui/FolderPickerModal";
+import HostPicker from "../../../components/layout/HostPicker";
 
-interface SSHProfile {
-  id: string;
-  name: string;
-  host: string;
-  port: number;
-  username: string;
-  authMethod: SSHAuthMethod;
-  privateKeyPath?: string;
-  saveCredentials?: boolean;
+type Profile = SSHConnectionConfig & {
   savedPassword?: string;
   savedPassphrase?: string;
-  fingerprint?: string;
-  lastConnected?: number;
-}
-
-interface SSHConnectModalProps {
+};
+interface Props {
+  profileId?: string;
   show: boolean;
   resolvedTheme: ResolvedTheme;
   onConnect: (config: SSHConnectionConfig) => Promise<void>;
   onClose: () => void;
-  /** When true, user cannot dismiss the modal (SSH-only mode with no tabs). */
   preventClose?: boolean;
 }
-
-function uuid(): string {
-  return typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : Math.random().toString(36).substring(2);
+function fresh(): Profile {
+  return {
+    id:
+      crypto.randomUUID?.() ||
+      Date.now().toString(36) + Math.random().toString(36).slice(2),
+    name: "",
+    host: "",
+    username: "",
+    port: 22,
+    authMethod: "agent",
+    privateKeyPath: "~/.ssh/id_ed25519",
+  };
 }
-
-const SSHConnectModal: React.FC<SSHConnectModalProps> = ({
-  show,
+const methods = [
+  ["agent", "SSH agent", KeyRound],
+  ["password", "Password", LockKeyhole],
+  ["key", "Key file", FileKey],
+] as const;
+type Action = "Connect" | "Test" | "Save" | "Remove";
+export default function SSHConnectModal(props: Props) {
+  return props.show ? <ConnectionForm {...props} /> : null;
+}
+function ConnectionForm({
+  profileId,
   resolvedTheme,
   onConnect,
   onClose,
   preventClose,
-}) => {
-  const [profiles, setProfiles] = useState<SSHProfile[]>([]);
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
-
-  // Form state
-  const [name, setName] = useState("");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("22");
-  const [username, setUsername] = useState("");
-  const [authMethod, setAuthMethod] = useState<SSHAuthMethod>("password");
-  const [password, setPassword] = useState("");
-  const [privateKeyPath, setPrivateKeyPath] = useState("~/.ssh/id_rsa");
-  const [passphrase, setPassphrase] = useState("");
-  const [saveCredentials, setSaveCredentials] = useState(false);
-
-  // Status
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showFilePicker, setShowFilePicker] = useState(false);
-
-  // Load profiles on open
-  useEffect(() => {
-    if (show) {
-      loadProfiles();
-      resetForm();
-    }
-  }, [show]);
-
-  const loadProfiles = async () => {
-    try {
-      const ipc = window.electron?.ipcRenderer;
-      const data = ipc?.readSSHProfiles
-        ? await ipc.readSSHProfiles()
-        : await ipc?.invoke("ssh.profiles.read");
-      setProfiles(data || []);
-    } catch {
-      setProfiles([]);
-    }
-  };
-
-  const resetForm = () => {
-    setSelectedProfileId(null);
-    setName("");
-    setHost("");
-    setPort("22");
-    setUsername("");
-    setAuthMethod("password");
-    setPassword("");
-    setPrivateKeyPath("~/.ssh/id_rsa");
-    setPassphrase("");
-    setSaveCredentials(false);
-    setError(null);
-  };
-
-  const populateFromProfile = (profile: SSHProfile) => {
-    setSelectedProfileId(profile.id);
-    setName(profile.name);
-    setHost(profile.host);
-    setPort(String(profile.port));
-    setUsername(profile.username);
-    setAuthMethod(profile.authMethod);
-    setPrivateKeyPath(profile.privateKeyPath || "~/.ssh/id_rsa");
-    setSaveCredentials(profile.saveCredentials || false);
-    setPassword(profile.savedPassword || "");
-    setPassphrase(profile.savedPassphrase || "");
-    setError(null);
-  };
-
-  const buildConfig = (): SSHConnectionConfig => ({
-    id: selectedProfileId || uuid(),
-    name: name || `${username}@${host}`,
-    host,
-    port: parseInt(port) || 22,
-    username,
-    authMethod,
-    privateKeyPath: authMethod === "key" ? privateKeyPath : undefined,
-    password: authMethod === "password" ? password : undefined,
-    passphrase: authMethod === "key" ? passphrase : undefined,
-    saveCredentials,
-  });
-
-  const handleConnect = async () => {
-    if (!host || !username) {
-      setError("Host and username are required");
-      return;
-    }
-    setConnecting(true);
-    setError(null);
-    try {
-      // Build config once so auto-save and connect use the same ID
-      const config = buildConfig();
-      // Auto-save profile before connecting so user doesn't have to click Save first
-      const profile: SSHProfile = {
-        id: config.id,
-        name: config.name,
-        host: config.host,
-        port: config.port,
-        username: config.username,
-        authMethod: config.authMethod,
-        privateKeyPath: config.privateKeyPath,
-        saveCredentials: config.saveCredentials,
-        savedPassword: config.saveCredentials ? config.password : undefined,
-        savedPassphrase: config.saveCredentials ? config.passphrase : undefined,
+}: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [draft, setDraft] = useState<Profile>(fresh);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState<Action | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState(false);
+  const [check, setCheck] = useState<{ pin: string; action: Action } | null>(
+    null,
+  );
+  const [remove, setRemove] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const ipc = window.electron.ipcRenderer;
+  const saved = profiles.find((p) => p.id === draft.id);
+  const host = draft.host.trim().replace(/^\[|\]$/g, "");
+  const user = draft.username.trim();
+  const valid =
+    !!host &&
+    !!user &&
+    draft.port >= 1 &&
+    draft.port <= 65535 &&
+    Number.isInteger(draft.port) &&
+    !/[\s/@?#]/.test(host);
+  const pinned =
+    profiles.find(
+      (p) =>
+        p.host.toLowerCase() === host.toLowerCase() &&
+        p.port === draft.port &&
+        p.fingerprint,
+    )?.fingerprint || draft.fingerprint;
+  function feedback(text = "", fail = false) {
+    setNotice(text);
+    setError(fail);
+  }
+  function clear() {
+    setCheck(null);
+    feedback();
+    setRemove(false);
+  }
+  function patch(changes: Partial<Profile>) {
+    clear();
+    setDraft((previous) => {
+      const different =
+        (changes.host !== undefined && changes.host !== previous.host) ||
+        (changes.port !== undefined && changes.port !== previous.port);
+      return {
+        ...previous,
+        ...(different
+          ? {
+              fingerprint: undefined,
+              password: "",
+              passphrase: "",
+              saveCredentials: false,
+            }
+          : {}),
+        ...changes,
       };
-      const updated = [...profiles.filter((p) => p.id !== profile.id), profile];
-      try {
-        const ipc = window.electron?.ipcRenderer;
-        if (ipc?.writeSSHProfiles) await ipc.writeSSHProfiles(updated);
-        else await ipc?.invoke("ssh.profiles.write", updated);
+    });
+  }
+  const choose = (row?: Destination) => {
+    clear();
+    setDraft({
+      ...fresh(),
+      name: row?.name || "",
+      host: row?.host || "",
+      username: row?.username || "",
+      port: row?.port || 22,
+      ...(row?.privateKeyPath
+        ? { privateKeyPath: row.privateKeyPath, authMethod: "key" }
+        : {}),
+    });
+  };
+  const select = (id?: string) => {
+    const row = profiles.find((p) => p.id === id);
+    if (!row) return choose();
+    clear();
+    setDraft({
+      ...row,
+      password: row.savedPassword,
+      passphrase: row.savedPassphrase,
+    });
+  };
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    if (!picker) el.showModal();
+    return () => el.close();
+  }, [picker]);
+  useEffect(() => {
+    let current = true;
+    ipc
+      .invoke("ssh.profiles.read")
+      .then((data) => {
+        if (current && Array.isArray(data)) {
+          setProfiles(data);
+          setReady(true);
+          const row: Profile | undefined = data.find(
+            (p: Profile) => p.id === profileId,
+          );
+          if (row)
+            setDraft({
+              ...row,
+              password: row.savedPassword,
+              passphrase: row.savedPassphrase,
+            });
+        }
+      })
+      .catch(() => {
+        if (current)
+          feedback(
+            "Could not read the saved hosts. Reopen this window to retry.",
+            true,
+          );
+      });
+    return () => {
+      current = false;
+    };
+  }, [ipc, profileId]);
+  const act = async (action: Action, confirmed?: string) => {
+    if (busy || !ready) return;
+    setBusy(action);
+    feedback();
+    setCheck(null);
+    try {
+      if (action !== "Remove" && !valid)
+        throw Error("Enter a valid host, port (1–65535) and username.");
+      const auth = draft.authMethod;
+      const config: SSHConnectionConfig = {
+        id: draft.id,
+        host,
+        username: user,
+        port: draft.port,
+        name: draft.name.trim() || user + "@" + host,
+        authMethod: auth,
+        privateKeyPath:
+          auth === "key" ? draft.privateKeyPath?.trim() : undefined,
+        password: auth === "password" ? draft.password : undefined,
+        passphrase: auth === "key" ? draft.passphrase : undefined,
+        saveCredentials: auth !== "agent" && !!draft.saveCredentials,
+        fingerprint: pinned || confirmed,
+      };
+      if (action === "Connect" || action === "Test") {
+        if (auth === "password" && !config.password)
+          throw Error("Enter a password.");
+        if (auth === "key" && !config.privateKeyPath)
+          throw Error("Enter the path to a private key on the Tron host.");
+        if (!config.fingerprint) {
+          const pin = await ipc.invoke("ssh.inspectHost", {
+            host,
+            port: config.port,
+          });
+          if (!/^SHA256:[\w+/]{43}$/.test(pin))
+            throw Error("Update the Tron server to verify this host.");
+          setCheck({ pin, action });
+          requestAnimationFrame(() =>
+            dialog.current
+              ?.querySelector(".ssh-pin")
+              ?.scrollIntoView({ block: "nearest" }),
+          );
+          return;
+        }
+        if (confirmed)
+          setDraft((prev) => ({ ...prev, fingerprint: confirmed }));
+        if (action === "Test") {
+          const start = performance.now();
+          const result = await ipc.invoke("ssh.testConnection", config);
+          if (!result?.success)
+            throw Error(result?.error || "SSH test failed.");
+          feedback(
+            "Authenticated in " +
+              Math.round(performance.now() - start) +
+              " ms. No shell opened.",
+          );
+          return;
+        }
+        await onConnect(config);
+      } else {
+        const updated = profiles.filter((p) => p.id !== draft.id);
+        if (action === "Save") {
+          const { password, passphrase, ...profile } = config;
+          updated.push({
+            ...profile,
+            savedPassword: config.saveCredentials ? password : undefined,
+            savedPassphrase: config.saveCredentials ? passphrase : undefined,
+          });
+        }
+        if (!(await ipc.invoke("ssh.profiles.write", updated)))
+          throw Error("Could not save the host list. Check permissions.");
         setProfiles(updated);
-        setSelectedProfileId(profile.id);
-      } catch { /* ignore save errors */ }
-      await onConnect(config);
-      // Success — modal will be closed by the parent
-    } catch (e: any) {
-      setError(e.message || "Connection failed");
+        setRemove(false);
+        if (action === "Remove") choose();
+        feedback(
+          action === "Remove"
+            ? "Connection removed."
+            : "Saved on the Tron host.",
+        );
+      }
+      window.dispatchEvent(new Event("tron:ssh-profiles-changed"));
+    } catch (e) {
+      feedback(
+        cleanConnectError(
+          e instanceof Error ? e.message : "Connection failed.",
+        ),
+        true,
+      );
     } finally {
-      setConnecting(false);
+      setBusy(null);
     }
   };
-
-  const handleSaveProfile = async () => {
-    const config = buildConfig();
-    const profile: SSHProfile = {
-      id: config.id,
-      name: config.name,
-      host: config.host,
-      port: config.port,
-      username: config.username,
-      authMethod: config.authMethod,
-      privateKeyPath: config.privateKeyPath,
-      saveCredentials: config.saveCredentials,
-      savedPassword: config.saveCredentials ? config.password : undefined,
-      savedPassphrase: config.saveCredentials ? config.passphrase : undefined,
-    };
-    const updated = [...profiles.filter((p) => p.id !== profile.id), profile];
-    try {
-      const ipc = window.electron?.ipcRenderer;
-      if (ipc?.writeSSHProfiles) await ipc.writeSSHProfiles(updated);
-      else await ipc?.invoke("ssh.profiles.write", updated);
-      setProfiles(updated);
-      setSelectedProfileId(profile.id);
-    } catch { /* ignore */ }
+  const updateHost = (raw: string) => patch({ host: raw });
+  const normalizeHost = () => {
+    const parsed = sshTarget(draft.host);
+    if (parsed && /@|^ssh\s|^ssh:\/\/|:\d+$/.test(draft.host))
+      patch({ ...parsed, username: parsed.username || draft.username });
   };
-
-  const handleDeleteProfile = async () => {
-    if (!selectedProfileId) return;
-    const updated = profiles.filter((p) => p.id !== selectedProfileId);
+  const browse = async () => {
+    if (!isElectronApp()) return setPicker(true);
     try {
-      const ipc = window.electron?.ipcRenderer;
-      if (ipc?.writeSSHProfiles) await ipc.writeSSHProfiles(updated);
-      else await ipc?.invoke("ssh.profiles.write", updated);
-      setProfiles(updated);
-      resetForm();
-    } catch { /* ignore */ }
+      const file = await ipc.invoke("ssh.chooseKey");
+      if (file) patch({ privateKeyPath: file });
+    } catch {
+      feedback(
+        "Could not open file picker. Enter the key path directly.",
+        true,
+      );
+    }
   };
-
-  const handleBrowseKey = async () => {
-    try {
-      const result = await window.electron?.ipcRenderer?.invoke("system.selectFolder");
-      if (result) {
-        setPrivateKeyPath(result);
-        return;
-      }
-    } catch { /* ignore */ }
-    // Fallback to folder picker modal in web mode
-    if (!isElectronApp()) setShowFilePicker(true);
-  };
-
-  const inputCls = `w-full px-2.5 py-1.5 text-[13px] rounded-md border outline-none transition-colors ${themeClass(resolvedTheme, {
-    dark: "bg-white/[0.04] border-white/[0.08] text-gray-200 placeholder-gray-600 focus:border-white/20",
-    modern: "bg-white/[0.04] border-white/[0.08] text-gray-200 placeholder-gray-600 focus:border-white/20",
-    light: "bg-gray-50/80 border-gray-200 text-gray-900 placeholder-gray-400 focus:border-gray-400",
-  })}`;
-
-  const labelCls = `block text-[11px] font-medium mb-0.5 uppercase tracking-wide ${themeClass(resolvedTheme, {
-    dark: "text-gray-500",
-    modern: "text-gray-500",
-    light: "text-gray-400",
-  })}`;
-
-  const btnSecondary = `px-3 py-1.5 text-[13px] rounded-md border transition-colors ${themeClass(resolvedTheme, {
-    dark: "border-white/[0.08] hover:bg-white/[0.04] text-gray-400 hover:text-gray-200",
-    modern: "border-white/[0.08] hover:bg-white/[0.04] text-gray-400 hover:text-gray-200",
-    light: "border-gray-200 hover:bg-gray-50 text-gray-500 hover:text-gray-700",
-  })}`;
-
+  const method = (authMethod: SSHAuthMethod) => patch({ authMethod });
   return (
     <>
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          key="ssh-connect"
-          variants={overlay}
-          initial="hidden"
-          animate="visible"
-          exit="exit"
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60"
-          onClick={preventClose ? undefined : onClose}
+      <dialog
+        className="remote-dialog setup-dialog host-dialog"
+        ref={dialog}
+        aria-labelledby="ssh-heading"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!preventClose && !busy) onClose();
+        }}
+      >
+        <header>
+          <Server size={19} />
+          <h2 id="ssh-heading">SSH Connection</h2>
+          <span />
+          {!preventClose && (
+            <button
+              disabled={!!busy}
+              aria-label="Close SSH connection"
+              onClick={onClose}
+            >
+              <X size={17} />
+            </button>
+          )}
+        </header>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!remove && !check) void act("Connect");
+          }}
         >
-          <motion.div
-            variants={fadeScale}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md mx-3 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] ${themeClass(
-              resolvedTheme,
-              {
-                dark: "bg-[#141414] text-gray-200 border border-white/10",
-                modern: "bg-[#10141e] text-gray-200 border border-white/[0.12] shadow-[0_0_40px_rgba(0,0,0,0.5)]",
-                light: "bg-white text-gray-900 border border-gray-200/80 shadow-xl",
-              },
-            )}`}
-          >
-            {/* Header */}
-            <div className={`px-4 py-3 flex items-center justify-between shrink-0 border-b ${themeClass(resolvedTheme, {
-              dark: "border-white/[0.04]",
-              modern: "border-white/[0.06]",
-              light: "border-gray-100",
-            })}`}>
-              <div className="flex items-center gap-2">
-                <svg className={`w-4 h-4 ${themeClass(resolvedTheme, {
-                  dark: "text-gray-500",
-                  modern: "text-gray-500",
-                  light: "text-gray-400",
-                })}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9" />
-                </svg>
-                <h3 className="text-[15px] font-medium tracking-tight">SSH Connection</h3>
-              </div>
-              {!preventClose && (
-                <button
-                  onClick={onClose}
-                  className={`p-0.5 rounded transition-colors ${themeClass(resolvedTheme, {
-                    dark: "hover:bg-white/[0.06] text-gray-500",
-                    modern: "hover:bg-white/[0.06] text-gray-500",
-                    light: "hover:bg-gray-100 text-gray-400",
-                  })}`}
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-col flex-1 overflow-hidden">
-              {/* Saved profiles */}
-              {profiles.length > 0 && (
-                <div className={`shrink-0 border-b px-3 py-2 ${themeClass(resolvedTheme, {
-                  dark: "border-white/[0.04]",
-                  modern: "border-white/[0.06]",
-                  light: "border-gray-100",
-                })}`}>
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-                    {profiles.map((profile) => (
+          <div className="connection-body">
+            <HostPicker
+              ssh
+              saved={profiles.map((p) => ({
+                ...p,
+                address: p.username + "@" + p.host + ":" + p.port,
+              }))}
+              selected={saved?.id}
+              onSelect={select}
+              onChoose={choose}
+              disabled={!!busy}
+            />
+            <div className="host-fields">
+              <fieldset disabled={!!busy} className="provider-fields">
+                <div className="provider-wide ssh-target">
+                  <label>
+                    <span>Host</span>
+                    <input
+                      className="provider-input"
+                      autoFocus
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      placeholder="Host or user@host"
+                      value={draft.host}
+                      onBlur={normalizeHost}
+                      onChange={(e) => updateHost(e.target.value)}
+                      onPaste={(e) => {
+                        const dest = sshTarget(e.clipboardData.getData("text"));
+                        if (dest) {
+                          e.preventDefault();
+                          patch({
+                            ...dest,
+                            username: dest.username || draft.username,
+                          });
+                        }
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>Port</span>
+                    <input
+                      className="provider-input"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={65535}
+                      value={draft.port || ""}
+                      onChange={(e) => patch({ port: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+                <label>
+                  <span>Username</span>
+                  <input
+                    className="provider-input"
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    value={draft.username || ""}
+                    onChange={(e) => patch({ username: e.target.value })}
+                    placeholder="dev"
+                  />
+                </label>
+                <label>
+                  <span>
+                    Name <em>Optional</em>
+                  </span>
+                  <input
+                    className="provider-input"
+                    value={draft.name}
+                    onChange={(e) => patch({ name: e.target.value })}
+                    placeholder="Office workstation"
+                  />
+                </label>
+                <div className="provider-wide">
+                  <div className="provider-model-heading">Authentication</div>
+                  <div
+                    className="ssh-methods"
+                    role="group"
+                    aria-label="Authentication"
+                  >
+                    {methods.map(([id, label, Icon]) => (
                       <button
-                        key={profile.id}
-                        onClick={() => populateFromProfile(profile)}
-                        onDoubleClick={() => {
-                          populateFromProfile(profile);
-                          handleConnect();
-                        }}
-                        className={`shrink-0 max-w-[11rem] px-2 py-1 text-[11px] rounded-md border transition-colors truncate ${
-                          selectedProfileId === profile.id
-                            ? themeClass(resolvedTheme, {
-                                dark: "bg-white/[0.06] border-white/[0.12] text-gray-200",
-                                modern: "bg-blue-400/[0.08] border-blue-400/20 text-blue-300",
-                                light: "bg-gray-100 border-gray-300 text-gray-800",
-                              })
-                            : themeClass(resolvedTheme, {
-                                dark: "border-white/[0.06] hover:bg-white/[0.03] text-gray-400",
-                                modern: "border-white/[0.06] hover:bg-white/[0.03] text-gray-400",
-                                light: "border-gray-200 hover:bg-gray-50 text-gray-500",
-                              })
-                        }`}
-                        title={`${profile.name} — ${profile.username}@${profile.host}`}
+                        key={id}
+                        type="button"
+                        aria-pressed={draft.authMethod === id}
+                        onClick={() => method(id)}
                       >
-                        <span className="font-medium">{profile.name}</span>
-                        <span className="ml-1 opacity-50 font-mono">
-                          {profile.username}@{profile.host}
-                        </span>
+                        <Icon />
+                        {label}
                       </button>
                     ))}
                   </div>
+                  {draft.authMethod === "agent" && (
+                    <p>Use keys loaded in the SSH agent on the Tron host.</p>
+                  )}
                 </div>
-              )}
-
-              {/* Form */}
-              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
-                {/* Name */}
-                <div>
-                  <label className={labelCls}>Name</label>
-                  <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="My Server (optional)"
-                    className={inputCls}
-                  />
-                </div>
-
-                {/* Host + Port */}
-                <div className="flex gap-2">
-                  <div className="flex-1 min-w-0">
-                    <label className={labelCls}>Host</label>
+                {draft.authMethod === "password" && (
+                  <label className="provider-wide">
+                    <span>Password</span>
                     <input
-                      value={host}
-                      onChange={(e) => setHost(e.target.value)}
-                      placeholder="192.168.1.100"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div className="w-16 shrink-0">
-                    <label className={labelCls}>Port</label>
-                    <input
-                      value={port}
-                      onChange={(e) => setPort(e.target.value)}
-                      placeholder="22"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                </div>
-
-                {/* Username */}
-                <div>
-                  <label className={labelCls}>Username</label>
-                  <input
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="root"
-                    className={inputCls}
-                  />
-                </div>
-
-                {/* Auth Method */}
-                <div>
-                  <label className={labelCls}>Authentication</label>
-                  <select
-                    value={authMethod}
-                    onChange={(e) => setAuthMethod(e.target.value as SSHAuthMethod)}
-                    className={inputCls}
-                  >
-                    <option value="password">Password</option>
-                    <option value="key">Private Key</option>
-                    <option value="agent">SSH Agent</option>
-                  </select>
-                </div>
-
-                {/* Password */}
-                {authMethod === "password" && (
-                  <div>
-                    <label className={labelCls}>Password</label>
-                    <input
+                      className="provider-input"
                       type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter password"
-                      className={inputCls}
+                      autoComplete="off"
+                      value={draft.password || ""}
+                      onChange={(e) => patch({ password: e.target.value })}
                     />
-                  </div>
-                )}
-
-                {/* Private Key */}
-                {authMethod === "key" && (
-                  <>
-                    <div>
-                      <label className={labelCls}>Private Key Path</label>
-                      <div className="flex gap-1.5">
-                        <input
-                          value={privateKeyPath}
-                          onChange={(e) => setPrivateKeyPath(e.target.value)}
-                          placeholder="~/.ssh/id_rsa"
-                          className={`flex-1 min-w-0 font-mono ${inputCls}`}
-                        />
-                        <button onClick={handleBrowseKey} className={btnSecondary}>
-                          Browse
-                        </button>
-                      </div>
-                    </div>
-                    <div>
-                      <label className={labelCls}>Passphrase</label>
-                      <input
-                        type="password"
-                        value={passphrase}
-                        onChange={(e) => setPassphrase(e.target.value)}
-                        placeholder="Optional"
-                        className={inputCls}
-                      />
-                    </div>
-                  </>
-                )}
-
-                {/* SSH Agent info */}
-                {authMethod === "agent" && (
-                  <div className={`text-[11px] px-2.5 py-2 rounded-md ${themeClass(resolvedTheme, {
-                    dark: "bg-white/[0.03] text-gray-500",
-                    modern: "bg-white/[0.03] text-gray-500",
-                    light: "bg-gray-50 text-gray-400",
-                  })}`}>
-                    Uses SSH_AUTH_SOCK. Ensure your SSH agent is running with the key loaded.
-                  </div>
-                )}
-
-                {/* Save credentials */}
-                {(authMethod === "password" || (authMethod === "key" && passphrase)) && (
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={saveCredentials}
-                      onChange={(e) => setSaveCredentials(e.target.checked)}
-                      className="rounded w-3.5 h-3.5"
-                    />
-                    <span className={`text-[12px] ${themeClass(resolvedTheme, {
-                      dark: "text-gray-500",
-                      modern: "text-gray-500",
-                      light: "text-gray-400",
-                    })}`}>Save credentials</span>
                   </label>
                 )}
-
-                {/* Error */}
-                {error && (
-                  <div className={`text-[12px] px-2.5 py-1.5 rounded-md ${themeClass(resolvedTheme, {
-                    dark: "text-red-400 bg-red-500/10",
-                    modern: "text-red-400 bg-red-500/10",
-                    light: "text-red-600 bg-red-50",
-                  })}`}>
-                    {error}
-                  </div>
+                {draft.authMethod === "key" && (
+                  <>
+                    <label className="provider-wide">
+                      <span>Private key on host</span>
+                      <div className="ssh-key-row">
+                        <input
+                          className="provider-input"
+                          value={draft.privateKeyPath || ""}
+                          onChange={(e) =>
+                            patch({ privateKeyPath: e.target.value })
+                          }
+                          placeholder="~/.ssh/id_ed25519"
+                        />
+                        {!isSshOnly() && (
+                          <button
+                            type="button"
+                            aria-label="Browse keys"
+                            onClick={browse}
+                          >
+                            <Folder size={16} />
+                          </button>
+                        )}
+                      </div>
+                    </label>
+                    <label className="provider-wide">
+                      <span>
+                        Passphrase <em>Optional</em>
+                      </span>
+                      <input
+                        type="password"
+                        className="provider-input"
+                        autoComplete="off"
+                        value={draft.passphrase || ""}
+                        onChange={(e) => patch({ passphrase: e.target.value })}
+                      />
+                    </label>
+                  </>
                 )}
-              </div>
-
-              {/* Footer */}
-              <div className={`shrink-0 px-4 py-2.5 flex items-center gap-2 border-t ${themeClass(resolvedTheme, {
-                dark: "border-white/[0.04]",
-                modern: "border-white/[0.06]",
-                light: "border-gray-100",
-              })}`}>
-                <motion.button
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleConnect}
-                  disabled={connecting || !host || !username}
-                  className={`px-3.5 py-1.5 text-[13px] font-medium rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${themeClass(resolvedTheme, {
-                    dark: "bg-white/[0.1] hover:bg-white/[0.15] text-gray-200",
-                    modern: "bg-blue-500/20 hover:bg-blue-500/30 text-blue-200",
-                    light: "bg-gray-900 hover:bg-gray-800 text-white",
-                  })}`}
-                >
-                  {connecting ? "Connecting..." : "Connect"}
-                </motion.button>
+                {draft.authMethod !== "agent" && (
+                  <label className="ssh-store provider-wide">
+                    <input
+                      type="checkbox"
+                      checked={!!draft.saveCredentials}
+                      onChange={(e) =>
+                        patch({ saveCredentials: e.target.checked })
+                      }
+                    />
+                    Store this secret in the host’s profile file (plain text)
+                  </label>
+                )}
+                <div className="ssh-pin provider-wide" data-check={!!check}>
+                  <Fingerprint size={21} />
+                  <div>
+                    Host fingerprint
+                    <code>{check?.pin || pinned || "Not verified yet"}</code>
+                    {check && (
+                      <p className="hint">
+                        Check this fingerprint with the host administrator
+                        before trusting {host}.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+          </div>
+          <div role="status" data-error={error} className="remote-status">
+            {busy ? (
+              <>
+                <LoaderCircle size={15} className="animate-spin" />
+                Working…
+              </>
+            ) : remove ? (
+              "Remove this saved connection?"
+            ) : check ? (
+              "Verify the host key above to continue."
+            ) : (
+              notice ||
+              "Paste an SSH address or a simple ssh command into Host."
+            )}
+          </div>
+          <footer className="setup-actions">
+            {saved && !check && (
+              <button
+                disabled={!!busy}
+                type="button"
+                aria-label={remove ? "Cancel removal" : "Remove connection"}
+                onClick={() => {
+                  feedback();
+                  setRemove(!remove);
+                }}
+              >
+                {remove ? "Cancel" : <Trash2 size={15} />}
+              </button>
+            )}
+            <span style={{ flex: 1 }} />
+            {remove ? (
+              <button
+                disabled={!!busy}
+                type="button"
+                onClick={() => void act("Remove")}
+              >
+                Remove
+              </button>
+            ) : check ? (
+              <>
+                <button type="button" onClick={() => setCheck(null)}>
+                  Cancel
+                </button>
                 <button
-                  onClick={handleSaveProfile}
-                  disabled={!host || !username}
-                  className={`${btnSecondary} disabled:opacity-40`}
+                  type="button"
+                  className="primary"
+                  onClick={() => void act(check.action, check.pin)}
+                >
+                  Trust & {check.action.toLowerCase()}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={!ready || !!busy || !valid}
+                  onClick={() => void act("Test")}
+                >
+                  Test
+                </button>
+                <button
+                  type="button"
+                  disabled={!ready || !!busy || !valid}
+                  onClick={() => void act("Save")}
                 >
                   Save
                 </button>
-                {selectedProfileId && (
-                  <button
-                    onClick={handleDeleteProfile}
-                    className={`px-3 py-1.5 text-[13px] rounded-md transition-colors ${themeClass(resolvedTheme, {
-                      dark: "text-red-400/70 hover:bg-red-500/10 hover:text-red-400",
-                      modern: "text-red-400/70 hover:bg-red-500/10 hover:text-red-400",
-                      light: "text-red-400 hover:bg-red-50 hover:text-red-500",
-                    })}`}
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-
-    {/* File picker modal (web mode fallback for SSH key browsing) */}
-    <FolderPickerModal
-      show={showFilePicker}
-      resolvedTheme={resolvedTheme}
-      initialPath="~/.ssh"
-      mode="file"
-      onSelect={(filePath) => setPrivateKeyPath(filePath)}
-      onClose={() => setShowFilePicker(false)}
-    />
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={!ready || !!busy || !valid}
+                >
+                  Connect <ArrowRight size={15} />
+                </button>
+              </>
+            )}
+          </footer>
+        </form>
+      </dialog>
+      <FolderPickerModal
+        show={picker}
+        mode="file"
+        resolvedTheme={resolvedTheme}
+        initialPath="~/.ssh"
+        onSelect={(file) => patch({ privateKeyPath: file })}
+        onClose={() => setPicker(false)}
+      />
     </>
   );
-};
-
-export default SSHConnectModal;
+}

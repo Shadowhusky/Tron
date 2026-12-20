@@ -99,7 +99,7 @@ The zsh integration reports the Git branch and exit code. After a failure, **Dia
 | **Standalone web** | `npm run start:web` | Headless server deployment |
 | **Gateway** | `TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
 
-The **built-in web server** is the easiest way to access Tron from another device — toggle it on in Settings, and it shows your local IPs and port. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH connections only, making it safe for multi-user cloud deployments.
+The **built-in web server** is the easiest way to access Tron from another device — toggle it on in Settings, and it shows your local IPs and port. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
 
 ### Remote access over a private network
 
@@ -186,15 +186,26 @@ environment:
 | **Agent** | Multi-step autonomous execution |
 
 ### SSH
-- Password, private key, and SSH agent authentication
-- Saved profiles with optional credential persistence
-- AI agent works fully over SSH (commands, file ops, system inspection)
+
+Open **New SSH Connection**. Paste a direct address, `ssh://dev@host:2222` or `ssh -p 2222 dev@host`. Choose an SSH agent, a private key file or a password. The agent and key file belong to the computer running Tron. Optional saved passwords and passphrases are written to the host profile file in plain text. Leave this unchecked when using a shared host.
+
+Use **Test** to authenticate without starting a shell. For a new host or an older profile without a pinned key, compare the displayed SHA256 fingerprint with the one supplied independently by the host administrator. A changed key blocks authentication and automatic retries. If an administrator confirms a rotation, remove the old profile and verify the replacement before connecting. Saving a verified profile or opening a connection remembers the key.
+
+**OpenSSH** reads direct aliases from the host's `~/.ssh/config`. The picker extracts explicit HostName, User, Port and IdentityFile values. It does not invoke a shell or resolve wildcard defaults, includes, proxies or conditional commands. Review the filled fields before connecting. [View the connection picker design](docs/design/connection-picker.png).
+
+**Tailscale** in either connection dialog reads device names, addresses and online status from the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) on demand. Picking a device only fills the form. Online status does not guarantee a running SSH or Tron server. Use refresh to bypass the 30-second host cache. The browser reads the server's network, so that machine needs the CLI. Discovery is disabled in gateway and SSH-only deployments. Set `TRON_DISABLE_DISCOVERY=1` on a standalone server to turn off discovery.
 
 ### Built-in Web Server
 - Toggle on in Settings > Web Server — no separate server process needed
 - Shows local IP addresses and configurable port
 - Access your full terminal from any browser on the network
 - Pair with [Tailscale](https://tailscale.com) for secure remote access
+
+### Reconnecting in a browser
+
+Use the activity indicator to inspect the server address, transport and round trip. **Retry now** requests an immediate reconnect. If a connection drops, type a draft in the command field and review it before sending. Tron never queues disconnected terminal writes for later execution.
+
+Running hosts keep detached sessions for up to 24 hours. A reconnect to a mounted terminal requests only the missed output, up to 256 KiB or 2,048 events per connection. A warning appears when the gap exceeds the available history or the host restarted. A full reload uses terminal history and snapshots. Restarting the server ends the original shell and its running jobs.
 
 ### Session Persistence
 - Terminal output survives app restarts — reopen and see your full history

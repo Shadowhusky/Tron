@@ -1624,6 +1624,9 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       }
     };
     const snapshotTimer = setInterval(saveSnapshot, 10000);
+    const snapshotOnHide=()=>{if(document.hidden)saveSnapshot()};
+    document.addEventListener("visibilitychange",snapshotOnHide);
+    window.addEventListener("pagehide",saveSnapshot);
     window.addEventListener("beforeunload", saveSnapshot);
 
     // Send Input
@@ -1662,6 +1665,8 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       try { saveSnapshot(); } catch { /* term may already be disposed */ }
       clearInterval(snapshotTimer);
       disposableSnapshotDirty.dispose();
+      document.removeEventListener("visibilitychange",snapshotOnHide);
+      window.removeEventListener("pagehide",saveSnapshot);
       window.removeEventListener("beforeunload", saveSnapshot);
       // Flush any pending batched output before disposal
       if (batchRaf !== null) { cancelAnimationFrame(batchRaf); batchRaf = null; }

@@ -36,6 +36,7 @@ COPY --from=build /app/package.json ./package.json
 # Copy built assets
 COPY --from=build /app/dist-react ./dist-react
 COPY --from=build /app/dist-server ./dist-server
+COPY --from=build /app/shared ./shared
 
 EXPOSE 3888
 

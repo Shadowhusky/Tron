@@ -144,6 +144,7 @@ function SSHProfilesSection({ cardClass, t, resolvedTheme }: {
     };
   }, [refreshProfiles]);
   const deleteProfile = async (id: string) => {
+    if(!window.confirm("Remove this SSH profile and its saved credentials?"))return;
     const updated = profiles.filter((p: any) => p.id !== id);
     const ipc = window.electron?.ipcRenderer;
     if (ipc?.writeSSHProfiles) {
@@ -151,15 +152,8 @@ function SSHProfilesSection({ cardClass, t, resolvedTheme }: {
     }
     setProfiles(updated);
   };
-  const toggleCredentials = async (id: string) => {
-    const updated = profiles.map((p: any) =>
-      p.id === id ? { ...p, saveCredentials: !p.saveCredentials, ...(!p.saveCredentials ? {} : { savedPassword: undefined, savedPassphrase: undefined }) } : p,
-    );
-    const ipc = window.electron?.ipcRenderer;
-    if (ipc?.writeSSHProfiles) {
-      await ipc.writeSSHProfiles(updated);
-    }
-    setProfiles(updated);
+  const editHost = (id:string) => {
+    window.dispatchEvent(new CustomEvent("tron:open-ssh-modal",{detail:{profileId:id}}));
   };
   const openSSHModal = () => {
     window.dispatchEvent(new CustomEvent("tron:open-ssh-modal"));
@@ -193,18 +187,15 @@ function SSHProfilesSection({ cardClass, t, resolvedTheme }: {
             <div key={p.id} className="flex items-center justify-between py-2 first:pt-0 last:pb-0">
               <div className="flex-1 min-w-0">
                 <div className={`text-xs font-medium truncate ${t.text}`}>{p.name || `${p.username}@${p.host}`}</div>
-                <div className={`text-[11px] font-mono ${t.textFaint}`}>{p.username}@{p.host}:{p.port || 22} ({p.authMethod})</div>
+                <div className={`text-[11px] font-mono truncate ${t.textFaint}`}>{p.username}@{p.host}:{p.port || 22} ({p.authMethod})</div>
               </div>
               <div className="flex items-center gap-1.5 ml-2">
                 <button
-                  onClick={() => toggleCredentials(p.id)}
-                  className={`text-[11px] px-2 py-0.5 rounded border transition-colors ${p.saveCredentials
-                      ? "border-green-500/50 text-green-400 bg-green-500/10"
-                      : `${t.border} ${t.textMuted} ${t.surfaceHover}`
-                    }`}
-                  title={p.saveCredentials ? "Credentials saved" : "Credentials not saved"}
+                  onClick={() => editHost(p.id)}
+                  className={`text-xs px-2 py-1 rounded border ${t.border} ${t.textMuted} ${t.surfaceHover}`}
+                  title={p.fingerprint ? "Edit saved SSH connection" : "Verify the SSH host key"}
                 >
-                  {p.saveCredentials ? "Creds saved" : "No creds"}
+                  {p.fingerprint ? "Open" : "Verify"}
                 </button>
                 <button
                   onClick={() => deleteProfile(p.id)}
@@ -565,7 +556,7 @@ function WebServerSection({ cardClass, t, resolvedTheme }: {
             <span className={`text-xs font-medium ${t.text}`}>Expose to Network</span>
             <span className={`text-[11px] ${t.textFaint}`}>
               {wsConfig.expose
-                ? "Accessible from other devices on your local network"
+                ? "Anyone who can reach this port can use the terminal. Restrict it to trusted devices."
                 : "Only accessible from this computer (localhost)"}
             </span>
           </div>

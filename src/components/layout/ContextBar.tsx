@@ -1,5 +1,5 @@
 import { useTerminalLink } from "../../services/terminalLink";
-import { networkLatency, watchLatency } from "../../services/ws-bridge";
+import ConnectionDetails from "./ConnectionDetails";
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -448,7 +448,7 @@ const ContextBar: React.FC<ContextBarProps> = ({
 
   const displayCwd = useDisplayCwd(session);
   const online = useTerminalLink(sessionId);
-  const latency = React.useSyncExternalStore(watchLatency, networkLatency);
+
   // Short path: show just the last folder name for tight spaces
   const shortCwd = (() => {
     const parts = displayCwd.replace(/\/$/, "").split("/");
@@ -513,7 +513,7 @@ const ContextBar: React.FC<ContextBarProps> = ({
       <div className="flex items-center gap-4 min-w-0 overflow-hidden flex-1">
         {!compact && (
           <span className="session-origin" data-offline={!online || !!session?.disconnected || session?.exited != null}>
-            <i />{!online ? "Offline" : session?.sshProfileId ? "SSH" : session?.remoteUrl ? "Remote" : "Local"}
+            <i />{!online ? "Offline" : session?.sshProfileId ? "SSH" : session?.remoteUrl ? "Remote" : isElectronApp() ? "Local" : "Web"}
           </span>
         )}
         <button
@@ -647,7 +647,7 @@ const ContextBar: React.FC<ContextBarProps> = ({
         </>
 
         {!docked && <ModelPicker sessionId={sessionId} compact={compact} />}
-        {!isElectronApp() && !compact && <span className="web-latency" title="Round trip to the Tron server">{online && latency!==null ? latency+" ms" : "—"}</span>}
+        {!isElectronApp() && <ConnectionDetails compact={compact}/>}
         {!compact && <span className="shell-label"><Terminal size={15}/>{shell || "…"}</span>}
         {onHide && (
           <button

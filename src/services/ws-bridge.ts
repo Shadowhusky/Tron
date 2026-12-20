@@ -4,6 +4,7 @@
  * is installed so all existing React code works unchanged.
  */
 
+import { StreamCursor } from "./streamCursor";
 import { setMode, setSshOnly } from "./mode";
 import type { TronMode } from "./mode";
 
@@ -15,6 +16,20 @@ interface PendingInvoke {
   timer: ReturnType<typeof setTimeout>;
 }
 
+const stream = new StreamCursor();
+let pageHidden = false;
+let clientToken: string | undefined;
+let connectedSince = 0;
+export function linkDetails() {
+  return { connectedSince, attempts: reconnectAttempts };
+}
+export function reconnectNow() {
+  if (isServerConnected()) {
+    ping();
+    return;
+  }
+  if (!ws || ws.readyState >= WebSocket.CLOSING) connect();
+}
 let ws: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRx = 0;
@@ -25,15 +40,17 @@ const latencyListeners = new Set<() => void>();
 export const networkLatency = () => latestRtt;
 export function watchLatency(cb: () => void) {
   latencyListeners.add(cb);
-  return () => { latencyListeners.delete(cb); };
+  return () => {
+    latencyListeners.delete(cb);
+  };
 }
 function measure(value: number | null) {
-  latestRtt=value;
-  latencyListeners.forEach(cb=>cb());
+  latestRtt = value;
+  latencyListeners.forEach((cb) => cb());
 }
 function ping() {
   if (ws?.readyState !== WebSocket.OPEN || pingAt) return;
-  pingAt=performance.now();
+  pingAt = performance.now();
   ws.send('{"type":"ping"}');
 }
 
@@ -45,13 +62,19 @@ const MAX_RECONNECT_BEFORE_FAIL = 3;
 // Observable connection state for UI
 let _connectionListeners = new Set<(connected: boolean) => void>();
 /** Subscribe to connection state changes. Returns unsubscribe function. */
-export function onConnectionChange(cb: (connected: boolean) => void): () => void {
+export function onConnectionChange(
+  cb: (connected: boolean) => void,
+): () => void {
   _connectionListeners.add(cb);
   // Immediately notify current state
   cb(connected && !connectionFailed);
-  return () => { _connectionListeners.delete(cb); };
+  return () => {
+    _connectionListeners.delete(cb);
+  };
 }
-export function isServerConnected(): boolean { return connected && !connectionFailed && ws?.readyState === WebSocket.OPEN; }
+export function isServerConnected(): boolean {
+  return connected && !connectionFailed && ws?.readyState === WebSocket.OPEN;
+}
 function _notifyConnectionChange() {
   const state = connected && !connectionFailed;
   for (const cb of _connectionListeners) cb(state);
@@ -63,7 +86,9 @@ const messageQueue: string[] = [];
 // Server reconnection callback — fires when WS reconnects after server restart
 let _onServerReconnect: (() => void) | null = null;
 /** Register a callback that fires when the server reconnects after being down. */
-export function onServerReconnect(cb: () => void) { _onServerReconnect = cb; }
+export function onServerReconnect(cb: () => void) {
+  _onServerReconnect = cb;
+}
 
 // Promise that resolves once we know the deployment mode
 let _modeResolve: ((mode: TronMode) => void) | null = null;
@@ -75,38 +100,54 @@ let modeResolved = false;
 /** Get or create a persistent client token so the server can identify us across reconnects. */
 function getClientToken(): string {
   const key = "tron_client_token";
-  let token = localStorage.getItem(key);
-  if (!token) {
-    token = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
-    try { localStorage.setItem(key, token); } catch { /* private mode */ }
+  if (clientToken) return clientToken;
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(key);
+  } catch {
+    /* blocked storage */
   }
-  return token;
+  if (!token) {
+    token =
+      crypto.randomUUID?.() ??
+      Math.random().toString(36).slice(2) + Date.now().toString(36);
+    try {
+      localStorage.setItem(key, token);
+    } catch {
+      /* private mode */
+    }
+  }
+  return (clientToken = token);
 }
 
 function getWsUrl(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const token = getClientToken();
-  return `${proto}//${location.host}/ws?token=${token}`;
+  return `${proto}//${location.host}/ws?token=${encodeURIComponent(token)}${stream.query()}`;
 }
 
 function uuid(): string {
-  return crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return (
+    crypto.randomUUID?.() ??
+    Math.random().toString(36).slice(2) + Date.now().toString(36)
+  );
 }
 
 function connect() {
+  if (pageHidden || (ws && ws.readyState <= WebSocket.OPEN)) return;
   clearTimeout(reconnectTimer);
-  const socket = ws = new WebSocket(getWsUrl());
-  lastRx=Date.now();
-  pingAt=0;
+  const socket = (ws = new WebSocket(getWsUrl()));
+  lastRx = Date.now();
+  pingAt = 0;
 
   ws.onopen = () => {
-    if(ws!==socket) return;
-    lastRx=Date.now();
+    if (ws !== socket) return;
+    lastRx = Date.now();
   };
 
   ws.onmessage = (event) => {
-    if(ws!==socket) return;
-    lastRx=Date.now();
+    if (ws !== socket) return;
+    if (connected) lastRx = Date.now();
     let msg: any;
     try {
       msg = JSON.parse(event.data);
@@ -114,13 +155,16 @@ function connect() {
       return;
     }
 
-    if(msg.type === "pong"){
-      if(pingAt) measure(Math.round(performance.now()-pingAt));
-      pingAt=0;
+    if (msg.type === "pong") {
+      if (pingAt) measure(Math.round(performance.now() - pingAt));
+      pingAt = 0;
       return;
     }
     if (msg.type === "mode") {
-      if(connected)return;
+      if (connected) return;
+      lastRx = Date.now();
+      stream.start(msg.stream);
+      connectedSince = Date.now();
       connected = true;
       ping();
       connectionFailed = false;
@@ -131,7 +175,7 @@ function connect() {
       while (messageQueue.length > 0) {
         ws!.send(messageQueue.shift()!);
       }
-      retryMs=500;
+      retryMs = 500;
       // Server tells us its deployment mode and access restrictions
       const mode = msg.mode as TronMode;
       setMode(mode);
@@ -139,9 +183,12 @@ function connect() {
       if (!modeResolved && _modeResolve) {
         modeResolved = true;
         _modeResolve(mode);
-      } else if (modeResolved && _onServerReconnect) {
+      }
+      if (_onServerReconnect) {
         // Server reconnected after being down — re-attach sessions
-        console.log("[WS Bridge] Server reconnected, triggering session re-attach");
+        console.log(
+          "[WS Bridge] Server reconnected, triggering session re-attach",
+        );
         _onServerReconnect();
       }
       return;
@@ -158,7 +205,7 @@ function connect() {
           pending.resolve(msg.result);
         }
       }
-    } else if (msg.type === "event") {
+    } else if (msg.type === "event" && stream.accept(msg.seq)) {
       const listeners = eventListeners.get(msg.channel);
       if (listeners) {
         for (const fn of listeners) {
@@ -169,15 +216,21 @@ function connect() {
   };
 
   ws.onclose = () => {
-    if(ws!==socket) return;
-    ws=null;
-    connected=false;
+    if (ws !== socket) return;
+    ws = null;
+    connected = false;
     measure(null);
-    connectionFailed=++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
-    rejectPendingInvokes("Connection interrupted. Check the terminal before retrying.");
+    connectionFailed = ++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
+    rejectPendingInvokes(
+      "Connection interrupted. Check the terminal before retrying.",
+    );
     _notifyConnectionChange();
-    reconnectTimer=setTimeout(connect, retryMs);
-    retryMs=Math.min(5000,retryMs*2);
+    if (!pageHidden)
+      reconnectTimer = setTimeout(
+        connect,
+        retryMs * (0.85 + Math.random() * 0.3),
+      );
+    retryMs = Math.min(5000, retryMs * 2);
   };
 
   ws.onerror = () => {
@@ -185,13 +238,13 @@ function connect() {
   };
 }
 
-function rejectPendingInvokes(reason:string){
-  for(const pending of pendingInvokes.values()){
+function rejectPendingInvokes(reason: string) {
+  for (const pending of pendingInvokes.values()) {
     clearTimeout(pending.timer);
     pending.reject(new Error(reason));
   }
   pendingInvokes.clear();
-  messageQueue.length=0;
+  messageQueue.length = 0;
 }
 
 function sendRaw(data: string) {
@@ -203,8 +256,16 @@ function sendRaw(data: string) {
 }
 
 function invoke(channel: string, data?: any): Promise<any> {
-  if (connectionFailed || (modeResolved && !isServerConnected()) || (!connected && messageQueue.length >= 256)) {
-    return Promise.reject(new Error("WebSocket server unreachable. Start the server with: npm run dev:web"));
+  if (
+    connectionFailed ||
+    (modeResolved && !isServerConnected()) ||
+    (!connected && messageQueue.length >= 256)
+  ) {
+    return Promise.reject(
+      new Error(
+        "WebSocket server unreachable. Start the server with: npm run dev:web",
+      ),
+    );
   }
   return new Promise((resolve, reject) => {
     const id = uuid();
@@ -212,8 +273,8 @@ function invoke(channel: string, data?: any): Promise<any> {
     // Short timeout caused premature failures for legitimate operations.
     const timer = setTimeout(() => {
       pendingInvokes.delete(id);
-      const queued=messageQueue.findIndex(raw=>JSON.parse(raw).id===id);
-      if(queued>=0)messageQueue.splice(queued,1);
+      const queued = messageQueue.findIndex((raw) => JSON.parse(raw).id === id);
+      if (queued >= 0) messageQueue.splice(queued, 1);
       reject(new Error(`IPC invoke timeout: ${channel}`));
     }, 120000);
 
@@ -264,6 +325,7 @@ export function initWebSocketBridge() {
 
   /** Tear down the current WS (null handlers, close) and reject orphaned invokes. */
   function forceReconnect(logMsg: string) {
+    clearTimeout(reconnectTimer);
     console.log(logMsg);
     connected = false;
     connectionFailed = false;
@@ -274,14 +336,24 @@ export function initWebSocketBridge() {
       ws.onmessage = null;
       ws.onclose = null;
       ws.onerror = null;
-      try { ws.close(); } catch { /* already dead */ }
+      try {
+        ws.close();
+      } catch {
+        /* already dead */
+      }
+      ws = null;
     }
     // Reject pending invokes — their responses would go to the dead WS
     rejectPendingInvokes("WebSocket reconnecting");
     connect();
   }
 
+  window.addEventListener("pagehide", () => {
+    pageHidden = true;
+    forceReconnect("[WS Bridge] Suspending page");
+  });
   window.addEventListener("pageshow", (event) => {
+    pageHidden = false;
     if (event.persisted) {
       forceReconnect("[WS Bridge] Page restored from bfcache, reconnecting...");
     }
@@ -290,18 +362,31 @@ export function initWebSocketBridge() {
   // Probe on resume. A healthy socket keeps its PTYs, subscriptions and
   // in-flight requests, even if the tab was in the background for a while.
   const check = () => {
-    if(document.hidden) return;
-    if(ws?.readyState===WebSocket.OPEN && connected) {
-      if(pingAt && performance.now()-pingAt > 12000 && Date.now()-lastRx > 12000) {
-        forceReconnect("[WS Bridge] Heartbeat expired");
-      } else ping();
-    } else if(ws && ws.readyState<=WebSocket.OPEN && Date.now()-lastRx>15000) {
+    if (document.hidden) return;
+    if (ws?.readyState === WebSocket.OPEN && connected) {
+      if (pingAt && performance.now() - pingAt > 12000) {
+        if (Date.now() - lastRx > 12000)
+          return forceReconnect("[WS Bridge] Heartbeat expired");
+        pingAt = 0; // Other output arrived but a proxy or older host omitted a pong.
+      }
+      ping();
+    } else if (
+      ws &&
+      ws.readyState <= WebSocket.OPEN &&
+      Date.now() - lastRx > 15000
+    ) {
       forceReconnect("[WS Bridge] Connection timed out");
     }
   };
-  setInterval(check,5000);
-  document.addEventListener("visibilitychange",check);
-  window.addEventListener("online",()=>{if(!ws || ws.readyState>=WebSocket.CLOSING) connect();else check()});
+  setInterval(check, 5000);
+  document.addEventListener("visibilitychange", check);
+  window.addEventListener("online", () => {
+    if (!isServerConnected()) reconnectNow();
+    else check();
+  });
+  window.addEventListener("offline", () =>
+    forceReconnect("[WS Bridge] Network unavailable"),
+  );
 
   (window as any).electron = {
     ipcRenderer: {
@@ -311,23 +396,42 @@ export function initWebSocketBridge() {
       once,
       removeListener,
       // Typed helpers matching preload.ts
-      checkCommand: (command: string) => invoke("terminal.checkCommand", command),
+      checkCommand: (command: string) =>
+        invoke("terminal.checkCommand", command),
       getCwd: (sessionId: string) => invoke("terminal.getCwd", sessionId),
       getCompletions: (prefix: string, cwd?: string, sessionId?: string) =>
         invoke("terminal.getCompletions", { prefix, cwd, sessionId }),
-      getHistory: (sessionId: string) => invoke("terminal.getHistory", sessionId),
+      getHistory: (sessionId: string) =>
+        invoke("terminal.getHistory", sessionId),
       scanCommands: () => invoke("terminal.scanCommands") as Promise<string[]>,
-      getShellHistory: () => invoke("terminal.getShellHistory") as Promise<string[]>,
+      getShellHistory: () =>
+        invoke("terminal.getShellHistory") as Promise<string[]>,
       exec: (sessionId: string, command: string) =>
         invoke("terminal.exec", { sessionId, command }),
-      testAIConnection: (config: { provider: string; model: string; apiKey?: string; baseUrl?: string }) =>
-        invoke("ai.testConnection", config),
-      fetchModels: (config: { provider: string; baseUrl?: string; apiKey?: string }) =>
-        invoke("ai.getModels", config) as Promise<any[]>,
-      fetchModelCapabilities: (config: { provider: string; modelName: string; baseUrl?: string; apiKey?: string }) =>
-        invoke("ai.getModelCapabilities", config) as Promise<string[]>,
+      testAIConnection: (config: {
+        provider: string;
+        model: string;
+        apiKey?: string;
+        baseUrl?: string;
+      }) => invoke("ai.testConnection", config),
+      fetchModels: (config: {
+        provider: string;
+        baseUrl?: string;
+        apiKey?: string;
+      }) => invoke("ai.getModels", config) as Promise<any[]>,
+      fetchModelCapabilities: (config: {
+        provider: string;
+        modelName: string;
+        baseUrl?: string;
+        apiKey?: string;
+      }) => invoke("ai.getModelCapabilities", config) as Promise<string[]>,
       getSystemInfo: (sessionId?: string) =>
-        invoke("terminal.getSystemInfo", sessionId) as Promise<{ platform: string; arch: string; shell: string; release: string }>,
+        invoke("terminal.getSystemInfo", sessionId) as Promise<{
+          platform: string;
+          arch: string;
+          shell: string;
+          release: string;
+        }>,
       execInTerminal: (sessionId: string, command: string) =>
         invoke("terminal.execInTerminal", { sessionId, command }),
       // Config
@@ -344,19 +448,19 @@ export function initWebSocketBridge() {
         invoke("config.getSystemPaths") as Promise<Record<string, string>>,
       // Clipboard (server-side — bypasses browser secure context requirement)
       clipboardReadText: () => invoke("clipboard.readText") as Promise<string>,
-      clipboardWriteText: (text: string) => invoke("clipboard.writeText", text) as Promise<boolean>,
-      readClipboardImage: () => invoke("clipboard.readImage") as Promise<string | null>,
+      clipboardWriteText: (text: string) =>
+        invoke("clipboard.writeText", text) as Promise<boolean>,
+      readClipboardImage: () =>
+        invoke("clipboard.readImage") as Promise<string | null>,
       // System
       selectFolder: (_defaultPath?: string) =>
         Promise.resolve(null) as Promise<string | null>,
       openExternal: (url: string) =>
         window.open(url, "_blank") as unknown as Promise<void>,
-      openPath: (_filePath: string) =>
-        Promise.resolve("") as Promise<string>,
+      openPath: (_filePath: string) => Promise.resolve("") as Promise<string>,
       showItemInFolder: (_filePath: string) =>
         Promise.resolve() as Promise<void>,
-      flushStorage: () =>
-        Promise.resolve() as Promise<void>,
+      flushStorage: () => Promise.resolve() as Promise<void>,
       listDir: (dirPath: string) =>
         invoke("file.listDir", { dirPath }) as Promise<{
           success: boolean;
@@ -386,11 +490,13 @@ export function initWebSocketBridge() {
       connectSSH: (config: any) =>
         invoke("ssh.connect", config) as Promise<{ sessionId: string }>,
       testSSHConnection: (config: any) =>
-        invoke("ssh.testConnection", config) as Promise<{ success: boolean; error?: string }>,
+        invoke("ssh.testConnection", config) as Promise<{
+          success: boolean;
+          error?: string;
+        }>,
       disconnectSSH: (sessionId: string) =>
         invoke("ssh.disconnect", sessionId) as Promise<boolean>,
-      readSSHProfiles: () =>
-        invoke("ssh.profiles.read") as Promise<any[]>,
+      readSSHProfiles: () => invoke("ssh.profiles.read") as Promise<any[]>,
       writeSSHProfiles: (profiles: any[]) =>
         invoke("ssh.profiles.write", profiles) as Promise<boolean>,
       readRemoteProfiles: () =>
@@ -399,12 +505,16 @@ export function initWebSocketBridge() {
         invoke("remote.profiles.write", profiles) as Promise<boolean>,
       // Terminal history stats
       getPersistedHistoryStats: () =>
-        invoke("terminal.history.getStats") as Promise<{ fileCount: number; totalBytes: number }>,
+        invoke("terminal.history.getStats") as Promise<{
+          fileCount: number;
+          totalBytes: number;
+        }>,
       clearAllPersistedHistory: () =>
-        invoke("terminal.history.clearAll") as Promise<{ deletedCount: number }>,
+        invoke("terminal.history.clearAll") as Promise<{
+          deletedCount: number;
+        }>,
       // Sync Tabs
-      readSyncTabs: () =>
-        invoke("savedTabs.read") as Promise<any[]>,
+      readSyncTabs: () => invoke("savedTabs.read") as Promise<any[]>,
       writeSyncTabs: (tabs: any[]) =>
         invoke("savedTabs.write", tabs) as Promise<boolean>,
     },

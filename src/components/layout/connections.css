@@ -1,0 +1,381 @@
+dialog.remote-dialog.host-dialog {
+  width: min(824px, calc(100vw - 32px));
+  height: min(598px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+.host-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.host-dialog header {
+  flex: none;
+  min-height: 62px;
+}
+.host-dialog .connection-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  margin-bottom: 16px;
+}
+.host-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.host-dialog .host-fields {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-top: 2px;
+}
+.host-dialog .host-fields fieldset {
+  margin: 5px 18px 14px 24px;
+}
+.host-picker {
+  padding: 6px 16px 12px 20px;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.host-picker .provider-control {
+  padding-inline: 10px;
+}
+.host-picker input {
+  min-width: 0;
+  width: 100%;
+  outline: none;
+  color: var(--ink);
+}
+.host-picker svg,
+.ssh-methods svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.host-picker .host-open {
+  display: none;
+}
+.host-picker button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 10px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 37px;
+  transition: background 0.16s;
+}
+.host-picker button:hover,
+.host-row[aria-pressed="true"] {
+  background: var(--hover);
+}
+.host-picker .new-host {
+  margin-top: 10px;
+  color: var(--mint);
+  font-weight: 540;
+  background: color-mix(in srgb, var(--mint) 9%, transparent);
+}
+.host-picker .new-host:hover,
+.host-row[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--mint) 14%, transparent);
+}
+.host-picker .host-row span,
+.host-row small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.host-picker small,
+.host-picker p {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+.host-picker p {
+  padding: 5px 9px;
+}
+.host-picker h3,
+.host-picker .host-source {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--quiet);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.host-picker h3 {
+  padding: 18px 9px 6px;
+}
+.host-picker .host-source > :last-child {
+  margin-left: auto;
+  color: var(--mint);
+  text-transform: none;
+  font-size: 12px;
+}
+.host-group {
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.host-row i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--quiet);
+  margin-inline: 4px;
+  flex: none;
+}
+.host-row i[data-online="true"] {
+  background: var(--mint);
+}
+.ssh-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 94px;
+  gap: 15px;
+}
+.ssh-methods {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 3px;
+}
+.ssh-methods button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.ssh-methods button[aria-pressed="true"] {
+  color: var(--mint);
+  background: color-mix(in srgb, var(--mint) 14%, transparent);
+}
+.host-fields .hint,
+.ssh-methods + p {
+  font-size: 12px;
+  color: var(--quiet);
+  line-height: 1.55;
+  margin-top: 7px;
+}
+.ssh-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ssh-key-row button {
+  padding: 8px;
+  color: var(--mint);
+}
+.ssh-pin {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.ssh-pin svg {
+  flex: none;
+  color: var(--quiet);
+}
+.ssh-pin code {
+  display: block;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.ssh-store {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.ssh-store input {
+  accent-color: var(--mint);
+}
+.host-dialog .setup-actions {
+  padding: 12px 20px;
+}
+.host-dialog .setup-actions button:not(.primary) {
+  background: var(--field);
+  color: var(--ink);
+}
+.host-dialog .setup-actions button:not(.primary):hover {
+  background: var(--hover);
+}
+.host-dialog .remote-status {
+  color: var(--quiet);
+  margin: 4px 18px 2px 24px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.host-dialog .remote-status[data-error="true"] {
+  color: #ff948c;
+}
+.light .host-dialog .remote-status[data-error="true"] {
+  color: #9d251d;
+}
+.host-dialog .remote-status button {
+  color: var(--mint);
+  font-weight: 600;
+  white-space: nowrap;
+  min-height: 34px;
+}
+.host-dialog .provider-fields {
+  gap: 14px;
+}
+.host-dialog .host-fields:has(.ssh-pin[data-check="true"]) .ssh-pin {
+  border-color: var(--mint);
+}
+.host-dialog .test-tron {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  padding: 15px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  dialog.remote-dialog.host-dialog {
+    width: calc(100vw - 16px);
+    height: min(680px, calc(100dvh - 16px));
+    max-height: calc(100dvh - 16px);
+  }
+  .host-dialog header {
+    min-height: 48px;
+    padding: 10px 14px;
+  }
+  .host-dialog .connection-body {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 4px;
+    position: relative;
+  }
+  .host-picker {
+    padding: 0 14px 6px;
+    overflow: hidden;
+    flex: none;
+    border: none;
+  }
+  .host-picker .host-open {
+    display: flex;
+    color: var(--mint);
+    background: var(--field);
+  }
+  .host-picker[data-expanded="false"] .host-list {
+    display: none;
+  }
+  .host-picker[data-expanded="true"] {
+    flex: 1;
+    overflow: auto;
+  }
+  .host-picker[data-expanded="true"] + .host-fields {
+    display: none;
+  }
+  .host-picker .host-list {
+    margin-top: 10px;
+  }
+  .host-dialog:has(.host-picker[data-expanded="true"]) .setup-actions {
+    display: none;
+  }
+  .host-dialog .host-fields fieldset {
+    margin: 5px 14px;
+  }
+  .host-dialog .remote-status {
+    margin: 4px 14px 7px;
+  }
+  .host-dialog .setup-actions {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .host-dialog .setup-actions button,
+  .host-dialog .setup-actions button.primary {
+    min-width: auto;
+    padding: 0 11px;
+  }
+  .host-dialog .host-fields {
+    scrollbar-gutter: auto;
+  }
+  .host-dialog .provider-input,
+  .host-picker input {
+    font-size: 16px;
+  }
+  .host-dialog .provider-fields {
+    gap: 11px;
+  }
+  .ssh-methods button {
+    font-size: 12px;
+  }
+  .ssh-target {
+    grid-template-columns: minmax(0, 1fr) 72px;
+    gap: 10px;
+  }
+}
+@media (max-width: 430px) {
+  .ssh-methods svg {
+    display: none;
+  }
+  .host-dialog .setup-actions button {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .host-dialog[open] {
+    animation: host-open 0.16s ease-out;
+  }
+  @keyframes host-open {
+    from {
+      opacity: 0.25;
+      transform: translateY(4px);
+    }
+  }
+}
+dialog.remote-dialog.host-dialog:has(.ssh-methods) {
+  height: min(724px, calc(100dvh - 24px));
+}
+.host-dialog .host-fields {
+  padding-bottom: 10px;
+}
+.host-dialog input[type="number"] {
+  appearance: textfield;
+}
+.host-dialog input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+.host-dialog .ssh-target input[type="number"] {
+  padding-inline: 8px;
+}
+@media (max-width: 700px) {
+  .host-dialog .host-fields .provider-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .host-dialog .host-fields fieldset {
+    margin-bottom: 10px;
+  }
+  .host-dialog .host-fields .ssh-target {
+    grid-template-columns: minmax(0, 1fr) 80px;
+  }
+  .host-dialog .remote-status {
+    line-height: 1.4;
+    min-height: 26px;
+  }
+}

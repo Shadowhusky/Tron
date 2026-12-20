@@ -1,3 +1,4 @@
+import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { bufferIfExecActive, loadPersistedHistory } from "./terminal";
@@ -124,7 +125,14 @@ class SSHSession implements PtyLike {
   get sshClient() { return this.client; }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
+    const trust = connections.verify(config, readProfiles());
+    config.fingerprint = trust.pin;
+    if (config.authMethod === "agent" && !process.env.SSH_AUTH_SOCK)
+      throw new Error("SSH agent not available on the Tron host. Select a key file or password.");
+    if (config.authMethod === "password" && !config.password)
+      throw new Error("No saved password. Open SSH Connection and enter a password.");
     const connectConfig: ConnectConfig = {
+      ...trust.options,
       host: config.host,
       port: config.port || 22,
       username: config.username,
@@ -154,12 +162,16 @@ class SSHSession implements PtyLike {
       }, 15000);
 
       this.client.on("ready", () => {
-        clearTimeout(timeout);
-        this._connected = true;
         this.client.shell(
           { term: "xterm-256color", cols, rows },
           (err: Error | undefined, stream: any) => {
-            if (err) { reject(err); return; }
+            clearTimeout(timeout);
+            if (err) {
+              this.client.end();
+              reject(err);
+              return;
+            }
+            this._connected = true;
             this.channel = stream;
 
             stream.on("data", (data: Buffer) => {
@@ -173,6 +185,7 @@ class SSHSession implements PtyLike {
             });
 
             stream.on("close", () => {
+              this.client.end();
               this._connected = false;
               for (const listener of this.exitListeners) listener({ exitCode: 0 });
             });
@@ -185,15 +198,18 @@ class SSHSession implements PtyLike {
       this.client.on("error", (err: Error) => {
         clearTimeout(timeout);
         this._connected = false;
-        reject(new Error(friendlySSHError(err, config)));
+        reject(new Error(trust.error() || friendlySSHError(err, config)));
       });
 
       this.client.on("close", () => {
+        clearTimeout(timeout);
+        reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
         this._connected = false;
         for (const listener of this.exitListeners) listener({ exitCode: 0 });
       });
 
-      this.client.connect(connectConfig);
+      try { this.client.connect(connectConfig); }
+      catch (error) { clearTimeout(timeout); reject(error); }
     });
   }
 
@@ -326,7 +342,7 @@ function readProfiles(): SSHProfile[] {
 
 function writeProfiles(profiles: SSHProfile[]): boolean {
   try {
-    fs.writeFileSync(getProfilesPath(), JSON.stringify(profiles, null, 2), "utf-8");
+    fs.writeFileSync(getProfilesPath(), JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
     return true;
   } catch { return false; }
 }
@@ -370,6 +386,13 @@ export function registerSSHHandlers(
     if (win && !win.isDestroyed()) win.webContents.send("ssh.forwardsChanged", { sessionId, forwards });
   };
 
+  ipcMain.handle("connections.discover", (_, data) => connections.discover(data.source, data.refresh));
+  ipcMain.handle("ssh.inspectHost", (_, config) => connections.inspectHost(config));
+  ipcMain.handle("ssh.chooseKey", async () => {
+    const { dialog } = await import("electron");
+    const result = await dialog.showOpenDialog({ title: "Choose SSH private key", defaultPath: path.join(os.homedir(), ".ssh"), properties: ["openFile","showHiddenFiles"] });
+    return result.canceled ? null : result.filePaths[0];
+  });
   ipcMain.handle("ssh.connect", async (_event, config: SSHConnectionConfig) => {
     const session = new SSHSession();
     const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -490,8 +513,10 @@ export function registerSSHHandlers(
   ipcMain.handle("ssh.forward.list", (_event, sessionId: string) => forwardManager.list(sessionId));
 
   ipcMain.handle("ssh.testConnection", async (_event, config: any) => {
+    const trust = connections.verify(config, readProfiles());
     const client = new Client();
     const connectConfig: ConnectConfig = {
+      ...trust.options,
       host: config.host,
       port: config.port || 22,
       username: config.username,
@@ -531,7 +556,7 @@ export function registerSSHHandlers(
 
       client.on("error", (err: Error) => {
         clearTimeout(timeout);
-        resolve({ success: false, error: err.message });
+        resolve({ success: false, error: trust.error() || err.message });
       });
 
       client.connect(connectConfig);

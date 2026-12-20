@@ -137,6 +137,7 @@ const AppContent = () => {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [sshProfile, setSshProfile] = useState<string>();
   const [showSSHModal, setShowSSHModal] = useState(false);
   const [showSavedTabs, setShowSavedTabs] = useState(false);
   const [remoteProfile,setRemoteProfile]=useState<string>();
@@ -257,7 +258,7 @@ const AppContent = () => {
 
   // Listen for SSH modal open requests (from Settings, LayoutContext, etc.)
   useEffect(() => {
-    const handler = () => setShowSSHModal(true);
+    const handler = (event: Event) => {setSshProfile((event as CustomEvent).detail?.profileId);setShowSSHModal(true)};
     window.addEventListener("tron:open-ssh-modal", handler);
     return () => window.removeEventListener("tron:open-ssh-modal", handler);
   }, []);
@@ -865,14 +866,16 @@ const AppContent = () => {
       />
 
       <SSHConnectModal
+        profileId={sshProfile}
         show={showSSHModal && !showOnboarding}
         resolvedTheme={resolvedTheme}
         onConnect={async (config) => {
           await createSSHTab(config);
+          setSshProfile(undefined);
           setShowSSHModal(false);
           window.dispatchEvent(new CustomEvent("tron:ssh-profiles-changed"));
         }}
-        onClose={() => setShowSSHModal(false)}
+        onClose={() => {setSshProfile(undefined);setShowSSHModal(false)}}
         preventClose={false}
       />
 

@@ -11,7 +11,7 @@ export function reconnectDelay(failures: number): number {
  * failing SSH auth gets the client IP banned by fail2ban-style guards.
  */
 export function isPermanentConnectError(message: string): boolean {
-  return /authenticat|permission denied|profile not found|no saved password|passphrase|unauthorized|forbidden|\b40[13]\b/i.test(message);
+  return /authenticat|permission denied|profile not found|host key|SSH agent not available|SSH session belongs|no saved password|passphrase|unauthorized|forbidden|\b40[13]\b/i.test(message);
 }
 
 /** Strip Electron's "Error invoking remote method 'x': Error: " wrapper for display. */

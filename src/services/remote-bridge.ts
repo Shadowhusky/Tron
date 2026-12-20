@@ -9,6 +9,7 @@
  * with exponential backoff when the connection drops.
  */
 
+import { StreamCursor } from "./streamCursor";
 type Listener = (...args: any[]) => void;
 
 interface PendingInvoke {
@@ -25,6 +26,7 @@ interface HealthCheckWaiter {
 }
 
 class RemoteConnection {
+  private cursor = new StreamCursor();
   private ws: WebSocket | null = null;
   private connected = false;
   private wasEverConnected = false;
@@ -58,7 +60,7 @@ class RemoteConnection {
   private buildWsUrl(): string {
     const wsProto = this.url.startsWith("https") ? "wss:" : "ws:";
     const host = new URL(this.url).host;
-    return `${wsProto}//${host}/ws?token=${this.clientToken}`;
+    return `${wsProto}//${host}/ws?token=${this.clientToken}${this.cursor.query()}`;
   }
 
   // ---- Connect ----
@@ -115,6 +117,7 @@ class RemoteConnection {
       if (msg.type === "mode") {
         if (!modeReceived) {
           clearTimeout(connectTimeout);
+          this.cursor.start(msg.stream);
           modeReceived = true;
           this.connected = true;
           this.wasEverConnected = true;
@@ -151,7 +154,7 @@ class RemoteConnection {
             pending.resolve(msg.result);
           }
         }
-      } else if (msg.type === "event") {
+      } else if (msg.type === "event" && this.cursor.accept(msg.seq)) {
         const listeners = this.eventListeners.get(msg.channel);
         if (listeners) {
           for (const fn of listeners) {
@@ -259,7 +262,7 @@ class RemoteConnection {
       this.reconnectTimer = null;
       if (this.intentionalClose) return;
       this.createWs(); // best-effort — no onReady/onFail callbacks
-    }, delay);
+    }, delay*(0.85+Math.random()*.30));
   }
 
   /**
@@ -274,7 +277,7 @@ class RemoteConnection {
       if(this.ws && this.ws.readyState<=WebSocket.OPEN)return Promise.resolve(false);
       // Not connected — cancel any patient-phase timer and retry aggressively
       if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-      this.scheduleReconnect();
+      this.createWs();
       return Promise.resolve(false);
     }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
@@ -446,6 +449,21 @@ export async function connectRemote(serverUrl: string,signal?:AbortSignal): Prom
   } catch(e){conn.disconnect();throw e}
   finally {signal?.removeEventListener("abort",cancel)}
   connections.set(connectionId, conn);
+  // A host restart loses PTYs even after the transport is healthy again.
+  // Only revive sessions still attached to this connection.
+  conn.onStateChange(state=>{
+    if(state!=="connected")return;
+    for(const [id,owner] of sessionRoutes){
+      if(owner!==connectionId)continue;
+      void conn.invoke("terminal.sessionExists",id).then(async exists=>{
+        if(exists||sessionRoutes.get(id)!==connectionId)return;
+        await createRemotePTY(connectionId,80,30,undefined,id);
+        window.dispatchEvent(new CustomEvent("tron:toast",{detail:{message:"The remote shell ended. A new shell is ready."}}));
+      }).catch(()=>{
+        if(sessionRoutes.get(id)===connectionId)window.dispatchEvent(new CustomEvent("tron:toast",{detail:{message:"Could not restore the remote shell. Check the connection."}}));
+      });
+    }
+  });
   for (const { channel, func } of routedListeners) conn.on(channel, func);
   return connectionId;
 }
@@ -579,6 +597,7 @@ function installVisibilityHandler(): void {
   if (_visibilityHandlerInstalled || typeof document === "undefined") return;
   _visibilityHandlerInstalled = true;
 
+  window.addEventListener("online",()=>{for(const conn of connections.values())void conn.checkHealth()});
   let hiddenSince = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {

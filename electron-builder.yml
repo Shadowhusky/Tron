@@ -6,12 +6,14 @@ directories:
   output: release
 
 files:
+  - shared/*.cjs
   - dist-electron/**/*
   - dist-react/**/*
   - dist-server/**/*
   - package.json
 
 asarUnpack:
+  - shared/*.cjs
   - dist-server/**/*
   - dist-react/**/*
   - node_modules/**/*

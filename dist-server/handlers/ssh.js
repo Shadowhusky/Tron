@@ -1,3 +1,4 @@
+import connections from "../../shared/connections.cjs";
 import { Client } from "ssh2";
 import fs from "fs";
 import path from "path";
@@ -57,7 +58,14 @@ export class SSHSession {
     get sshClient() { return this.client; }
     async connect(config, cols, rows) {
         this.config = config;
+        const trust = connections.verify(config, readProfiles());
+        config.fingerprint = trust.pin;
+        if (config.authMethod === "agent" && !process.env.SSH_AUTH_SOCK)
+            throw new Error("SSH agent not available on the Tron host. Select a key file or password.");
+        if (config.authMethod === "password" && !config.password)
+            throw new Error("No saved password. Open SSH Connection and enter a password.");
         const connectConfig = {
+            ...trust.options,
             host: config.host,
             port: config.port || 22,
             username: config.username,
@@ -87,13 +95,14 @@ export class SSHSession {
                 this.client.end();
             }, 15000);
             this.client.on("ready", () => {
-                clearTimeout(timeout);
-                this._connected = true;
                 this.client.shell({ term: "xterm-256color", cols, rows }, (err, stream) => {
+                    clearTimeout(timeout);
                     if (err) {
+                        this.client.end();
                         reject(err);
                         return;
                     }
+                    this._connected = true;
                     this.channel = stream;
                     stream.on("data", (data) => {
                         const str = data.toString("utf-8");
@@ -108,6 +117,7 @@ export class SSHSession {
                         }
                     });
                     stream.on("close", () => {
+                        this.client.end();
                         this._connected = false;
                         for (const listener of this.exitListeners) {
                             listener({ exitCode: 0 });
@@ -119,15 +129,23 @@ export class SSHSession {
             this.client.on("error", (err) => {
                 clearTimeout(timeout);
                 this._connected = false;
-                reject(new Error(friendlySSHError(err, config)));
+                reject(new Error(trust.error() || friendlySSHError(err, config)));
             });
             this.client.on("close", () => {
+                clearTimeout(timeout);
+                reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
                 this._connected = false;
                 for (const listener of this.exitListeners) {
                     listener({ exitCode: 0 });
                 }
             });
-            this.client.connect(connectConfig);
+            try {
+                this.client.connect(connectConfig);
+            }
+            catch (error) {
+                clearTimeout(timeout);
+                reject(error);
+            }
         });
     }
     onData(cb) {
@@ -317,7 +335,7 @@ export function writeClientProfiles(profiles) {
 export function writeProfiles(profiles) {
     try {
         const filePath = getProfilesPath();
-        fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), "utf-8");
+        fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
         return true;
     }
     catch {
@@ -390,6 +408,15 @@ export function listForwards(sessionId) {
 }
 // --- SSH Session Creation & Management ---
 export async function createSSHSession(config, clientId, pushEvent, sessionMap, historyMap, ownerMap) {
+    if (config.sessionId && sessionMap.has(config.sessionId)) {
+        const id = config.sessionId;
+        if (ownerMap?.get(id) !== clientId || sshSessionProfiles.get(id) !== config.id)
+            throw new Error("This SSH session belongs to another client or profile.");
+        if (sshSessions.get(id)?.connected) {
+            forwardPushers.set(id, pushEvent);
+            return { sessionId: id, reconnected: true };
+        }
+    }
     const session = new SSHSession();
     const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     await session.connect(config, config.cols || 80, config.rows || 30);
@@ -411,6 +438,8 @@ export async function createSSHSession(config, clientId, pushEvent, sessionMap, 
         ownerMap.set(sessionId, clientId);
     // Wire up data/exit events — route through display buffer for sentinel stripping
     session.onData((data) => {
+        if (sshSessions.get(sessionId) !== session)
+            return;
         const currentHistory = historyMap.get(sessionId) || "";
         if (currentHistory.length < 100000) {
             historyMap.set(sessionId, currentHistory + data);
@@ -418,13 +447,14 @@ export async function createSSHSession(config, clientId, pushEvent, sessionMap, 
         else {
             historyMap.set(sessionId, currentHistory.slice(-80000) + data);
         }
-        pushSessionData(sessionId, data, pushEvent);
+        pushSessionData(sessionId, data, forwardPushers.get(sessionId) || pushEvent);
     });
     session.onExit(() => {
         if (sshSessions.get(sessionId) !== session)
             return; // replaced by an in-place reconnect
-        pushEvent("terminal.exit", { id: sessionId, exitCode: 0 });
-        pushEvent("ssh.statusChange", { sessionId, status: "disconnected" });
+        const current = forwardPushers.get(sessionId) || pushEvent;
+        current("terminal.exit", { id: sessionId, exitCode: 0 });
+        current("ssh.statusChange", { sessionId, status: "disconnected" });
         forwardManager.closeSession(sessionId);
         sessionMap.delete(sessionId);
         historyMap.delete(sessionId);
@@ -469,8 +499,10 @@ export async function createSSHSession(config, clientId, pushEvent, sessionMap, 
     return { sessionId };
 }
 export async function testConnection(config) {
+    const trust = connections.verify(config, readProfiles());
     const client = new Client();
     const connectConfig = {
+        ...trust.options,
         host: config.host,
         port: config.port || 22,
         username: config.username,
@@ -511,7 +543,7 @@ export async function testConnection(config) {
         });
         client.on("error", (err) => {
             clearTimeout(timeout);
-            resolve({ success: false, error: err.message });
+            resolve({ success: false, error: trust.error() || err.message });
         });
         client.connect(connectConfig);
     });

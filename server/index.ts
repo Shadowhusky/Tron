@@ -13,6 +13,8 @@ import { execSync } from "child_process";
 import { createProxyMiddleware } from "http-proxy-middleware";
 import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
+import {OutputJournal} from "./handlers/replay.js";
+import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
@@ -519,6 +521,13 @@ if (isDev) {
     immutable: true,
   }));
 
+  // Direct requests to /index.html must revalidate too. Never cache the
+  // SPA shell under a stale or missing hashed chunk's URL.
+  app.use("/assets", (_req,res) => {res.setHeader("Cache-Control","no-store");res.sendStatus(404)});
+  app.get("/index.html",(_req,res)=>{
+    res.setHeader("Cache-Control","private, no-cache");
+    res.sendFile(path.join(staticPath,"index.html"));
+  });
   // Other static files (favicons, icons) — cache for 1 day
   app.use(express.static(staticPath, {
     maxAge: "1d",
@@ -527,7 +536,7 @@ if (isDev) {
 
   // SPA fallback — no cache for index.html so updates take effect immediately
   app.get("/{*path}", (_req, res) => {
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.setHeader("Cache-Control", "private, no-cache");
     res.sendFile(path.join(staticPath, "index.html"));
   });
 }
@@ -538,6 +547,7 @@ const wss = new WebSocketServer({ server, path: "/ws" });
 // Delayed cleanup map — cancel if client reconnects within grace period
 const pendingCleanups = new Map<string, ReturnType<typeof setTimeout>>();
 // Track the current active WS per client so stale close events don't start cleanup
+const journals = new Map<string, OutputJournal>();
 const activeConnections = new Map<string, WebSocket>();
 
 wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
@@ -555,6 +565,9 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
   // Mark this as the active connection for this client
   activeConnections.set(clientId, ws);
+  const journal=journals.get(clientId)??new OutputJournal();
+  journals.set(clientId,journal);
+  const replay=journal.resume(wsUrl.searchParams.get("resume"));
   // CLI agent runs are bound to the socket that started them (events go to its
   // pushEvent, the page holds their state). A new connection means that page
   // reloaded or reconnected — on a refresh the old socket's close can arrive
@@ -563,14 +576,16 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
   // Immediately tell client which mode and restrictions we're running with
   if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly }));
+    ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, stream: replay.stream }));
+    for (const frame of replay.frames) ws.send(frame);
   }
 
   // Push events to this specific client
   const pushEvent = (channel: string, data: any) => {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "event", channel, data }));
-    }
+    const isOutput=channel==="terminal.incomingData"||channel==="terminal.exit"||channel==="ssh.statusChange";
+    const body=isOutput?journal.append(channel,data):JSON.stringify({type:"event",channel,data});
+    const target=isOutput?activeConnections.get(clientId):ws;
+    if (target?.readyState === WebSocket.OPEN) target.send(body);
   };
 
   // Update pushEvent for all existing sessions owned by this client
@@ -613,11 +628,17 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
 
+    // Health probes have no resumable identity or terminal.
+    if (!wsUrl.searchParams.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
+      journals.delete(clientId);
+      return;
+    }
     // Delay cleanup to allow page reload / reconnection within grace period
     pendingCleanups.set(clientId, setTimeout(() => {
       ssh.cleanupClientSSHSessions(clientId, terminal.getSessionOwners());
       terminal.cleanupClientSessions(clientId);
       pendingCleanups.delete(clientId);
+      journals.delete(clientId);
       console.log(`[Tron Web] Cleaned up sessions for disconnected client ${clientId.slice(0, 8)}…`);
     }, 86_400_000)); // 24 hour grace period — keeps PTY alive for overnight disconnects
   });
@@ -718,6 +739,12 @@ async function handleInvoke(
       return ai.getModels(data);
     case "ai.getModelCapabilities":
       return ai.getModelCapabilities(data);
+    case "connections.discover":
+      if (sshOnly || serverMode === "gateway" || process.env.TRON_DISABLE_DISCOVERY === "1")
+        throw new Error("Host discovery is disabled on this server.");
+      return connections.discover(data.source, data.refresh);
+    case "ssh.inspectHost":
+      return connections.inspectHost(data);
     case "ssh.connect":
       return ssh.createSSHSession(
         data,

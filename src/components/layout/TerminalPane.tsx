@@ -1,3 +1,5 @@
+import { reconnectNow } from "../../services/ws-bridge";
+import { checkRemoteConnection } from "../../services/remote-bridge";
 import { useTerminalLink } from "../../services/terminalLink";
 import { createPortal } from "react-dom";
 import { AgentDock } from "../../features/agent/components/AgentDock";
@@ -1203,7 +1205,7 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
       onFocusCapture={() => setFocusedSession(sessionId)}
       className={`group/pane workspace-pane relative flex h-full w-full flex-col ${isActive ? "z-10" : "opacity-80 hover:opacity-100"}`}
     >
-      {!online && !session?.disconnected && <div className="offline-label" role="status">Reconnecting · Keep typing in the input below. Send when connected.</div>}
+      {!online && !session?.disconnected && <div className="offline-label" role="status">Reconnecting · Drafts stay here.<button onClick={()=>session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow()}>Retry now</button></div>}
       {/* Shell-exited overlay — the pane's process died mid-session. Without
           this the pane silently ignores all input (no PTY behind it). */}
       {session?.exited != null && !serverDisconnected && !isConnectPane && (

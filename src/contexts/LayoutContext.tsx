@@ -549,6 +549,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                     sessionId: oldId,
                   });
                   newId = result.sessionId;
+                  if (result.reconnected) livePtyReconnectsRef.current.add(newId);
                   sessionTitle = profile.name || `${profile.username}@${profile.host}`;
                   console.log(`Reconnected SSH session: ${oldId} → ${newId}`);
                 } catch (err: any) {
@@ -586,7 +587,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 // (server confirmed the PTY was still alive). This avoids false
                 // positives when a fresh PTY is created with the same session ID
                 // after the grace period expired (e.g. mobile OS killed the page).
-                reconnected: !sshProfileId && livePtyReconnectsRef.current.has(newId),
+                reconnected: livePtyReconnectsRef.current.has(newId),
               });
               return { ...node, sessionId: newId };
             } else {
@@ -703,11 +704,22 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       for (const [sessionId, session] of currentSessions) {
         if (sessionId === "settings" || sessionId.startsWith("ssh-connect")) continue;
         // Skip remote sessions when reconnecting to local server
-        if (session.remoteUrl) continue;
+        if (session.exited != null) continue;
+        if (session.remoteUrl) {
+          if (!getRemoteConnectionId(sessionId) && !session.disconnected) {
+            updateSession(sessionId,{disconnected:{error:"Restoring remote session…",manualOnly:false}});
+          }
+          continue;
+        }
 
         if (session.sshProfileId) {
-          // SSH sessions need full reconnect via profile — skip for now
-          // (SSH reconnect is handled separately and may need credentials)
+          if (session.disconnected) continue;
+          try {
+            const exists = await window.electron?.ipcRenderer.invoke("terminal.sessionExists",sessionId);
+            if (!exists) throw new Error("SSH session ended while offline.");
+          } catch(error) {
+            if (sessionsRef.current.has(sessionId)) updateSession(sessionId, {disconnected:recordConnectFailure(sessionId,error)});
+          }
           continue;
         }
 
