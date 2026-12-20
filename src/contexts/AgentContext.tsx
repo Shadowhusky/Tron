@@ -50,11 +50,13 @@ const defaultState: AgentState = {
   thinkingEnabled: true,
 };
 
+export type NoticeKind = "done" | "failed" | "waiting";
+
 export interface CrossTabNotification {
   id: number;
   sessionId: string;
+  kind: NoticeKind;
   message: string;
-  timestamp: number;
 }
 
 class AgentStore {
@@ -83,9 +85,10 @@ class AgentStore {
         const hiddenSession = !this.activeSessionIdsForNotifs.has(d.sessionId);
         if (!hiddenSession && appFocused()) return;
         const secs = Math.round(d.durationMs / 1000);
-        const dur = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
-        const mark = d.exitCode === 0 ? "✓" : `✗ (exit ${d.exitCode})`;
-        this.pushNotification(d.sessionId, `${mark} ${d.command.slice(0, 60)} — ${dur}`);
+        const took = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
+        const command = d.command.slice(0, 60);
+        if (d.exitCode === 0) this.pushNotification(d.sessionId, "done", `${command} finished in ${took}`);
+        else this.pushNotification(d.sessionId, "failed", `${command} failed after ${took}`);
       });
       // Claude Code / Codex panes (detected by the status-bar bridge).
       window.addEventListener("tron:externalAgent", (e: Event) => {
@@ -94,18 +97,16 @@ class AgentStore {
           | undefined;
         if (!d) return;
         if (this.activeSessionIdsForNotifs.has(d.sessionId) && appFocused()) return;
-        this.pushNotification(
-          d.sessionId,
-          d.kind === "needs-approval" ? `⚠ ${d.label} needs approval` : `✓ ${d.label} finished`,
-        );
+        if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} needs your approval`);
+        else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
       });
     }
   }
 
   /** Add a cross-tab toast notification (auto-dismisses). */
-  pushNotification = (sessionId: string, message: string) => {
+  pushNotification = (sessionId: string, kind: NoticeKind, message: string) => {
     const id = ++this.notifId;
-    this.notifications = [...this.notifications, { id, sessionId, message, timestamp: Date.now() }];
+    this.notifications = [...this.notifications, { id, sessionId, kind, message }];
     this.notifyNotifications();
     notifyDesktop(message, sessionId);
     setTimeout(() => this.dismissNotification(id), 8000);
@@ -171,18 +172,11 @@ class AgentStore {
     const wasRunning = this.prevRunning.get(sessionId) ?? false;
     const isRunning = next.isAgentRunning;
     if (wasRunning && !isRunning && (!this.activeSessionIdsForNotifs.has(sessionId) || !appFocused())) {
-      const lastStep = next.agentThread[next.agentThread.length - 1];
-      const msg = lastStep
-        ? lastStep.step === "done" || lastStep.step === "success"
-          ? `Agent completed: ${lastStep.output.slice(0, 80)}`
-          : lastStep.step === "stopped"
-            ? "Agent stopped"
-            : lastStep.step === "error"
-              ? `Agent error: ${lastStep.output.slice(0, 80)}`
-              : "Agent finished"
-        : "Agent finished";
-
-      this.pushNotification(sessionId, msg);
+      const last = next.agentThread[next.agentThread.length - 1];
+      const said = last?.output.slice(0, 80);
+      if (last?.step === "stopped") this.pushNotification(sessionId, "done", "The agent was stopped");
+      else if (last?.step === "error") this.pushNotification(sessionId, "failed", said || "The agent ran into an error");
+      else this.pushNotification(sessionId, "done", (last?.step === "done" || last?.step === "success") && said ? said : "The agent finished");
     }
     this.prevRunning.set(sessionId, isRunning);
 

@@ -576,7 +576,8 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
   // Immediately tell client which mode and restrictions we're running with
   if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, stream: replay.stream }));
+    const host = sshOnly ? undefined : os.hostname().replace(/\.(local|lan|home)$/i, "");
+    ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, host, stream: replay.stream }));
     for (const frame of replay.frames) ws.send(frame);
   }
 

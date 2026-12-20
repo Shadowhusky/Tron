@@ -5,7 +5,7 @@
  */
 
 import { StreamCursor } from "./streamCursor";
-import { setMode, setSshOnly } from "./mode";
+import { setMode, setSshOnly, setHostName } from "./mode";
 import type { TronMode } from "./mode";
 
 type Listener = (...args: any[]) => void;
@@ -180,6 +180,7 @@ function connect() {
       const mode = msg.mode as TronMode;
       setMode(mode);
       setSshOnly(!!msg.sshOnly);
+      setHostName(msg.host);
       if (!modeResolved && _modeResolve) {
         modeResolved = true;
         _modeResolve(mode);

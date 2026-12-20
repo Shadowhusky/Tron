@@ -14,8 +14,10 @@ import { STORAGE_KEYS } from "../constants/storage";
 import { IPC } from "../constants/ipc";
 import { isSshOnly } from "../services/mode";
 import { onServerReconnect } from "../services/ws-bridge";
+import { connectSavedHost } from "../services/savedHosts";
 import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
+import { groupTabs } from "../utils/machines";
 import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
 import { useInheritPanelChrome } from "./AgentContext";
@@ -47,6 +49,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function toast(message: string) {
+  window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
+}
+
 /** Pane-kind override for splits: default clones the current session kind;
  *  "local" forces a local PTY; sshProfileId forces an SSH pane; and
  *  remoteConnectionId forces a PTY on a connected remote Tron server. */
@@ -62,6 +68,8 @@ interface LayoutContextType {
   sessions: Map<string, TerminalSession>;
   activeSessionId: string | null;
   createTab: () => Promise<void>;
+  /** A new tab on whichever machine this session runs on. */
+  createTabOnMachineOf: (sessionId: string) => Promise<void>;
   closeTab: (tabId: string) => void;
   selectTab: (tabId: string) => void;
   splitUserAction: (direction: SplitDirection, opts?: SplitOptions) => Promise<void>;
@@ -88,6 +96,8 @@ interface LayoutContextType {
   clearPendingSettingsSection: () => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
   focusSession: (sessionId: string) => void;
+  /** Bring a session on screen: selects its tab, then its pane. */
+  revealSession: (sessionId: string) => void;
   /** SessionId of the maximized pane in the active tab, or null. */
   maximizedSessionId: string | null;
   /** Toggle maximize for a pane (defaults to the active pane) in the active tab. */
@@ -97,7 +107,6 @@ interface LayoutContextType {
   isTabTitleLocked: (sessionId: string) => boolean;
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
   lockTabTitle: (sessionId: string) => void;
-  updateTabColor: (tabId: string, color?: string) => void;
   duplicateTab: (tabId: string) => Promise<void>;
   createSSHTab: (config: SSHConnectionConfig) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
@@ -532,25 +541,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               } else if (sshProfileId) {
                 // SSH session — reconnect via profile
                 try {
-                  const ipc = window.electron?.ipcRenderer;
-                  const readFn = (ipc as any)?.readSSHProfiles || (() => ipc?.invoke("ssh.profiles.read"));
-                  const profiles = await readFn() || [];
-                  const profile = profiles.find((p: any) => p.id === sshProfileId);
-                  if (!profile) throw new Error("Profile not found");
-
-                  const connectFn = (ipc as any)?.connectSSH || ((c: any) => ipc?.invoke("ssh.connect", c));
-                  const result = await connectFn({
-                    ...profile,
-                    password: profile.savedPassword,
-                    passphrase: profile.savedPassphrase,
-                    cols: 80,
-                    rows: 30,
-                    // Same id: the pane keeps its persisted history and snapshot
-                    sessionId: oldId,
-                  });
+                  // Same id: the pane keeps its persisted history and snapshot
+                  const result = await connectSavedHost(sshProfileId, oldId);
                   newId = result.sessionId;
                   if (result.reconnected) livePtyReconnectsRef.current.add(newId);
-                  sessionTitle = profile.name || `${profile.username}@${profile.host}`;
+                  sessionTitle = result.title;
                   console.log(`Reconnected SSH session: ${oldId} → ${newId}`);
                 } catch (err: any) {
                   // Keep the pane with its last output; it retries in the background
@@ -786,6 +781,38 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTabId);
+  };
+
+  const createTabOnMachineOf = async (sessionId: string) => {
+    const source = sessions.get(sessionId);
+    if (!source?.sshProfileId && !source?.remoteUrl) return createTab();
+    try {
+      let opened: { sessionId: string; title: string };
+      if (source.sshProfileId) {
+        opened = await connectSavedHost(source.sshProfileId);
+      } else {
+        const connection = getRemoteConnectionId(sessionId);
+        if (!connection) return await createRemoteTab(source.remoteUrl!);
+        opened = { ...(await createRemotePTY(connection, 80, 30)), title: source.title };
+      }
+      const { sshProfileId, remoteUrl } = source;
+      setSessions((prev) =>
+        new Map(prev).set(opened.sessionId, {
+          id: opened.sessionId,
+          title: opened.title,
+          aiConfig: source.aiConfig || aiService.getConfig(),
+          ...(sshProfileId ? { sshProfileId } : { remoteUrl }),
+        }),
+      );
+      const id = uuid();
+      setTabs((prev) => [
+        ...prev,
+        { id, title: opened.title, root: { type: "leaf", sessionId: opened.sessionId }, activeSessionId: opened.sessionId },
+      ]);
+      setActiveTabId(id);
+    } catch (e) {
+      toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
+    }
   };
 
   const createSSHTab = async (config: SSHConnectionConfig) => {
@@ -1180,42 +1207,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     let newRemoteUrl: string | undefined;
     let newSshProfileId: string | undefined;
 
-    const toast = (message: string) =>
-      window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
     const connectSshProfile = async (profileId: string): Promise<boolean> => {
-      const ipc = window.electron?.ipcRenderer;
-      if (!ipc) return false;
-      const readFn = (ipc as any)?.readSSHProfiles || (() => ipc.invoke("ssh.profiles.read"));
-      const profiles: SSHConnectionConfig[] = await readFn() || [];
-      const profile = profiles.find((p) => p.id === profileId) as
-        | (SSHConnectionConfig & { savedPassword?: string; savedPassphrase?: string })
-        | undefined;
-      if (!profile) {
-        toast("SSH profile not found — it may have been deleted");
-        return false;
-      }
-      // Saved profiles store credentials under savedPassword/savedPassphrase
-      // (never `password` — that field is transient). Without this mapping the
-      // connect silently fails auth (the original "nothing happens" bug).
-      if (profile.authMethod === "password" && !profile.savedPassword) {
-        toast(`"${profile.name}" has no saved password — connect once from the SSH dialog with "save credentials" enabled`);
-        return false;
-      }
-      const connectFn = (ipc as any).connectSSH || ((c: any) => ipc.invoke("ssh.connect", c));
       try {
-        const result = await connectFn({
-          ...profile,
-          password: profile.savedPassword ?? profile.password,
-          passphrase: profile.savedPassphrase ?? profile.passphrase,
-          cols: 80,
-          rows: 30,
-        });
-        newSessionId = result.sessionId;
-        newTitle = profile.name || `${profile.username}@${profile.host}`;
-        newSshProfileId = profile.id;
+        ({ sessionId: newSessionId, title: newTitle } = await connectSavedHost(profileId));
+        newSshProfileId = profileId;
         return true;
       } catch (e) {
-        toast(`SSH connection failed: ${e instanceof Error ? e.message : String(e)}`);
+        toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
         return false;
       }
     };
@@ -1229,7 +1227,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const conns = getActiveRemoteConnections();
       const conn = conns.find((c) => c.id === kind.remoteConnectionId);
       if (!conn) {
-        toast("Remote server is no longer connected");
+        toast("That machine is no longer connected");
         return;
       }
       try {
@@ -1238,7 +1236,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         newTitle = new URL(conn.url).host || "Remote";
         newRemoteUrl = conn.url;
       } catch (e) {
-        toast(`Remote split failed: ${e instanceof Error ? e.message : String(e)}`);
+        toast(`Could not open a shell there: ${(e as Error).message}`);
         return;
       }
     } else if (kind === "local") {
@@ -1527,6 +1525,22 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
+  const revealSession = (sessionId: string) => {
+    const tab = findTabBySession(sessionId);
+    if (!tab) return;
+    const covered = tab.maximizedSessionId && tab.maximizedSessionId !== sessionId;
+    if (tab.activeSessionId !== sessionId || covered) {
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === tab.id
+            ? { ...t, activeSessionId: sessionId, maximizedSessionId: covered ? null : t.maximizedSessionId }
+            : t,
+        ),
+      );
+    }
+    setActiveTabId(tab.id);
+  };
+
   // A shell process died mid-session (crash, kill, memory pressure). Mark the
   // session so TerminalPane can show a restart overlay instead of leaving a
   // silent zombie pane that ignores input. SSH sessions are skipped — they
@@ -1668,13 +1682,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   };
 
-  /** Update the color flag for a tab */
-  const updateTabColor = (tabId: string, color?: string) => {
-    setTabs((prev) =>
-      prev.map((t) => (t.id === tabId ? { ...t, color } : t)),
-    );
-  };
-
   /** Duplicate an existing tab (copies configs + tab name, not history) */
   const duplicateTab = async (tabId: string) => {
     const tabToDuplicate = tabs.find((t) => t.id === tabId);
@@ -1707,17 +1714,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           const remoteResult = await createRemotePTY(connId, 80, 30, cwd);
           newSessionId = remoteResult.sessionId;
         } else if (oldSession?.sshProfileId) {
-          // SSH session — create a new SSH connection to the same host
-          const ipc = window.electron?.ipcRenderer;
-          if (!ipc) return node;
-          const readFn = (ipc as any)?.readSSHProfiles || (() => ipc.invoke("ssh.profiles.read"));
-          const profiles: SSHConnectionConfig[] = await readFn() || [];
-          const profile = profiles.find((p) => p.id === oldSession.sshProfileId);
-          if (!profile) return node; // Profile deleted
-          const connectFn = (ipc as any).connectSSH || ((c: any) => ipc.invoke("ssh.connect", c));
-          const result = await connectFn({ ...profile, cols: 80, rows: 30 });
-          newSessionId = result.sessionId;
-          newTitle = profile.name || `${profile.username}@${profile.host}`;
+          ({ sessionId: newSessionId, title: newTitle } = await connectSavedHost(oldSession.sshProfileId));
         } else {
           newSessionId = await createPTY(cwd);
         }
@@ -1740,7 +1737,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     };
 
-    const newRoot = await cloneNode(tabToDuplicate.root);
+    let newRoot: LayoutNode;
+    try {
+      newRoot = await cloneNode(tabToDuplicate.root);
+    } catch (e) {
+      toast(`Could not open the copy: ${cleanConnectError((e as Error).message)}`);
+      return;
+    }
 
     // Find first active session for the duplicated tab
     const findFirstSession = (n: LayoutNode): string => {
@@ -1757,7 +1760,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const newTab: Tab = {
       id: newTabId,
       title: `${tabToDuplicate.title} (Copy)`,
-      color: tabToDuplicate.color,
       titleLocked: tabToDuplicate.titleLocked,
       root: newRoot,
       activeSessionId,
@@ -1828,7 +1830,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       id: newId,
       name: saveName,
       savedAt: Date.now(),
-      tab: { title: tab.title, color: tab.color, root: tab.root },
+      tab: { title: tab.title, root: tab.root },
       sessions: sessionData,
       agentState: agentData,
     };
@@ -1851,20 +1853,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
         if (sessionInfo?.sshProfileId) {
           try {
-            const ipc = window.electron?.ipcRenderer;
-            const readFn = (ipc as any)?.readSSHProfiles || (() => ipc?.invoke("ssh.profiles.read"));
-            const profiles = await readFn() || [];
-            const profile = profiles.find((p: any) => p.id === sessionInfo.sshProfileId);
-            if (!profile) return null;
-            const connectFn = (ipc as any)?.connectSSH || ((c: any) => ipc?.invoke("ssh.connect", c));
-            const result = await connectFn({
-              ...profile,
-              password: profile.savedPassword,
-              passphrase: profile.savedPassphrase,
-              cols: 80, rows: 30,
-            });
+            const result = await connectSavedHost(sessionInfo.sshProfileId);
             newId = result.sessionId;
-          } catch { return null; }
+          } catch (e) {
+            toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
+            return null;
+          }
         } else if (isSshOnly()) {
           return null;
         } else {
@@ -1917,7 +1911,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const newTab: Tab = {
       id: newTabId,
       title: saved.tab.title,
-      color: saved.tab.color,
       root: newRoot,
       activeSessionId: findFirstSession(newRoot),
     };
@@ -2029,23 +2022,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Reconnect an SSH pane under its SAME id — the mounted Terminal keeps its buffer. */
   const connectSSHInPlace = async (sessionId: string): Promise<string> => {
     const session = sessionsRef.current.get(sessionId);
-    const ipc = window.electron?.ipcRenderer;
-    if (!session?.sshProfileId || !ipc) throw new Error("Not an SSH session");
-    const readFn = (ipc as any)?.readSSHProfiles || (() => ipc.invoke("ssh.profiles.read"));
-    const profiles: SSHConnectionConfig[] = await readFn() || [];
-    const profile = profiles.find((p) => p.id === session.sshProfileId) as
-      | (SSHConnectionConfig & { savedPassword?: string; savedPassphrase?: string })
-      | undefined;
-    if (!profile) throw new Error("SSH profile not found");
-    const connectFn = (ipc as any)?.connectSSH || ((c: any) => ipc.invoke("ssh.connect", c));
-    const result = await connectFn({
-      ...profile,
-      password: profile.savedPassword,
-      passphrase: profile.savedPassphrase,
-      cols: 80,
-      rows: 30,
-      sessionId,
-    });
+    if (!session?.sshProfileId) throw new Error("Not an SSH session");
+    const result = await connectSavedHost(session.sshProfileId, sessionId);
     return result.sessionId;
   };
 
@@ -2259,7 +2237,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         ];
         for (const [combo, digit] of indexBindings) {
           if (combo && matchesHotkey(e, combo)) {
-            const target = selectTabByIndex(tabsRef.current, digit);
+            const listed = groupTabs(tabsRef.current, sessionsRef.current).flatMap((g) => g.tabs);
+            const target = selectTabByIndex(listed, digit);
             if (target) {
               e.preventDefault();
               setActiveTabId(target.id);
@@ -2312,6 +2291,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         sessions,
         activeSessionId,
         createTab,
+        createTabOnMachineOf,
         closeTab,
         selectTab,
         splitUserAction,
@@ -2330,12 +2310,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         clearPendingSettingsSection,
         reorderTabs,
         focusSession,
+        revealSession,
         maximizedSessionId,
         toggleMaximizePane,
         renameTab,
         isTabTitleLocked,
         lockTabTitle,
-        updateTabColor,
         duplicateTab,
         createSSHTab,
         addInteraction,

@@ -665,8 +665,8 @@ const TerminalPane: React.FC<TerminalPaneProps> = ({ sessionId }) => {
       const prompt = (e as CustomEvent).detail?.prompt;
       if (prompt) handleAgentRun(prompt);
     };
-    window.addEventListener("tutorial-run-agent", handler);
-    return () => window.removeEventListener("tutorial-run-agent", handler);
+    window.addEventListener("tron:ask", handler);
+    return () => window.removeEventListener("tron:ask", handler);
   }, [isActive, handleAgentRun]);
 
   // Reclaim steering messages that were posted too late to steer (the run

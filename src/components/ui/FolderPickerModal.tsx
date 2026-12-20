@@ -168,7 +168,6 @@ const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
   return (
     <Modal
       show={show}
-      resolvedTheme={resolvedTheme}
       onClose={onClose}
       title={mode === "file" ? "Select File" : "Select Folder"}
       maxWidth="max-w-md"

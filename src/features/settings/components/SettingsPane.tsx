@@ -1,5 +1,4 @@
 import {motion} from "framer-motion";
-import type {ResolvedTheme} from "../../../contexts/ThemeContext";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { AIProvider } from "../../../types";
 import { aiService, isProviderUsable } from "../../../services/ai";
@@ -275,7 +274,7 @@ function RemoteServersSection({ cardClass, t, resolvedTheme }: {
                 <button
                   onClick={() => window.dispatchEvent(new CustomEvent("tron:open-remote-modal",{detail:{id:p.id}}))}
                   className="text-xs p-2 rounded hover:bg-white/5"
-                  style={{color:"var(--mint)"}}
+                  style={{color:"var(--line)"}}
                 >Open connection
                 </button>
               </div>
@@ -288,10 +287,9 @@ function RemoteServersSection({ cardClass, t, resolvedTheme }: {
 }
 
 // --- Storage Sub-component (Web mode only) ---
-function StorageSection({ cardClass, t, resolvedTheme }: {
+function StorageSection({ cardClass, t }: {
   cardClass: string;
   t: any;
-  resolvedTheme: string;
 }) {
   const [stats, setStats] = useState<{ fileCount: number; totalBytes: number }>({ fileCount: 0, totalBytes: 0 });
   const [loading, setLoading] = useState(true);
@@ -363,7 +361,6 @@ function StorageSection({ cardClass, t, resolvedTheme }: {
 
       <Modal
         show={showConfirm}
-        resolvedTheme={resolvedTheme as ResolvedTheme}
         onClose={() => setShowConfirm(false)}
         title="Clear Saved Sessions?"
         description="This will permanently delete all saved terminal history files. Active sessions are not affected."
@@ -689,7 +686,6 @@ function WebServerSection({ cardClass, t, resolvedTheme }: {
 
       <Modal
         show={showKillConfirm}
-        resolvedTheme={resolvedTheme as ResolvedTheme}
         onClose={() => setShowKillConfirm(false)}
         title="Port In Use"
         description={`Port ${portInput} is already in use by another process. Kill that process and start the server?`}
@@ -1421,7 +1417,6 @@ const SettingsPane = () => {
               <StorageSection
                 cardClass={cardClass}
                 t={t}
-                resolvedTheme={resolvedTheme}
               />
             )}
 
@@ -1496,7 +1491,7 @@ const SettingsPane = () => {
             )}
         </div>
       </div>
-      <Modal show={!!confirm} resolvedTheme={resolvedTheme} onClose={()=>setConfirm(null)}
+      <Modal show={!!confirm} onClose={()=>setConfirm(null)}
         title={confirm==="clear"?"Remove saved provider?":"Apply to all terminals?"}
         description={confirm==="clear"?"This removes the saved connection and switches affected terminals to the default provider.":"Use "+config.model+" in all terminals, including those with a different model selected."}
         maxWidth="max-w-sm"

@@ -1,25 +1,25 @@
 import { useEffect, useRef, useContext, useState, useCallback } from "react";
-import { AgentContext } from "../../contexts/AgentContext";
-import { useLayout } from "../../contexts/LayoutContext";
-import { IPC } from "../../constants/ipc";
-import type { AgentStep, Tab, LayoutNode } from "../../types";
+import { AgentContext } from "../contexts/AgentContext";
+import { useLayout } from "../contexts/LayoutContext";
+import { IPC } from "../constants/ipc";
+import type { AgentStep, Tab, LayoutNode } from "../types";
 import {
   detectAgentBrand,
   detectExternalAgentSignal,
   type ExternalAgentBrand,
-} from "../../utils/externalAgentStatus";
+} from "../utils/externalAgentStatus";
 import {
   layoutSessionOrder,
   resolveAgentLabel,
   stepAgentWatch,
   titleActivity,
   type AgentWatch,
-} from "../../utils/agentStatusDisplay";
+} from "../utils/agentStatusDisplay";
 import {
   readScreenBuffer,
   isAlternateBuffer,
   readAgentTitle,
-} from "../../services/terminalBuffer";
+} from "../services/terminalBuffer";
 
 /** Agent status for a single terminal session */
 export interface AgentStatus {

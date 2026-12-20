@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useState } from "react";
+import type { PaletteAction } from "../components/ui/CommandPalette";
+import { useAgentContext } from "../contexts/AgentContext";
+import { useConfig } from "../contexts/ConfigContext";
+import { useLayout } from "../contexts/LayoutContext";
+import { useTheme } from "../contexts/ThemeContext";
+import { isSshOnly } from "../services/mode";
+import { disconnectRemote, getActiveRemoteConnections } from "../services/remote-bridge";
+import type { SSHConnectionConfig } from "../types";
+import { extractFilename, isElectronApp } from "../utils/platform";
+import type { FocusDirection } from "../utils/paneNav";
+import { formatHotkey } from "./useHotkey";
+
+interface Options {
+  /** Saved SSH machines are read again each time the palette opens. */
+  open: boolean;
+  onConnect: () => void;
+  onOpenSaved: () => void;
+  onSave: (tabId: string) => void;
+  onSetup: () => void;
+  onTutorial: () => void;
+  onToggleSidebar: () => void;
+  focusPane: (direction: FocusDirection) => void;
+}
+
+const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
+
+export function usePaletteActions(options: Options): PaletteAction[] {
+  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, focusPane } = options;
+  const {
+    activeTabId, activeSessionId, sessions, maximizedSessionId,
+    createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
+  } = useLayout();
+  const { hotkeys } = useConfig();
+  const { setTheme, viewMode } = useTheme();
+  const { stopAgentForSession } = useAgentContext();
+  const [hosts, setHosts] = useState<SSHConnectionConfig[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    Promise.resolve(window.electron?.ipcRenderer?.invoke("ssh.profiles.read"))
+      .then((found) => setHosts(Array.isArray(found) ? found : []))
+      .catch(() => {});
+  }, [open]);
+
+  return useMemo(() => {
+    if (!open) return [];
+    const key = (action: string) => formatHotkey(hotkeys[action] || "");
+    const ipc = window.electron?.ipcRenderer;
+    const remotes = getActiveRemoteConnections().map((c) => ({ id: c.id, host: new URL(c.url).host }));
+    const session = activeSessionId ? sessions.get(activeSessionId) : undefined;
+    const onTerminal = !!activeSessionId && !!session && !activeSessionId.startsWith("ssh-connect");
+    const local = !session?.sshProfileId && !session?.remoteUrl;
+
+    const splits = [
+      ...(isSshOnly() ? [] : [{ key: "local", name: "this computer", kind: "local" as const }]),
+      ...hosts.map((h) => ({ key: h.id, name: h.name || `${h.username}@${h.host}`, kind: { sshProfileId: h.id } })),
+      ...remotes.map((r) => ({ key: r.id, name: r.host, kind: { remoteConnectionId: r.id } })),
+      { key: "browser", name: "a web page", kind: "browser" as const },
+    ];
+
+    const actions: (PaletteAction | false | undefined)[] = [
+      { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
+      { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
+      { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab("https://www.google.com") },
+      { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },
+      { id: "rename", label: "Rename this session", section: "Sessions and panes", run: send("tron:renameActiveTab") },
+      { id: "duplicate", label: "Duplicate this session", section: "Sessions and panes", run: () => void duplicateTab(activeTabId) },
+      { id: "save", label: "Save this session for later", section: "Sessions and panes", run: () => onSave(activeTabId) },
+      { id: "close", label: "Close this session", hint: key("closeTab"), section: "Sessions and panes", run: () => closeTab(activeTabId) },
+      { id: "split-right", label: "Split to the right", hint: key("splitHorizontal"), section: "Sessions and panes", run: () => void splitUserAction("horizontal") },
+      { id: "split-down", label: "Split downwards", hint: key("splitVertical"), section: "Sessions and panes", run: () => void splitUserAction("vertical") },
+      ...splits.flatMap((s) => [
+        { id: `split-${s.key}-h`, label: `Split with ${s.name}`, section: "Sessions and panes", run: () => void splitUserAction("horizontal", { kind: s.kind }) },
+        { id: `split-${s.key}-v`, label: `Split with ${s.name}, below`, section: "Sessions and panes", run: () => void splitUserAction("vertical", { kind: s.kind }) },
+      ]),
+      ...(activeSessionId
+        ? [
+            { id: "maximise", label: maximizedSessionId ? "Show all panes" : "Fill the window with this pane", hint: key("maximizePane"), section: "Sessions and panes", run: () => toggleMaximizePane(activeSessionId) },
+            { id: "close-pane", label: "Close this pane", section: "Sessions and panes", run: () => closePane(activeSessionId) },
+            ...(["left", "right", "up", "down"] as const).map((d) => ({
+              id: `focus-${d}`,
+              label: { left: "Go to the pane on the left", right: "Go to the pane on the right", up: "Go to the pane above", down: "Go to the pane below" }[d],
+              hint: key({ left: "focusPaneLeft", right: "focusPaneRight", up: "focusPaneUp", down: "focusPaneDown" }[d]),
+              section: "Sessions and panes",
+              run: () => focusPane(d),
+            })),
+          ]
+        : []),
+      ...remotes.map((r) => ({ id: `leave-${r.id}`, label: `Disconnect ${r.host}`, section: "Sessions and panes", run: () => disconnectRemote(r.id) })),
+
+      onTerminal && viewMode === "terminal" && { id: "thread", label: "Show or hide the agent", hint: key("toggleOverlay"), section: "Agent", run: send("tron:toggleAgent") },
+      onTerminal && { id: "explain", label: "Explain what is on screen", section: "Agent", run: send("tron:assist", { sessionId: activeSessionId, action: "explain" }) },
+      onTerminal && { id: "review", label: "Review my changes", section: "Agent", run: send("tron:assist", { sessionId: activeSessionId, action: "review" }) },
+      onTerminal && { id: "stop", label: "Stop the agent", hint: key("stopAgent"), section: "Agent", run: () => stopAgentForSession(activeSessionId!) },
+
+      onTerminal && { id: "clear", label: "Clear the terminal", hint: key("clearTerminal"), section: "Terminal", run: send("tron:clearTerminal", { sessionId: activeSessionId }) },
+      onTerminal && { id: "prev", label: "Go to the previous command", hint: key("jumpPrevCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: -1 }) },
+      onTerminal && { id: "next", label: "Go to the next command", hint: key("jumpNextCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: 1 }) },
+      onTerminal && { id: "input", label: "Show or hide the input line", hint: key("togglePanelInput"), section: "Terminal", run: send("tron:togglePanelRegion", { sessionId: activeSessionId, region: "input" }) },
+      onTerminal && { id: "details", label: "Show or hide the details under it", hint: key("togglePanelFooter"), section: "Terminal", run: send("tron:togglePanelRegion", { sessionId: activeSessionId, region: "footer" }) },
+      onTerminal && !!session?.sshProfileId && !isSshOnly() && { id: "forward", label: "Forward a port", section: "Terminal", run: send("tron:openPortForwards", { sessionId: activeSessionId }) },
+      onTerminal && local && isElectronApp() && !!session?.cwd && {
+        id: "reveal",
+        label: `Open the folder ${extractFilename(session.cwd)}`,
+        section: "Terminal",
+        run: () => void ipc?.invoke("shell.openPath", session.cwd!)?.catch(() => {}),
+      },
+
+      { id: "sidebar", label: "Show or hide the sidebar", hint: key("toggleSidebar"), section: "Tron", run: onToggleSidebar },
+      { id: "settings", label: "Settings", hint: key("openSettings"), section: "Tron", run: () => openSettingsTab() },
+      { id: "shortcuts", label: "Keyboard shortcuts", section: "Tron", run: () => openSettingsTab("shortcuts") },
+      { id: "theme-system", label: "Use the system's light or dark look", section: "Tron", run: () => setTheme("system") },
+      { id: "theme-dark", label: "Use the dark look", section: "Tron", run: () => setTheme("dark") },
+      { id: "theme-light", label: "Use the light look", section: "Tron", run: () => setTheme("light") },
+      { id: "theme-colour", label: "Use the colour look", section: "Tron", run: () => setTheme("modern") },
+      { id: "tutorial", label: "Show me around", section: "Tron", run: onTutorial },
+      { id: "setup", label: "Set up a model", section: "Tron", run: onSetup },
+      isElectronApp() && {
+        id: "updates",
+        label: "Check for updates",
+        section: "Tron",
+        run: () => {
+          window.dispatchEvent(new Event("tron:manual-update-check"));
+          void ipc?.checkForUpdates?.()?.catch?.(() => {});
+        },
+      },
+    ];
+    return actions.filter((a): a is PaletteAction => !!a);
+  }, [
+    open, hosts, hotkeys, viewMode, sessions, activeTabId, activeSessionId, maximizedSessionId,
+    createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
+    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, focusPane,
+  ]);
+}

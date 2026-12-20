@@ -124,7 +124,7 @@ export function ModelPicker({
               className={`sticky top-0 z-10 mb-1 rounded-t-xl border-b px-2 py-1.5 shadow-sm ${themeClass(
                 theme,
                 {
-                  dark: "border-white/[0.08] bg-[var(--dock)]",
+                  dark: "border-white/[0.08] bg-[var(--side)]",
                   modern: "border-white/[0.08] bg-[#101828]",
                   light: "border-black/[0.06] bg-gray-50",
                 },
@@ -208,7 +208,7 @@ export function ModelPicker({
               className={`sticky bottom-0 border-t px-2 py-1.5 ${themeClass(
                 theme,
                 {
-                  dark: "border-white/10 bg-[var(--dock)]",
+                  dark: "border-white/10 bg-[var(--side)]",
                   modern: "border-white/8 bg-[#101828]",
                   light: "border-gray-200 bg-gray-50",
                 },

@@ -1,0 +1,104 @@
+import { useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import type { LucideIcon } from "lucide-react";
+import { isTouchDevice } from "../../utils/platform";
+
+export interface MenuPoint {
+  x: number;
+  y: number;
+}
+
+interface MenuProps {
+  label: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Where a context menu was asked for. Leave out when there is a trigger. */
+  point?: MenuPoint | null;
+  trigger?: ReactNode;
+  side?: "top" | "bottom";
+  align?: "start" | "end";
+  children: ReactNode;
+}
+
+function moveFocus(e: KeyboardEvent<HTMLElement>) {
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const next =
+    e.key === "ArrowDown" ? (at + 1) % items.length
+    : e.key === "ArrowUp" ? (at <= 0 ? items.length : at) - 1
+    : e.key === "Home" ? 0
+    : e.key === "End" ? items.length - 1
+    : null;
+  if (next === null) return;
+  e.preventDefault();
+  items[next]?.focus();
+}
+
+export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom", align = "start", children }: MenuProps) {
+  const content = useRef<HTMLDivElement>(null);
+  const anchor = useMemo(
+    () => ({ current: { getBoundingClientRect: () => new DOMRect(point?.x ?? 0, point?.y ?? 0, 0, 0) } }),
+    [point?.x, point?.y],
+  );
+  return (
+    <Popover.Root open={trigger ? open : !!point} onOpenChange={onOpenChange}>
+      {trigger ? <Popover.Trigger asChild>{trigger}</Popover.Trigger> : <Popover.Anchor virtualRef={anchor} />}
+      <Popover.Portal>
+        <Popover.Content
+          ref={content}
+          role="menu"
+          aria-label={label}
+          tabIndex={-1}
+          side={side}
+          align={align}
+          sideOffset={6}
+          collisionPadding={8}
+          className="menu tron-pop"
+          onKeyDown={moveFocus}
+          onContextMenu={(e) => e.preventDefault()}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            // Taking focus on a phone would close the keyboard and resize the terminal.
+            if (!isTouchDevice()) content.current?.focus();
+          }}
+        >
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+interface MenuItemProps {
+  icon?: LucideIcon;
+  hint?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  testId?: string;
+  onSelect: () => void;
+  children: ReactNode;
+}
+
+export function MenuItem({ icon: Icon, hint, danger, disabled, testId, onSelect, children }: MenuItemProps) {
+  return (
+    <Popover.Close asChild>
+      <button
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        data-danger={danger || undefined}
+        data-testid={testId}
+        disabled={disabled}
+        onClick={onSelect}
+      >
+        {Icon && <Icon aria-hidden />}
+        <span>{children}</span>
+        {hint && <kbd>{hint}</kbd>}
+      </button>
+    </Popover.Close>
+  );
+}
+
+export const MenuRule = () => <div className="menu-rule" role="separator" />;
+
+export const MenuNote = ({ children }: { children: ReactNode }) => <p className="menu-note">{children}</p>;

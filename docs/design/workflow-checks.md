@@ -44,6 +44,6 @@ To use a specific Chromium binary, set `TRON_TEST_CHROMIUM` to its full executab
 
 ## Manual checks
 
-- Use an installed model in [Settings](settings.png). Discover it, verify it, then repeat from [Guided Setup](setup.png). Reload and inspect the selected model. In Ask mode, request a command, review it and use **Insert in input**.
+- Use an installed model in [Settings](prototypes/settings.webp). Discover it, verify it, then repeat from Guided Setup. Reload and inspect the selected model. In Ask mode, request a command, review it and use **Insert in input**.
 - Check a full-screen program and an input prompt with echo disabled. Neither should receive speculative terminal output. Use a disposable test account and dummy text.
 - In a production browser build, record cold startup, navigation between settings sections, returning to a terminal, and the setup steps. Inspect layout shifts, long tasks and frame intervals separately. Frame intervals vary with hardware and workload.

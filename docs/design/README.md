@@ -29,8 +29,8 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | Part | Desktop | Phone |
 | --- | --- | --- |
 | Line weight | 5 px | 5 px |
-| Rail centre from the pane edge | 22 px | 16 px |
-| Terminal text inset | 44 px | 32 px |
+| Rail centre from the pane edge | 22.5 px | 16.5 px |
+| Terminal text inset | 46 px | 34 px |
 | Corner radius | 22 px | 18 px |
 | Terminus | 20 px ring, 5 px stroke | same |
 | Command stop | 12 px filled, 3 px gap above and below | 11 px |
@@ -41,7 +41,7 @@ Splits under 520 px wide use the phone column.
 
 ## Machines
 
-A machine is this computer, an SSH host, or another computer running Tron. Each gets a colour that stays the same for as long as the machine is known, and that people can change. This computer is green. Anything named like production is red. The rest take the next free colour from blue, pink, teal, orange, sky and slate.
+A machine is this computer, an SSH host, or another computer running Tron. Each gets a colour that stays the same for as long as the machine is known, and that people can change. This computer is green. Anything named like production is red. The rest take the next free colour from blue, pink, orange, teal, sky and slate.
 
 Browser pages and editors belong to the machine they were opened from. Pages opened on their own sit in a neutral "Pages" group.
 
@@ -55,7 +55,7 @@ Defined in [`src/styles/tokens.css`](../../src/styles/tokens.css).
 | `--side` | `#f3f4f6` | `#202225` |
 | `--ink` | `#111417` | `#eceef0` |
 | `--ink-2` | `#4a5057` | `#a9aeb5` |
-| `--ink-3` | `#6f757d` | `#858b93` |
+| `--ink-3` | `#666c74` | `#8d939b` |
 | `--hair` | ink at 10% | white at 10% |
 | `--field` | `#f3f4f6` | `#24262a` |
 | `--raised` | `#ffffff` | `#25272b` |

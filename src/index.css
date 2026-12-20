@@ -1,37 +1,12 @@
 @import "tailwindcss";
+@import "./styles/tokens.css";
+@import "./styles/shell.css";
+@import "./styles/controls.css";
+@import "./styles/sidebar.css";
+@import "./styles/palette.css";
+@import "./styles/pane.css";
 @import "./workspace.css";
 @import "./setup.css";
-
-@theme {
-  /* App chrome uses the platform UI font (SF Pro on macOS); terminal and
-     code content opt into mono explicitly via `font-mono` / xterm config. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
-    system-ui, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
-    "Courier New", monospace;
-}
-
-:root {
-  font-family: var(--font-sans);
-  line-height: 1.5;
-  font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Modern theme: translucent terminal. xterm.css defaults .xterm-viewport to
-   opaque black, which would block the app's luminous backdrop — the tint
-   comes from the theme background on the scrollable element instead. */
-.modern-terminal .xterm-viewport {
-  background-color: transparent !important;
-}
 
 html {
   /* Prevent the browser from scrolling the viewport when focusing inputs

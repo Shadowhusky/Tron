@@ -1,169 +1,214 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Search } from "lucide-react";
-import { useTheme } from "../../contexts/ThemeContext";
-import { themeClass } from "../../utils/theme";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import type { LineColour } from "../../types";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { readScreenBuffer } from "../../services/terminalBuffer";
 import { fuzzyFilter } from "../../utils/fuzzy";
+import { leaves } from "../../utils/machines";
+import { overlay, slideDown } from "../../utils/motion";
+import { extractContextSnippet, getTabContext } from "../../utils/tabSwitcher";
 
 export interface PaletteAction {
   id: string;
-  /** Display label — also the fuzzy-match target. */
   label: string;
-  /** Optional right-aligned hint (hotkey or category). */
   hint?: string;
-  /** Section header shown when unfiltered. */
-  section?: string;
+  section: string;
+  run: () => void;
+}
+
+interface Row {
+  id: string;
+  section: string;
+  label: ReactNode;
+  hint?: string;
+  detail?: ReactNode;
+  line?: LineColour;
   run: () => void;
 }
 
 interface CommandPaletteProps {
   open: boolean;
-  actions: PaletteAction[];
-  onClose: () => void;
-  /** Pre-filled filter query (e.g. "split with" for the Split With… picker). */
+  /** Only sessions, for jumping between them. */
+  sessionsOnly?: boolean;
   initialQuery?: string;
+  actions: PaletteAction[];
+  onAsk: (text: string) => void;
+  onClose: () => void;
 }
 
-/**
- * Cmd-P command palette: fuzzy action launcher (Warp / VS Code pattern).
- * Keyboard-first: type to filter, ↑↓ to move, ⏎ to run, Esc to close.
- */
-const CommandPalette: React.FC<CommandPaletteProps> = ({ open, actions, onClose, initialQuery }) => {
-  const { resolvedTheme } = useTheme();
-  const [query, setQuery] = useState(initialQuery ?? "");
-  const [index, setIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+const MIN_CONTENT_QUERY = 3;
+const CONTENT_LINES = 400;
 
-  const filtered = useMemo(
-    () => fuzzyFilter(query, actions, (a) => a.label),
-    [query, actions],
+function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
+  const { sessions, activeSessionId, revealSession } = useLayout();
+  const { groups } = useMachines();
+  const names = useSessionNames();
+  const [query, setQuery] = useState(initialQuery);
+  const search = useDeferredValue(query.trim());
+  const [at, setAt] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    input.current?.focus();
+    input.current?.select();
+    return () => {
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
+
+  const places = useMemo(
+    () =>
+      groups.flatMap((g) =>
+        g.tabs.flatMap((tab) =>
+          leaves(tab.root).map((pane) => ({
+            id: pane.sessionId,
+            name: names.get(pane.sessionId) ?? tab.title,
+            machine: g.name,
+            colour: g.colour,
+            text: getTabContext({ ...tab, root: pane }, sessions, (id, lines) => readScreenBuffer(id, lines ?? CONTENT_LINES)),
+          })),
+        ),
+      ),
+    // What sessions printed is read once, when the palette opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
   );
 
-  // State is reset by remounting: the caller keys this component on `open`
-  // (see App), so each open starts with a fresh query/selection.
-  useEffect(() => {
-    if (open) {
-      // Focus after the entrance frame so the browser doesn't scroll-jump.
-      // Select any pre-filled query so typing replaces it.
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      });
+  const rows = useMemo<Row[]>(() => {
+    const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
+      id: p.id,
+      section: "Sessions",
+      label: p.name,
+      hint: p.machine,
+      detail,
+      line: p.colour,
+      run: () => revealSession(p.id),
+    });
+    const others = places.filter((p) => search || sessionsOnly || p.id !== activeSessionId);
+    const named = fuzzyFilter(search, others, (p) => `${p.name} ${p.machine}`);
+    const found: Row[] = named.map((p) => session(p));
+    if (!sessionsOnly) {
+      for (const a of fuzzyFilter(search, actions, (a) => a.label)) {
+        found.push({ ...a });
+      }
     }
-  }, [open]);
+    if (search.length >= MIN_CONTENT_QUERY) {
+      for (const p of others) {
+        if (named.includes(p)) continue;
+        const hit = extractContextSnippet(p.text, search, { window: 84 });
+        if (hit) found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section: "Printed in" });
+      }
+    }
+    if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
+      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(query.trim()) });
+    }
+    return found;
+  }, [places, search, query, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
 
-  // Keep the selected row in view while arrowing.
+  const current = Math.min(at, rows.length - 1);
   useEffect(() => {
-    const el = listRef.current?.querySelector(`[data-idx="${index}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-  }, [index]);
+    list.current?.querySelector(`[data-at="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
 
-  const run = (a: PaletteAction | undefined) => {
-    if (!a) return;
+  const run = (row: Row | undefined) => {
+    if (!row) return;
     onClose();
-    // Run after close so actions that move focus (splits, tabs) win.
-    setTimeout(() => a.run(), 0);
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setIndex((i) => Math.min(filtered.length - 1, i + 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setIndex((i) => Math.max(0, i - 1));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      run(filtered[index]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-    }
+    // After closing has handed focus back, so an action that moves it wins.
+    setTimeout(row.run, 0);
   };
 
   return (
+    <motion.div
+      variants={slideDown}
+      className="palette"
+      role="dialog"
+      aria-modal
+      aria-label="Search"
+      data-testid={sessionsOnly ? "tab-search-palette" : "command-palette"}
+    >
+      <input
+        ref={input}
+        value={query}
+        role="combobox"
+        aria-expanded
+        aria-controls="palette-rows"
+        aria-activedescendant={rows[current] ? `palette-${current}` : undefined}
+        placeholder={sessionsOnly ? "Find a session by name or by what it printed" : "Find a session or a command, or ask something"}
+        spellCheck={false}
+        autoComplete="off"
+        data-testid={sessionsOnly ? "tab-search-input" : "command-palette-input"}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setAt(0);
+        }}
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+          if (step) {
+            e.preventDefault();
+            setAt((current + step + rows.length) % Math.max(1, rows.length));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            run(rows[current]);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      <div ref={list} id="palette-rows" role="listbox" className="palette-rows" data-testid="tab-search-results">
+        {rows.length === 0 && <p className="palette-none">Nothing matches “{search}”.</p>}
+        {rows.map((row, i) => (
+          <div key={`${row.section}-${row.id}`} role="presentation">
+            {row.section !== rows[i - 1]?.section && <h4>{row.section}</h4>}
+            <button
+              type="button"
+              id={`palette-${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === current}
+              data-at={i}
+              data-line={row.line}
+              onPointerMove={() => i !== current && setAt(i)}
+              onClick={() => run(row)}
+            >
+              {row.line && <i className="dot" aria-hidden />}
+              <span>
+                {row.label}
+                {row.detail && <small>{row.detail}</small>}
+              </span>
+              {row.hint && <kbd>{row.hint}</kbd>}
+            </button>
+          </div>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+/** One place to look: sessions, actions, what sessions printed, and a question when nothing else fits. */
+const CommandPalette = ({ open, ...panel }: CommandPaletteProps) =>
+  createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
-          className="fixed inset-0 z-[200] flex items-start justify-center bg-black/40 pt-[18vh]"
+          variants={overlay}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="palette-scrim"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) onClose();
+            if (e.target === e.currentTarget) panel.onClose();
           }}
         >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: -6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: -4 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.25 }}
-            style={{ transformOrigin: "top center" }}
-            className={`w-[560px] max-w-[90vw] overflow-hidden rounded-xl border shadow-2xl ${themeClass(
-              resolvedTheme,
-              {
-                dark: "border-white/10 bg-[#1c1c1e] text-gray-100",
-                modern: "border-white/[0.15] bg-[#141a2a] text-white",
-                light: "border-gray-200 bg-white text-gray-900",
-              },
-            )}`}
-          >
-            <div className={`flex items-center gap-2 border-b px-4 py-3 ${
-              resolvedTheme === "light" ? "border-gray-100" : "border-white/[0.06]"
-            }`}>
-              <Search className="h-4 w-4 opacity-40" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
-                onKeyDown={onKeyDown}
-                placeholder="Type a command…"
-                spellCheck={false}
-                className="w-full bg-transparent text-[15px] outline-none placeholder:opacity-40"
-              />
-            </div>
-            <div ref={listRef} className="max-h-[320px] overflow-y-auto py-1.5">
-              {filtered.length === 0 && (
-                <div className="px-4 py-6 text-center text-sm opacity-40">No matching commands</div>
-              )}
-              {filtered.map((a, i) => {
-                const showSection =
-                  !query && a.section && (i === 0 || filtered[i - 1].section !== a.section);
-                return (
-                  <div key={a.id}>
-                    {showSection && (
-                      <div className="px-4 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wide opacity-35">
-                        {a.section}
-                      </div>
-                    )}
-                    <button
-                      data-idx={i}
-                      onMouseEnter={() => setIndex(i)}
-                      onClick={() => run(a)}
-                      className={`flex w-full items-center justify-between px-4 py-2 text-left text-[13px] transition-colors ${
-                        i === index
-                          ? resolvedTheme === "light"
-                            ? "bg-gray-100"
-                            : "bg-white/[0.08]"
-                          : ""
-                      }`}
-                    >
-                      <span className="truncate">{a.label}</span>
-                      {a.hint && (
-                        <span className="ml-4 shrink-0 text-[11px] opacity-40">{a.hint}</span>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
+          <Panel {...panel} />
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
-};
 
 export default CommandPalette;

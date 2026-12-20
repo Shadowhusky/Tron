@@ -123,7 +123,6 @@ const SavedTabsModal: React.FC<SavedTabsModalProps> = ({
     <>
       <Modal
         show={show}
-        resolvedTheme={resolvedTheme}
         onClose={onClose}
         title="Saved Tabs"
         maxWidth="max-w-md"
@@ -250,7 +249,6 @@ const SavedTabsModal: React.FC<SavedTabsModalProps> = ({
 
       <Modal
         show={!!deleteConfirmId}
-        resolvedTheme={resolvedTheme}
         onClose={() => setDeleteConfirmId(null)}
         title="Delete saved tab?"
         description={`"${savedTabs.find((t) => t.id === deleteConfirmId)?.name ?? ""}" will be permanently removed.`}

@@ -3,7 +3,7 @@ import {
   angleFromTop,
   wheelSectorIndex,
   polarPoint,
-  sectorPath,
+  arcPath,
   comboKeyReleased,
   comboParts,
 } from "../utils/tabWheel";
@@ -48,17 +48,15 @@ describe("wheelSectorIndex", () => {
   });
 });
 
-describe("polarPoint / sectorPath", () => {
+describe("polarPoint / arcPath", () => {
   it("places polar points from the top, clockwise", () => {
     expect(polarPoint(0, 0, 10, 0).y).toBeCloseTo(-10);
     expect(polarPoint(0, 0, 10, 90).x).toBeCloseTo(10);
   });
 
-  it("builds a closed annular path", () => {
-    const p = sectorPath(100, 100, 40, 90, -22.5, 22.5);
-    expect(p.startsWith("M ")).toBe(true);
-    expect(p.endsWith("Z")).toBe(true);
-    expect((p.match(/A /g) || []).length).toBe(2);
+  it("draws one clockwise arc, flagged large past half a turn", () => {
+    expect(arcPath(0, 0, 10, 0, 90)).toContain("A 10 10 0 0 1 10 ");
+    expect(arcPath(0, 0, 10, 0, 270)).toContain("A 10 10 0 1 1 -10 ");
   });
 });
 

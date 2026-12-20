@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAgentContext } from "../../contexts/AgentContext";
+import { useConfig } from "../../contexts/ConfigContext";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { useTheme } from "../../contexts/ThemeContext";
+import { Onboarding } from "../../features/onboarding/components/Onboarding";
+import SSHConnectModal from "../../features/ssh/components/SSHConnectModal";
+import { useAppHeight } from "../../hooks/useAppHeight";
+import { useConfirm } from "../../hooks/useConfirm";
+import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { usePaletteActions } from "../../hooks/usePaletteActions";
+import { usePaneFocus } from "../../hooks/usePaneFocus";
+import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
+import type { SyncTab } from "../../types";
+import { leaves } from "../../utils/machines";
+import { isElectronApp, isWindows } from "../../utils/platform";
+import CommandPalette from "../ui/CommandPalette";
+import { Drawer } from "../ui/Drawer";
+import { TabWheel, type WheelStop } from "../ui/TabWheel";
+import { Toast } from "../ui/Toast";
+import { FileMenu } from "./FileMenu";
+import { LinkMenu } from "./LinkMenu";
+import { Notices } from "./Notices";
+import RemoteConnectionModal from "./RemoteConnectionModal";
+import SavedTabsModal from "./SavedTabsModal";
+import { Sidebar } from "./Sidebar";
+import { Updates } from "./Updates";
+import { WindowClose } from "./WindowClose";
+import { Workspace } from "./Workspace";
+
+const DOCKS = "(min-width: 860px) and (pointer: fine), (min-width: 1000px)";
+/** Longer than the sidebar's transition, so terminals resize once, after it. */
+const SIDEBAR_MS = 280;
+
+const send = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
+
+interface Palette {
+  open: boolean;
+  query: string;
+  sessionsOnly: boolean;
+}
+
+/** The session wheel: opens while its keys are held. The keys never reach the terminal. */
+function useWheel(stops: number) {
+  const { hotkeys } = useConfig();
+  const [open, setOpen] = useState(false);
+  const combo = hotkeys.tabWheel;
+  useEffect(() => {
+    if (!combo || stops < 2) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!matchesHotkey(e, combo)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) setOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [combo, stops]);
+  return { open, combo, close: () => setOpen(false) };
+}
+
+export function AppShell() {
+  const {
+    tabs, activeTabId, activeSessionId, isHydrated,
+    selectTab, revealSession, toggleMaximizePane, openSettingsTab,
+    createSSHTab, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
+  } = useLayout();
+  const { resolvedTheme } = useTheme();
+  const { config, updateConfig, isLoaded } = useConfig();
+  const { groups, machineOf } = useMachines();
+  const names = useSessionNames();
+  const { setActiveSessionForNotifications, getSessionPersistable, restoreAgentSession } = useAgentContext();
+  useAppHeight();
+
+  const { confirm, dialog: confirmDialog } = useConfirm();
+  useEffect(() => setConfirmHandler(confirm), [setConfirmHandler, confirm]);
+
+  const [settingUp, setSettingUp] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [ssh, setSsh] = useState<{ profileId?: string } | null>(null);
+  const [remote, setRemote] = useState<{ profileId?: string } | null>(null);
+  const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false });
+
+  const docked = useMediaQuery(DOCKS);
+  const [drawer, setDrawer] = useState(false);
+  const closeDrawer = useCallback(() => setDrawer(false), []);
+  const drawerOpen = drawer && !docked;
+  const hideSidebar = !!config.hideSidebar;
+  const toggleSidebar = useCallback(() => {
+    if (!docked) return setDrawer((open) => !open);
+    send("tron:splitDragStart");
+    setTimeout(() => send("tron:splitDragEnd"), SIDEBAR_MS);
+    updateConfig({ hideSidebar: !hideSidebar });
+  }, [docked, hideSidebar, updateConfig]);
+
+  useEffect(() => {
+    const on = <T,>(name: string, run: (detail: T) => void) => {
+      const listener = (e: Event) => run((e as CustomEvent).detail ?? {});
+      window.addEventListener(name, listener);
+      return () => window.removeEventListener(name, listener);
+    };
+    const stops = [
+      on("tron:open-ssh-modal", setSsh),
+      on<{ id?: string }>("tron:open-remote-modal", ({ id }) => setRemote({ profileId: id })),
+      on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
+      on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
+      on("tron:toggleSidebar", toggleSidebar),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [revealSession, toggleSidebar]);
+
+  useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
+
+  useHotkey("openSettings", () => openSettingsTab(), [openSettingsTab]);
+  useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);
+  useHotkey("maximizePane", () => toggleMaximizePane(), [toggleMaximizePane]);
+  useHotkey("commandPalette", () => setPalette((p) => ({ open: !p.open || p.sessionsOnly, query: "", sessionsOnly: false })));
+  useHotkey("tabSearch", () => setPalette((p) => ({ open: !p.open || !p.sessionsOnly, query: "", sessionsOnly: true })));
+  useHotkey("splitWith", () => setPalette({ open: true, query: "split with", sessionsOnly: false }));
+  const focusPane = usePaneFocus();
+
+  const onConnect = useCallback(() => setSsh({}), []);
+  const onOpenSaved = useCallback(() => setSaved(true), []);
+  const onSetup = useCallback(() => setSettingUp(true), []);
+  const onTutorial = useCallback(() => send("tron:tutorial"), []);
+  const onSave = useCallback(
+    (tabId: string) =>
+      void saveTab(tabId, getSessionPersistable)
+        .then(() => send("tron:toast", { message: "Saved. Find it under Saved sessions." }))
+        .catch(() => send("tron:toast", { message: "Could not save this session." })),
+    [saveTab, getSessionPersistable],
+  );
+  const actions = usePaletteActions({
+    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, focusPane,
+  });
+  const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
+
+  const loading = useRef(false);
+  const loadSaved = async (tab: SyncTab) => {
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      await loadSavedTab(tab, restoreAgentSession);
+      setSaved(false);
+    } finally {
+      loading.current = false;
+    }
+  };
+
+  const wheelStops = useMemo<WheelStop[]>(
+    () =>
+      groups.flatMap((g) =>
+        g.tabs.map((tab) => {
+          const [first] = leaves(tab.root);
+          return { tabId: tab.id, name: names.get(first.sessionId) ?? tab.title, machine: g.name, colour: g.colour };
+        }),
+      ),
+    [groups, names],
+  );
+  const wheel = useWheel(wheelStops.length);
+
+  const onScreen = useMemo(() => {
+    const tab = tabs.find((t) => t.id === activeTabId);
+    return new Set(tab ? leaves(tab.root).map((p) => p.sessionId) : []);
+  }, [tabs, activeTabId]);
+  useEffect(() => setActiveSessionForNotifications(onScreen), [onScreen, setActiveSessionForNotifications]);
+
+  const ready = isHydrated && isLoaded;
+  useEffect(() => {
+    const loader = document.getElementById("tron-loader");
+    if (!ready || !loader) return;
+    loader.classList.add("fade-out");
+    setTimeout(() => loader.remove(), 300);
+  }, [ready]);
+  if (!ready) return null;
+
+  const sidebar = { onConnect, onOpenSaved, onSave, confirm };
+  return (
+    <div
+      className="app"
+      data-line={activeSessionId ? machineOf(activeSessionId).colour : "green"}
+      data-strip={(isElectronApp() && (isWindows() || (docked && hideSidebar))) || undefined}
+    >
+      {docked ? (
+        <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar}>
+          <Sidebar {...sidebar} />
+        </div>
+      ) : (
+        <Drawer open={drawerOpen} onClose={closeDrawer} label="Sessions">
+          <Sidebar roomy onDone={closeDrawer} {...sidebar} />
+        </Drawer>
+      )}
+      <main className="workspace" inert={drawerOpen}>
+        <Workspace />
+        <Notices hidden={onScreen} />
+      </main>
+
+      <CommandPalette
+        key={palette.open ? `${palette.sessionsOnly}:${palette.query}` : "closed"}
+        open={palette.open}
+        initialQuery={palette.query}
+        sessionsOnly={palette.sessionsOnly}
+        actions={actions}
+        onAsk={onAsk}
+        onClose={() => setPalette((p) => ({ ...p, open: false }))}
+      />
+      {wheel.open && (
+        <TabWheel
+          stops={wheelStops}
+          currentTabId={activeTabId}
+          combo={wheel.combo}
+          onCommit={(tabId) => {
+            wheel.close();
+            if (tabId && tabId !== activeTabId) selectTab(tabId);
+          }}
+        />
+      )}
+      <LinkMenu />
+      <FileMenu />
+
+      <SSHConnectModal
+        profileId={ssh?.profileId}
+        show={!!ssh && !settingUp}
+        resolvedTheme={resolvedTheme}
+        onConnect={async (profile) => {
+          await createSSHTab(profile);
+          setSsh(null);
+          send("tron:ssh-profiles-changed");
+        }}
+        onClose={() => setSsh(null)}
+        preventClose={false}
+      />
+      {remote && (
+        <RemoteConnectionModal
+          profileId={remote.profileId}
+          onConnect={async (url, signal) => {
+            await createRemoteTab(url, signal);
+            setRemote(null);
+          }}
+          onClose={() => setRemote(null)}
+        />
+      )}
+      <SavedTabsModal show={saved} resolvedTheme={resolvedTheme} onLoad={loadSaved} onClose={() => setSaved(false)} />
+
+      <Onboarding open={settingUp} onOpenChange={setSettingUp} />
+      <Updates />
+      <WindowClose />
+      {confirmDialog}
+      <Toast />
+    </div>
+  );
+}

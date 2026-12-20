@@ -1,5 +1,5 @@
 /**
- * Pure geometry + key helpers for the radial tab switcher (weapon-wheel UI).
+ * Pure geometry and key helpers for the session wheel.
  * Angles are in degrees measured from 12 o'clock, increasing CLOCKWISE in
  * screen coordinates. Sector 0 is CENTERED at the top.
  */
@@ -33,27 +33,11 @@ export function polarPoint(cx: number, cy: number, r: number, deg: number): { x:
   return { x: cx + r * Math.sin(rad), y: cy - r * Math.cos(rad) };
 }
 
-/** SVG path for an annular sector from startDeg to endDeg (clockwise). */
-export function sectorPath(
-  cx: number,
-  cy: number,
-  rInner: number,
-  rOuter: number,
-  startDeg: number,
-  endDeg: number,
-): string {
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-  const os = polarPoint(cx, cy, rOuter, startDeg);
-  const oe = polarPoint(cx, cy, rOuter, endDeg);
-  const ie = polarPoint(cx, cy, rInner, endDeg);
-  const is = polarPoint(cx, cy, rInner, startDeg);
-  return [
-    `M ${os.x} ${os.y}`,
-    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${oe.x} ${oe.y}`,
-    `L ${ie.x} ${ie.y}`,
-    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${is.x} ${is.y}`,
-    "Z",
-  ].join(" ");
+/** SVG path for an arc of a circle from startDeg to endDeg (clockwise). */
+export function arcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const from = polarPoint(cx, cy, r, startDeg);
+  const to = polarPoint(cx, cy, r, endDeg);
+  return `M ${from.x} ${from.y} A ${r} ${r} 0 ${endDeg - startDeg > 180 ? 1 : 0} 1 ${to.x} ${to.y}`;
 }
 
 /** Parse a hotkey combo string ("ctrl+tab") into its parts. */

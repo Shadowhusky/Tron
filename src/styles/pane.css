@@ -1,0 +1,57 @@
+.pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+}
+.pane-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--head-h);
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--hair);
+}
+.pane-name {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px 0 var(--text-x);
+  -webkit-app-region: no-drag;
+}
+.pane-name:focus-visible { outline-offset: -4px; border-radius: 10px; }
+.terminus {
+  --size: 19px;
+  position: absolute;
+  left: calc(var(--rail-x) - var(--size) / 2);
+  top: calc(50% - var(--size) / 2);
+  width: var(--size);
+  height: var(--size);
+  border: var(--line-w) solid var(--line);
+  border-radius: 50%;
+}
+.pane-name b { overflow: hidden; font-size: 14.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.pane-name svg { display: none; flex-shrink: 0; width: 16px; height: 16px; margin-left: 4px; color: var(--ink-2); }
+.pane-detail {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.pane-detail > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
+@media (pointer: coarse) {
+  .pane-name b { font-size: 17px; }
+  .pane-name svg { display: block; }
+}

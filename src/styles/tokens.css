@@ -1,0 +1,138 @@
+/* Tron Sans and Tron Mono are Recursive, Tron Box is JetBrains Mono's box
+   drawing. Both are under the SIL Open Font License, see src/assets/fonts. */
+@font-face {
+  font-family: "Tron Sans";
+  src: url("../assets/fonts/tron-sans.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Tron Mono";
+  src: url("../assets/fonts/tron-mono.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Tron Mono";
+  src: url("../assets/fonts/tron-box.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: block;
+  unicode-range: U+2500-259F, U+E0A0-E0B3;
+}
+
+@theme inline {
+  --font-sans: "Tron Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Tron Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-bg: var(--bg);
+  --color-side: var(--side);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-hair: var(--hair);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-field: var(--field);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fill: var(--fill);
+  --color-on-fill: var(--on-fill);
+  --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
+}
+
+:root {
+  --bg: #17181b;
+  --side: #202225;
+  --ink: #eceef0;
+  --ink-2: #a9aeb5;
+  --ink-3: #8d939b;
+  --hair: rgb(255 255 255 / .1);
+  --hover: rgb(255 255 255 / .06);
+  --press: rgb(255 255 255 / .1);
+  --field: #24262a;
+  --raised: #25272b;
+  --lift: 0 0 0 1px rgb(255 255 255 / .08), 0 12px 40px rgb(0 0 0 / .5);
+  --scrim: rgb(0 0 0 / .5);
+  --thumb: rgb(255 255 255 / .18);
+  --danger: #f45a56;
+  --danger-fill: #f45a56;
+
+  --green: #24c27d;
+  --blue: #4a91f8;
+  --pink: #f263ab;
+  --orange: #f78a47;
+  --teal: #36babb;
+  --sky: #3cb5eb;
+  --slate: #889ab1;
+  --red: #f45a56;
+
+  --line: var(--green);
+  --fill: var(--line);
+  --on-fill: #0d1013;
+
+  --rail-x: 22.5px;
+  --text-x: 46px;
+  --line-w: 5px;
+  --corner: 22px;
+  --head-h: 44px;
+  --slot-h: 88px;
+  --meta-h: 36px;
+}
+
+:root.light {
+  --bg: #ffffff;
+  --side: #f3f4f6;
+  --ink: #111417;
+  --ink-2: #4a5057;
+  --ink-3: #666c74;
+  --hair: rgb(17 20 23 / .1);
+  --hover: rgb(17 20 23 / .05);
+  --press: rgb(17 20 23 / .09);
+  --field: #f3f4f6;
+  --raised: #ffffff;
+  --lift: 0 0 0 1px rgb(17 20 23 / .08), 0 12px 36px rgb(17 20 23 / .16);
+  --scrim: rgb(17 20 23 / .28);
+  --thumb: rgb(17 20 23 / .22);
+  --danger: #ce222c;
+  --danger-fill: #ce222c;
+
+  --green: #00a062;
+  --blue: #1e72e4;
+  --pink: #d94393;
+  --orange: #df6e1b;
+  --teal: #04999b;
+  --sky: #0096cc;
+  --slate: #5e6d80;
+  --red: #e0383b;
+
+  --on-fill: #ffffff;
+}
+
+[data-line] {
+  --fill: var(--line);
+}
+[data-line="green"] { --line: var(--green); }
+[data-line="blue"] { --line: var(--blue); }
+[data-line="pink"] { --line: var(--pink); }
+[data-line="orange"] { --line: var(--orange); }
+[data-line="teal"] { --line: var(--teal); }
+[data-line="sky"] { --line: var(--sky); }
+[data-line="slate"] { --line: var(--slate); }
+[data-line="red"] { --line: var(--red); }
+
+/* White text needs a darker step of the same hue to stay readable. */
+.light { --fill: #00824c; }
+.light [data-line="green"] { --fill: #00824c; }
+.light [data-line="blue"] { --fill: #0b66d6; }
+.light [data-line="pink"] { --fill: #c1297e; }
+.light [data-line="orange"] { --fill: #b35405; }
+.light [data-line="teal"] { --fill: #00797a; }
+.light [data-line="sky"] { --fill: #0077a4; }
+.light [data-line="slate"] { --fill: #505f71; }
+.light [data-line="red"] { --fill: #ce222c; }
+
+@media (pointer: coarse) {
+  :root {
+    --head-h: 48px;
+  }
+}

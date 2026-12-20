@@ -30,7 +30,15 @@ initWebSocketBridge()
 // remote session calls through their remote server's WebSocket.
 installRemoteRouting()
 
+/** Terminals measure a character once, so their font has to be in before they open. */
+const fontsReady = () =>
+  Promise.race([
+    Promise.all(["400 14px 'Tron Mono'", "700 14px 'Tron Mono'", "400 14px 'Tron Sans'"].map((font) => document.fonts.load(font))),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ])
+
 async function boot() {
+  const fonts = fontsReady()
   // The web shim also sets window.electron. Only the preload exposes the native bridge.
   if (!(window as any)._electronBridge) {
     // Web — wait for server mode message, but don't block forever if server is down.
@@ -40,6 +48,8 @@ async function boot() {
       new Promise<void>((resolve) => setTimeout(resolve, 5000)),
     ]);
   }
+
+  await fonts
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

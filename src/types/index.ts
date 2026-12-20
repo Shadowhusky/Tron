@@ -68,6 +68,9 @@ export interface AIBehavior {
 
 // --- Config Types ---
 
+/** The colour of a machine's line. */
+export type LineColour = "green" | "blue" | "pink" | "orange" | "teal" | "sky" | "slate" | "red";
+
 export interface HotkeyMap {
   openSettings: string;
   toggleOverlay: string;
@@ -110,6 +113,7 @@ export interface HotkeyMap {
   jumpPrevCommand: string;
   jumpNextCommand: string;
   maximizePane: string;
+  toggleSidebar: string;
   [key: string]: string;
 }
 
@@ -135,6 +139,9 @@ export interface TronConfig {
   showAgentStatusBar?: boolean;
   /** OS notifications while the window is unfocused (default on). */
   desktopNotifications?: boolean;
+  /** Line colour per machine, keyed by `machineKey`. */
+  machineColours?: Record<string, LineColour>;
+  hideSidebar?: boolean;
   /** Global master-hide for the per-panel input box. When true, hidden in
    *  ALL panels regardless of per-panel state. */
   hidePanelInput?: boolean;
@@ -246,7 +253,6 @@ export type LayoutNode =
 export interface Tab {
   id: string;
   title: string;
-  color?: string; // Optional color tag for the tab
   titleLocked?: boolean; // true once user or agent has set a meaningful title — blocks all auto-renames
   root: LayoutNode;
   activeSessionId: string | null; // Which session is active in this tab
@@ -267,7 +273,6 @@ export interface SyncTab {
   savedAt: number;
   tab: {
     title: string;
-    color?: string;
     root: LayoutNode;
   };
   sessions: Record<string, {

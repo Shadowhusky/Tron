@@ -15,6 +15,7 @@ export type TronMode = "local" | "gateway";
 
 let _mode: TronMode = "local";
 let _sshOnly = false;
+let _hostName = "";
 
 export function getMode(): TronMode {
   return _mode;
@@ -39,4 +40,13 @@ export function isLocalMode() {
 /** Whether local terminal access is restricted (SSH connections only). */
 export function isSshOnly() {
   return _sshOnly;
+}
+
+export function setHostName(name?: string) {
+  _hostName = name ?? "";
+}
+
+/** The computer behind this page in web mode, or "" inside the desktop app. */
+export function getHostName() {
+  return _hostName;
 }

@@ -37,7 +37,7 @@ dialog.remote-dialog.host-dialog {
 }
 .host-picker {
   padding: 6px 16px 12px 20px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--hair);
   font-size: 13px;
   min-height: 0;
   overflow-y: auto;
@@ -78,13 +78,13 @@ dialog.remote-dialog.host-dialog {
 }
 .host-picker .new-host {
   margin-top: 10px;
-  color: var(--mint);
+  color: var(--line);
   font-weight: 540;
-  background: color-mix(in srgb, var(--mint) 9%, transparent);
+  background: color-mix(in srgb, var(--line) 9%, transparent);
 }
 .host-picker .new-host:hover,
 .host-row[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--mint) 14%, transparent);
+  background: color-mix(in srgb, var(--line) 14%, transparent);
 }
 .host-picker .host-row span,
 .host-row small {
@@ -98,7 +98,7 @@ dialog.remote-dialog.host-dialog {
 .host-picker p {
   font-size: 12px;
   line-height: 1.45;
-  color: var(--quiet);
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 .host-picker p {
@@ -108,7 +108,7 @@ dialog.remote-dialog.host-dialog {
 .host-picker .host-source {
   font-size: 11px;
   font-weight: 550;
-  color: var(--quiet);
+  color: var(--ink-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -117,13 +117,13 @@ dialog.remote-dialog.host-dialog {
 }
 .host-picker .host-source > :last-child {
   margin-left: auto;
-  color: var(--mint);
+  color: var(--line);
   text-transform: none;
   font-size: 12px;
 }
 .host-group {
   padding-block: 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
   margin-top: 12px;
 }
 .host-row i {
@@ -131,12 +131,12 @@ dialog.remote-dialog.host-dialog {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--quiet);
+  background: var(--ink-2);
   margin-inline: 4px;
   flex: none;
 }
 .host-row i[data-online="true"] {
-  background: var(--mint);
+  background: var(--line);
 }
 .ssh-target {
   display: grid;
@@ -145,7 +145,7 @@ dialog.remote-dialog.host-dialog {
 }
 .ssh-methods {
   display: flex;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--hair);
   border-radius: 8px;
   padding: 3px;
 }
@@ -162,13 +162,13 @@ dialog.remote-dialog.host-dialog {
   font-size: 13px;
 }
 .ssh-methods button[aria-pressed="true"] {
-  color: var(--mint);
-  background: color-mix(in srgb, var(--mint) 14%, transparent);
+  color: var(--line);
+  background: color-mix(in srgb, var(--line) 14%, transparent);
 }
 .host-fields .hint,
 .ssh-methods + p {
   font-size: 12px;
-  color: var(--quiet);
+  color: var(--ink-2);
   line-height: 1.55;
   margin-top: 7px;
 }
@@ -179,10 +179,10 @@ dialog.remote-dialog.host-dialog {
 }
 .ssh-key-row button {
   padding: 8px;
-  color: var(--mint);
+  color: var(--line);
 }
 .ssh-pin {
-  border: 1px solid var(--line);
+  border: 1px solid var(--hair);
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;
@@ -191,11 +191,11 @@ dialog.remote-dialog.host-dialog {
 }
 .ssh-pin svg {
   flex: none;
-  color: var(--quiet);
+  color: var(--ink-2);
 }
 .ssh-pin code {
   display: block;
-  color: var(--quiet);
+  color: var(--ink-2);
   overflow-wrap: anywhere;
   font-size: 12px;
   margin-top: 4px;
@@ -205,10 +205,10 @@ dialog.remote-dialog.host-dialog {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--quiet);
+  color: var(--ink-2);
 }
 .ssh-store input {
-  accent-color: var(--mint);
+  accent-color: var(--line);
 }
 .host-dialog .setup-actions {
   padding: 12px 20px;
@@ -221,7 +221,7 @@ dialog.remote-dialog.host-dialog {
   background: var(--hover);
 }
 .host-dialog .remote-status {
-  color: var(--quiet);
+  color: var(--ink-2);
   margin: 4px 18px 2px 24px;
   display: flex;
   align-items: center;
@@ -234,7 +234,7 @@ dialog.remote-dialog.host-dialog {
   color: #9d251d;
 }
 .host-dialog .remote-status button {
-  color: var(--mint);
+  color: var(--line);
   font-weight: 600;
   white-space: nowrap;
   min-height: 34px;
@@ -243,13 +243,13 @@ dialog.remote-dialog.host-dialog {
   gap: 14px;
 }
 .host-dialog .host-fields:has(.ssh-pin[data-check="true"]) .ssh-pin {
-  border-color: var(--mint);
+  border-color: var(--line);
 }
 .host-dialog .test-tron {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--hair);
   padding: 15px;
   border-radius: 10px;
   overflow-wrap: anywhere;
@@ -278,7 +278,7 @@ dialog.remote-dialog.host-dialog {
   }
   .host-picker .host-open {
     display: flex;
-    color: var(--mint);
+    color: var(--line);
     background: var(--field);
   }
   .host-picker[data-expanded="false"] .host-list {

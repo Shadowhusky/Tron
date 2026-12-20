@@ -1,0 +1,64 @@
+.palette-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(16vh, 150px) max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
+  background: var(--scrim);
+}
+.palette {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-width: 100%;
+  max-height: min(520px, 100%);
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+.palette > input {
+  flex-shrink: 0;
+  height: 56px;
+  margin: 0 20px;
+  border-bottom: 1px solid var(--hair);
+  background: none;
+  font-size: 17px;
+  outline: none !important;
+}
+.palette > input::placeholder { color: var(--ink-3); }
+.palette-rows { padding: 4px 8px 10px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 30px 0 8px; }
+.palette-rows h4 { padding: 12px 12px 5px; color: var(--ink-3); font-size: 12px; font-weight: 600; }
+.palette-rows button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  text-align: left;
+}
+.palette-rows button[aria-selected="true"] { background: var(--press); }
+.palette-rows span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.palette-rows small {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-3);
+  font: 400 12px/1.5 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-rows small b { color: var(--ink); font-weight: 650; }
+.palette-rows kbd { flex-shrink: 0; color: var(--ink-3); font: 400 12.5px/1 var(--font-sans); }
+.palette-none { padding: 22px 12px; color: var(--ink-2); font-size: 14px; }
+.dot { flex-shrink: 0; width: 12px; height: 12px; border: 3.5px solid var(--line); border-radius: 50%; }
+@media (pointer: coarse) {
+  .palette-scrim { padding-top: max(12px, env(safe-area-inset-top)); }
+  .palette > input { font-size: 18px; }
+  .palette-rows button { min-height: 48px; font-size: 16px; }
+}
