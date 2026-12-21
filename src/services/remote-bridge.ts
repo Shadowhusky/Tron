@@ -647,6 +647,7 @@ const SESSION_IN_OBJECT_CHANNELS = new Set([
   "terminal.getCompletions",
   "terminal.readHistory",
   "terminal.setHistory",
+  "rules.read",
 ]);
 
 /** Channels where data is an object with an id field (send channels). */

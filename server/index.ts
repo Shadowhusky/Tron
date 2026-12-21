@@ -15,6 +15,7 @@ import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
 import connections from "../shared/connections.cjs";
+import project from "../shared/project.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { createChanges } from "./handlers/changes.js";
@@ -671,6 +672,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.sessionExists",
   "terminal.foreground",
   "terminal.checkCommand",
+  "rules.read",
 ]);
 
 /** Extract sessionId from invoke data for SSH-only validation. */
@@ -810,6 +812,10 @@ async function handleInvoke(
       return changes.answer(data, clientId);
     case "skills.discover":
       return discoverSkills(data?.cwd);
+    case "rules.read": {
+      const session = ssh.sshSessions.get(data?.sessionId);
+      return session ? project.readRulesOver((command) => session.exec(command, 5000)) : project.readRules({ cwd: data?.cwd });
+    }
     case "skills.read":
       return readSkill(data?.path || "");
     case "file.saveTempImage": {

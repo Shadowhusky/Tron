@@ -1,15 +1,17 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useConfig } from "../../contexts/ConfigContext";
 import { aiService } from "../../services/ai";
 import { getBlocks, subscribeBlocks, type Block } from "../../services/blocks";
 import type { AIConfig } from "../../types";
-import { stripAnsi } from "../../utils/contextCleaner";
 import { isFailure } from "../../utils/commandMarks";
-import { commandSnapshot, type Attachment } from "../agent/assistant";
+import { stripAnsi } from "../../utils/contextCleaner";
+import { needsFixing } from "./fix";
 import type { Act } from "./keyState";
+import { useCurrentModel } from "./ModelMenu";
+import { useFix } from "./useFix";
 
 const SETTLE = 500;
-const LONGEST_NAME = 32;
+const NEUTRAL = { text: "Type a command, or say what you want", offer: null };
 
 const FIXED: Record<Act, string> = {
   run: "Type a command",
@@ -19,10 +21,8 @@ const FIXED: Record<Act, string> = {
   suggest: "Say what the command should do",
 };
 
-interface Offer {
-  text: string;
-  attachment?: Attachment | null;
-}
+/** Tab puts the words in the box, puts a command there to run, or asks the model for one. */
+export type Offer = { does: "write" | "run" } | { does: "fix"; failed: Block };
 
 interface Situation {
   sessionId: string;
@@ -32,6 +32,7 @@ interface Situation {
   active: boolean;
   working: boolean;
   replying: boolean;
+  looking: boolean;
 }
 
 /** The command that ran last. None while one is running. */
@@ -48,15 +49,20 @@ function useLastBlock(sessionId: string) {
 }
 
 /** What the empty box says. An offer can be taken with Tab. */
-export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying }: Situation): { text: string; offer: Offer | null } {
+export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying, looking }: Situation): { text: string; offer: Offer | null } {
   const { aiBehavior } = useConfig();
+  const { models, current, label } = useCurrentModel(sessionId);
   const block = useLastBlock(sessionId);
   const [idea, setIdea] = useState<{ after?: string; text: string } | null>(null);
-  const failed = block && isFailure(block.exitCode) ? block : null;
+  // What ran while the agent worked is the agent's, and what failed before that it has seen.
+  const [seen, setSeen] = useState<string>();
+  if (working && block && block.id !== seen) setSeen(block.id);
+  const failed = useMemo(() => (block && block.id !== seen && needsFixing(block) ? block : null), [block, seen]);
+  const fix = useFix(sessionId, failed);
   const free = empty && active && !working && !replying && !choice;
 
   useEffect(() => {
-    if (!aiBehavior.ghostText || !free || failed || !block) return;
+    if (!aiBehavior.ghostText || !free || !block || isFailure(block.exitCode)) return;
     const stop = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -70,16 +76,14 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
       stop.abort();
       clearTimeout(timer);
     };
-  }, [aiBehavior.ghostText, block, config, failed, free, sessionId]);
+  }, [aiBehavior.ghostText, block, config, free, sessionId]);
 
   if (replying) return { text: "Type your answer", offer: null };
   if (working) return { text: "Add something for when it’s done", offer: null };
   if (choice) return { text: FIXED[choice], offer: null };
-  if (failed) {
-    const name = failed.command.trim().split("\n")[0];
-    const text = `Find out why ${name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME).trim()}…` : name} failed`;
-    return { text, offer: { text, attachment: commandSnapshot(failed) } };
-  }
-  if (idea && idea.after === block?.id) return { text: idea.text, offer: { text: idea.text } };
-  return { text: "Type a command, or say what you want", offer: null };
+  if (looking) return NEUTRAL;
+  if (failed && fix) return { text: fix, offer: { does: "run" } };
+  if (failed && fix === null && models.length && current.name) return { text: `Have ${label} fix it`, offer: { does: "fix", failed } };
+  if (idea && idea.after === block?.id) return { text: idea.text, offer: { does: "write" } };
+  return NEUTRAL;
 }

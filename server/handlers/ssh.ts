@@ -1,4 +1,5 @@
 import connections from "../../shared/connections.cjs";
+import project from "../../shared/project.cjs";
 import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import fs from "fs";
 import path from "path";
@@ -309,11 +310,10 @@ export class SSHSession implements PtyLike {
     });
   }
 
-  /** Get remote CWD by running pwd in the interactive shell and capturing output. */
   async getCwd(): Promise<string | null> {
     try {
-      const result = await this.exec("pwd", 5000);
-      const cwd = result.stdout.trim();
+      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
+      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
       if (cwd) {
         this.cachedCwd = cwd;
         return cwd;

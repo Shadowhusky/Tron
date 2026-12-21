@@ -58,10 +58,22 @@ export function extractDirectory(filePath: string): string {
 
 /** Returns true if the string looks like an absolute file path (Unix or Windows). */
 export function isAbsolutePath(p: string): boolean {
-  if (p.startsWith("/")) return true;
+  if (p.startsWith("/") || p.startsWith("\\\\")) return true;
   // Windows drive letter: C:\ or C:/
   if (/^[a-zA-Z]:[/\\]/.test(p)) return true;
   return false;
+}
+
+const HOME = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root|[a-zA-Z]:\\Users\\[^\\]+)(?=[/\\]|$)/;
+
+/** The full path of something named from inside a folder, or null when the folder does not tell. */
+export function pathFrom(folder: string | null | undefined, path: string): string | null {
+  if (isAbsolutePath(path)) return path;
+  const atHome = /^~(?=$|[/\\])/.test(path);
+  const start = atHome ? HOME.exec(folder ?? "")?.[1] : folder;
+  if (!start || !isAbsolutePath(start)) return null;
+  const full = normalizePath(`${start}/${atHome ? path.slice(1) : path}`);
+  return isAbsolutePath(full) ? full : null;
 }
 
 /**
@@ -91,6 +103,7 @@ export function normalizePath(p: string): string {
   const result = resolved.join(sep);
   // Ensure Unix absolute paths start with /
   if (!isWin && p.startsWith("/") && !result.startsWith("/")) return "/" + result;
+  if (p.startsWith("\\\\")) return "\\\\" + result;
   return result || (isWin ? "." : "/");
 }
 
