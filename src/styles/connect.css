@@ -137,7 +137,7 @@
 
 /* What went wrong, in plain ink behind a red dot. */
 :is(.connect-note, .connect-end > p, .ports p)[data-failed] { color: var(--ink); }
-:is(.connect-note, .connect-end > p, .ports p, .ports small, .saved-row small)[data-failed]::before, .head-button[data-failed]::after {
+:is(.connect-note, .connect-end > p, .ports p, .ports small, .saved-note)[data-failed]::before, .head-button[data-failed]::after {
   content: "";
   display: inline-block;
   flex-shrink: 0;
@@ -298,6 +298,18 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 .link-info dd { overflow: hidden; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .link-info .button { width: 100%; }
 
+.saved-list { height: min(346px, 50vh); margin-top: 8px; padding: 2px 16px 0; font-size: 14px; line-height: 1.5; overflow: hidden auto; overscroll-behavior: contain; container: saved / inline-size; }
+.saved-list > ul { display: flex; flex-direction: column; gap: 2px; }
+.saved-when { display: none; }
+.saved-gone, .saved-rename { flex: 1; min-width: 0; margin-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-gone { color: var(--ink-2); }
+.saved-rename { height: 30px; margin-right: 4px; margin-left: 5px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); font-weight: 600; outline: none !important; }
+.saved-undo { min-height: 30px; margin-right: -6px; padding: 4px 11px; color: var(--ink); font-size: 13px; }
+.saved-none { display: grid; align-content: center; justify-items: center; gap: 6px; height: 100%; padding: 0 12px; text-align: center; }
+.saved-none > p { max-width: 340px; color: var(--ink-2); text-wrap: balance; }
+.saved-none > p:first-child { color: var(--ink); font-weight: 600; }
+.saved-note { min-height: 20px; margin: 8px 22px -14px; color: var(--ink); font-size: 13px; line-height: 20px; }
+
 /* The page can also sit in a narrow pane of a wide window. */
 @container connect (max-width: 600px) {
   .connect-end { flex-wrap: wrap; justify-content: flex-end; }
@@ -308,6 +320,11 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-end > .button { flex: 1; }
   .connect-extras { flex: 1 0 100%; gap: 8px; }
   .connect-extras > .button { flex: 1; }
+}
+
+@container saved (max-width: 420px) {
+  .saved-when { display: inline; }
+  .saved-row .connect-slot { display: none; }
 }
 
 @container offline-bar (max-width: 460px) {
@@ -328,6 +345,9 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .ports li b { font-size: 14px; }
   .ports li small { font-size: 13px; }
   .ports-pair > .button { height: 46px; }
+  .saved-list { height: min(400px, 50vh); }
+  .saved-rename { height: 44px; font-size: 16px; }
+  .saved-undo { min-height: 44px; font-size: 15px; }
   /* Scrollbars float here, so they need no room. */
   .connect-scroll { scrollbar-gutter: auto; }
   .connect-note { min-height: 50px; font-size: 14px; line-height: 19px; }

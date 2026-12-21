@@ -3,7 +3,6 @@ import { useAgentContext } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
-import { useTheme } from "../../contexts/ThemeContext";
 import { ConnectPage } from "../../features/connect/ConnectPage";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { useAppHeight } from "../../hooks/useAppHeight";
@@ -66,7 +65,6 @@ export function AppShell() {
     selectTab, revealSession, toggleMaximizePane, openSettingsTab,
     createSSHTab, resumeSSH, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
-  const { resolvedTheme } = useTheme();
   const { config, updateConfig, isLoaded } = useConfig();
   const { groups, machineOf } = useMachines();
   const names = useSessionNames();
@@ -137,11 +135,14 @@ export function AppShell() {
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
   const onSave = useCallback(
-    (tabId: string) =>
-      void saveTab(tabId, getSessionPersistable)
+    (tabId: string) => {
+      const tab = tabs.find((t) => t.id === tabId);
+      if (!tab) return;
+      saveTab(tabId, names.get(leaves(tab.root)[0].sessionId) ?? tab.title, getSessionPersistable)
         .then(() => send("tron:toast", { message: "Saved. Find it under Saved sessions." }))
-        .catch(() => send("tron:toast", { message: "Could not save this session." })),
-    [saveTab, getSessionPersistable],
+        .catch((e: Error) => send("tron:toast", { message: e.message }));
+    },
+    [tabs, names, saveTab, getSessionPersistable],
   );
   const actions = usePaletteActions({
     open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, focusPane,
@@ -254,7 +255,7 @@ export function AppShell() {
       <LinkMenu />
       <FileMenu />
 
-      <SavedTabsModal show={saved} resolvedTheme={resolvedTheme} onLoad={loadSaved} onClose={() => setSaved(false)} />
+      <SavedTabsModal show={saved} onLoad={loadSaved} onClose={() => setSaved(false)} />
 
       <Onboarding open={settingUp} onOpenChange={setSettingUp} />
       <Updates />

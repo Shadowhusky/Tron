@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -15,6 +15,7 @@ import { useAccount } from "./useAccount";
 import { keyOf, useConnect } from "./useConnect";
 import { useLatency } from "./useLatency";
 import { useMachineList } from "./useMachineList";
+import { usePointed } from "./usePointed";
 
 interface ConnectPageProps extends Ways {
   /** Open straight on a saved machine, to change it or, with `resume`, to sign in to it again. */
@@ -52,7 +53,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
 
   const [text, setText] = useState("");
   const [refused, setRefused] = useState(false);
-  const [pointed, setPointed] = useState<string | null>(null);
+  const { pointed, setPointed, follow } = usePointed();
 
   const all = useMemo(() => groups.flatMap((g) => g.machines), [groups]);
   const latency = useLatency(all);
@@ -153,16 +154,6 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     } else if (e.key.length === 1 && e.key !== " " && at !== field.current) field.current?.focus();
   };
 
-  // Like in a menu, the highlight follows the mouse and takes the focus along, so Enter means what is highlighted.
-  const point = (e: PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== "mouse" || (!e.movementX && !e.movementY)) return;
-    const row = (e.target as Element).closest<HTMLElement>("[data-key]");
-    setPointed(row?.dataset.key ?? null);
-    const focused = document.activeElement;
-    if (row && focused?.matches(".connect-pick") && !row.contains(focused))
-      row.querySelector<HTMLElement>(".connect-pick")?.focus({ preventScroll: true });
-  };
-
   const note = noteFor(target, { refused, nothing: !!text.trim() && ready && !rows.length });
 
   return (
@@ -214,12 +205,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
             />
             <p id="connect-note" className="connect-note" role="status" data-failed={note.failed || undefined}>{note.text}</p>
           </form>
-          <div
-            onPointerMove={point}
-            onPointerLeave={() => setPointed(null)}
-            onFocus={(e) => setPointed(e.target.closest<HTMLElement>("[data-key]")?.dataset.key ?? null)}
-            onBlur={() => setPointed(null)}
-          >
+          <div {...follow}>
             {sections.map(({ label, machines }) => (
               <section key={label} className="connect-group" aria-label={label}>
                 <h2>{label}</h2>

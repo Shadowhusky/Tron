@@ -57,7 +57,7 @@ export function leaves(node: LayoutNode): Extract<LayoutNode, { type: "leaf" }>[
 }
 
 /** The machine a tab is filed under: its first terminal, or the one its page came from. */
-export function tabMachineKey(tab: Tab, sessions: Map<string, TerminalSession>): string {
+export function tabMachineKey(tab: Pick<Tab, "root">, sessions: Map<string, Parameters<typeof machineKey>[0]>): string {
   const panes = leaves(tab.root);
   const terminal = panes.find((p) => !p.contentType || p.contentType === "terminal");
   if (terminal) return machineKey(sessions.get(terminal.sessionId));

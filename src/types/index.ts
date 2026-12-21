@@ -281,6 +281,7 @@ export interface SyncTab {
   savedAt: number;
   tab: {
     title: string;
+    titleLocked?: boolean;
     root: LayoutNode;
   };
   sessions: Record<string, {
@@ -291,6 +292,7 @@ export interface SyncTab {
     contextSummary?: string;
     contextSummarySourceLength?: number;
     sshProfileId?: string;
+    remoteUrl?: string;
     terminalHistory?: string;
   }>;
   agentState: Record<string, {
