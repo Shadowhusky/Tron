@@ -1,0 +1,179 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { EndingItem, PlanItem, Section, StepRow, TextItem, ThreadItem } from "../threadModel";
+import { formatTime } from "../stepText";
+import { useThread } from "../threadContext";
+import { ThreadAnswer } from "./ThreadAnswer";
+import { Field, Mark } from "./ThreadParts";
+import { PinnedPlan, PlanRows } from "./ThreadPlan";
+import { ThreadStep } from "./ThreadStep";
+
+const CONTINUE = "Continue from where you stopped.";
+/** What a terminal says when it needs the person, like a sign-in in the browser. */
+const NEEDS_YOU = /\b(login|password|confirm|auth|browser|visit|open.*url|waiting.*input|unchanged)\b/i;
+
+function Heading({ text }: { text: string }) {
+  const { hold } = useThread();
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const words = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || open) return;
+    const watch = new ResizeObserver(() => setLong(el.scrollHeight > el.clientHeight + 1));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, open]);
+  const said = <span ref={words} data-open={open || undefined}>{text}</span>;
+  return (
+    <h3>
+      {long || open ? (
+        <button type="button" aria-expanded={open} onClick={() => { hold(); setOpen(!open); }}>{said}</button>
+      ) : (
+        said
+      )}
+    </h3>
+  );
+}
+
+function Ending({ item, prompt, last }: { item: EndingItem; prompt: string; last: boolean }) {
+  const { ask, hold } = useThread();
+  const [open, setOpen] = useState(false);
+  const words = (
+    <>
+      <Mark state={item.stopped ? "quiet" : "failed"} />
+      <span className="step-said">{item.text}</span>
+    </>
+  );
+  return (
+    <div className="step" data-kind="ending" data-open={open || undefined}>
+      <div className="step-row">
+        {item.detail ? (
+          <button type="button" className="step-line" aria-expanded={open} onClick={() => { if (!open) hold(); setOpen(!open); }}>{words}</button>
+        ) : (
+          <div className="step-line">{words}</div>
+        )}
+        {last && prompt && (
+          <button type="button" className="quiet-button" onClick={() => ask(item.stopped ? CONTINUE : prompt)}>
+            {item.stopped ? "Continue" : "Try again"}
+          </button>
+        )}
+      </div>
+      {open && <div className="step-body"><Field>{item.detail}</Field></div>}
+    </div>
+  );
+}
+
+function Line({ item }: { item: TextItem }) {
+  if (item.kind === "message") return <p className="thread-message">{item.text}</p>;
+  return (
+    <div className="step" data-kind={item.kind}>
+      <div className="step-row">
+        <div className="step-line">
+          <Mark state={item.state} />
+          <span className="step-said">{item.text}</span>
+          {item.kind === "added" && <span className="step-result">Added</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** True once the plan has scrolled up under the heading. */
+function useScrolledPast(target: RefObject<HTMLElement | null>, head: RefObject<HTMLElement | null>, on: boolean) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const el = target.current;
+    if (!on || !el) return;
+    const top = head.current?.clientHeight ?? 0;
+    const watch = new IntersectionObserver(
+      ([entry]) => setPast(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0)),
+      { root: el.closest(".thread-scroll"), rootMargin: `${-top}px 0px 0px 0px` },
+    );
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      setPast(false);
+    };
+  }, [on, target, head]);
+  return on && past;
+}
+
+function waitsForYou(row: StepRow): boolean {
+  return row.nextCheck > 0 && Number(row.source?.payload?._checkCount) >= 2 && NEEDS_YOU.test(row.source?.output ?? "");
+}
+
+/** Skips the rest of the wait. The agent loop reads this between two looks at the terminal. */
+function goOn() {
+  (globalThis as { __tronAgentContinue?: boolean }).__tronAgentContinue = true;
+}
+
+const stays = (item: ThreadItem) => item.kind === "answer" || item.kind === "ending";
+
+function timeTaken({ source }: Section): string {
+  const from = source[0]?.payload?.startedAt;
+  const until = source.map((s) => s.payload?.finishedAt).filter(Boolean).at(-1);
+  return from && until > from ? formatTime(until - from) : "";
+}
+
+interface ThreadSectionProps {
+  section: Section;
+  last: boolean;
+  /** An earlier request, whose steps fold into one row. */
+  folds: boolean;
+}
+
+export const ThreadSection = memo(function ThreadSection({ section, last, folds }: ThreadSectionProps) {
+  const { hold } = useThread();
+  const [open, setOpen] = useState(false);
+  const head = useRef<HTMLElement>(null);
+  const planBox = useRef<HTMLDivElement>(null);
+  const { items, cwd, running, prompt, images, steps } = section;
+  const plan = items.find((item): item is PlanItem => item.kind === "plan");
+  const pinned = useScrolledPast(planBox, head, running && !!plan);
+
+  const folded = folds && steps > 1;
+  const show = (item: ThreadItem) => {
+    switch (item.kind) {
+      case "step":
+        return <ThreadStep key={item.key} row={item} cwd={cwd} onContinue={waitsForYou(item) ? goOn : undefined} />;
+      case "answer":
+        return <ThreadAnswer key={item.key} item={item} cwd={cwd} />;
+      case "plan":
+        return <div key={item.key} ref={planBox}><PlanRows todos={item.todos} /></div>;
+      case "ending":
+        return <Ending key={item.key} item={item} prompt={prompt} last={last && !running} />;
+      default:
+        return <Line key={item.key} item={item} />;
+    }
+  };
+
+  return (
+    <article className="thread-part" data-last={last || undefined}>
+      <header className="thread-head" ref={head}>
+        <Heading text={prompt || "Commands you ran"} />
+        {pinned && <PinnedPlan todos={plan!.todos} />}
+      </header>
+      <div className="thread-body">
+        {images.length > 0 && (
+          <div className="thread-images">
+            {images.map((image, i) => (
+              <img key={i} src={`data:${image.mediaType};base64,${image.base64}`} alt={image.name || "Attached picture"} />
+            ))}
+          </div>
+        )}
+        {folded && (
+          <div className="step">
+            <div className="step-row">
+              <button type="button" className="step-line" aria-expanded={open} onClick={() => { hold(); setOpen(!open); }}>
+                <Mark state={items.some((item) => item.kind === "ending") ? "quiet" : "done"} />
+                <span className="step-label"><span className="step-name">{steps} steps</span></span>
+                <span className="step-result">{timeTaken(section)}</span>
+              </button>
+            </div>
+          </div>
+        )}
+        {(folded && !open ? items.filter(stays) : items).map(show)}
+      </div>
+    </article>
+  );
+});

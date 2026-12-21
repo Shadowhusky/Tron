@@ -19,6 +19,7 @@ import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer"
 import { getRemoteConnection } from "../services/remote-bridge";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode, type CliAgentProvider } from "../services/ai/cliAgent/providers";
 import { describePermission, runCliAgent, type CliPermissionRequest } from "../services/ai/cliAgent/runner";
+import { restartClock, stampTimes } from "../features/agent/stampTimes";
 import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 
@@ -377,7 +378,7 @@ export function useAgentRunner(
       }
       const batch = pending;
       pending = [];
-      startTransition(() => setAgentThread((prev) => batch.reduce(applyCliEvent, prev)));
+      startTransition(() => setAgentThread((prev) => stampTimes(prev, batch.reduce(applyCliEvent, prev))));
     };
     const onEvent = (ev: CliAgentEvent) => {
       if (stopped()) return;
@@ -527,7 +528,7 @@ export function useAgentRunner(
     const separatorOutput = images && images.length > 0
       ? prompt + "\n---images---\n" + JSON.stringify(images.map(img => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })))
       : prompt;
-    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label } }]);
+    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label, cwd: session?.cwd, startedAt: Date.now() } }]);
     const userPrompt = prompt;
     prompt = withContext(prompt, opts?.attachment ?? null);
 
@@ -1039,14 +1040,14 @@ ${prompt}
             setAgentThread((prev) => {
               const cleaned = prev.filter(s => s.step !== "streaming");
 
-              // "read_terminal" → merge into the last read_terminal entry in current run
+              // Looking at the terminal again updates the look before it, unless something happened in between
               if (step === "read_terminal") {
                 for (let j = cleaned.length - 1; j >= 0; j--) {
-                  if (cleaned[j].step === "separator") break;
                   if (cleaned[j].step === "read_terminal") {
                     cleaned[j] = { step, output, payload };
                     return cleaned;
                   }
+                  if (cleaned[j].step !== "thought" && cleaned[j].step !== "thinking") break;
                 }
                 return [...cleaned, { step, output, payload }];
               }
@@ -1056,12 +1057,12 @@ ${prompt}
                 for (let j = cleaned.length - 1; j >= 0; j--) {
                   if (cleaned[j].step === "executing") {
                     cleaned[j] = { step, output, payload };
-                    return cleaned;
+                    return stampTimes(prev, cleaned);
                   }
                 }
               }
 
-              return [...cleaned, { step, output, payload }];
+              return stampTimes(prev, [...cleaned, { step, output, payload }]);
             });
             setIsThinking(false);
           }
@@ -1169,6 +1170,7 @@ ${prompt}
 
   const handlePermission = (choice: "allow" | "always" | "deny") => {
     if (!permissionResolve) return;
+    if (choice !== "deny") setAgentThread(restartClock);
     if (choice === "always") {
       // Update the ref synchronously: resolving resumes the agent loop on a
       // microtask, BEFORE React re-renders and the effect syncs the ref — the
