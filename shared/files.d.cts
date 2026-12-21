@@ -11,6 +11,7 @@ declare const files: {
   writeFileLater(file: string, text: Text, wanted?: () => boolean): Promise<void>;
   readJson<T = unknown>(file: string, onBroken?: OnBroken): T | undefined;
   sweep(file: string): void;
+  flushAll(): void;
   finishWriting(): void;
   Writer: typeof Writer;
 };

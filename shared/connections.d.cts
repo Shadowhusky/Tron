@@ -1,4 +1,4 @@
-import type { ConnectConfig } from "ssh2";
+import type { Client, ConnectConfig } from "ssh2";
 type Target = { host: string; port: number; fingerprint?: string };
 declare const connections: {
   discover(
@@ -15,5 +15,6 @@ declare const connections: {
     error: () => string | null;
     pin: string;
   };
+  check(client: Client, within: number): void;
 };
 export = connections;

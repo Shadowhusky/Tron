@@ -4,6 +4,7 @@ import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
 import { loadPersistedHistory, openOutput } from "./terminal";
 import { keptFile } from "../storage";
+import { power } from "../power";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -59,6 +60,9 @@ interface Disposable {
 }
 
 // --- PtyLike interface matching node-pty.IPty ---
+
+/** `lost`: the connection went, and nobody ended the shell. */
+type Ending = { exitCode: number; lost: boolean };
 
 export interface PtyLike {
   onData(cb: (data: string) => void): Disposable;
@@ -117,7 +121,7 @@ class SSHSession implements PtyLike {
   private dataListeners: ((data: string) => void)[] = [];
   // The first output can arrive with the answer that opens the shell, before anyone listens.
   private unheard = "";
-  private exitListeners: ((info: { exitCode: number }) => void)[] = [];
+  private exitListeners: ((info: Ending) => void)[] = [];
   private _connected = false;
   private cachedCwd: string | null = null;
   private cachedSystemInfo: { platform: string; arch: string; shell: string; release: string } | null = null;
@@ -131,6 +135,10 @@ class SSHSession implements PtyLike {
   get sshClient() { return this.client; }
   /** Gives up at once, also while the host has not answered yet. */
   abandon() { this.client.destroy(); }
+  /** Asks the host for an answer now. Without one in time the connection is lost. */
+  check(within: number) {
+    if (this._connected) connections.check(this.client, within);
+  }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
     const trust = connections.verify(config, readProfiles());
@@ -189,10 +197,14 @@ class SSHSession implements PtyLike {
             stream.stderr?.setEncoding("utf-8");
             stream.stderr?.on("data", (data: string) => this.receive(data));
 
+            let exited = false;
+            stream.on("exit", () => (exited = true));
             stream.on("close", () => {
+              // The connection went first: nobody ended the shell.
+              const lost = !exited && !this._connected;
               this.client.end();
               this._connected = false;
-              for (const listener of this.exitListeners) listener({ exitCode: 0 });
+              for (const listener of this.exitListeners) listener({ exitCode: 0, lost });
             });
 
             resolve();
@@ -239,7 +251,7 @@ class SSHSession implements PtyLike {
     };
   }
 
-  onExit(cb: (info: { exitCode: number }) => void): Disposable {
+  onExit(cb: (info: Ending) => void): Disposable {
     this.exitListeners.push(cb);
     return {
       dispose: () => {
@@ -373,6 +385,11 @@ function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec
     profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
+/** Asleep, a connection can die without a word. After waking up, each one is asked at once. */
+function checkSSHSessions() {
+  for (const session of sshSessions.values()) session.check(5000);
+}
+
 // --- Register IPC Handlers ---
 
 export function registerSSHHandlers(
@@ -385,6 +402,7 @@ export function registerSSHHandlers(
     if (win && !win.isDestroyed()) win.webContents.send("ssh.forwardsChanged", { sessionId, forwards });
   };
 
+  power.on("wake", checkSSHSessions);
   ipcMain.handle("connections.discover", (_, data) => connections.discover(data.source, data.refresh));
   ipcMain.handle("connections.reach", (_, config) => connections.reach(config));
   ipcMain.handle("ssh.inspectHost", (_, config) => connections.inspectHost(config));
@@ -430,12 +448,12 @@ export function registerSSHHandlers(
       }
     });
 
-    session.onExit(() => {
+    session.onExit(({ lost }) => {
       if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
       output.end();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode: 0 });
-        mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected" });
+        mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected", lost });
       }
       forwardManager.closeSession(sessionId);
       sessions.delete(sessionId);

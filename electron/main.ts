@@ -12,6 +12,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
+import { power, watchPower } from "./power";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
 import { watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
@@ -309,6 +310,7 @@ registerSkillsHandlers();
 registerAgentSessionHandlers();
 registerCliAgentHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
+power.on("sleep", persistAllHistory);
 
 // --- Window close response from renderer ---
 ipcMain.on("window.closeHeard", () => clearTimeout(unheard));
@@ -335,6 +337,7 @@ const showWindow = () => {
 
 app.whenReady().then(async () => {
   if (!firstCopy) return;
+  watchPower();
   serveModelProxy();
   limitWebPages();
   createWindow();

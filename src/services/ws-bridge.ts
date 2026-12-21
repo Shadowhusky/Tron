@@ -9,6 +9,7 @@ import { setMode, setSshOnly, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
 import { codeInAddress, describeBrowser, type Refusal } from "./signIn";
+import { onWake, WAKE_ANSWER_MS } from "./wake";
 
 type Listener = (...args: any[]) => void;
 
@@ -476,9 +477,16 @@ export function initWebSocketBridge() {
   };
   setInterval(check, 5000);
   document.addEventListener("visibilitychange", check);
-  window.addEventListener("online", () => {
-    if (!isServerConnected()) reconnectNow();
-    else check();
+  // After sleep a socket can look open and be gone. What it missed comes from the journal.
+  onWake(() => {
+    const socket = ws;
+    if (!connected || !socket) return reconnectNow();
+    const asked = Date.now();
+    pingAt = 0;
+    ping();
+    setTimeout(() => {
+      if (ws === socket && connected && lastRx < asked) forceReconnect("[WS Bridge] No answer after waking up");
+    }, WAKE_ANSWER_MS);
   });
   window.addEventListener("offline", () =>
     forceReconnect("[WS Bridge] Network unavailable"),

@@ -57,6 +57,9 @@ interface Disposable {
   dispose(): void;
 }
 
+/** `lost`: the connection went, and nobody ended the shell. */
+type Ending = { exitCode: number; lost: boolean };
+
 export interface PtyLike {
   onData(cb: (data: string) => void): Disposable;
   onExit(cb: (info: { exitCode: number }) => void): Disposable;
@@ -114,7 +117,7 @@ export class SSHSession implements PtyLike {
   private dataListeners: ((data: string) => void)[] = [];
   // The first output can arrive with the answer that opens the shell, before anyone listens.
   private unheard = "";
-  private exitListeners: ((info: { exitCode: number }) => void)[] = [];
+  private exitListeners: ((info: Ending) => void)[] = [];
   private _connected = false;
   private config: SSHConnectionConfig;
   private cachedCwd: string | null = null;
@@ -130,6 +133,10 @@ export class SSHSession implements PtyLike {
   get sshClient() { return this.client; }
   /** Gives up at once, also while the host has not answered yet. */
   abandon() { this.client.destroy(); }
+  /** Asks the host for an answer now. Without one in time the connection is lost. */
+  check(within: number) {
+    if (this._connected) connections.check(this.client, within);
+  }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
     this.config = config;
@@ -191,11 +198,15 @@ export class SSHSession implements PtyLike {
             stream.stderr?.setEncoding("utf-8");
             stream.stderr?.on("data", (data: string) => this.receive(data));
 
+            let exited = false;
+            stream.on("exit", () => (exited = true));
             stream.on("close", () => {
+              // The connection went first: nobody ended the shell.
+              const lost = !exited && !this._connected;
               this.client.end();
               this._connected = false;
               for (const listener of this.exitListeners) {
-                listener({ exitCode: 0 });
+                listener({ exitCode: 0, lost });
               }
             });
 
@@ -243,7 +254,7 @@ export class SSHSession implements PtyLike {
     };
   }
 
-  onExit(cb: (info: { exitCode: number }) => void): Disposable {
+  onExit(cb: (info: Ending) => void): Disposable {
     this.exitListeners.push(cb);
     return {
       dispose: () => {
@@ -525,12 +536,12 @@ export async function createSSHSession(
   const output = openOutput(sessionId, session, (data, at) =>
     (forwardPushers.get(sessionId) || pushEvent)("terminal.incomingData", { id: sessionId, data, at }));
 
-  session.onExit(() => {
+  session.onExit(({ lost }) => {
     if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
     output.end();
     const current = forwardPushers.get(sessionId) || pushEvent;
     current("terminal.exit", { id: sessionId, exitCode: 0 });
-    current("ssh.statusChange", { sessionId, status: "disconnected" });
+    current("ssh.statusChange", { sessionId, status: "disconnected", lost });
     forwardManager.closeSession(sessionId);
     sessionMap.delete(sessionId);
     historyMap.delete(sessionId);
@@ -645,6 +656,11 @@ export function cleanupClientSSHSessions(
       disconnectSession(sessionId);
     }
   }
+}
+
+/** Asleep, a connection can die without a word. After waking up, each one is asked at once. */
+export function checkSSHSessions(within: number) {
+  for (const session of sshSessions.values()) session.check(within);
 }
 
 /** Clean up all SSH sessions. */

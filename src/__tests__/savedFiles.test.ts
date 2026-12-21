@@ -111,6 +111,19 @@ describe("writing a file", () => {
     expect(names()).toEqual(["tron.json"]);
   });
 
+  it("writes what is waiting before the computer sleeps, and afterwards goes on as before", async () => {
+    let text = "before";
+    const writer = new files.Writer(file, () => text);
+    void writer.save();
+    files.flushAll();
+    expect([onDisk(), writer.waiting]).toEqual(["before", false]);
+    text = "after";
+    const later = writer.save();
+    expect(onDisk()).toBe("before");
+    expect(await later).toBe(true);
+    expect(onDisk()).toBe("after");
+  });
+
   it("says when it did not work, and tries once more at the end", async () => {
     const errors: unknown[] = [];
     fs.mkdirSync(file);

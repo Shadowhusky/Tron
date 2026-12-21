@@ -107,6 +107,9 @@ export const IPC = {
   DEVICES_SELF: "devices.self",
   DEVICES_CHANGED: "devices.changed",
 
+  // This computer is back from sleep — event
+  POWER_WAKE: "power.wake",
+
   // Updater — invoke
   UPDATER_CHECK: "updater.checkForUpdates",
   UPDATER_DOWNLOAD: "updater.downloadUpdate",
