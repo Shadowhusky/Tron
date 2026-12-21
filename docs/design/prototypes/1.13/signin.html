@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign in</title>
+<body></body>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+const doors = {
+  code: ['Open Settings on that computer, then Remote access, and press Add a device. It shows a code to type here.', 'Code', '', ''],
+  typed: ['Open Settings on that computer, then Remote access, and press Add a device. It shows a code to type here.', '', 'K7QM 3XRP', ''],
+  wrong: ['Open Settings on that computer, then Remote access, and press Add a device. It shows a code to type here.', '', 'K7QM 3XRB', 'That is not the code.'],
+  gone: ['Open Settings on that computer, then Remote access, and press Add a device. It shows a code to type here.', 'New code', '', 'That code has run out. Make a new one.'],
+  password: ['This server asks for its password.', 'Password', '', ''],
+}
+const [lead, hint, typed, problem] = doors[state] ?? doors.code
+document.body.innerHTML = `<main class="door" data-line="green">
+  <div class="door-text">${MARK}<h1>Sign in to office-mac</h1><p>${lead}</p></div>
+  <section class="box"><div class="box-inner">
+    ${problem ? `<p class="box-note"><span><i class="problem"></i>${problem}</span></p>` : ''}
+    <div class="box-fields"><div class="composer">${typed ? `<div data-code>${typed}</div>` : `<div class="composer-hint"><span>${hint}</span></div>`}</div>${key({ word: 'Sign in', strong: !!typed && !problem, more: false })}</div>
+  </div></section>
+</main>`
+</script>
+</html>
