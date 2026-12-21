@@ -140,6 +140,7 @@
 .settings-level {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   border-radius: inherit;
@@ -184,10 +185,18 @@
   .settings-list small { font-size: 16px; }
 }
 @media (max-width: 719px) {
-  .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .looks { gap: 14px; }
   .shortcut { flex-wrap: wrap; gap: 0 16px; }
   .shortcut > small { order: 1; width: 100%; }
 }
 @media (max-width: 599px) {
   .settings { --bleed: 10px; }
+  .port-field { width: auto; }
+  /* As high as the longest thing said here, so a problem moves nothing. */
+  .setting:has(> .port-field) small { min-height: 2.9em; }
+  .address-row > .button { padding-inline: 11px; }
+  .address-row > .button:last-child { margin-right: -11px; }
+}
+@media (max-width: 559px) {
+  .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 }

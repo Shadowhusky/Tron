@@ -13,7 +13,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
     shortcuts: [
       { id: "newTab", label: "New session" },
       { id: "tabSearch", label: "Find a session" },
-      { id: "tabWheel", label: "Switch sessions while you hold the keys" },
+      { id: "tabWheel", label: "Flip through sessions" },
       { id: "splitHorizontal", label: "Split to the right", desktop: true },
       { id: "splitVertical", label: "Split downwards", desktop: true },
       { id: "splitWith", label: "Split with another machine" },

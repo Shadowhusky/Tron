@@ -158,8 +158,14 @@ button.setting:disabled :is(b, .switch) { opacity: .5; }
 .text-link:hover { text-decoration-color: currentColor; }
 
 @media (max-width: 719px) {
-  .setting-scale { flex-direction: column; align-items: stretch; gap: 4px; }
+  .setting-scale { position: relative; flex-direction: column; align-items: stretch; gap: 4px; }
+  .setting-scale > .setting-text { padding-right: 48px; }
   .setting-slider { flex: none; }
+  .setting-slider > .icon-button { position: absolute; top: 6px; right: calc(var(--bleed, 0px) - 8px); }
+}
+@media (max-width: 599px) {
+  .setting:has(> :is(.select, .field)) { flex-direction: column; align-items: stretch; }
+  .setting > .select { justify-content: space-between; }
 }
 @media (pointer: coarse) {
   :is(.field, .select) { height: 46px; border-radius: 11px; font-size: 16px; }

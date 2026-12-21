@@ -46,7 +46,7 @@ export function PortField({ port, own, onSave }: PortFieldProps) {
       <span className="setting-text">
         <b>Port</b>
         <small role="status" data-failed={!!problem || undefined}>
-          {problem || "The number at the end of the address. Changing it ends sessions that are open in a browser."}
+          {problem || "The number at the end of the address. Changing it ends sessions open in a browser."}
         </small>
       </span>
       <TextField

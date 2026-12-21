@@ -42,7 +42,7 @@
 .provider-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .provider-result {
   display: flex;
-  flex: 1 1 200px;
+  flex: 1 1 160px;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -74,9 +74,9 @@
 .model-select[data-testid="cli-model-select"] { width: 168px; }
 .model-select > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-menu { width: max(var(--radix-popover-trigger-width), 330px); overflow: hidden; }
+:is(.model-menu, .model-menu > div) { display: flex; flex-direction: column; min-height: 0; }
 .model-menu input {
-  display: block;
-  width: calc(100% - 18px);
+  flex-shrink: 0;
   height: 36px;
   margin: 0 9px 5px;
   border-bottom: 1px solid var(--hair);
@@ -113,7 +113,12 @@
   .model-star { width: 44px; opacity: 1; }
 }
 @media (max-width: 719px) {
-  .provider-line > .select { flex: 1 1 200px; width: auto; }
-  .provider-result { order: 1; flex-basis: 100%; min-height: 42px; padding-left: 0; }
+  .provider-line > .select { flex: 1 1 200px; justify-content: space-between; width: auto; }
+  .provider-name { padding-block: 10px; }
+  .provider-name > small { white-space: normal; }
   .provider-help { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 519px) {
+  .provider-result { flex-basis: 100%; min-height: 24px; padding-left: 0; }
+  .provider-more { flex-basis: 100%; margin-left: -18px; }
 }
