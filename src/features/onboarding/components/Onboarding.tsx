@@ -4,7 +4,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { isSshOnly } from "../../../services/mode";
 import { fadeIn } from "../../../utils/motion";
 import { Setup } from "./Setup";
-import TutorialOverlay from "./TutorialOverlay";
+import { TutorialOverlay } from "./TutorialOverlay";
 
 interface OnboardingProps {
   /** The setup is open, so other dialogs wait their turn. */
@@ -71,7 +71,7 @@ export function Onboarding({ open, onOpenChange }: OnboardingProps) {
       )}
       {touring && (
         <motion.div key="tour" variants={fadeIn} initial="hidden" animate="visible" exit="exit">
-          <TutorialOverlay onComplete={finishTour} onSkip={finishTour} onTestRun={tryIt} />
+          <TutorialOverlay onDone={finishTour} />
         </motion.div>
       )}
     </AnimatePresence>

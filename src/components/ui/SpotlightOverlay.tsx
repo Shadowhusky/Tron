@@ -1,223 +1,106 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import * as Popover from "@radix-ui/react-popover";
-import { useTheme } from "../../contexts/ThemeContext";
+import { spring } from "../../utils/motion";
+import { isTouchDevice } from "../../utils/platform";
 
 interface SpotlightOverlayProps {
-  targetSelector?: string;
-  tooltipPosition?: "top" | "bottom" | "left" | "right";
-  maskId?: string;
-  tooltipWidth?: string;
-  spotlightPad?: number;
-  spotlightRadius?: number;
-  backdropOpacity?: number;
-  children: React.ReactNode;
+  /** Stays lit and usable while everything around it is dimmed. */
+  target: HTMLElement;
+  side: "top" | "bottom" | "right";
+  label: string;
+  onDismiss: () => void;
+  children: ReactNode;
 }
 
-const SPOT_TRANSITION = { duration: 0.35, ease: "easeOut" as const };
+interface Hole {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderRadius: number;
+}
 
-const SpotlightOverlay: React.FC<SpotlightOverlayProps> = ({
-  targetSelector,
-  tooltipPosition = "bottom",
-  maskId = "spotlight-mask",
-  tooltipWidth = "w-72",
-  spotlightPad = 4,
-  spotlightRadius = 10,
-  backdropOpacity = 0.6,
-  children,
-}) => {
-  const { resolvedTheme } = useTheme();
-  const isLight = resolvedTheme === "light";
-  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+const ROOM = 4;
 
-  const measureTarget = useCallback(() => {
-    if (!targetSelector) {
-      setTargetRect(null);
-      return;
-    }
-    const el = document.querySelector(targetSelector);
-    if (el) {
-      setTargetRect(el.getBoundingClientRect());
-    } else {
-      setTargetRect(null);
-    }
-  }, [targetSelector]);
+/** The target with a little room around it, inside the window. */
+function around(target: HTMLElement): Hole {
+  const { left, top, right, bottom } = target.getBoundingClientRect();
+  const x = Math.max(0, left - ROOM);
+  const y = Math.max(0, top - ROOM);
+  return {
+    x,
+    y,
+    width: Math.min(innerWidth, right + ROOM) - x,
+    height: Math.min(innerHeight, bottom + ROOM) - y,
+    borderRadius: (parseFloat(getComputedStyle(target).borderTopLeftRadius) || 8) + ROOM,
+  };
+}
 
-  useEffect(() => {
-    measureTarget();
-    window.addEventListener("resize", measureTarget);
-    const interval = setInterval(measureTarget, 300);
+const same = (a: Hole, b: Hole) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+function useHole(target: HTMLElement) {
+  const [hole, setHole] = useState(() => around(target));
+  useLayoutEffect(() => {
+    const measure = () =>
+      setHole((before) => {
+        const now = around(target);
+        return same(before, now) ? before : now;
+      });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(target);
+    watch.observe(document.body);
+    window.addEventListener("resize", measure);
     return () => {
-      window.removeEventListener("resize", measureTarget);
-      clearInterval(interval);
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
     };
-  }, [measureTarget]);
+  }, [target]);
+  return hole;
+}
 
-  // Clamp spotlight rect to viewport
-  const clamped = targetRect
-    ? {
-        left: Math.max(0, targetRect.left - spotlightPad),
-        top: Math.max(0, targetRect.top - spotlightPad),
-        width: Math.min(
-          targetRect.width + spotlightPad * 2,
-          window.innerWidth - Math.max(0, targetRect.left - spotlightPad),
-        ),
-        height: Math.min(
-          targetRect.height + spotlightPad * 2,
-          window.innerHeight - Math.max(0, targetRect.top - spotlightPad),
-        ),
-      }
-    : null;
-
-  // Virtual anchor ref for Radix Popover — tracks the target element's rect
-  const anchorRef = useRef<{ getBoundingClientRect: () => DOMRect }>({
-    getBoundingClientRect: () =>
-      DOMRect.fromRect({
-        width: 0,
-        height: 0,
-        x: window.innerWidth / 2,
-        y: window.innerHeight / 2,
-      }),
-  });
-
-  // Update anchor rect whenever targetRect changes
-  if (targetRect) {
-    anchorRef.current = {
-      getBoundingClientRect: () => targetRect,
-    };
-  } else {
-    // No target — anchor to center of viewport
-    anchorRef.current = {
-      getBoundingClientRect: () =>
-        DOMRect.fromRect({
-          width: 0,
-          height: 0,
-          x: window.innerWidth / 2,
-          y: window.innerHeight / 2,
-        }),
-    };
-  }
+/** Dims the window around one thing and says something about it in a small panel beside it. */
+export function SpotlightOverlay({ target, side, label, onDismiss, children }: SpotlightOverlayProps) {
+  const still = useReducedMotion();
+  const hole = useHole(target);
+  const { x, y, width, height } = hole;
+  const anchor = useMemo(
+    () => ({ current: { getBoundingClientRect: () => new DOMRect(x, y, width, height) } }),
+    [x, y, width, height],
+  );
+  const [panel, setPanel] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isTouchDevice()) panel?.querySelector<HTMLElement>("[data-kind='primary']")?.focus({ preventScroll: true });
+  }, [panel, target]);
 
   return (
-    <div
-      className="fixed inset-0 z-[9999]"
-      style={{ pointerEvents: "none" }}
-    >
-      {/* Backdrop with cutout (visual only) */}
-      {clamped ? (
-        <svg
-          className="absolute inset-0 h-full w-full"
-          style={{ pointerEvents: "none" }}
-        >
-          <defs>
-            <mask id={maskId}>
-              <rect width="100%" height="100%" fill="white" />
-              <motion.rect
-                initial={false}
-                animate={{
-                  x: clamped.left,
-                  y: clamped.top,
-                  width: clamped.width,
-                  height: clamped.height,
-                }}
-                transition={SPOT_TRANSITION}
-                rx={spotlightRadius}
-                ry={spotlightRadius}
-                fill="black"
-              />
-            </mask>
-          </defs>
-          <rect
-            width="100%"
-            height="100%"
-            fill={`rgba(0,0,0,${backdropOpacity})`}
-            mask={`url(#${maskId})`}
-          />
-        </svg>
-      ) : (
-        <div
-          className="absolute inset-0"
-          style={{
-            pointerEvents: "none",
-            backgroundColor: `rgba(0,0,0,${backdropOpacity})`,
-          }}
-        />
-      )}
-
-      {/* Click-blocker frame: blocks backdrop clicks, leaves target area clickable */}
-      {clamped ? (
-        <>
-          <div
-            className="fixed top-0 left-0 w-full"
-            style={{ height: clamped.top, pointerEvents: "auto" }}
-          />
-          <div
-            className="fixed left-0 w-full"
-            style={{
-              top: clamped.top + clamped.height,
-              bottom: 0,
-              pointerEvents: "auto",
-            }}
-          />
-          <div
-            className="fixed left-0"
-            style={{
-              top: clamped.top,
-              width: clamped.left,
-              height: clamped.height,
-              pointerEvents: "auto",
-            }}
-          />
-          <div
-            className="fixed"
-            style={{
-              top: clamped.top,
-              left: clamped.left + clamped.width,
-              right: 0,
-              height: clamped.height,
-              pointerEvents: "auto",
-            }}
-          />
-        </>
-      ) : (
-        <div className="fixed inset-0" style={{ pointerEvents: "auto" }} />
-      )}
-
-      {/* Glow ring around target */}
-      {clamped && (
-        <motion.div
-          className="absolute border-2 border-white/60 shadow-[0_0_24px_rgba(255,255,255,0.15)]"
-          initial={false}
-          animate={{
-            left: clamped.left,
-            top: clamped.top,
-            width: clamped.width,
-            height: clamped.height,
-          }}
-          transition={SPOT_TRANSITION}
-          style={{
-            pointerEvents: "none",
-            borderRadius: spotlightRadius,
-          }}
-        />
-      )}
-
-      {/* Tooltip — Radix Popover handles boundary detection & flipping */}
+    <div className="spotlight">
+      <motion.div className="spotlight-hole" initial={false} animate={{ ...hole }} transition={still ? { duration: 0 } : spring} />
+      <i style={{ inset: `0 0 auto`, height: y }} />
+      <i style={{ inset: `${y + height}px 0 0` }} />
+      <i style={{ top: y, left: 0, width: x, height }} />
+      <i style={{ top: y, left: x + width, right: 0, height }} />
       <Popover.Root open>
-        <Popover.Anchor virtualRef={anchorRef as any} />
+        <Popover.Anchor virtualRef={anchor} />
         <Popover.Portal>
           <Popover.Content
-            side={tooltipPosition}
-            align="center"
-            sideOffset={12}
+            key={side}
+            ref={setPanel}
+            side={side}
+            align={side === "right" ? "start" : "center"}
+            alignOffset={side === "right" ? 56 : 0}
+            sideOffset={10}
             collisionPadding={12}
-            className={`${tooltipWidth} rounded-xl border p-4 shadow-2xl z-[9999] ${
-              isLight
-                ? "border-gray-200 bg-white text-gray-900"
-                : "border-white/10 bg-[#141420] text-white"
-            }`}
+            aria-label={label}
+            className="spotlight-panel tron-pop"
             onOpenAutoFocus={(e) => e.preventDefault()}
-            style={{ pointerEvents: "auto" }}
+            onCloseAutoFocus={(e) => e.preventDefault()}
+            onEscapeKeyDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onDismiss();
+            }}
           >
             {children}
           </Popover.Content>
@@ -225,6 +108,4 @@ const SpotlightOverlay: React.FC<SpotlightOverlayProps> = ({
       </Popover.Root>
     </div>
   );
-};
-
-export default SpotlightOverlay;
+}

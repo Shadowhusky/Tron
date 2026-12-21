@@ -112,3 +112,29 @@
   .setup-page { padding-top: 0; }
   .setup-page > p { margin-bottom: 10px; }
 }
+
+/* The tour: everything is dimmed but the thing it talks about. */
+.spotlight { position: fixed; inset: 0; z-index: 600; pointer-events: none; }
+.spotlight > i { position: absolute; pointer-events: auto; -webkit-app-region: no-drag; }
+.spotlight-hole { position: absolute; top: 0; left: 0; box-shadow: 0 0 0 200vmax var(--scrim); }
+.spotlight-panel {
+  z-index: 601;
+  width: min(312px, calc(100vw - 24px));
+  padding: 16px 16px 12px 18px;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  -webkit-app-region: no-drag;
+}
+.spotlight-panel:focus { outline: none; }
+.spotlight-panel h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
+.spotlight-panel p { min-height: 60px; margin-top: 3px; color: var(--ink-2); font-size: 14px; line-height: 20px; text-wrap: pretty; }
+.spotlight-panel footer { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
+.spotlight-panel footer > span { margin-right: auto; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.spotlight-panel footer > [data-kind="primary"] { min-width: 72px; }
+@media (pointer: coarse) {
+  .spotlight-panel h2 { font-size: 17px; }
+  .spotlight-panel p { min-height: 66px; font-size: 16px; line-height: 22px; }
+  .spotlight-panel footer > span { font-size: 14px; }
+}
