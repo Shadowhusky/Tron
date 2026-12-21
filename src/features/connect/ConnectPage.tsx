@@ -253,7 +253,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
             </>
           )}
           <p className="connect-foot">
-            Another computer running Tron shows its link in Settings, under Remote access.
+            To connect to Tron on another computer, turn on Remote access in its Settings. Its link is there.
           </p>
         </div>
       </div>

@@ -22,6 +22,7 @@ export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
 
 const DEFAULT_CONFIG: TronConfig = {
   hotkeys: { ...DEFAULT_HOTKEYS },
+  webServer: { enabled: false, port: 3888, expose: true },
 };
 
 interface ConfigContextType {
@@ -39,7 +40,7 @@ const ConfigContext = createContext<ConfigContextType | null>(null);
 
 /** Build config from localStorage (migration path) */
 function migrateFromLocalStorage(): TronConfig {
-  const config: TronConfig = { hotkeys: { ...DEFAULT_HOTKEYS } };
+  const config: TronConfig = { ...DEFAULT_CONFIG };
   try {
     const aiRaw = localStorage.getItem(STORAGE_KEYS.AI_CONFIG);
     if (aiRaw) config.ai = JSON.parse(aiRaw);

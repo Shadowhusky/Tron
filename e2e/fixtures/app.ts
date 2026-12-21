@@ -39,6 +39,27 @@ async function dismissOnboarding(page: Page): Promise<void> {
   await page.reload();
 }
 
+export function launchTron(profilePath: string): Promise<ElectronApplication> {
+  // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
+  // (e.g. from a prior Tron web server fork) and prevents Electron from loading
+  // its main process modules (app, ipcMain, etc.).
+  const { ELECTRON_RUN_AS_NODE: _, ...cleanEnv } = process.env;
+  const main = path.resolve(__dirname, "../../dist-electron/main.js");
+  return _electron.launch({
+    args: process.env.SHOW_UI === "true" ? [main] : [main, "--hidden", "--headless"],
+    env: { ...cleanEnv, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
+  });
+}
+
+/** Dirty shells ask before they are discarded. Only the isolated test profile can skip that. */
+export async function quitTron(app: ElectronApplication): Promise<void> {
+  if (app.process().exitCode !== null) return;
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.destroy();
+  });
+  await app.close();
+}
+
 export const test = base.extend<AppFixture>({
   electronApp: async ({ }, use) => {
     // Isolate test data from the user's real application data
@@ -52,30 +73,11 @@ export const test = base.extend<AppFixture>({
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
     }));
 
-    // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
-    // (e.g. from a prior Tron web server fork) and prevents Electron from loading
-    // its main process modules (app, ipcMain, etc.).
-    const { ELECTRON_RUN_AS_NODE: _, ...cleanEnv } = process.env;
-
-    const app = await _electron.launch({
-      args: process.env.SHOW_UI === "true" ? [path.resolve(__dirname, "../../dist-electron/main.js")] : [path.resolve(__dirname, "../../dist-electron/main.js"), "--hidden", "--headless"],
-      env: {
-        ...cleanEnv,
-        NODE_ENV: "test",
-        TRON_TEST_PROFILE: profilePath,
-      },
-    });
+    const app = await launchTron(profilePath);
     try {
       await use(app);
     } finally {
-      // Dirty shells normally require an interactive discard confirmation.
-      // Only the isolated test profile can be discarded without that dialog.
-      if (app.process().exitCode === null) {
-        await app.evaluate(({ BrowserWindow }) => {
-          for (const win of BrowserWindow.getAllWindows()) win.destroy();
-        });
-        await app.close();
-      }
+      await quitTron(app);
       fs.rmSync(profilePath, { recursive: true, force: true });
     }
   },

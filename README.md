@@ -88,12 +88,12 @@ Tron opens in your shell. **Set up a model** in the command palette (`⌘P`, or 
 | **Standalone web** | `npm run start:web` | Headless server deployment |
 | **Gateway** | `TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
 
-**Remote access** is the easiest way to use Tron from another device. Settings shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
+**Remote access** is the easiest way to use Tron from another device. Turn it on in Settings, which shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
 
 ### Remote access over a private network
 
 1. Connect your devices to a trusted private network, such as a shared [Tailscale](https://tailscale.com) network.
-2. On the host computer, turn on **Settings → Remote access** and check the address.
+2. On the host computer, open **Settings → Remote access**, turn on **Open Tron in a browser** and check the address.
 3. Open the host’s private address in the other device’s browser. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
 
 Restrict access to your own devices. Anyone who can reach the server may have access to the terminal. Keep this port off the public internet.
@@ -171,8 +171,8 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 **Tailscale** reads device names, addresses and online status from the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) on demand. Picking a device only fills the form. Online status does not guarantee a running SSH or Tron server. Use refresh to bypass the 30-second host cache. The browser reads the server's network, so that machine needs the CLI. Discovery is disabled in gateway and SSH-only deployments. Set `TRON_DISABLE_DISCOVERY=1` on a standalone server to turn off discovery.
 
 ### Remote access
-- Part of the app, without a separate server. It is on when you install Tron. Turn it off or limit it in Settings
-- Settings shows the addresses and the port, and who can open them
+- Part of the app, without a separate server. It is off until you turn it on in Settings. If you had Tron before 1.12.1, it stays as it was
+- Settings shows the addresses and the port, and lets you choose who can open them
 - Use this computer’s shell from a phone, a tablet or another computer. Each browser has its own sessions
 - There is no password. Pair it with [Tailscale](https://tailscale.com) or keep it on a network you trust
 

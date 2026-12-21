@@ -112,7 +112,7 @@ export interface HotkeyMap {
 }
 
 export interface WebServerConfig {
-  enabled: boolean;  // default: true
+  enabled: boolean;  // default: false on a new install
   port: number;      // default: 3888
   expose: boolean;   // default: true — bind 0.0.0.0 (network) vs 127.0.0.1 (localhost only)
 }

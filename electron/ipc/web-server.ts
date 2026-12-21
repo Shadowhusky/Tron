@@ -22,7 +22,7 @@ let lastStartExpose = true;
 
 const CONFIG_FILE = "tron.config.json";
 
-/** Read webServer config from the persisted tron.config.json. */
+/** Off on a new install. Settings without the key are from before 1.12.1, when it started on, so it stays on. */
 export function readWebServerConfig(): { enabled: boolean; port: number; expose: boolean } {
   try {
     const configPath = path.join(app.getPath("userData"), CONFIG_FILE);
@@ -35,7 +35,7 @@ export function readWebServerConfig(): { enabled: boolean; port: number; expose:
       };
     }
   } catch { /* use defaults */ }
-  return { enabled: true, port: 3888, expose: true };
+  return { enabled: false, port: 3888, expose: true };
 }
 
 /** Resolve path to the server entry point (dev vs production). */

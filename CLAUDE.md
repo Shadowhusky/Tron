@@ -62,7 +62,7 @@ e2e/                  # Playwright E2E test suite
   playwright.config.ts  # workers:1, 60s timeout, html+list reporters
   fixtures/app.ts       # Electron launch fixture, page access, cleanup
   helpers/              # selectors.ts, wait.ts
-  tests/                # 10 spec files
+  tests/                # One spec per area
 ```
 
 ## Key Patterns
@@ -307,7 +307,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 
 - Playwright with Electron launch fixture (`e2e/fixtures/app.ts`)
 - Test isolation via unique `TRON_TEST_PROFILE` directories
-- 12 spec files: app-launch, tabs, terminal, smart-input, settings, onboarding, context-bar, agent, theme, model-favorites, keyboard, saved-tabs, web-mode
+- One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
 
