@@ -29,7 +29,7 @@ let restartTimer = null;
 let lastStartPort = 3888;
 let lastStartExpose = true;
 const CONFIG_FILE = "tron.config.json";
-/** Read webServer config from the persisted tron.config.json. */
+/** Off on a new install. Settings without the key are from before 1.12.1, when it started on, so it stays on. */
 function readWebServerConfig() {
     try {
         const configPath = path_1.default.join(electron_1.app.getPath("userData"), CONFIG_FILE);
@@ -43,7 +43,7 @@ function readWebServerConfig() {
         }
     }
     catch { /* use defaults */ }
-    return { enabled: true, port: 3888, expose: true };
+    return { enabled: false, port: 3888, expose: true };
 }
 /** Resolve path to the server entry point (dev vs production). */
 function getServerPath() {
