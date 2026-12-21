@@ -289,6 +289,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Styling: the shared classes in `src/styles/`, Tailwind for one-off layout. No CSS modules.
 - Three looks: dark, light and colour (`modern` in code, a deep desk in this computer's colour), or the one of the system.
 - Geist for people, Geist Mono for commands, paths, output and keys (`src/assets/fonts`). No purple, gradients, glow or glass.
+- Icons are drawn by `python3 scripts/icon/make.py` (macOS, Blender, Pillow) from the husky in `TronMark.tsx`. Do not edit the files in `build/` and `public/` by hand.
 - `agent.md` is appended to the agent system prompt — keep it compact since it's sent every LLM call.
 - Agent exec uses `execInTerminal` IPC with sentinel-based completion detection.
 - Console output stripped in production builds via Vite esbuild `drop: ['console', 'debugger']`.
