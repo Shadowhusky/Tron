@@ -291,6 +291,17 @@ function inspectHost(config) {
     }
   });
 }
+/** Asks an open connection for an answer now. Without one in time it is cut, and counts as lost. */
+function check(client, within) {
+  const lost = setTimeout(() => client.destroy(), within);
+  try {
+    // ssh2 has no public call for its keepalive. Every server answers this one, and there is nothing to cancel.
+    client.unforwardIn("127.0.0.1", 0, () => clearTimeout(lost));
+  } catch {
+    clearTimeout(lost);
+    client.destroy();
+  }
+}
 module.exports = {
   devices,
   aliases,
@@ -299,4 +310,5 @@ module.exports = {
   inspectHost,
   verify,
   fingerprint,
+  check,
 };

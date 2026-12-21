@@ -1,13 +1,35 @@
+/** Nothing came from the model in time, or the connection broke while it answered. */
+export type Silence = "" | "silent" | "broken";
+
+/** "90 seconds", "5 minutes". */
+export const spoken = (ms: number) => {
+  const [n, unit] = ms >= 60_000 && ms % 60_000 === 0 ? [ms / 60_000, "minute"] : [Math.round(ms / 1000), "second"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+};
+
 /** Transport failures have different recovery rules from tool failures. Only
  * retry model requests, never replay a shell or file operation here. */
 export class ProviderFailure extends Error {
   readonly status: number;
   readonly retryAfterMs: number;
-  constructor(message: string, status = 0, retryAfterMs = 0) {
+  readonly silence: Silence;
+  /** How long nothing came, when the model went silent. */
+  readonly waitedMs: number;
+  constructor(message: string, status = 0, retryAfterMs = 0, silence: Silence = "", waitedMs = 0) {
     super(message);
     this.name = "ProviderFailure";
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.silence = silence;
+    this.waitedMs = waitedMs;
+  }
+
+  static silent(waitedMs: number) {
+    return new ProviderFailure(`The model sent nothing for ${spoken(waitedMs)}.`, 0, 0, "silent", waitedMs);
+  }
+
+  static broken() {
+    return new ProviderFailure("The connection to the model broke.", 0, 0, "broken");
   }
 
   static async from(response: Response) {
@@ -70,19 +92,43 @@ export function pause(ms: number, signal?: AbortSignal) {
   });
 }
 
+/** How long a model elsewhere may take to begin its answer. */
+export const FAR = 90_000;
+/** A model on this computer or network may first have to be loaded, which can take minutes. */
+export const NEAR = 300_000;
+/** How long an answer may pause. Reasoning models can think for minutes without sending anything. */
+export const PAUSE = 300_000;
+
+/** This computer, private networks, link-local addresses, Tailscale's range, names without a dot and .local names. */
+export function isNearby(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    return false;
+  }
+  if (["localhost", "0.0.0.0", "::1", "::"].includes(host) || /\.(localhost|local)$/.test(host)) return true;
+  if (!/[.:]/.test(host)) return true;
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return /^(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/.test(host);
+}
+
+export const patienceFor = (url: string) => (isNearby(url) ? NEAR : FAR);
+
 /** Bound time to first byte even for slow or dead compatible endpoints.
  * Body reads have a separate idle deadline that resets as data arrives. */
 export async function fetchModel(
   url: string,
   init?: RequestInit,
   send: (url: string, init?: RequestInit) => Promise<Response> = fetch,
+  patience = patienceFor(url),
 ) {
   const controller = new AbortController();
-  const timer = setTimeout(
-    () =>
-      controller.abort(new ProviderFailure("Timed out waiting for the model.")),
-    90000,
-  );
+  const timer = setTimeout(() => controller.abort(ProviderFailure.silent(patience)), patience);
   try {
     return await send(url, {
       ...init,
@@ -97,7 +143,7 @@ export async function fetchModel(
 
 /** Provider streams use UTF-8, NDJSON or SSE. Decode across arbitrary network
  * boundaries. Incomplete records must never turn into executable tool calls. */
-export async function* modelLines(response: Response, idleMs = 90000) {
+export async function* modelLines(response: Response, idleMs = PAUSE) {
   if (!response.ok) throw await ProviderFailure.from(response);
   if (!response.body)
     throw new ProviderFailure("The provider returned no response body.");
@@ -110,17 +156,12 @@ export async function* modelLines(response: Response, idleMs = 90000) {
   try {
     while (true) {
       const idle = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new ProviderFailure(
-                "Model stopped sending data. Please try again.",
-              ),
-            ),
-          idleMs,
-        );
+        timer = setTimeout(() => reject(ProviderFailure.silent(idleMs)), idleMs);
       });
-      const { done, value } = await Promise.race([reader.read(), idle]);
+      // A connection that breaks is a TypeError in browsers.
+      const { done, value } = await Promise.race([reader.read(), idle]).catch((error) => {
+        throw error instanceof TypeError ? ProviderFailure.broken() : error;
+      });
       clearTimeout(timer);
       if (done) {
         ended = true;

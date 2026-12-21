@@ -1,9 +1,9 @@
-import { it, expect, describe } from "vitest";
+import { it, expect, describe, vi } from "vitest";
 import { createRequire } from "node:module";
 import { OutputJournal } from "../../server/handlers/replay";
 import { StreamCursor } from "../services/streamCursor";
 import { isPermanentConnectError } from "../utils/reconnect";
-const { devices, aliases, verify, fingerprint } = createRequire(
+const { devices, aliases, verify, fingerprint, check } = createRequire(
   import.meta.url,
 )("../../shared/connections.cjs");
 describe("host discovery", () => {
@@ -85,5 +85,36 @@ describe("output replay", () => {
     expect(journal.resume(query).stream.gap).toBe(true);
     expect(journal.resume(null).frames).toEqual([]);
     expect(new OutputJournal().resume(query).stream.gap).toBe(true);
+  });
+});
+describe("after sleep", () => {
+  const host = (answers: "at once" | "never" | "not connected") => ({
+    destroy: vi.fn(),
+    unforwardIn: vi.fn((_address: string, _port: number, answer: (error?: Error) => void) => {
+      if (answers === "not connected") throw new Error("Not connected");
+      if (answers === "at once") answer(new Error("Unable to unbind from 127.0.0.1:0"));
+    }),
+  });
+
+  it("keeps a connection that answers, also with a refusal, and cuts one that does not", () => {
+    vi.useFakeTimers();
+    try {
+      const [alive, gone] = [host("at once"), host("never")];
+      check(alive, 5000);
+      check(gone, 5000);
+      vi.advanceTimersByTime(4999);
+      expect(gone.destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect([alive.destroy.mock.calls.length, gone.destroy.mock.calls.length]).toEqual([0, 1]);
+      expect(alive.unforwardIn).toHaveBeenCalledWith("127.0.0.1", 0, expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cuts a connection that cannot even be asked", () => {
+    const closed = host("not connected");
+    check(closed, 5000);
+    expect(closed.destroy).toHaveBeenCalledTimes(1);
   });
 });

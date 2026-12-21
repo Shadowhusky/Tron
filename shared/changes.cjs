@@ -380,8 +380,13 @@ class Changes {
     return this.copies.onlyThere(await this.copyAt(cwd));
   }
 
-  async throwAway(cwd) {
-    await this.copies.throwAway(await this.copyAt(cwd));
+  /** From the copy, or by its path from another session: on Windows a folder cannot go while a shell stands in it. */
+  async throwAway(cwd, named) {
+    if (!named) return this.copies.throwAway(await this.copyAt(cwd));
+    await this.ready();
+    const copy = (await this.copies.all()).find((one) => one.path === named);
+    if (!copy) throw new GitError("gone");
+    await this.copies.throwAway(copy);
   }
 
   get isBusy() {
@@ -432,7 +437,7 @@ const CALLS = {
   makeCopy: async (changes, { name }, cwd) => changes.makeCopy(await here(cwd), String(name).slice(0, 200)),
   bringBack: async (changes, { id }, cwd) => changes.bringBack(await here(cwd), id),
   onlyThere: async (changes, _, cwd) => changes.onlyThere(await here(cwd)),
-  throwAway: async (changes, _, cwd) => changes.throwAway(await here(cwd)),
+  throwAway: async (changes, { path: named }, cwd) => changes.throwAway(await here(cwd), text(named) ? named : undefined),
 };
 
 const withoutContent = ({ files }) => Object.entries(files).filter(([, { before, after }]) => (before && !before.oid) || (after && !after.oid)).map(([name]) => name);

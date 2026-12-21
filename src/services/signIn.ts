@@ -53,6 +53,15 @@ export const showCode = (code: string) => code.replace(/^(.{4})(?=.)/, "$1 ");
 /** The code at the end of an address, or nothing. It stands behind the #, which no browser sends to a server. */
 export const codeInAddress = (hash: string) => (/^#[A-Z0-9]{4}(%20|[ -])?[A-Z0-9]{4}$/i.test(hash) ? readCode(hash.replace("%20", "")) : "");
 
+/**
+ * Waits up to this long are sat out quietly, and the same code goes once more: a right code typed just after
+ * a wrong one gets in. Longer ones come only after several wrong tries in a row (1, 2, 4, then 8 seconds) or
+ * many from everywhere, so "Too many tries" is then true.
+ */
+const SHORT_WAIT = 4;
+export const waitsBriefly = (refusal?: Refusal): refusal is Refusal & { wait: number } =>
+  refusal?.why === "slow" && (refusal.wait ?? 0) <= SHORT_WAIT;
+
 /** What to say about it. Nothing for a device that was removed: it signs in like any other. */
 export function explainRefusal({ why, wait }: Refusal, needs: Needs) {
   if (why === "wrong") return needs === "password" ? "That is not the password." : "That is not the code.";

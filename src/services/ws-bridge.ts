@@ -8,7 +8,8 @@ import { StreamCursor } from "./streamCursor";
 import { setMode, setSshOnly, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
-import { codeInAddress, describeBrowser, type Refusal } from "./signIn";
+import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
+import { onWake, WAKE_ANSWER_MS } from "./wake";
 
 type Listener = (...args: any[]) => void;
 
@@ -39,6 +40,9 @@ const doorWatchers = new Set<() => void>();
 let asked: Door | null = null;
 /** Typed, or in the address. It is sent once. */
 let entered = "";
+/** What went with the last sign-in. After a short wait it goes once more. */
+let sent = "";
+let sentAgain = false;
 /** The token this socket signed in with. */
 let offered = "";
 /** Each load of the page is another visit, which tells a tab from its copy. */
@@ -59,6 +63,7 @@ function setDoor(next: Door | null) {
 export function signIn(typed: string) {
   if (!door || door.trying) return;
   entered = typed;
+  sentAgain = false;
   setDoor({ ...door, trying: true, refusal: undefined });
   connect();
 }
@@ -180,7 +185,7 @@ function uuid(): string {
 /** Signs in with what there is: a token, a code, or nothing where nobody has to. */
 function introduce(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
   asked = needs ? { host, needs, app } : null;
-  const code = entered;
+  const code = (sent = entered);
   entered = "";
   offered = asked ? deviceToken() : "";
   if (asked && !offered && !code) return turnBack(asked);
@@ -209,6 +214,12 @@ function drop() {
 }
 
 function refused(at: Door, refusal: Refusal) {
+  if (waitsBriefly(refusal) && !sentAgain) {
+    sentAgain = true;
+    drop();
+    entered = sent;
+    return void (reconnectTimer = setTimeout(connect, refusal.wait * 1000));
+  }
   if (refusal.why !== "removed") return turnBack({ ...at, refusal: { ...refusal, until: Date.now() + (refusal.wait ?? 0) * 1000 } });
   // Another tab may have signed in since.
   if (deviceToken() !== offered) {
@@ -476,9 +487,16 @@ export function initWebSocketBridge() {
   };
   setInterval(check, 5000);
   document.addEventListener("visibilitychange", check);
-  window.addEventListener("online", () => {
-    if (!isServerConnected()) reconnectNow();
-    else check();
+  // After sleep a socket can look open and be gone. What it missed comes from the journal.
+  onWake(() => {
+    const socket = ws;
+    if (!connected || !socket) return reconnectNow();
+    const asked = Date.now();
+    pingAt = 0;
+    ping();
+    setTimeout(() => {
+      if (ws === socket && connected && lastRx < asked) forceReconnect("[WS Bridge] No answer after waking up");
+    }, WAKE_ANSWER_MS);
   });
   window.addEventListener("offline", () =>
     forceReconnect("[WS Bridge] Network unavailable"),

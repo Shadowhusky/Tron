@@ -141,6 +141,17 @@ describe("work in a copy", () => {
     for (const [name, value] of Object.entries(before)) expect([name, after[name]]).toEqual([name, value]);
   });
 
+  it("is thrown away from another session only by the path of a copy it made", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const other = start({ files: { "b.txt": "b\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    for (const named of [p.top, other.top, `${copy.path}/`, path.dirname(copy.path)]) await expect(p.changes.throwAway(other.top, named)).rejects.toMatchObject({ why: "gone" });
+    expect([fs.existsSync(p.top), fs.existsSync(other.top), fs.existsSync(copy.path)]).toEqual([true, true, true]);
+    await p.changes.throwAway(other.top, copy.path);
+    expect(fs.existsSync(copy.path)).toBe(false);
+    expect(p.git("branch", "--list").trim()).toBe("* main");
+  });
+
   it("starts nothing a repository brings along", async () => {
     const p = start({ files: { "a.txt": "one\n", "b.txt": "two\n" } });
     const ran = makeHostile(p);

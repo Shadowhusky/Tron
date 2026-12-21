@@ -1,4 +1,4 @@
-import { SignInNeeded, introduceTron, type Needs } from "./signIn";
+import { SignInNeeded, introduceTron, waitsBriefly, type Introduction, type Needs } from "./signIn";
 
 export interface Probe {
   kind: string;
@@ -19,9 +19,26 @@ export interface Pass {
 const NOT_TRON = "Something answered there, but it is not Tron. Check the port.";
 const pageOf = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const stop = () => (clearTimeout(timer), reject(new Error("Canceled.")));
+    const timer = setTimeout(() => (signal?.removeEventListener("abort", stop), resolve()), ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+
 /** Stops after the Tron handshake: no shell, no saved machine, no reconnect loop. */
 export async function probeServer(origin: string, signal?: AbortSignal, pass?: Pass): Promise<Probe> {
   const device = pass?.code ? await introduceTron() : undefined;
+  try {
+    return await knock(origin, signal, pass, device);
+  } catch (error) {
+    if (!(error instanceof SignInNeeded) || !waitsBriefly(error.refusal)) throw error;
+    await pause(error.refusal.wait * 1000, signal);
+    return knock(origin, signal, pass, device);
+  }
+}
+
+function knock(origin: string, signal: AbortSignal | undefined, pass: Pass | undefined, device?: Introduction): Promise<Probe> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const url = new URL("/ws?v=2", origin);

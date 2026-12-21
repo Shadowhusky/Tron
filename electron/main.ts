@@ -12,6 +12,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
+import { watchPower } from "./power";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
 import { noteTrouble, watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
@@ -346,6 +347,7 @@ const showWindow = () => {
 
 app.whenReady().then(async () => {
   if (!firstCopy) return;
+  watchPower();
   serveModelProxy();
   limitWebPages();
   createWindow();
