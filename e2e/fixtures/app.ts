@@ -82,7 +82,8 @@ export const test = base.extend<AppFixture>({
       await use(app);
     } finally {
       await quitTron(app);
-      fs.rmSync(profilePath, { recursive: true, force: true });
+      // A program that was asked for its version may still be writing here.
+      fs.rmSync(profilePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   },
 

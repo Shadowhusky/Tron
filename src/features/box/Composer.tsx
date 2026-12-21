@@ -14,6 +14,8 @@ interface ComposerProps {
   placeholder: string;
   /** The placeholder can be taken: with Tab, or without a keyboard with a button. */
   onTake?: () => void;
+  /** The placeholder is a command. */
+  offersCommand?: boolean;
   /** The open list, and the row in it that is picked. */
   list?: { id: string; at: number };
   onText: (text: string) => void;
@@ -23,7 +25,7 @@ interface ComposerProps {
 }
 
 /** The text you type. An invisible copy underneath gives it its height and carries the suggestion. */
-export function Composer({ field, text, ghost, more, command, placeholder, onTake, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
+export function Composer({ field, text, ghost, more, command, placeholder, onTake, offersCommand, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
   return (
     <div className="composer" data-command={command || undefined}>
       <div className="composer-copy" aria-hidden>
@@ -32,7 +34,7 @@ export function Composer({ field, text, ghost, more, command, placeholder, onTak
       </div>
       {ghost && more > 0 && !isTouchDevice() && <span className="composer-more" aria-hidden>↓ {more} more</span>}
       {!text && (
-        <div className="composer-hint">
+        <div className="composer-hint" data-command={offersCommand || undefined}>
           <span aria-hidden>{placeholder}</span>
           {onTake && (isTouchDevice()
             ? <button type="button" className="composer-use" onPointerDown={keepFocus} onClick={onTake}>Use</button>
@@ -43,7 +45,7 @@ export function Composer({ field, text, ghost, more, command, placeholder, onTak
         ref={field}
         value={text}
         rows={1}
-        aria-label={placeholder}
+        aria-label={offersCommand ? `Did you mean ${placeholder}?` : placeholder}
         data-testid="box-text"
         role="combobox"
         aria-expanded={!!list}
