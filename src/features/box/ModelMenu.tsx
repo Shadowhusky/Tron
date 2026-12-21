@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useId, useRef, useState, type KeyboardEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
@@ -65,7 +65,7 @@ interface ModelMenuProps extends ModelsProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuProps) {
+export const ModelMenu = memo(function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuProps) {
   const { openSettingsTab } = useLayout();
   const { models, label, current } = useCurrentModel(sessionId);
   const queries = useQueryClient();
@@ -106,7 +106,7 @@ export function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuPr
       </Popover.Portal>
     </Popover.Root>
   );
-}
+});
 
 function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => void }) {
   const { models, current } = useCurrentModel(sessionId);
