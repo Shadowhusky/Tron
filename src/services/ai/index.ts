@@ -4977,11 +4977,8 @@ ${agentPrompt}
             );
             consecutiveGuardBlocks = 0;
             breakerTrips = 0;
-            // The fold keeps the shallowest directory as the project root.
-            runLog.append({
-              type: "file/written",
-              dir: filePath.substring(0, filePath.lastIndexOf("/")) || undefined,
-            });
+            // A file that was already there says nothing about where commands should run.
+            runLog.append({ type: "file/written" });
             history.push({
               role: "user",
               content: `(File edited successfully: ${filePath}. Made ${result.replacements} replacements.)`,

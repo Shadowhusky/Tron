@@ -341,6 +341,9 @@ export function isDuplicateScaffold(cmd: string, executedCommands: Set<string>):
   return false;
 }
 
+const quoteDir = (dir: string) =>
+  /^[\w@%+=:,./\\~-]+$/.test(dir) ? dir : isWindows() ? `"${dir}"` : `'${dir.replaceAll("'", "'\\''")}'`;
+
 /**
  * Regex for project-scoped commands that should auto-cd into lastWriteDir.
  */
@@ -358,7 +361,7 @@ export function autoCdCommand(cmd: string, lastWriteDir: string): string {
     const trimmedLower = cmd.trim().toLowerCase();
     if (SCAFFOLD_PREFIXES.some(p => trimmedLower.startsWith(p))) return cmd;
     const sep = isWindows() ? " ; " : " && ";
-    return `cd ${lastWriteDir}${sep}${cmd}`;
+    return `cd ${quoteDir(lastWriteDir)}${sep}${cmd}`;
   }
   return cmd;
 }

@@ -324,6 +324,10 @@ describe("autoCdCommand", () => {
     );
   });
 
+  it("quotes a folder with spaces or quotes in its name", () => {
+    expect(autoCdCommand("npm test", "/Volumes/Sam's Disk/app")).toBe("cd '/Volumes/Sam'\\''s Disk/app' && npm test");
+  });
+
   it("does NOT prepend cd if lastWriteDir is empty", () => {
     expect(autoCdCommand("npm install", "")).toBe("npm install");
   });
