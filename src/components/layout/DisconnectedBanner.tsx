@@ -29,17 +29,17 @@ export function DisconnectedBanner({ state, label, disconnectedCount, onReconnec
   const text = connecting
     ? `Reconnecting to ${label}`
     : signIn
-      ? `${label} is offline. Sign in again to go on.`
+      ? "Offline. Sign in again to go on."
       : manualOnly
-        ? `${label} is offline. ${error ?? ""}`
-        : `${label} is offline. ${seconds ? `Trying again in ${seconds} s` : "Trying again"}`;
+        ? `Offline. ${error ?? ""}`
+        : `Offline. ${seconds ? `Trying again in ${seconds} s` : "Trying again"}`;
 
   return (
     <div className="offline-bar" data-testid="disconnected-banner">
       <span className="state-slot" aria-hidden>
         <i className={connecting ? "spinner" : "dot"} data-off />
       </span>
-      <p role="status" aria-live={seconds ? "off" : "polite"} title={error}>{text}</p>
+      <p role="status" aria-live={seconds ? "off" : "polite"} title={error ?? `${label} is offline`}>{text}</p>
       <button type="button" className="button" data-kind="ghost" disabled={connecting} onClick={onReconnect}>
         {signIn ? "Sign in" : "Reconnect"}
       </button>

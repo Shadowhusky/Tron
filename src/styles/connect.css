@@ -323,6 +323,7 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .check > input { width: 20px; height: 20px; }
   .field > select { font-size: 16px; }
   .ports { width: 360px; }
+  .link-info { width: 304px; }
   .ports li { min-height: 52px; }
   .ports li b { font-size: 14px; }
   .ports li small { font-size: 13px; }

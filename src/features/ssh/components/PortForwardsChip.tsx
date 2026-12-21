@@ -80,6 +80,8 @@ export function PortForwardsChip({ sessionId, forwards, canOpenLocally, classNam
           data-testid="port-forwards-popover"
           data-line={machine.colour}
           className="menu ports tron-pop"
+          // React sends this on to the pane, which would take the focus and so close the list.
+          onMouseDown={(e) => e.stopPropagation()}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             if (isTouchDevice()) return;

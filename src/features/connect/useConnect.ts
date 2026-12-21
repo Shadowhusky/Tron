@@ -124,13 +124,15 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
         return null;
       }
     },
-    remove: async () => {
-      if (!active) return;
+    remove: async (): Promise<boolean> => {
+      if (!active) return false;
       try {
         await (active.draft.via === "tron" ? removeTron : removeSsh)(active.draft.id);
         setActive(null);
+        return true;
       } catch (e) {
         fail({ text: (e as Error).message });
+        return false;
       }
     },
   };

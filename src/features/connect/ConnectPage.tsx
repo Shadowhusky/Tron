@@ -43,7 +43,7 @@ const asks = ({ source, ssh, saved }: Listed, draft: Draft) =>
 
 export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPageProps) {
   const straight = machine?.ssh || machine?.remote ? machine : undefined;
-  const { groups, ready, looking, problems, lookAgain } = useMachineList();
+  const { groups, ready, fresh, looking, problems, lookAgain } = useMachineList();
   const { groups: opened, setColour } = useMachines();
   const { config } = useConfig();
   const account = useAccount();
@@ -109,8 +109,12 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     setTimeout(() => focusRow(keyOf(draft)), 60);
   };
 
+  const remove = async () => {
+    if (await connect.remove()) (isTouchDevice() ? page : field).current?.focus({ preventScroll: true });
+  };
+
   const [wanted, setWanted] = useState(straight);
-  if (wanted && ready) {
+  if (wanted && ready && fresh) {
     setWanted(undefined);
     const row = all.find(({ saved }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote));
     if (row) connect.show(row.key, draftFor(row), !wanted.resume);
@@ -233,6 +237,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
                       onOptions={() => options(m)}
                       onBack={back}
                       onSave={() => void save(m)}
+                      onRemove={() => void remove()}
                     />
                   ))}
                 </ul>

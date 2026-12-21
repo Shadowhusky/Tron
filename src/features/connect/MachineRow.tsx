@@ -20,9 +20,10 @@ interface MachineRowProps {
   onOptions: () => void;
   onBack: () => void;
   onSave: () => void;
+  onRemove: () => void;
 }
 
-export function MachineRow({ machine, colour, health, here, active, connect, onPick, onOptions, onBack, onSave }: MachineRowProps) {
+export function MachineRow({ machine, colour, health, here, active, connect, onPick, onOptions, onBack, onSave, onRemove }: MachineRowProps) {
   const { key, name, address, source, saved, ssh } = machine;
   const attempt = active?.attempt ?? null;
   const asking = attempt?.step === "key" || (attempt?.step === "busy" && !!attempt.pin);
@@ -90,7 +91,7 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
               onMore={connect.toggleMore}
               onSubmit={connect.submit}
               onSave={onSave}
-              onRemove={() => void connect.remove()}
+              onRemove={onRemove}
               onCancel={connect.cancel}
             />
           )}
