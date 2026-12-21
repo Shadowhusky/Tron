@@ -83,6 +83,8 @@ export const IPC = {
   CONFIG_READ: "config.read",
   CONFIG_WRITE: "config.write",
   CONFIG_GET_SYSTEM_PATHS: "config.getSystemPaths",
+  STORAGE_KEYCHAIN: "storage.keychain",
+  STORAGE_BROKEN: "storage.broken",
 
   // Sync Tabs — invoke
   SYNC_TABS_READ: "savedTabs.read",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ChevronDown } from "lucide-react";
+import { NO_KEYCHAIN, useKeychain } from "../../hooks/useKeychain";
 import { getHostName } from "../../services/mode";
 import { isElectronApp, isTouchDevice } from "../../utils/platform";
 import type { Goal } from "./attempt";
@@ -25,19 +26,18 @@ interface MachineFormProps {
 const firstEmpty = ({ via, username, useKey, keyPath }: Draft): Need =>
   via === "tron" ? "url" : !username ? "username" : !useKey ? "password" : keyPath ? "passphrase" : "key";
 
-function hint(draft: Draft): string {
+function hint(draft: Draft, seals?: boolean): string {
   if (draft.via === "tron") return draft.url.startsWith("https:") ? "" : "http is not encrypted, so use it on a network you trust.";
-  const host = getHostName();
+  const computer = isElectronApp() ? "this computer" : getHostName() || "the computer running Tron";
   if (draft.keep && (draft.useKey || draft.password !== ""))
-    return isElectronApp()
-      ? "It is kept as plain text in Tron's folder on this computer."
-      : `It is kept as plain text in ~/.tron/ssh-profiles.json on ${host || "the computer running Tron"}.`;
-  if (draft.useKey) return `The key is read on ${isElectronApp() ? "this computer" : host || "the computer running Tron"} and never sent.`;
+    return seals === undefined ? "" : seals ? `It is kept encrypted on ${computer}.` : NO_KEYCHAIN;
+  if (draft.useKey) return `The key is read on ${computer} and never sent.`;
   return draft.password === undefined ? "Type a password to replace the saved one." : "Leave the password empty to use your SSH keys.";
 }
 
 export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit, onSave, onRemove, onCancel }: MachineFormProps) {
   const { draft, more, attempt } = active;
+  const keychain = useKeychain();
   const form = useRef<HTMLFormElement>(null);
   const [removing, setRemoving] = useState(false);
   const [begin] = useState(() => firstEmpty(draft));
@@ -63,7 +63,7 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
     onCancel();
     form.current?.querySelector<HTMLElement>("[type=submit]")?.focus({ preventScroll: true });
   };
-  const text = attempt && attempt.step !== "key" ? attempt.text : removing ? `Remove ${draft.name || defaultName(draft)} from your saved machines?` : hint(draft);
+  const text = attempt && attempt.step !== "key" ? attempt.text : removing ? `Remove ${draft.name || defaultName(draft)} from your saved machines?` : hint(draft, keychain?.seals);
 
   return (
     <form ref={form} className="connect-form" noValidate onSubmit={submit}>

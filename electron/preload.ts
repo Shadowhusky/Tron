@@ -23,6 +23,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   "config.getSystemPaths",
   "sessions.read",
   "sessions.write",
+  "storage.keychain",
+  "storage.broken",
   "file.saveTempImage",
   "file.writeFile",
   "file.readFile",
