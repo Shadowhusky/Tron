@@ -1,0 +1,202 @@
+/* In the sidebar, settings take the place of the sessions. */
+.sidebar[data-cover] > :is(.sidebar-head, .sidebar-list) { display: none; }
+.settings-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: var(--gap) 8px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.app[data-lights] .settings-nav { padding-top: calc(var(--head-h) + var(--gap)); }
+.settings-nav > button {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+  -webkit-app-region: no-drag;
+}
+.settings-nav > button:hover { background: var(--hover); }
+.settings-nav > button:focus-visible { outline-offset: -2px; }
+.settings-nav > button[aria-current] { background: var(--here); box-shadow: var(--here-shadow); font-weight: 600; }
+.settings-nav > .settings-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 7px 0 11px;
+  padding-left: 8px;
+  font-weight: 600;
+}
+.settings-back svg { width: 18px; height: 18px; stroke-width: 1.75; color: var(--ink-2); }
+
+.settings { --bleed: 16px; }
+.settings-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; outline: none; }
+.settings-body { max-width: 932px; margin: 0 auto; padding: 40px 41px 64px; }
+.settings-title { margin-bottom: 30px; }
+.settings-title h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.016em; }
+.settings-title p { margin-top: 4px; max-width: 620px; color: var(--ink-2); font-size: 15px; line-height: 22px; text-wrap: pretty; }
+.settings-body h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
+.settings-group:not(:first-child) { margin-top: 32px; }
+.settings-group > h2 { margin-bottom: 6px; }
+.settings-scroll { -webkit-app-region: no-drag; }
+/* The window is dragged by the top of the sheet on a Mac. Content scrolls below it. */
+.app[data-lights] .settings > .settings-scroll { margin-top: 20px; }
+.app[data-lights] .settings > .settings-scroll > .settings-body { padding-top: 20px; }
+
+.settings-foot { margin-top: 10px; max-width: 620px; color: var(--ink-2); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+.settings-empty { margin-bottom: 16px; color: var(--ink-2); font-size: 14px; }
+.settings-problem { margin-bottom: 16px; font-size: 14px; }
+
+.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+.look { cursor: pointer; }
+.look-picture { position: relative; display: block; aspect-ratio: 200 / 134; border-radius: 10px; }
+.look-picture::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.look:hover .look-picture::after { box-shadow: inset 0 0 0 1px var(--thumb); }
+.look-picture:has(:checked)::after { inset: -4px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--ink) !important; }
+.look-picture:has(:focus-visible)::after { outline: 2px solid var(--line); outline-offset: 2px; }
+.look-picture > input { position: absolute; inset: 0; appearance: none; outline: none !important; }
+.look-name { display: block; margin-top: 11px; font-size: 14px; text-align: center; }
+.look:has(:checked) > .look-name { font-weight: 600; }
+.look-note { margin: 16px 0 26px; color: var(--ink-2); font-size: 13px; }
+
+.look-window { position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: inherit; background: var(--side); pointer-events: none; }
+.look-window:has(+ .look-window) { clip-path: inset(0 50% 0 0); }
+.look-window + .look-window { clip-path: inset(0 0 0 50%); }
+.look-window :is(i, b) { display: block; }
+.look-window i:not(.dot) { height: 4px; border-radius: 2px; background: var(--ink-2); opacity: .55; }
+.look-side { display: flex; flex-direction: column; gap: 3px; width: 30%; padding: 15px 5px 0; }
+.look-side > span { display: flex; align-items: center; gap: 4px; height: 13px; padding: 0 5px; border-radius: 4px; }
+.look-side > span > i:not(.dot) { width: 68%; }
+.look-side > span:nth-child(3) > i { width: 52%; }
+.look-side > span > .dot { width: 5px; height: 5px; }
+.look-side > [data-here] { background: var(--here); box-shadow: var(--here-shadow); }
+.look-side > [data-here] > i { opacity: 1; background: var(--ink); }
+.look-sheet { position: relative; flex: 1; margin: 5px 5px 5px 0; padding: 12px 11px; border-radius: 6px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge); }
+.look-sheet > i { width: 46%; margin-bottom: 6px; }
+.look-sheet > i:nth-child(2) { width: 72%; }
+.look-sheet > i:nth-child(3) { width: 34%; }
+.look-box { position: absolute; inset: auto 6px 6px; height: 26px; padding: 6px 7px; border-radius: 6px; background: var(--raised); box-shadow: var(--rest); }
+.look-box > i { width: 40%; }
+.look-box > b { position: absolute; right: 5px; bottom: 5px; width: 18px; height: 9px; border-radius: 3px; background: var(--fill); }
+
+.machine-rows { margin-bottom: 18px; }
+.machine-row { display: flex; align-items: center; gap: 14px; min-height: 54px; }
+.machine-name { flex: 1; min-width: 0; }
+.machine-name > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-name > b { font-size: 14px; font-weight: 600; line-height: 20px; }
+.machine-name > small { color: var(--ink-2); font-size: 12.5px; line-height: 18px; }
+.machine-row > .icon-button { margin: 0 -8px 0 -6px; }
+
+.port-field { width: 148px; }
+.address-row { display: flex; align-items: center; gap: 4px; min-height: 52px; }
+.address-row > .spinner { margin-right: 8px; }
+.address-row > span { flex: 1; min-width: 0; color: var(--ink-2); font-size: 14px; }
+.address-row > span > :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.address-row b { color: var(--ink); font-size: 13.5px; font-weight: 400; line-height: 20px; user-select: text; }
+.address-row small { font-size: 13px; line-height: 18px; }
+
+.shortcut-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 26px; }
+.shortcut-tools > .field { flex: 0 1 340px; }
+.shortcuts { margin-inline: calc(-1 * var(--bleed)); }
+.shortcut {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px var(--bleed);
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+}
+.shortcut:is(:hover, [data-state="open"]) { background: var(--hover); }
+.shortcut:focus-visible { outline-offset: -2px; }
+.shortcut > small { color: var(--ink-2); font-size: 13px; }
+.shortcut > .keys { margin-left: auto; }
+.keys { display: flex; flex-shrink: 0; gap: 4px; }
+.keys > kbd {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--ink);
+  font: 500 12px/1 var(--font-mono);
+}
+.recorder { width: 290px; padding: 10px 9px 6px; }
+.recorder > .keys { align-items: center; height: 30px; font-size: 14px; font-weight: 600; }
+.recorder > .keys > kbd { min-width: 30px; height: 30px; background: var(--press); font-size: 14px; }
+.recorder-note { min-height: 40px; margin: 8px 0 10px; color: var(--ink-2); font-size: 13px; line-height: 20px; }
+.recorder-note[data-failed] { color: var(--ink); }
+.recorder-end { display: flex; justify-content: flex-end; gap: 4px; margin-right: -4px; }
+
+/* Small screens: a list of sections, and the section that was opened on top of it. */
+.settings-level {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  border-radius: inherit;
+  background: var(--bg);
+}
+.settings[data-compact] .settings-body { padding: 8px max(var(--inset), env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) var(--inset); }
+.settings[data-compact] .settings-title { margin-bottom: 22px; }
+.settings[data-compact] .settings-title p { margin-top: 0; }
+.settings-list { display: flex; flex-direction: column; gap: 2px; }
+.settings-list > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-inline: calc(-1 * var(--bleed));
+  padding: 8px var(--bleed);
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: left;
+}
+.settings-list > button:hover { background: var(--hover); }
+.settings-list > button:focus-visible { outline-offset: -2px; }
+.settings-list span { flex: 1; font-weight: 500; }
+.settings-list small { overflow: hidden; color: var(--ink-2); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.settings-list svg { flex-shrink: 0; width: 17px; height: 17px; margin-right: -3px; stroke-width: 1.75; color: var(--ink-3); }
+
+@media (pointer: coarse) {
+  .look-name, .settings-empty, .settings-problem { font-size: 16px; }
+  .look-note, .settings-foot, .address-row small { font-size: 14px; }
+  .machine-row { min-height: 64px; }
+  .machine-name > b { font-size: 16px; line-height: 22px; }
+  .machine-name > small { font-size: 13.5px; }
+  .address-row { min-height: 64px; }
+  .address-row > span { font-size: 16px; }
+  .address-row b { font-size: 14px; }
+  .shortcut { min-height: 46px; font-size: 16px; }
+  .shortcut > small { font-size: 14px; }
+  .settings-nav > button { height: 44px; font-size: 16px; }
+  .settings-title p { font-size: 16px; line-height: 24px; }
+  .settings-body h2 { font-size: 17px; line-height: 24px; }
+  .settings-list > button { min-height: 54px; font-size: 16px; }
+  .settings-list small { font-size: 16px; }
+}
+@media (max-width: 719px) {
+  .looks { gap: 14px; }
+  .shortcut { flex-wrap: wrap; gap: 0 16px; }
+  .shortcut > small { order: 1; width: 100%; }
+}
+@media (max-width: 599px) {
+  .settings { --bleed: 10px; }
+  .port-field { width: auto; }
+  /* As high as the longest thing said here, so a problem moves nothing. */
+  .setting:has(> .port-field) small { min-height: 2.9em; }
+  .address-row > .button { padding-inline: 11px; }
+  .address-row > .button:last-child { margin-right: -11px; }
+}
+@media (max-width: 559px) {
+  .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+}

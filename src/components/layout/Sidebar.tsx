@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AnimatePresence, Reorder, motion } from "framer-motion";
 import { Bookmark, Globe, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
 import type { Tab } from "../../types";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
+import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
 import { isSshOnly } from "../../services/mode";
@@ -24,6 +25,8 @@ interface SidebarProps {
   confirm: (message: string) => Promise<boolean>;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
+  /** Takes the place of the sessions, above the same foot. */
+  cover?: ReactNode;
 }
 
 interface MachineProps extends TabActions {
@@ -116,12 +119,12 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm, onDone }: SidebarProps) {
-  const { tabs, activeTabId, sessions, createTab, closeTab, revealSession, openSettingsTab, openBrowserTab } = useLayout();
+export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm, onDone, cover }: SidebarProps) {
+  const { tabs, sessions, createTab, closeTab, revealSession, openBrowserTab } = useLayout();
+  const settings = useSettingsTab();
   const { groups } = useMachines();
   const { hotkeys } = useConfig();
   const key = (action: string) => formatHotkey(hotkeys[action] ?? "");
-  const inSettings = tabs.some((t) => t.id === activeTabId && t.activeSessionId === "settings");
 
   const isBusy = (tab: Tab) => leaves(tab.root).some((p) => sessions.get(p.sessionId)?.dirty);
   const actions: TabActions = {
@@ -145,7 +148,14 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
   };
 
   return (
-    <nav className="sidebar" data-roomy={roomy || undefined} data-testid="tab-bar" data-tutorial="tab-bar" aria-label="Sessions">
+    <nav
+      className="sidebar"
+      data-roomy={roomy || undefined}
+      data-cover={!!cover || undefined}
+      data-testid="tab-bar"
+      data-tutorial="tab-bar"
+      aria-label={cover ? "Settings" : "Sessions"}
+    >
       <div className="sidebar-head drag-region">
         {!(isElectronApp() && isMacOS()) && <span className="sidebar-mark"><TronMark /></span>}
         <button
@@ -184,6 +194,7 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
           <Machine key={group.key} group={group} roomy={roomy} onDone={onDone} {...actions} />
         ))}
       </motion.div>
+      {cover}
       <div className="sidebar-foot">
         <button type="button" className="connect-machine" data-testid="connect-machine" onClick={then(onConnect)}>
           Connect a machine
@@ -193,9 +204,9 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
           className="icon-button"
           data-testid="tab-settings"
           aria-label="Settings"
-          aria-pressed={inSettings}
+          aria-pressed={settings.active}
           title={`Settings (${key("openSettings")})`}
-          onClick={then(() => openSettingsTab())}
+          onClick={then(roomy ? settings.open : settings.toggle)}
         >
           <Settings />
         </button>

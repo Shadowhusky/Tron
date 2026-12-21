@@ -1,0 +1,34 @@
+import { SwitchRow } from "../../../components/ui/Switch";
+import { useConfig } from "../../../contexts/ConfigContext";
+import { formatHotkey } from "../../../hooks/useHotkey";
+import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
+import { Looks } from "./Looks";
+
+export function Appearance() {
+  const { config, hotkeys, updateConfig } = useConfig();
+  const docks = useSidebarDocks();
+  return (
+    <>
+      <Looks />
+      <p className="look-note">In Colour, the window takes the colour of the machine you are on.</p>
+      <section className="settings-group">
+        {docks && (
+          <SwitchRow
+            label="Show the sidebar"
+            note={`${formatHotkey(hotkeys.toggleSidebar)} hides it from anywhere, and brings it back.`}
+            on={!config.hideSidebar}
+            testId="toggle-sidebar"
+            onChange={() => window.dispatchEvent(new Event("tron:toggleSidebar"))}
+          />
+        )}
+        <SwitchRow
+          label="Show the box you type in"
+          note={`Without it you type straight into the terminal. ${formatHotkey(hotkeys.togglePanelChrome)} hides it from anywhere.`}
+          on={!config.hidePanelInput}
+          testId="toggle-input"
+          onChange={(on) => updateConfig({ hidePanelInput: !on })}
+        />
+      </section>
+    </>
+  );
+}

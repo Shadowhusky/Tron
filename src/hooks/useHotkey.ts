@@ -23,6 +23,19 @@ function parseCombo(combo: string): {
   };
 }
 
+/** Space and plus cannot stand for themselves in a combo that is joined with a plus. */
+const keyOf = (key: string) => ({ " ": "space", "+": "plus" })[key] ?? key.toLowerCase();
+
+let paused = false;
+
+/** While somebody records a shortcut, its keys do nothing else. Returns the way back. */
+export function pauseHotkeys() {
+  paused = true;
+  return () => {
+    paused = false;
+  };
+}
+
 /**
  * Returns true if the keyboard event matches the parsed combo.
  */
@@ -30,18 +43,13 @@ function matchesCombo(
   e: KeyboardEvent,
   combo: ReturnType<typeof parseCombo>,
 ): boolean {
+  if (paused) return false;
   if (combo.meta !== e.metaKey) return false;
   if (combo.ctrl !== e.ctrlKey) return false;
   if (combo.shift !== e.shiftKey) return false;
   if (combo.alt !== e.altKey) return false;
 
-  // For key matching: handle special names
-  const eventKey = e.key.toLowerCase();
-  if (combo.key === "enter" && eventKey === "enter") return true;
-  if (combo.key === "escape" && eventKey === "escape") return true;
-  if (combo.key === "tab" && eventKey === "tab") return true;
-
-  return eventKey === combo.key;
+  return keyOf(e.key) === combo.key;
 }
 
 /**
@@ -88,16 +96,13 @@ export function useHotkeyBinding(action: string) {
  */
 export function matchesHotkey(
   e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; key: string },
-  comboStr: string,
+  comboStr: string | undefined,
 ): boolean {
-  return matchesCombo(e as KeyboardEvent, parseCombo(comboStr));
+  return !!comboStr && matchesCombo(e as KeyboardEvent, parseCombo(comboStr));
 }
 
-/**
- * Format a hotkey combo string for display.
- * e.g. "meta+k" → "⌘K", "ctrl+shift+c" → "⌃⇧C"
- */
-export function formatHotkey(combo: string): string {
+/** What is printed on each key of a combo: "ctrl+shift+c" → ["⌃", "⇧", "C"]. */
+export function keyNames(combo: string): string[] {
   const isMac = navigator.platform.toUpperCase().includes("MAC");
   return combo
     .split("+")
@@ -114,12 +119,17 @@ export function formatHotkey(combo: string): string {
       if (p === "arrowdown") return "↓";
       if (p === "arrowleft") return "←";
       if (p === "arrowright") return "→";
-      if (p === ",") return ",";
-      if (p === ".") return ".";
+      if (p === "plus") return "+";
+      if (p.length > 1 && !/^f\d+$/.test(p)) return p[0].toUpperCase() + p.slice(1);
       return p.toUpperCase();
-    })
-    .join("");
+    });
 }
+
+/**
+ * Format a hotkey combo string for display.
+ * e.g. "meta+k" → "⌘K", "ctrl+shift+c" → "⌃⇧C"
+ */
+export const formatHotkey = (combo: string): string => keyNames(combo).join("");
 
 /**
  * Convert a raw KeyboardEvent into a combo string for recording.
@@ -135,10 +145,7 @@ export function eventToCombo(e: KeyboardEvent): string | null {
   if (e.shiftKey) parts.push("shift");
   if (e.altKey) parts.push("alt");
 
-  // Normalize the key
-  let key = e.key.toLowerCase();
-  if (key === " ") key = "space";
-  parts.push(key);
+  parts.push(keyOf(e.key));
 
   return parts.join("+");
 }

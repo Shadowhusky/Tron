@@ -6,12 +6,14 @@ import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { ConnectPage } from "../../features/connect/ConnectPage";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
+import { SettingsNav } from "../../features/settings/components/SettingsNav";
+import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
+import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
@@ -29,7 +31,6 @@ import { Updates } from "./Updates";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
 
-const DOCKS = "(min-width: 860px) and (pointer: fine), (min-width: 1000px)";
 /** Longer than the sidebar's transition, so terminals resize once, after it. */
 const SIDEBAR_MS = 280;
 
@@ -63,7 +64,7 @@ function useWheel(count: number) {
 export function AppShell() {
   const {
     tabs, activeTabId, activeSessionId, isHydrated,
-    selectTab, revealSession, toggleMaximizePane, openSettingsTab,
+    selectTab, revealSession, toggleMaximizePane,
     createSSHTab, resumeSSH, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
   const { resolvedTheme } = useTheme();
@@ -94,7 +95,7 @@ export function AppShell() {
     lastFocus.current?.focus({ preventScroll: true });
   }, [connecting]);
 
-  const docked = useMediaQuery(DOCKS);
+  const docked = useSidebarDocks();
   const [drawer, setDrawer] = useState(false);
   const closeDrawer = useCallback(() => setDrawer(false), []);
   const drawerOpen = drawer && !docked;
@@ -124,7 +125,8 @@ export function AppShell() {
 
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
 
-  useHotkey("openSettings", () => openSettingsTab(), [openSettingsTab]);
+  const settings = useSettingsTab();
+  useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);
   useHotkey("maximizePane", () => toggleMaximizePane(), [toggleMaximizePane]);
   useHotkey("commandPalette", () => setPalette((p) => ({ open: !p.open || p.sessionsOnly, query: "", sessionsOnly: false })));
@@ -198,7 +200,7 @@ export function AppShell() {
     >
       {docked ? (
         <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar}>
-          <Sidebar onDone={closeConnect} {...sidebar} />
+          <Sidebar onDone={closeConnect} {...sidebar} cover={settings.active && <SettingsNav />} />
         </div>
       ) : (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Sessions">

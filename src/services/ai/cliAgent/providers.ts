@@ -19,6 +19,10 @@ export interface CliAgentProviderInfo {
   models: string[];
   modes: CliMode[];
   defaultMode: string;
+  /** Where it can be installed from. */
+  site: string;
+  /** What to type to sign in. */
+  signIn: string;
   installHint: string;
   loginHint: string;
 }
@@ -30,13 +34,15 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
     shortLabel: "Claude Code",
     models: ["default", "sonnet", "opus", "haiku"],
     modes: [
-      { id: "default", label: "Ask me", hint: "Tron asks before edits and commands Claude Code doesn't already allow." },
-      { id: "acceptEdits", label: "Accept edits", hint: "File edits apply automatically; commands still ask." },
-      { id: "plan", label: "Plan only", hint: "Read-only: explores and proposes a plan, changes nothing." },
-      { id: "auto", label: "Auto", hint: "Claude's safety classifier approves routine actions and asks about the rest." },
-      { id: "bypassPermissions", label: "Bypass", hint: "Never asks. Only for throwaway environments." },
+      { id: "default", label: "Ask before running commands", hint: "Also before it edits a file, unless Claude Code already allows it." },
+      { id: "acceptEdits", label: "Edit files without asking", hint: "Commands still wait for your yes." },
+      { id: "plan", label: "Only plan", hint: "It reads and proposes. Nothing changes." },
+      { id: "auto", label: "Let it decide what to ask", hint: "Routine steps run. It asks about the rest." },
+      { id: "bypassPermissions", label: "Never ask", hint: "Everything runs. Only for a machine you can throw away." },
     ],
     defaultMode: "default",
+    site: "claude.com/claude-code",
+    signIn: "claude",
     installHint: "Install Claude Code (claude.com/claude-code), then run `claude` once to sign in.",
     loginHint: "Run `claude` in a terminal and sign in with your Claude account.",
   },
@@ -46,11 +52,13 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
     shortLabel: "Codex",
     models: ["default"],
     modes: [
-      { id: "read-only", label: "Read only", hint: "Reads files and runs read-only commands." },
-      { id: "workspace-write", label: "Workspace write", hint: "Edits files in the pane's folder; no network access. Run from your home folder, that's all of it." },
-      { id: "danger-full-access", label: "Full access", hint: "No sandbox. Only for throwaway environments." },
+      { id: "read-only", label: "Only read files", hint: "It runs commands that change nothing." },
+      { id: "workspace-write", label: "Edit files in the current folder", hint: "Without the network. In your home folder this means everything you have." },
+      { id: "danger-full-access", label: "Do anything", hint: "Nothing holds it back. Only for a machine you can throw away." },
     ],
     defaultMode: "workspace-write",
+    site: "github.com/openai/codex",
+    signIn: "codex login",
     installHint: "Install the Codex CLI (github.com/openai/codex), then run `codex login`.",
     loginHint: "Run `codex login` in a terminal and sign in with ChatGPT.",
   },

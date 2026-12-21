@@ -1,0 +1,185 @@
+/* Form controls. A block painted in --field sets --well, so the boxes on it still stand out. */
+:is(.field, .select) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--well, var(--field));
+  color: var(--ink);
+  font-size: 14px;
+}
+:is(.field:focus-within, .select:focus-visible, .select[data-state="open"]) {
+  border-color: var(--line);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--line) 22%, transparent);
+  outline: none;
+}
+.field > input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: none;
+  outline: none !important;
+}
+.field > input::placeholder { color: var(--ink-3); }
+.field > input.font-mono { font-size: 13px; }
+.field > svg { flex-shrink: 0; width: 16px; height: 16px; margin: 0 -2px 0 12px; stroke-width: 1.75; color: var(--ink-3); }
+.field > button {
+  flex-shrink: 0;
+  height: 28px;
+  margin-right: 5px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.field > button:hover { color: var(--ink); background: var(--hover); }
+
+.select { gap: 9px; max-width: 100%; padding: 0 10px 0 13px; text-align: left; }
+.select:hover { border-color: var(--thumb); }
+.select:focus-visible { border-color: var(--line); }
+.select > svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 2; color: var(--ink-2); }
+/* Every option takes part in the width, so choosing another one never moves what follows. */
+.select-value { display: grid; min-width: 0; }
+.select-value > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-value > [data-shown] { visibility: visible; }
+
+.menu-item[role="option"] > svg { visibility: hidden; color: var(--ink); }
+.menu-item[role="option"][aria-selected="true"] > svg { visibility: visible; }
+.menu-item small { display: block; margin: 1px 0 2px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+
+/* A row with what it is at the left and its control at the right. A switch is the whole row. */
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 28px;
+  width: calc(100% + 2 * var(--bleed, 0px));
+  min-height: 44px;
+  margin-inline: calc(-1 * var(--bleed, 0px));
+  padding: 10px var(--bleed, 0px);
+  border-radius: 10px;
+  text-align: left;
+}
+button.setting:hover { background: var(--hover); }
+button.setting:focus-visible { outline-offset: -2px; }
+button.setting:disabled { background: none; }
+button.setting:disabled :is(b, .switch) { opacity: .5; }
+.setting-text { flex: 1; min-width: 0; max-width: 560px; }
+.setting-text > b { display: block; font-size: 14px; font-weight: 500; line-height: 1.45; }
+.setting-text > small { display: block; margin-top: 1px; color: var(--ink-2); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+
+.switch {
+  flex-shrink: 0;
+  width: 36px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+  transition: background .15s ease-out;
+}
+.switch::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .18);
+  transition: transform .24s cubic-bezier(.32, .72, 0, 1);
+}
+:root:not(.light) .switch::before { background: var(--ink-2); }
+[aria-checked="true"] > .switch { background: var(--ink); }
+[aria-checked="true"] > .switch::before { transform: translateX(14px); }
+:root:not(.light) [aria-checked="true"] > .switch::before { background: var(--bg); }
+
+.slider { display: flex; align-items: center; gap: 16px; width: 100%; }
+.slider > input {
+  --fill: calc(8px + (100% - 16px) * var(--at));
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--ink-2) var(--fill), color-mix(in srgb, var(--ink) 14%, transparent) 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.slider > input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--well, var(--bg));
+}
+.slider > input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--well, var(--bg));
+}
+.slider > output { flex-shrink: 0; min-width: 84px; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+
+.setting-slider { display: flex; align-items: center; gap: 6px; flex: 0 1 330px; }
+
+.reveal { overflow: clip; overflow-clip-margin: 4px; }
+
+/* Labels that take turns in one place, all of them sizing it. */
+.button:has(> [data-shown]) { display: inline-grid; }
+.button:has(> [data-shown]) > * { grid-area: 1 / 1; visibility: hidden; justify-self: center; }
+.button > [data-shown] { visibility: visible !important; }
+[data-hidden]:is(button) { visibility: hidden; }
+
+/* Something went wrong: a red dot in front of the words, the words themselves stay readable. */
+.problem, [data-failed]:is(small, .provider-note)::before {
+  content: "";
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: .16em;
+}
+.text-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--thumb); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.text-link:hover { text-decoration-color: currentColor; }
+
+@media (max-width: 719px) {
+  .setting-scale { position: relative; flex-direction: column; align-items: stretch; gap: 4px; }
+  .setting-scale > .setting-text { padding-right: 48px; }
+  .setting-slider { flex: none; }
+  .setting-slider > .icon-button { position: absolute; top: 6px; right: calc(var(--bleed, 0px) - 8px); }
+}
+@media (max-width: 599px) {
+  .setting:has(> :is(.select, .field)) { flex-direction: column; align-items: stretch; }
+  .setting > .select { justify-content: space-between; }
+}
+@media (pointer: coarse) {
+  :is(.field, .select) { height: 46px; border-radius: 11px; font-size: 16px; }
+  .field > input.font-mono { font-size: 16px; }
+  .field > button { height: 36px; padding-inline: 12px; font-size: 15px; }
+  .setting { min-height: 52px; }
+  .setting-text > b { font-size: 16px; }
+  .setting-text > small { font-size: 14px; }
+  .menu-item small { font-size: 13px; }
+  .switch { width: 46px; height: 28px; border-radius: 14px; }
+  .switch::before { width: 24px; height: 24px; }
+  [aria-checked="true"] > .switch::before { transform: translateX(18px); }
+  .slider > input { height: 44px; }
+  .slider > input::-webkit-slider-thumb { width: 22px; height: 22px; }
+  .slider > input { --fill: calc(11px + (100% - 22px) * var(--at)); }
+  .slider > output { font-size: 16px; }
+}

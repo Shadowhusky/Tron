@@ -193,17 +193,17 @@
 .terminal-keys > [aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .terminal-keys svg { width: 17px; height: 17px; stroke-width: 1.9; }
 
-.model-menu { width: 300px; }
-.model-menu > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; outline: none; }
-.model-menu > input::placeholder { color: var(--ink-3); }
-.model-menu > .model-rows { height: auto; max-height: 320px; overflow: hidden auto; overscroll-behavior: contain; }
-.model-menu .menu-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-menu .menu-item > small { flex-shrink: 0; color: var(--ink-3); font-size: 12px; }
-.model-menu [role="option"]:hover { background: none; }
-.model-menu [role="option"][data-current] { background: var(--hover); }
-.model-menu [role="option"][aria-selected="false"] > svg, .menu-item[aria-checked="false"] > svg { visibility: hidden; }
-.model-provider { padding: 9px 9px 4px 33px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
-.model-foot { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--hair); }
+.session-models { width: 300px; }
+.session-models > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; outline: none; }
+.session-models > input::placeholder { color: var(--ink-3); }
+.session-models > [role="listbox"] { max-height: 320px; overflow: hidden auto; overscroll-behavior: contain; }
+.session-models .menu-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-models .menu-item > small { flex-shrink: 0; margin: 0; color: var(--ink-3); font-size: 12px; }
+.session-models [role="option"]:hover { background: none; }
+.session-models [role="option"][data-current] { background: var(--hover); }
+.session-models h3 { padding: 9px 9px 4px 33px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.session-models > footer { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--hair); }
+.menu-item[aria-checked="false"] > svg { visibility: hidden; }
 
 /* One row: the text, and the key beside it. */
 .box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: 10px; }
@@ -246,6 +246,6 @@
   .attachment { height: 40px; }
   .attachment > button { width: 34px; height: 34px; }
   .box[data-short] .composer { margin-bottom: 7px; }
-  .model-menu > input { height: 46px; font-size: 16px; }
+  .session-models > input { height: 46px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .key-main > span, .decision { animation: none; } }

@@ -5,6 +5,9 @@
 @import "./styles/sidebar.css";
 @import "./styles/palette.css";
 @import "./styles/pane.css";
+@import "./styles/fields.css";
+@import "./styles/providers.css";
+@import "./styles/settings.css";
 @import "./styles/terminal.css";
 @import "./styles/box.css";
 @import "./styles/connect.css";

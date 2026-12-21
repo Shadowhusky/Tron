@@ -95,7 +95,7 @@ export function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuPr
           align="end"
           sideOffset={8}
           collisionPadding={8}
-          className="menu model-menu tron-pop"
+          className="menu session-models tron-pop"
           onOpenAutoFocus={(e) => isTouchDevice() && e.preventDefault()}
         >
           <Models sessionId={sessionId} thinks={thinks} onDone={() => onOpenChange(false)} />
@@ -154,10 +154,10 @@ function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => voi
           setAt(0);
         }}
       />
-      <div ref={list} id={id} role="listbox" aria-label="Models" className="model-rows">
+      <div ref={list} id={id} role="listbox" aria-label="Models">
         {groups.map((group) => (
           <div key={group.name} role="group" aria-label={group.name || "In use and starred"}>
-            {group.name && <p className="model-provider">{group.name}</p>}
+            {group.name && <h3>{group.name}</h3>}
             {group.models.map((model) => {
               const i = rows.indexOf(model);
               return (
@@ -185,7 +185,7 @@ function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => voi
         ))}
         {!rows.length && <p className="menu-note">No model is called that.</p>}
       </div>
-      <div className="model-foot">
+      <footer>
         {thinks && (
           <button type="button" role="switch" className="menu-item" aria-checked={thinkingEnabled} onClick={() => setThinkingEnabled(!thinkingEnabled)}>
             <span>Think before answering</span>
@@ -195,7 +195,7 @@ function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => voi
         <button type="button" className="menu-item" onClick={() => { onDone(); openSettingsTab("ai"); }}>
           <span>Model settings</span>
         </button>
-      </div>
+      </footer>
     </>
   );
 }

@@ -7,14 +7,15 @@ export const localAddresses: Partial<Record<AIProvider, string>> = {
   lmstudio: "http://127.0.0.1:1234",
 };
 
+/** Servers at home or in an office answer on plain HTTP. */
+const PRIVATE_HOST =
+  /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[::1\]|[\w-]+(\.local)?([:/]|$))/i;
+
 export function normalizeEndpoint(provider: AIProvider, raw: string) {
   let url = raw.trim().replace(/\/+$/, "");
   if (!url) return "";
   if (!/^[a-z]+:\/\//i.test(url))
-    url =
-      (/^(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url)
-        ? "http://"
-        : "https://") + url;
+    url = (PRIVATE_HOST.test(url) ? "http://" : "https://") + url;
   if (provider === "ollama") return url.replace(/\/api(?:\/(chat|tags))?$/, "");
   if (provider === "lmstudio")
     return url.replace(
@@ -46,7 +47,7 @@ export function normalizeProvider(draft: AIConfig): AIConfig {
 export function providerIssue(draft: AIConfig, discovery = false) {
   const cfg = normalizeProvider(draft);
   if (providerUsesBaseUrl(cfg.provider)) {
-    if (!cfg.baseUrl) return "Enter a server URL.";
+    if (!cfg.baseUrl) return "Enter the address of the server.";
     try {
       const u = new URL(cfg.baseUrl);
       if (
@@ -58,11 +59,11 @@ export function providerIssue(draft: AIConfig, discovery = false) {
       )
         throw new Error();
     } catch {
-      return "Use an HTTP or HTTPS server address without credentials, query or fragment.";
+      return "Use an HTTP or HTTPS address without a name, a password or a question mark in it.";
     }
   } else if (!isCliAgentProvider(cfg.provider) && !cfg.apiKey)
     return "Enter the API key for this provider.";
-  if (!discovery && !cfg.model) return "Choose a model or type its exact ID.";
+  if (!discovery && !cfg.model) return "Choose a model first.";
   return "";
 }
 
@@ -75,31 +76,35 @@ export function providerDraft(
   return {
     ...current,
     provider,
-    model:
-      saved?.model ??
-      (isCliAgentProvider(provider)
-        ? "default"
-        : (getCloudProvider(provider)?.defaultModels[0] ?? "")),
+    model: saved?.model ?? firstModel(provider, []),
     apiKey: saved?.apiKey,
     baseUrl: saved?.baseUrl ?? localAddresses[provider],
     cliMode: saved?.cliMode,
   };
 }
 
+/** Not for conversation: embeddings, pictures, speech, and long-retired previews. */
+const SPECIAL = /embed|rerank|image|tts|whisper|robotics|computer-use|omni|moonshot-v1|-pro-\d{4}/i;
+
+/** The model to start with: a known good one the provider still has, else the first that can talk. */
+export function firstModel(provider: AIProvider, models: string[]): string {
+  if (isCliAgentProvider(provider)) return "default";
+  const known = getCloudProvider(provider)?.defaultModels ?? [];
+  const order = models.length ? [...known.filter((m) => models.includes(m)), ...models] : known;
+  return order.find((m) => !SPECIAL.test(m)) ?? order[0] ?? "";
+}
+
 export function providerError(error: unknown, key?: string) {
   let msg = error instanceof Error ? error.message : "";
   if (key) msg = msg.replaceAll(key, "[redacted]");
-  if (/401|403|unauthori[sz]ed|invalid.api.key/i.test(msg))
-    return "Access denied. Check your API key and model permissions.";
-  if (/429/.test(msg)) return "Rate limit reached. Wait a moment and retry.";
-  if (/404|not found/i.test(msg))
-    return "Model or endpoint not found. Check the URL and model ID.";
-  if (/timed out|timeout/i.test(msg))
-    return "Timed out. Check the server or wait for the model to load.";
+  if (/401|unauthori[sz]ed|invalid.api.key/i.test(msg)) return "The key was refused. Check it and save it again.";
+  if (/403|forbidden/i.test(msg)) return "This key may not use this model. Choose another model or another key.";
+  if (/429/.test(msg)) return "Too many requests. Wait a moment, then try again.";
+  if (/404|not found/i.test(msg)) return "This model was not found there. Choose another one.";
+  if (/timed out|timeout/i.test(msg)) return "No reply in time. The model may still be loading. Try again in a moment.";
   if (/failed to fetch|502|network|connection refused/i.test(msg))
-    return "Cannot reach the provider. Check the server address and connection.";
+    return "Nothing answered. Check that it is running and that the address is right.";
   return (
-    msg.replace(/(?:bearer\s+|sk-)[\w.-]+/gi, "[redacted]").slice(0, 140) ||
-    "No response. Check the model and provider."
+    msg.replace(/(?:bearer\s+|sk-)[\w.-]+/gi, "[redacted]").slice(0, 140) || "It gave no answer. Try another model."
   );
 }
