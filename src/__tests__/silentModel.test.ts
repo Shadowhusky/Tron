@@ -74,11 +74,11 @@ describe("noticing silence", () => {
   it("shows what it waits for as the live row, with the time since the model last said something", () => {
     const thread = [
       { step: "separator", output: "what is in this folder", payload: { startedAt: 1 } },
-      { step: "silent", output: "Waiting for qwen3, which may be loading", payload: { since: 5 } },
+      { step: "silent", output: "Waiting for qwen3 to start", payload: { since: 5 } },
     ];
     const [section] = readThread(thread, { running: true, pending: null });
     expect(section.items).toHaveLength(1);
-    expect(section.items[0]).toMatchObject({ kind: "step", state: "running", name: "Waiting for qwen3, which may be loading", since: 5 });
+    expect(section.items[0]).toMatchObject({ kind: "step", state: "running", name: "Waiting for qwen3 to start", since: 5 });
   });
 
   it("words a second try after silence", () => {
@@ -156,7 +156,7 @@ describe("runAgent with a model that goes silent", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     const { steps, result } = await done;
     const quiet = steps.filter((s) => s.step === "silent");
-    expect(quiet.map((s) => s.output)).toEqual(["Waiting for qwen3, which may be loading", ""]);
+    expect(quiet.map((s) => s.output)).toEqual(["Waiting for qwen3 to start", ""]);
     expect(steps.indexOf(quiet[1])).toBeLessThan(steps.findIndex((s) => s.step === "streaming_response"));
     expect(typeof quiet[0].payload?.since).toBe("number");
     expect(result).toMatchObject({ success: true, message: "Two files." });

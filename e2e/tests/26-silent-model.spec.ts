@@ -42,7 +42,7 @@ test("a model that is quiet for a while is waited for, and the conversation says
   try {
     await useServer(page, model.address, "slowpoke");
     const conversation = await submit(page, "what is in this folder");
-    await expect(conversation).toContainText("Waiting for slowpoke, which may be loading", { timeout: 20_000 });
+    await expect(conversation).toContainText("Waiting for slowpoke to start", { timeout: 20_000 });
     await expect(conversation).toContainText("Here it is.", { timeout: 20_000 });
     await expect(conversation).not.toContainText("Waiting for slowpoke");
     expect(model.asked()).toBe(1);

@@ -3121,7 +3121,7 @@ ${rulesPrompt(rules)}`,
       };
 
       const silence = watchSilence(
-        (since, answering) => onUpdate("silent", waitingFor(model, answering, loads), { since }),
+        (since, answering) => onUpdate("silent", waitingFor(model, answering), { since }),
         () => onUpdate("silent", ""),
       );
       try {

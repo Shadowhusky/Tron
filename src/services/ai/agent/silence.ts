@@ -39,11 +39,8 @@ export function watchSilence(quiet: (since: number, answering: boolean) => void,
   };
 }
 
-/** What the conversation says while a model is quiet. */
-export function waitingFor(model: string, answering: boolean, loads: boolean) {
-  if (answering) return `Waiting for ${model} to go on`;
-  return loads ? `Waiting for ${model}, which may be loading` : `Waiting for ${model}`;
-}
+/** What the conversation says while a model is quiet, short enough for a phone. */
+export const waitingFor = (model: string, answering: boolean) => `Waiting for ${model} to ${answering ? "go on" : "start"}`;
 
 /**
  * What happened, for a request that ended in silence or in a broken connection: short enough for a row
