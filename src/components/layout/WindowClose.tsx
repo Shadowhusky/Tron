@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
+import { unsavedChanges } from "../../services/drafts";
 import type { TerminalSession } from "../../types";
 import Modal from "../ui/Modal";
 
 const NOT_A_SHELL = /^(settings|browser-|editor-|ssh-connect)/;
 
 const hasWork = (sessions: Map<string, TerminalSession>) =>
-  [...sessions].some(([id, session]) => session.dirty && !NOT_A_SHELL.test(id));
+  !!unsavedChanges() || [...sessions].some(([id, session]) => session.dirty && !NOT_A_SHELL.test(id));
 
 /** Asks before the window closes or reloads over sessions that were used. */
 export function WindowClose() {
@@ -60,7 +61,7 @@ export function WindowClose() {
       show={asking}
       onClose={cancel}
       title="Close Tron?"
-      description="Keep your sessions and they come back next time."
+      description={[unsavedChanges(), "Keep your sessions and they come back next time."].filter(Boolean).join(" ")}
       maxWidth="max-w-md"
       testId="close-confirm-modal"
       zIndex="z-[100]"

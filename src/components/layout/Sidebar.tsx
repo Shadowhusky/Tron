@@ -7,6 +7,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
+import { unsavedChanges } from "../../services/drafts";
 import { isSshOnly } from "../../services/mode";
 import { leaves, PAGES } from "../../utils/machines";
 import { isElectronApp, isMacOS } from "../../utils/platform";
@@ -21,7 +22,7 @@ interface SidebarProps {
   onConnect: () => void;
   onOpenSaved: () => void;
   onSave: (tabId: string) => void;
-  confirm: (message: string) => Promise<boolean>;
+  confirm: (message: string, description?: string) => Promise<boolean>;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
 }
@@ -131,12 +132,15 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
       onDone?.();
     },
     onClose: async (tab) => {
-      if (!isBusy(tab) || (await confirm("Close this terminal session?"))) closeTab(tab.id);
+      const unsaved = unsavedChanges(leaves(tab.root).map((p) => p.sessionId));
+      const question = unsaved ? "Close without saving?" : isBusy(tab) && "Close this terminal session?";
+      if (!question || (await confirm(question, unsaved ?? undefined))) closeTab(tab.id);
     },
     onCloseOthers: async (tab) => {
       const others = tabs.filter((t) => t.id !== tab.id);
       const ask = `Close the other ${others.length === 1 ? "session" : `${others.length} sessions`}?`;
-      if (others.length && (await confirm(ask))) others.forEach((t) => closeTab(t.id));
+      const unsaved = unsavedChanges(others.flatMap((t) => leaves(t.root)).map((p) => p.sessionId));
+      if (others.length && (await confirm(ask, unsaved ?? undefined))) others.forEach((t) => closeTab(t.id));
     },
   };
   const then = (run: () => unknown) => () => {

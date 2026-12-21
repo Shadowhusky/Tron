@@ -99,8 +99,8 @@ export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps)
           />
         )}
         {page.slow && (
-          <div className="page-slow" role="status">
-            Still loading
+          <div className="page-notice" role="status">
+            <span>Still loading</span>
             <button type="button" className="button" data-kind="ghost" onClick={openOutside}>{outside}</button>
           </div>
         )}

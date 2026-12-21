@@ -20,7 +20,7 @@ interface ClickedFile {
 
 /** What to do with a file path clicked in a terminal or an answer. */
 export function FileMenu() {
-  const { openEditorTab, openEditorSplit } = useLayout();
+  const { sessions, openEditorTab, openEditorSplit } = useLayout();
   const [file, setFile] = useState<ClickedFile | null>(null);
 
   useEffect(() => {
@@ -51,13 +51,14 @@ export function FileMenu() {
     if (isDirectory) void ipc?.invoke("shell.openPath", filePath)?.catch(() => {});
     else ipc?.invoke("shell.showItemInFolder", filePath)?.catch(() => ipc.invoke("shell.openPath", filePath)?.catch(() => {}));
   };
+  const overSsh = !!sessions.get(file?.sourceSessionId ?? "")?.sshProfileId;
   const position = [file?.line, file?.line && file.col].filter(Boolean).join(":");
 
   return (
     <Menu label="File" point={file} onOpenChange={(open) => !open && setFile(null)}>
       <MenuNote>{file?.displayPath}{position && `:${position}`}</MenuNote>
       <MenuRule />
-      {file?.canEdit && file.isFile && (
+      {file?.canEdit && file.isFile && !overSsh && (
         <>
           <MenuItem icon={FileText} onSelect={edit(openEditorTab)}>Edit</MenuItem>
           <MenuItem icon={Columns2} onSelect={edit(openEditorSplit)}>Edit beside this</MenuItem>

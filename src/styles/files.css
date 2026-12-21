@@ -1,0 +1,68 @@
+.file-folder { direction: rtl; text-align: left; }
+.file-save { justify-content: center; min-width: 58px; }
+.file-save[data-modified] { background: var(--fill); color: var(--on-fill); font-weight: 600; }
+.file-save[data-modified]:hover { background: var(--fill); color: var(--on-fill); filter: brightness(1.07); }
+.file-save:disabled { opacity: 1; }
+.file-wait { animation: page-show 0s .4s backwards; }
+
+.file-text { position: absolute; inset: 0; font-size: 13.5px; }
+.file-text .tok-comment { color: var(--ink-3); }
+.file-text :is(.tok-keyword, .tok-operatorKeyword, .tok-modifier) { color: var(--code-word); }
+.file-text :is(.tok-string, .tok-string2, .tok-inserted) { color: var(--code-string); }
+.file-text :is(.tok-number, .tok-bool, .tok-atom, .tok-literal) { color: var(--code-value); }
+.file-text :is(.tok-typeName, .tok-className, .tok-namespace, .tok-labelName, .tok-macroName) { color: var(--code-name); }
+.file-text :is(.tok-link, .tok-url) { color: var(--code-word); }
+.file-text .tok-heading { font-weight: 650; }
+.file-text .tok-strong { font-weight: 650; }
+.file-text .tok-emphasis { font-style: italic; }
+.file-text :is(.tok-invalid, .tok-deleted) { color: var(--danger); }
+
+.file-text .cm-panels { border: 0; background: var(--bg); color: var(--ink); }
+.file-text .cm-panels-bottom { border-top: 1px solid var(--hair); }
+.file-text .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 44px 8px var(--inset);
+  font-family: var(--font-sans);
+}
+.file-text .cm-panel.cm-search :is(input, button, label) { margin: 0; font-size: 13px; }
+.file-text .cm-search .cm-textfield {
+  width: 180px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--field);
+}
+.file-text .cm-search .cm-textfield:focus { border-color: var(--line); outline: none; }
+.file-text .cm-search .cm-button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.file-text .cm-search .cm-button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.file-text .cm-search label { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; color: var(--ink-2); }
+.file-text .cm-search label > input { accent-color: var(--ink); }
+.file-text .cm-panel.cm-search [name="close"] {
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 18px;
+}
+.file-text .cm-panel.cm-search [name="close"]:hover { background: var(--hover); }
+
+@media (pointer: coarse) {
+  .file-save { min-width: 68px; font-size: 15px; }
+  .file-text { font-size: 16px; }
+  .file-text .cm-panel.cm-search :is(.cm-textfield, .cm-button) { height: 44px; font-size: 16px; }
+  .file-text .cm-panel.cm-search label { min-height: 44px; font-size: 15px; }
+  .file-text .cm-panel.cm-search [name="close"] { width: 44px; height: 44px; }
+}

@@ -30,22 +30,28 @@
 .page-note > h3 { color: var(--ink); font-size: 16px; font-weight: 600; }
 .page-note > h3 + p { margin-top: 5px; }
 .page-note > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
-.page-slow {
+.page-notice {
   position: absolute;
   bottom: 14px;
   left: 50%;
+  z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 0 4px;
+  width: max-content;
+  max-width: calc(100% - 24px);
   padding: 4px 4px 4px 14px;
   border-radius: 11px;
   background: var(--raised);
   box-shadow: var(--lift);
   font-size: 13.5px;
-  white-space: nowrap;
   translate: -50% 0;
 }
-.page-slow > .button { color: var(--ink); }
+.page-notice > span { flex: 1 1 auto; padding: 6px 10px 6px 0; }
+.page-notice > div { display: flex; gap: 4px; }
+.page-notice .button { color: var(--ink); }
 
 @container page (max-width: 460px) {
   .page-steps > :nth-child(2):disabled { display: none; }
@@ -57,6 +63,6 @@
   .page-address { height: 40px; }
   .page-address > button { width: 36px; height: 36px; }
   .page-address svg { width: 17px; height: 17px; }
-  .page-note, .page-slow { font-size: 15px; }
+  .page-note, .page-notice { font-size: 15px; }
   .page-note > h3 { font-size: 18px; }
 }

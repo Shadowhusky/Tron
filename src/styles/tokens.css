@@ -73,6 +73,12 @@
   --slate: #8d9fb6;
   --red: #f4605b;
 
+  /* Code in a file, in the hues the terminal uses. */
+  --code-word: #7fb0fb;
+  --code-string: #7fc9a0;
+  --code-value: #d9b45b;
+  --code-name: #6cc7cb;
+
   --line: var(--green);
   --fill: var(--line);
   --on-fill: #0b1013;
@@ -113,6 +119,11 @@
   --sky: #0096cc;
   --slate: #5e6d80;
   --red: #e0383b;
+
+  --code-word: #1f62c9;
+  --code-string: #16794a;
+  --code-value: #8a6100;
+  --code-name: #0f7480;
 
   --on-fill: #ffffff;
 }
