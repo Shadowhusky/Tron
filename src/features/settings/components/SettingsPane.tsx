@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { PaneHead } from "../../../components/layout/PaneHead";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { useLayout } from "../../../contexts/LayoutContext";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
 import { spring } from "../../../utils/motion";
 import { showSection, useCurrentSection } from "../currentSection";
@@ -15,6 +16,7 @@ import { Machines } from "./Machines";
 import { Models } from "./Models";
 import { RemoteAccess } from "./RemoteAccess";
 import { SectionList } from "./SectionList";
+import { SettingsNav } from "./SettingsNav";
 import { Shortcuts } from "./Shortcuts";
 import { Storage } from "./Storage";
 import { Updates } from "./Updates";
@@ -85,7 +87,9 @@ export default function SettingsPane() {
   const { pendingSettingsSection, clearPendingSettingsSection } = useLayout();
   const { active, leave } = useSettingsTab();
   const section = useCurrentSection();
-  const compact = !useSidebarDocks() || !!config.hideSidebar;
+  const docked = useSidebarDocks() && !config.hideSidebar;
+  const wide = useMediaQuery("(min-width: 860px)");
+  const compact = !docked && !wide;
 
   const takeRequest = useEffectEvent(() => {
     if (pendingSettingsSection === null) return;
@@ -110,7 +114,8 @@ export default function SettingsPane() {
   if (!compact) {
     const id = section ?? SECTIONS[0].id;
     return (
-      <div ref={pane} className="pane settings drag-region" data-testid="settings-pane">
+      <div ref={pane} className="pane settings drag-region" data-testid="settings-pane" data-beside={!docked || undefined}>
+        {!docked && <SettingsNav />}
         <Page key={id} id={id} />
       </div>
     );

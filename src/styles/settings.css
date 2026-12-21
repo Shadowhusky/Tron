@@ -136,6 +136,12 @@
 .recorder-note[data-failed] { color: var(--ink); }
 .recorder-end { display: flex; justify-content: flex-end; gap: 4px; margin-right: -4px; }
 
+/* No sidebar, but room for the sections beside the page. */
+.settings[data-beside] { flex-direction: row; border-color: transparent; background: none; }
+.settings[data-beside] > .settings-nav { flex: 0 0 223px; padding-left: 0; }
+.settings[data-beside] > .settings-scroll { margin: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg) padding-box; }
+.settings[data-beside] .settings-body { padding-right: max(41px, env(safe-area-inset-right, 0px)); }
+
 /* Small screens: a list of sections, and the section that was opened on top of it. */
 .settings-level {
   position: absolute;

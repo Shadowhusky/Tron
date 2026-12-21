@@ -110,7 +110,9 @@
 .pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
 @media (pointer: coarse) {
   .pane-name { font-size: 16px; }
-  .pane-detail { font-size: 14px; }
+  .pane-detail { margin-block: -12px; font-size: 14px; }
+  .pane-detail > * { padding-block: 12px; }
+  .pane-path { min-width: 44px; }
 }
 
 /* A session: the terminal, its conversation, and the box below both. */
