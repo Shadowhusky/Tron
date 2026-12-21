@@ -114,6 +114,41 @@ const invokeSet = new Set<string>(ALLOWED_INVOKE_CHANNELS);
 const sendSet = new Set<string>(ALLOWED_SEND_CHANNELS);
 const receiveSet = new Set<string>(ALLOWED_RECEIVE_CHANNELS);
 
+// This computer's shells run in a process of their own and talk to the page through a port, past the main process.
+const shellSessions = new Set<string>();
+const fromShells = new Map<string, Set<(message: unknown) => void>>([
+  ["terminal.incomingData", new Set()],
+  ["terminal.exit", new Set()],
+]);
+const histories = new Map<number, (text: string | null) => void>();
+let shells: MessagePort | null = null;
+let asked = 0;
+
+ipcRenderer.on("terminal.port", ({ ports: [port] }) => {
+  shells?.close();
+  for (const answer of histories.values()) answer(null);
+  histories.clear();
+  shells = port;
+  port.onmessage = ({ data }) => {
+    if (data.type === "history") {
+      histories.get(data.n)?.(data.text);
+      histories.delete(data.n);
+      return;
+    }
+    for (const listener of fromShells.get(data.type === "exit" ? "terminal.exit" : "terminal.incomingData") ?? []) listener(data);
+  };
+});
+ipcRenderer.send("terminal.connect");
+
+/** Asked through the port, the history cannot overtake output that the page has not seen yet. */
+function historyFromShells(port: MessagePort, id: string): Promise<string> {
+  const n = ++asked;
+  return new Promise<string | null>((resolve) => {
+    histories.set(n, resolve);
+    port.postMessage({ type: "terminal.getHistory", n, id });
+  }).then((text) => text ?? ipcRenderer.invoke("terminal.getHistory", id));
+}
+
 // Use Object.defineProperty instead of contextBridge.exposeInMainWorld so that
 // remote-bridge.ts can replace window.electron.ipcRenderer with a routing wrapper.
 // contextBridge freezes the property (non-writable, non-configurable), which prevents
@@ -125,13 +160,17 @@ const electronAPI = {
       if (!invokeSet.has(channel)) {
         throw new Error(`IPC invoke not allowed: ${channel}`);
       }
-      return ipcRenderer.invoke(channel, data);
+      const answer = ipcRenderer.invoke(channel, data);
+      if (channel === "terminal.create") void answer.then((created) => created?.sessionId && shellSessions.add(created.sessionId), () => {});
+      return answer;
     },
     send: (channel: SendChannel, data: any) => {
       if (!sendSet.has(channel)) {
         throw new Error(`IPC send not allowed: ${channel}`);
       }
-      ipcRenderer.send(channel, data);
+      if (shells && (channel === "terminal.write" || channel === "terminal.drawn") && shellSessions.has(data?.id)) {
+        shells.postMessage({ type: channel, ...data });
+      } else ipcRenderer.send(channel, data);
     },
     on: (channel: string, func: (...args: any[]) => void) => {
       // Allow both static receive channels and dynamic terminal.echo:* channels
@@ -140,7 +179,11 @@ const electronAPI = {
       }
       const subscription = (_event: any, ...args: any[]) => func(...args);
       ipcRenderer.on(channel, subscription);
-      return () => ipcRenderer.removeListener(channel, subscription);
+      fromShells.get(channel)?.add(func);
+      return () => {
+        ipcRenderer.removeListener(channel, subscription);
+        fromShells.get(channel)?.delete(func);
+      };
     },
     once: (channel: string, func: (...args: any[]) => void) => {
       if (!receiveSet.has(channel) && !channel.startsWith("terminal.echo:")) {
@@ -159,7 +202,9 @@ const electronAPI = {
     getCompletions: (prefix: string, cwd?: string, sessionId?: string) =>
       ipcRenderer.invoke("terminal.getCompletions", { prefix, cwd, sessionId }),
     getHistory: (sessionId: string) =>
-      ipcRenderer.invoke("terminal.getHistory", sessionId),
+      shells && shellSessions.has(sessionId)
+        ? historyFromShells(shells, sessionId)
+        : ipcRenderer.invoke("terminal.getHistory", sessionId),
     scanCommands: () =>
       ipcRenderer.invoke("terminal.scanCommands") as Promise<string[]>,
     getShellHistory: () =>

@@ -6,11 +6,12 @@ import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
 import { applyShellIntegrationEnv } from "./shellIntegration.js";
-import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
+import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // =============================================================================
 // fileEdit — tolerant search-and-replace
@@ -556,112 +557,20 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
 // --- Additional handlers needed for web mode ---
 
 export function readHistory(sessionId: string, lines: number = 100): string {
-  try {
-    const history = histories.text(sessionId);
-    if (!history) return "(No terminal output yet)";
-    // eslint-disable-next-line no-control-regex
-    let clean = stripOscSequences(history).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
-    clean = clean.replace(/[^\n]*\r(?!\n)/g, "");
-    clean = stripSentinels(clean);
-    // eslint-disable-next-line no-control-regex
-    clean = clean.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-    const allLines = clean.split("\n").filter(line => line.trim() !== "");
-    return allLines.slice(-lines).join("\n") || "(No output)";
-  } catch (err: any) {
-    return `(Error reading terminal: ${err.message})`;
-  }
+  return readableHistory(histories.text(sessionId), lines);
 }
 
 export function clearHistory(sessionId: string): void {
   histories.replace(sessionId, "");
 }
 
-const occupiedSessions = new Set<string>();
+const commands = new VisibleCommands((id) => {
+  const shell = sessions.get(id);
+  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id) };
+});
 
-export async function execInTerminal(
-  sessionId: string,
-  command: string,
-  pushEvent: EventPusher,
-): Promise<{ stdout: string; exitCode: number; error?: string }> {
-  const session = sessions.get(sessionId);
-  if (!session) {
-    return { stdout: "", exitCode: 1, error: "No PTY session found" };
-  }
-
-  if (occupiedSessions.has(sessionId)) {
-    occupiedSessions.delete(sessionId);
-    writeToSession(sessionId, "\x03");
-    await new Promise(r => setTimeout(r, 500));
-  }
-
-  const nonce = Math.random().toString(36).slice(2, 8);
-  const sentinel = `__TRON_DONE_${nonce}__`;
-  const isWin = os.platform() === "win32";
-  const wrappedCommand = isWin
-    ? `${command}; Write-Host "${sentinel}$LASTEXITCODE"`
-    : `${command}; printf '\\n${sentinel}%d\\n' $?`;
-
-  outputs.get(sessionId)?.hideMarkers(true);
-  const finishExec = () => outputs.get(sessionId)?.hideMarkers(false);
-
-  // Send the line-clear key TWICE with a brief gap to defeat a race
-  // where a single \x15 lands while the shell is still redrawing its
-  // prompt — observed in log 1fc9961d1f.json producing 'lls -la' from a
-  // leaked `l` byte. \x15 = Ctrl+U on bash/zsh; \x1b = Esc on PowerShell.
-  const clearChar = isWin ? "\x1b" : "\x15";
-  writeToSession(sessionId, clearChar);
-  await new Promise((r) => setTimeout(r, 30));
-  writeToSession(sessionId, clearChar);
-  await new Promise((r) => setTimeout(r, 30));
-
-  return new Promise<{ stdout: string; exitCode: number }>((resolve) => {
-    const capture = new ExecCapture(sentinel);
-    let resolved = false;
-    let stallTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const resetStallTimer = () => {
-      if (stallTimer) clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => {
-        if (!resolved && capture.text) {
-          resolved = true;
-          disposable.dispose();
-          clearTimeout(hardTimer);
-          occupiedSessions.add(sessionId);
-          finishExec();
-          resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
-        }
-      }, 8000);
-    };
-
-    const disposable = session.onData((data: string) => {
-      const exitCode = capture.add(data);
-      resetStallTimer();
-
-      if (exitCode !== null) {
-        resolved = true;
-        disposable.dispose();
-        clearTimeout(hardTimer);
-        if (stallTimer) clearTimeout(stallTimer);
-        occupiedSessions.delete(sessionId);
-        finishExec();
-        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode });
-      }
-    });
-
-    writeToSession(sessionId, wrappedCommand + "\r");
-    resetStallTimer();
-
-    const hardTimer = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        disposable.dispose();
-        if (stallTimer) clearTimeout(stallTimer);
-        occupiedSessions.add(sessionId);
-        finishExec();
-        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
-      }
-    }, 120000);
-  });
+export function execInTerminal(sessionId: string, command: string, _pushEvent: EventPusher) {
+  return commands.run(sessionId, command);
 }
 
 export async function scanCommands(): Promise<string[]> {

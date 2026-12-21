@@ -61,6 +61,26 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
   await expect.poll(seen, { timeout: 20_000 }).toContain("still yes");
 });
 
+test("when the shells' own process ends, the window stays and a new shell starts", async ({ electronApp, page }) => {
+  await shell(page, "echo first-shell\r");
+  await screen(page).toContain("first-shell");
+  const host = () =>
+    electronApp.evaluate(({ app }) => app.getAppMetrics().find((metric) => metric.name === "Tron shells")?.pid ?? 0);
+  const pid = await host();
+  expect(pid).toBeGreaterThan(0);
+
+  process.kill(pid, "SIGKILL");
+  await screen(page).toContain("[Process exited]");
+  await expect(page.getByText("The shell has ended.")).toBeVisible();
+  expect(await openWindows(electronApp)).toBe(1);
+
+  await page.getByRole("button", { name: "Start it again" }).click();
+  await expect(page.getByText("The shell has ended.")).toBeHidden();
+  await shell(page, "echo second-shell\r");
+  await screen(page).toContain("second-shell");
+  expect(await host()).not.toBe(pid);
+});
+
 test("the window opens without waiting for a machine that does not answer", async ({ page }) => {
   const silent = net.createServer(() => {});
   await new Promise<void>((ready) => silent.listen(0, "127.0.0.1", ready));
