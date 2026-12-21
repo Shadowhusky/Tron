@@ -1,6 +1,7 @@
 import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
+import { completionCommand } from "./completions";
 import { bufferIfExecActive, loadPersistedHistory } from "./terminal";
 import {
   ForwardManager,
@@ -298,11 +299,7 @@ class SSHSession implements PtyLike {
 
   async getCompletions(prefix: string): Promise<string[]> {
     try {
-      const parts = prefix.trim().split(/\s+/);
-      const safeWord = (parts.length <= 1 ? (parts[0] || "") : parts[parts.length - 1]).replace(/"/g, '\\"');
-      const compType = parts.length <= 1 ? "-abck" : "-df";
-      const cmd = `bash -c 'compgen ${compType} "${safeWord}" 2>/dev/null | sort -u | head -30'`;
-      const result = await this.exec(cmd, 5000);
+      const result = await this.exec(completionCommand(prefix), 5000);
       const results = result.stdout.trim().split("\n").filter(Boolean);
       return [...new Set(results)].sort((a: string, b: string) => a.length - b.length).slice(0, 15);
     } catch { return []; }

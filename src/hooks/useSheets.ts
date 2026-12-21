@@ -27,7 +27,8 @@ export function useCovered(
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(root);
-    watch.observe(el);
+    // A sheet can move without changing size, when the one next to it does.
+    for (const each of root.querySelectorAll(".sheet")) watch.observe(each);
     return () => watch.disconnect();
   }, [pane, reach, sheet]);
 

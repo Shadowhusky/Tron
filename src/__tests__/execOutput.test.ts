@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanExecCapture, stripOscSequences } from "../../electron/ipc/execOutput";
+import { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels } from "../../electron/ipc/execOutput";
 
 const SENTINEL = "__TRON_DONE_abc123__";
 const CMD = `cat package.json | python3 -c "import sys,json; json.load(sys.stdin); print('valid JSON')"`;
@@ -57,5 +57,37 @@ describe("cleanExecCapture", () => {
       `\x1b[32mok\x1b[0m\r\n` +
       `\r\n${SENTINEL}0\r\n${BLOCK_END}prompt %`;
     expect(cleanExecCapture(raw, SENTINEL)).toBe("ok");
+  });
+});
+
+describe("stripSentinels", () => {
+  const MARKER = "; printf '\\n__TRON_DONE_ab12cd34__%d\\n' $?";
+
+  it("removes the echoed marker and the marker's own output", () => {
+    expect(stripSentinels(`echo hello${MARKER}\r\nhello\r\n\n__TRON_DONE_ab12cd34__0\r\n$ `)).toBe("echo hello\r\nhello\r\n\r\n$ ");
+    expect(stripSentinels(`ls\x1b[32m; \x1b[33mprintf\x1b[0m '\\n__TRON_DONE_ab12cd34__%d\\n' $?`)).toBe("ls\x1b[32m");
+  });
+
+  // Captured from real shells in a terminal 24 columns wide.
+  it("removes an echo that the shell broke over several rows", () => {
+    expect(stripSentinels("echo hello; printf '\\n \r\x1b[K_\r__TRON_DONE_ab12cd34__%d \r\x1b[K\\\r\\n' $?\x1b[?2004l\r\r\nhello")).toBe(
+      "echo hello\r\r\nhello",
+    );
+    expect(stripSentinels("echo hello; printf '\\n \r__TRON_DONE_ab12cd34__%d \r\\n' $?\r\nhello")).toBe("echo hello\r\nhello");
+  });
+
+  it("leaves other printf commands and broken lines alone", () => {
+    const line = "echo one; printf 'two\\n' $? \r\x1b[Kt\rthree";
+    expect(stripSentinels(line)).toBe(line);
+  });
+});
+
+describe("endsInsideSentinel", () => {
+  it("waits only while a marker is half there", () => {
+    const echo = "npm test; printf '\\n \r\x1b[K_\r__TRON_DONE_ab12cd34__%d \r\x1b[K\\\r\\n' $?";
+    for (let at = echo.indexOf("; p") + 3; at < echo.length; at++) expect(endsInsideSentinel(echo.slice(0, at)), echo.slice(0, at)).toBe(true);
+    expect(endsInsideSentinel(echo)).toBe(false);
+    expect(endsInsideSentinel("hello\r\n$ ")).toBe(false);
+    expect(endsInsideSentinel("snake_case")).toBe(false);
   });
 });

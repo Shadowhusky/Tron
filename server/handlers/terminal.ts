@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
+import { completionCommand } from "./completions.js";
 import { applyShellIntegrationEnv } from "./shellIntegration.js";
 
 // =============================================================================
@@ -140,21 +141,6 @@ const MAX_SESSIONS = 20;
 // Per-session display buffering — active during execInTerminal to strip sentinels cleanly
 const displayBuffers = new Map<string, { data: string; timer: ReturnType<typeof setTimeout> | null; pushEvent: EventPusher; holdbacks: number }>();
 const execActiveSessions = new Set<string>(); // Sessions currently running execInTerminal
-
-/**
- * Check if the buffer tail might contain a partial sentinel pattern that would
- * be completed by more incoming data (e.g. when command echo wraps in a narrow terminal).
- */
-function mightHavePartialSentinel(data: string): boolean {
-  const tail = data.slice(-50);
-  const markers = ["__TRON_DONE_", "; printf"];
-  for (const marker of markers) {
-    for (let len = 4; len <= marker.length; len++) {
-      if (tail.endsWith(marker.slice(0, len))) return true;
-    }
-  }
-  return false;
-}
 
 // ---------------------------------------------------------------------------
 // Terminal history persistence — survives server restarts
@@ -659,28 +645,7 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
   }
 
   try {
-    const parts = prefix.trim().split(/\s+/);
-    const isWin = os.platform() === "win32";
-
-    if (parts.length <= 1) {
-      const word = parts[0] || "";
-      const safeWinWord = word.replace(/'/g, "''");
-      const safeUnixWord = word.replace(/"/g, '\\"');
-      const cmd = isWin
-        ? `powershell -NoProfile -Command "Get-Command '${safeWinWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-        : `bash -c 'compgen -abck "${safeUnixWord}" 2>/dev/null | sort -u | head -30'`;
-      const { stdout } = await trackedExec(cmd, { cwd: workDir });
-      const results = stdout.trim().split("\n").filter(Boolean);
-      return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
-    }
-
-    const lastWord = parts[parts.length - 1];
-    const safeWinLastWord = lastWord.replace(/'/g, "''");
-    const safeUnixLastWord = lastWord.replace(/"/g, '\\"');
-    const cmd = isWin
-      ? `powershell -NoProfile -Command "Get-ChildItem '${safeWinLastWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-      : `bash -c 'compgen -df "${safeUnixLastWord}" 2>/dev/null | head -30'`;
-    const { stdout } = await trackedExec(cmd, { cwd: workDir });
+    const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
     const results = stdout.trim().split("\n").filter(Boolean);
     return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
   } catch {
@@ -731,27 +696,35 @@ function stripOscSequences(text: string): string {
   return text.replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, "");
 }
 
-/** Strip sentinel patterns from display data (Unix printf + Windows Write-Host) */
+/**
+ * A shell that breaks its own line at the edge of a narrow terminal prints " \r"
+ * there, and zsh then clears the row and prints the next character twice.
+ */
+const ANSI = "\\x1B\\[[0-9;?]*[a-zA-Z]";
+const BREAK = ` \\r(?:${ANSI})*(?:[^\\r\\n\\x1B](?:${ANSI})*\\r)?`;
+const GAP = `(?:${ANSI}|${BREAK})*`;
+const literal = (text: string) =>
+  [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + GAP).join("");
+
+const ECHOED = new RegExp(
+  `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $?")}`,
+  "g",
+);
+const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON_|TRON_D|TRON_DO|TRON_DON|TRON_DONE|TRON_DONE_[a-z0-9]*_{0,2}%?)?)$/;
+const GAPS = new RegExp(GAP, "g");
+
+/** Takes the marker that Tron adds to the agent's commands out of what the terminal shows. */
 function stripSentinels(text: string): string {
-  let d = text;
-  // Match ANSI escape codes (e.g., \x1b[32m) injected by zsh-syntax-highlighting
-  const A = "(?:\\x1B\\[[0-9;]*[a-zA-Z])*";
+  return text
+    .replace(ECHOED, "")
+    .replace(/(?:; )?Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "")
+    // The newline before it is printf's own. The one after it puts the prompt on a new line.
+    .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
+}
 
-  // Unix: "; printf '\n__TRON_DONE_...' $?" (ignores ANSI colors anywhere inside)
-  const unixRegex = new RegExp(`;${A}\\s*${A}printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-  d = d.replace(unixRegex, "");
-
-  const unixRegexNoSemi = new RegExp(`printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-  d = d.replace(unixRegexNoSemi, "");
-
-  // Windows: '; Write-Host "__TRON_DONE_...$LASTEXITCODE"'
-  d = d.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-  d = d.replace(/Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-
-  // Sentinel output itself (e.g. __TRON_DONE_abc12345__0 or __TRON_DONE_...__%d)
-  // Only consume leading \n (part of printf format), keep trailing \n so prompt starts on new line
-  d = d.replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
-  return d;
+/** Whether the text stops inside a marker, so the rest is still to come. */
+function endsInsideSentinel(text: string): boolean {
+  return HALF_ECHOED.test(stripSentinels(text.slice(-400)).replace(GAPS, "").slice(-60));
 }
 
 /** Push terminal data to renderer, buffering during execInTerminal to strip sentinels. */
@@ -767,7 +740,7 @@ export function pushSessionData(sessionId: string, data: string, pushEvent: Even
 
     const flush = () => {
       // If buffer tail looks like a partial sentinel, hold back for more data (max 3 times)
-      if (buf!.holdbacks < 3 && mightHavePartialSentinel(buf!.data)) {
+      if (buf!.holdbacks < 3 && endsInsideSentinel(buf!.data)) {
         buf!.holdbacks++;
         buf!.timer = setTimeout(flush, 25);
         return;

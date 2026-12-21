@@ -3,6 +3,7 @@ import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { completionCommand } from "./completions.js";
 import { EventPusher, pushSessionData } from "./terminal.js";
 import {
   ForwardManager,
@@ -338,11 +339,7 @@ export class SSHSession implements PtyLike {
   /** Get completions over SSH using compgen. */
   async getCompletions(prefix: string): Promise<string[]> {
     try {
-      const parts = prefix.trim().split(/\s+/);
-      const safeWord = (parts.length <= 1 ? (parts[0] || "") : parts[parts.length - 1]).replace(/"/g, '\\"');
-      const compType = parts.length <= 1 ? "-abck" : "-df";
-      const cmd = `bash -c 'compgen ${compType} "${safeWord}" 2>/dev/null | sort -u | head -30'`;
-      const result = await this.exec(cmd, 5000);
+      const result = await this.exec(completionCommand(prefix), 5000);
       const results = result.stdout.trim().split("\n").filter(Boolean);
       return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
     } catch {

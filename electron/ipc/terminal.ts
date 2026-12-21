@@ -102,30 +102,8 @@ import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
 import { applyShellIntegrationEnv } from "./shellIntegration";
-import { cleanExecCapture, stripOscSequences } from "./execOutput";
-
-/** Strip sentinel patterns from display data (Unix printf + Windows Write-Host) */
-function stripSentinels(text: string): string {
-  let d = text;
-  // Match ANSI escape codes (e.g., \x1b[32m) injected by zsh-syntax-highlighting
-  const A = "(?:\\x1B\\[[0-9;]*[a-zA-Z])*";
-
-  // Unix: "; printf '\n__TRON_DONE_...' $?" (ignores ANSI colors anywhere inside)
-  const unixRegex = new RegExp(`;${A}\\s*${A}printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-  d = d.replace(unixRegex, "");
-
-  const unixRegexNoSemi = new RegExp(`printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-  d = d.replace(unixRegexNoSemi, "");
-
-  // Windows: '; Write-Host "__TRON_DONE_...$LASTEXITCODE"'
-  d = d.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-  d = d.replace(/Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-
-  // Sentinel output itself (e.g. __TRON_DONE_abc12345__0 or __TRON_DONE_...__%d)
-  // Only consume leading \n (part of printf format), keep trailing \n so prompt starts on new line
-  d = d.replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
-  return d;
-}
+import { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels } from "./execOutput";
+import { completionCommand } from "./completions";
 
 /** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
 function detectShell(): { shell: string; args: string[] } {
@@ -292,25 +270,6 @@ const displayBuffers = new Map<string, DisplayBuffer>();
 const execActiveSessions = new Set<string>(); // Sessions currently running execInTerminal
 
 /**
- * Check if the buffer tail might contain a partial sentinel pattern that would
- * be completed by more incoming data. This prevents the 8ms flush timer from
- * splitting the sentinel across two flushes (e.g. when the command echo wraps
- * in a narrow terminal and the PTY sends data in multiple chunks).
- */
-function mightHavePartialSentinel(data: string): boolean {
-  const tail = data.slice(-50);
-  // Check for partial "; printf" or "__TRON_DONE_" at the end
-  const markers = ["__TRON_DONE_", "; printf"];
-  for (const marker of markers) {
-    // Start from 4 chars to avoid false positives on very short matches
-    for (let len = 4; len <= marker.length; len++) {
-      if (tail.endsWith(marker.slice(0, len))) return true;
-    }
-  }
-  return false;
-}
-
-/**
  * If the session is currently running execInTerminal, buffer data and strip sentinels.
  * Returns true if data was buffered (caller should NOT send it directly).
  */
@@ -330,7 +289,7 @@ export function bufferIfExecActive(
 
   const flush = () => {
     // If buffer tail looks like a partial sentinel, hold back for more data (max 3 times)
-    if (buf!.holdbacks < 3 && mightHavePartialSentinel(buf!.data)) {
+    if (buf!.holdbacks < 3 && endsInsideSentinel(buf!.data)) {
       buf!.holdbacks++;
       buf!.timer = setTimeout(flush, 25);
       return;
@@ -924,30 +883,7 @@ export function registerTerminalHandlers(
       }
 
       try {
-        const isWin = os.platform() === "win32";
-        const parts = prefix.trim().split(/\s+/);
-
-        if (parts.length <= 1) {
-          const word = parts[0] || "";
-          const safeWinWord = word.replace(/'/g, "''");
-          const safeUnixWord = word.replace(/"/g, '\\"');
-          const cmd = isWin
-            ? `powershell -NoProfile -Command "Get-Command '${safeWinWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-            : `bash -c 'compgen -abck "${safeUnixWord}" 2>/dev/null | sort -u | head -30'`;
-          const { stdout } = await trackedExec(cmd, { cwd: workDir });
-          const results = stdout.trim().split("\n").filter(Boolean);
-          return [...new Set(results)]
-            .sort((a, b) => a.length - b.length)
-            .slice(0, 15);
-        }
-
-        const lastWord = parts[parts.length - 1];
-        const safeWinLastWord = lastWord.replace(/'/g, "''");
-        const safeUnixLastWord = lastWord.replace(/"/g, '\\"');
-        const cmd = isWin
-          ? `powershell -NoProfile -Command "Get-ChildItem '${safeWinLastWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-          : `bash -c 'compgen -df "${safeUnixLastWord}" 2>/dev/null | head -30'`;
-        const { stdout } = await trackedExec(cmd, { cwd: workDir });
+        const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
         const results = stdout.trim().split("\n").filter(Boolean);
         return [...new Set(results)]
           .sort((a, b) => a.length - b.length)

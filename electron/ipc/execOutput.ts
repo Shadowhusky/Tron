@@ -12,6 +12,37 @@ export function stripOscSequences(text: string): string {
 }
 
 /**
+ * A shell that breaks its own line at the edge of a narrow terminal prints " \r"
+ * there, and zsh then clears the row and prints the next character twice.
+ */
+const ANSI = "\\x1B\\[[0-9;?]*[a-zA-Z]";
+const BREAK = ` \\r(?:${ANSI})*(?:[^\\r\\n\\x1B](?:${ANSI})*\\r)?`;
+const GAP = `(?:${ANSI}|${BREAK})*`;
+const literal = (text: string) =>
+  [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + GAP).join("");
+
+const ECHOED = new RegExp(
+  `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $?")}`,
+  "g",
+);
+const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON_|TRON_D|TRON_DO|TRON_DON|TRON_DONE|TRON_DONE_[a-z0-9]*_{0,2}%?)?)$/;
+const GAPS = new RegExp(GAP, "g");
+
+/** Takes the marker that Tron adds to the agent's commands out of what the terminal shows. */
+export function stripSentinels(text: string): string {
+  return text
+    .replace(ECHOED, "")
+    .replace(/(?:; )?Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "")
+    // The newline before it is printf's own. The one after it puts the prompt on a new line.
+    .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
+}
+
+/** Whether the text stops inside a marker, so the rest is still to come. */
+export function endsInsideSentinel(text: string): boolean {
+  return HALF_ECHOED.test(stripSentinels(text.slice(-400)).replace(GAPS, "").slice(-60));
+}
+
+/**
  * Extract a command's real output from the raw PTY capture of a sentinel exec.
  *
  * Order matters: complete OSC sequences must go FIRST. The shell integration's
