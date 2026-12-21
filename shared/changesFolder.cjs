@@ -295,8 +295,8 @@ class Folder {
     });
   }
 
-  /** A step is over. `names` are the files it says it changed. */
-  step(id, names = []) {
+  /** A step is over. `names` are the files it says it changed. `goesOn` when the next one may have begun. */
+  step(id, names = [], goesOn = false) {
     const request = this.open.get(id);
     if (!request) return Promise.resolve();
     for (const name of names) request.claims.add(name);
@@ -305,7 +305,7 @@ class Folder {
     const done = this.inTurn(async () => {
       this.queued = null;
       await this.advance();
-      Object.assign(request, { busy: false, away: false });
+      Object.assign(request, { busy: goesOn, away: false });
       if (this.open.has(id)) await this.store.saveRequest(this.record(request, "open"));
     });
     if (alone) this.queued = done;
