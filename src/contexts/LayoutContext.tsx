@@ -876,8 +876,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
-    // New settings tab — default to "ai" section unless another was requested
-    setPendingSettingsSection(section || "ai");
+    // A new settings tab starts at the beginning unless a section was requested
+    setPendingSettingsSection(section || "start");
 
     const newTabId = uuid();
     pendingSettingsTabIdRef.current = newTabId;
