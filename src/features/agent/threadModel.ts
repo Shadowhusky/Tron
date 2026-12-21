@@ -121,8 +121,21 @@ export function sayError(output: string): { text: string; detail: string } {
   return plain ? { text: plain, detail: raw } : { text: raw || "Something went wrong.", detail: "" };
 }
 
+/** A tool of another program asks with its server, its name and what it gets. */
+function toolAsked(pending: string): Deed | null {
+  if (!pending.startsWith('{"server":')) return null;
+  try {
+    const { server, tool } = JSON.parse(pending);
+    return { kind: "use", subject: `${tool} from ${server}` };
+  } catch {
+    return null;
+  }
+}
+
 function askedFor(pending: string, draft: Draft | null): Deed {
   if (draft?.tool === "send_text") return { kind: "say", subject: `Type ${pending} in the terminal` };
+  const tool = toolAsked(pending);
+  if (tool) return tool;
   if (/approve the plan above/.test(pending)) return { kind: "say", subject: "Start on the plan above" };
   const file = /^(Write|Edit) file: (.+)$/.exec(pending);
   if (file) return { kind: file[1] === "Write" ? "write" : "edit", subject: file[2] };

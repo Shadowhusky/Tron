@@ -22,6 +22,7 @@ import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { mayConnect } from "./origin.js";
 import { ONLY_PAGE, folderOf, pageOf, ready, settingsOf } from "./pages.js";
 import { brokenFiles, keptFile, keychainState } from "./storage.js";
+import { handleMcp, stopTools } from "./handlers/mcp.js";
 
 /** The name people gave this computer, or else the one it has on the network. */
 function computerName(): string {
@@ -628,6 +629,10 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   });
 });
 
+const toolsChanged = () => {
+  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "event", channel: "mcp.changed", data: null }));
+};
+
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
@@ -689,7 +694,7 @@ async function handleInvoke(
   await ready;
   if (sshOnly) {
     // Block channels that expose the server's local shell / filesystem
-    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel)) {
+    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel) || channel.startsWith("mcp.")) {
       throw new Error(`Not available in SSH-only mode: ${channel}`);
     }
 
@@ -703,6 +708,7 @@ async function handleInvoke(
     }
   }
 
+  if (channel.startsWith("mcp.")) return handleMcp(channel, data, toolsChanged);
   switch (channel) {
     case "terminal.create":
       return terminal.createSession(data || {}, clientId, pushEvent);
@@ -991,6 +997,7 @@ server.listen(PORT, HOST, () => {
 
 // Cleanup on server shutdown
 const shutdownHandler = () => {
+  stopTools();
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   terminal.cleanupAllServerSessions();

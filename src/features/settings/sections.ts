@@ -3,6 +3,7 @@ import { isElectronApp } from "../../utils/platform";
 export type SectionId =
   | "models"
   | "agent"
+  | "tools"
   | "appearance"
   | "machines"
   | "remote-access"
@@ -20,6 +21,7 @@ export interface Section {
 const ALL: Section[] = [
   { id: "models", label: "Models", intro: "Tron uses this model when you ask in plain words." },
   { id: "agent", label: "Agent", intro: "How Tron reads what you type, and what it does without being asked." },
+  { id: "tools", label: "Tools", intro: "What the agent can use besides the terminal, like your issue tracker or a database." },
   { id: "appearance", label: "Appearance", intro: "How Tron looks, and what stays on screen." },
   { id: "machines", label: "Machines", intro: "Every computer you have saved. The colour tells you which one you are on." },
   { id: "remote-access", label: "Remote access", intro: "Use this Tron from a browser on your phone or another computer.", desktopOnly: true },

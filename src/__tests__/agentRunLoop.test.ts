@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { aiService } from "../services/ai/index";
 import { endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
-import { AGENT_TOOLS } from "../services/ai/toolSchemas";
+import { AGENT_TOOLS, OTHER_PROGRAMS_TOOLS } from "../services/ai/toolSchemas";
 
-const AGENT_TOOL_COUNT = AGENT_TOOLS.length;
+/** Without tools of other programs switched on, the two that use them are not declared. */
+const AGENT_TOOL_COUNT = AGENT_TOOLS.filter((t) => !OTHER_PROGRAMS_TOOLS.has(t.function.name)).length;
 
 /**
  * End-to-end harness for `runAgent` with a scripted fake model. Stubs the

@@ -22,6 +22,8 @@ export interface RunState {
   wroteFiles: boolean;
   /** A web search or fetch returned — counts as work for completion guards. */
   usedWebTools: boolean;
+  /** A tool of another program (MCP) was used. */
+  usedTools: boolean;
   /** Most recent directory written to, used to resolve relative paths. */
   lastWriteDir: string;
 }
@@ -32,6 +34,7 @@ export function deriveRunState(events: readonly SessionEvent[]): RunState {
     usedScaffold: false,
     wroteFiles: false,
     usedWebTools: false,
+    usedTools: false,
     lastWriteDir: "",
   };
 
@@ -59,6 +62,9 @@ export function deriveRunState(events: readonly SessionEvent[]): RunState {
       case "web/used":
         state.usedWebTools = true;
         break;
+      case "tool/used":
+        state.usedTools = true;
+        break;
       case "guards/scaffold-reset":
         // Last-write-wins: the breaker released the guard, so a later scaffold
         // is allowed again until another `command/scaffold` is appended.
@@ -72,7 +78,7 @@ export function deriveRunState(events: readonly SessionEvent[]): RunState {
 
 /** True when the run has produced evidence of real work — the completion guards' test. */
 export function hasDoneWork(state: RunState): boolean {
-  return state.wroteFiles || state.executedCommands.size > 0 || state.usedWebTools;
+  return state.wroteFiles || state.executedCommands.size > 0 || state.usedWebTools || state.usedTools;
 }
 
 /** Rebuild a log from a resumed continuation's flat fields. */
@@ -81,12 +87,14 @@ export function seedFromContinuation(c: {
   usedScaffold?: boolean;
   wroteFiles?: boolean;
   usedWebTools?: boolean;
+  usedTools?: boolean;
   lastWriteDir?: string;
 }): SessionEvent[] {
   const events: SessionEvent[] = [];
   for (const command of c.executedCommands ?? []) events.push({ type: "command/executed", command });
   if (c.wroteFiles) events.push({ type: "file/written" });
   if (c.usedWebTools) events.push({ type: "web/used" });
+  if (c.usedTools) events.push({ type: "tool/used", name: "" });
   // Order matters: lastWriteDir must survive, and scaffold state is applied
   // last so a resumed `usedScaffold: false` is not overwritten by the fold.
   if (c.lastWriteDir) events.push({ type: "dir/created", dir: c.lastWriteDir });

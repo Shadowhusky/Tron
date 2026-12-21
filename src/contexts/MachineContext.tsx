@@ -28,6 +28,8 @@ interface MachineContextType {
   /** Machines with something open, this computer first, then in the order they were opened. */
   groups: MachineGroup[];
   machineOf: (sessionId: string) => Machine & { colour: LineColour };
+  /** The computer that runs Tron. */
+  here: { name: string; colour: LineColour };
   setColour: (key: string, colour: LineColour) => void;
 }
 
@@ -135,7 +137,8 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [config.machineColours, updateConfig],
   );
 
-  const value = useMemo(() => ({ groups, machineOf, setColour }), [groups, machineOf, setColour]);
+  const here = useMemo(() => ({ name: localName(), colour: colours[LOCAL_MACHINE] ?? "green" }), [colours]);
+  const value = useMemo(() => ({ groups, machineOf, setColour, here }), [groups, machineOf, setColour, here]);
   return (
     <MachineContext.Provider value={value}>
       <StatusProvider groups={groups}>{children}</StatusProvider>
