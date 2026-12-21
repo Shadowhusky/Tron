@@ -183,3 +183,15 @@ button.setting:disabled :is(b, .switch) { opacity: .5; }
   .slider > input { --fill: calc(11px + (100% - 22px) * var(--at)); }
   .slider > output { font-size: 16px; }
 }
+
+.folder-path { display: flex; align-items: center; gap: 4px; padding: 12px 22px 8px 14px; }
+/* Always as high as this, so going from folder to folder moves nothing. */
+.folder-list { flex: 0 1 392px; min-height: 96px; padding: 0 12px; overflow-y: auto; overscroll-behavior: contain; outline: none !important; }
+.folder-list[aria-busy="true"] { opacity: .55; }
+.folder-list > .menu-item { min-height: 32px; font-size: 14px; }
+.folder-list > .menu-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-list > .menu-item[aria-pressed="true"] { background: var(--press); font-weight: 600; }
+.folder-list > p { padding: 8px 10px; color: var(--ink-2); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .folder-list > .menu-item { min-height: 46px; font-size: 16px; }
+}
