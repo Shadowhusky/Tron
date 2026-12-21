@@ -86,3 +86,21 @@ test("the window opens without waiting for a machine that does not answer", asyn
     silent.close();
   }
 });
+
+test("a conversation that cannot be drawn leaves the window and its terminal working", async ({ page }) => {
+  const id = await page.locator("[data-pane-session]").first().getAttribute("data-pane-session");
+  // A plan as a confused model might make it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.evaluate((id) => (window as any).__agentStore.updateState(id, { agentThread: [{ step: "plan", output: "", payload: { todos: [null] } }], isOverlayVisible: true }), id);
+  const trouble = page.getByText("The conversation could not be shown.");
+  await expect(trouble).toBeVisible();
+
+  const box = page.locator('[data-testid="box"] textarea:visible').first();
+  await box.fill("echo still-working");
+  await box.press("Enter");
+  await screen(page).toContain("still-working");
+
+  await page.getByRole("button", { name: "New conversation" }).click();
+  await expect(trouble).toHaveCount(0);
+});
+

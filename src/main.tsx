@@ -6,6 +6,7 @@ import { installRemoteRouting } from './services/remote-bridge'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
+import { WindowTrouble } from './components/ui/WindowTrouble'
 
 const queryClient = new QueryClient()
 
@@ -53,7 +54,7 @@ async function boot() {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <ErrorBoundary>
+      <ErrorBoundary name="The window" fallback={() => <WindowTrouble />}>
         <QueryClientProvider client={queryClient}>
           <App />
         </QueryClientProvider>

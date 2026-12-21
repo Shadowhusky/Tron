@@ -33,7 +33,9 @@ import type { SheetLayout } from "../../utils/paneLayout";
 import { onDemand } from "../../utils/onDemand";
 import { isTouchDevice } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
+import { Trouble } from "../ui/Trouble";
 import { DisconnectedBanner } from "./DisconnectedBanner";
 
 import { PaneHead } from "./PaneHead";
@@ -352,7 +354,16 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
           <Divider axis="x" label="Resize the conversation" onStart={thread.start} onMove={thread.move} onEnd={thread.end} onReset={thread.reset} />
         )}
         <motion.section ref={threadSheet} className="sheet" data-sheet="thread" aria-label="Conversation" inert={!open} style={{ x: single ? threadX : 0 }}>
-          <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          <ErrorBoundary
+            name="A conversation"
+            fallback={(retry) => (
+              <Trouble actions={[{ label: "Try again", run: retry }, { label: "New conversation", run: () => { startOver(); retry(); } }]}>
+                The conversation could not be shown.
+              </Trouble>
+            )}
+          >
+            <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          </ErrorBoundary>
         </motion.section>
       </div>
 
