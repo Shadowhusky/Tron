@@ -11,7 +11,8 @@ const contentPolicy = (): Plugin => ({
   transformIndexHtml: {
     order: 'post',
     handler: (html) => {
-      const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`)
+      // A browser reads every line ending as \n before it compares.
+      const inline = [...html.replace(/\r\n?/g, '\n').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`)
       const content = [
         "default-src 'self'",
         `script-src 'self' 'wasm-unsafe-eval' ${inline.join(' ')}`,
