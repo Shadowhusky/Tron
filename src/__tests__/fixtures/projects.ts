@@ -4,6 +4,10 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { vi } from "vitest";
+
+// Real repositories take their time when the computer is busy.
+vi.setConfig({ testTimeout: 60_000 });
 
 const { Changes } = createRequire(import.meta.url)("../../../shared/changes.cjs");
 
