@@ -3,6 +3,7 @@ import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
 import { bufferIfExecActive, loadPersistedHistory } from "./terminal";
+import { keptFile } from "../storage";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -333,26 +334,11 @@ const forwardManager = new ForwardManager((sessionId, forwards) => emitForwards(
 
 // --- Profile Persistence ---
 
-function getProfilesPath(): string {
-  const dir = path.join(app.getPath("userData"), "ssh-profiles");
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, "profiles.json");
-}
+let file: ReturnType<typeof keptFile<SSHProfile[]>> | undefined;
+const savedProfiles = () => (file ??= keptFile(path.join(app.getPath("userData"), "ssh-profiles", "profiles.json")));
 
-function readProfiles(): SSHProfile[] {
-  try {
-    const filePath = getProfilesPath();
-    if (!fs.existsSync(filePath)) return [];
-    return JSON.parse(fs.readFileSync(filePath, "utf-8"));
-  } catch { return []; }
-}
-
-function writeProfiles(profiles: SSHProfile[]): boolean {
-  try {
-    fs.writeFileSync(getProfilesPath(), JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
-    return true;
-  } catch { return false; }
-}
+/** Without their passwords, which only the page asks for. */
+const readProfiles = () => savedProfiles().peek() ?? [];
 
 /**
  * Run a profile's remembered forwards on one of its live sessions (the newest)
@@ -374,11 +360,8 @@ function applyRememberedForwards(profileId: string): void {
 function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec[]) => ForwardSpec[]): void {
   const profileId = sshSessionProfiles.get(sessionId);
   if (!profileId) return;
-  const profiles = readProfiles();
-  const profile = profiles.find((p) => p.id === profileId);
-  if (!profile) return;
-  profile.forwards = update(profile.forwards || []);
-  writeProfiles(profiles);
+  void savedProfiles().update((profiles = []) =>
+    profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
 // --- Register IPC Handlers ---
@@ -466,10 +449,6 @@ export function registerSSHHandlers(
       applyRememberedForwards(config.id);
     });
 
-    // Save profile
-    const profiles = readProfiles();
-    const existingIdx = profiles.findIndex((p: SSHProfile) => p.id === config.id);
-    const savedForwards = existingIdx >= 0 ? profiles[existingIdx].forwards : undefined;
     if (config.saveCredentials || config.name) {
       const profile: SSHProfile = {
         id: config.id,
@@ -484,11 +463,11 @@ export function registerSSHHandlers(
         savedPassphrase: config.saveCredentials ? config.passphrase : undefined,
         fingerprint: config.fingerprint,
         lastConnected: Date.now(),
-        forwards: savedForwards,
       };
-      if (existingIdx >= 0) profiles[existingIdx] = profile;
-      else profiles.push(profile);
-      writeProfiles(profiles);
+      void savedProfiles().update((profiles = []) => {
+        const [kept] = preserveProfileForwards(profiles, [profile]);
+        return profiles.some((p) => p.id === kept.id) ? profiles.map((p) => (p.id === kept.id ? kept : p)) : [...profiles, kept];
+      });
     }
 
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -584,13 +563,11 @@ export function registerSSHHandlers(
     return true;
   });
 
-  ipcMain.handle("ssh.profiles.read", () => {
-    return readProfiles();
-  });
+  void savedProfiles().read().catch(() => {});
+  ipcMain.handle("ssh.profiles.read", async () => (await savedProfiles().read()) ?? []);
 
-  ipcMain.handle("ssh.profiles.write", (_event, profiles: SSHProfile[]) => {
-    return writeProfiles(preserveProfileForwards(readProfiles(), profiles));
-  });
+  ipcMain.handle("ssh.profiles.write", (_event, profiles: SSHProfile[]) =>
+    savedProfiles().update((existing = []) => preserveProfileForwards(existing, profiles)));
 }
 
 export function cleanupAllSSHSessions() {

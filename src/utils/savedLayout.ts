@@ -14,7 +14,8 @@ export function savedLayout(tabs: Tab[], activeTabId: string, tabHistory: string
     activeTabId,
     tabHistory: tabHistory.slice(-50),
     sessionCwds: each((s) => s.cwd || ""),
-    sessionConfigs: each((s) => s.aiConfig),
+    // Keys stay in the settings file.
+    sessionConfigs: each((s) => s.aiConfig && { ...s.aiConfig, apiKey: undefined }),
     sessionInteractions: each((s) => s.interactions),
     sessionSummaries: each((s) => ({ summary: s.contextSummary, sourceLength: s.contextSummarySourceLength })),
     sessionSSHProfileIds: each((s) => s.sshProfileId || undefined),

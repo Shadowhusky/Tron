@@ -19,6 +19,8 @@ import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { mayConnect } from "./origin.js";
+import { ONLY_PAGE, folderOf, pageOf, ready, settingsOf } from "./pages.js";
+import { brokenFiles, keptFile, keychainState } from "./storage.js";
 
 /** The name people gave this computer, or else the one it has on the network. */
 function computerName(): string {
@@ -58,46 +60,10 @@ const sshOnly: boolean = (() => {
 
 console.log(`[Tron Web] Mode: ${serverMode}${sshOnly ? " (SSH-only)" : ""}`);
 
-// ---------------------------------------------------------------------------
-// File-backed persistence for web mode (survives server restarts & reconnects)
-// ---------------------------------------------------------------------------
-const tronDataDir = path.join(os.homedir(), ".tron");
-const sessionsFile = path.join(tronDataDir, "web-sessions.json");
-const configsFile = path.join(tronDataDir, "web-configs.json");
-
-function ensureDataDir() {
-  try { fs.mkdirSync(tronDataDir, { recursive: true }); } catch { /* exists */ }
-}
-
-function loadJsonMap(filePath: string): Map<string, Record<string, unknown>> {
-  try {
-    const raw = fs.readFileSync(filePath, "utf-8");
-    const obj = JSON.parse(raw);
-    return new Map(Object.entries(obj));
-  } catch {
-    return new Map();
-  }
-}
-
-function saveJsonMap(filePath: string, map: Map<string, Record<string, unknown>>) {
-  ensureDataDir();
-  const obj: Record<string, unknown> = {};
-  for (const [k, v] of map) obj[k] = v;
-  // Atomic write: tmp file + rename to avoid corruption on crash
-  const tmpPath = filePath + ".tmp";
-  try {
-    fs.writeFileSync(tmpPath, JSON.stringify(obj), {encoding:"utf-8",mode:0o600});
-    fs.renameSync(tmpPath, filePath);
-    return true;
-  } catch { return false; }
-}
-
-const savedTabsFile = path.join(tronDataDir, "saved-tabs.json");
-const remoteProfilesFile = path.join(tronDataDir, "remote-servers.json");
-
-ensureDataDir();
-const clientSessions = loadJsonMap(sessionsFile);
-const clientConfigs = loadJsonMap(configsFile);
+type Rows = Record<string, unknown>[];
+// Shared with the app, so that every device sees the same.
+const savedTabs = keptFile<Rows>("saved-tabs.json");
+const remoteProfiles = keptFile<Rows>("remote-servers.json");
 
 const app = express();
 
@@ -714,6 +680,7 @@ async function handleInvoke(
   clientId: string,
   pushEvent: terminal.EventPusher
 ): Promise<any> {
+  await ready;
   if (sshOnly) {
     // Block channels that expose the server's local shell / filesystem
     if (SSH_ONLY_BLOCKED_CHANNELS.has(channel)) {
@@ -776,7 +743,7 @@ async function handleInvoke(
     case "ssh.disconnect":
       return ssh.disconnectSession(data);
     case "ssh.profiles.read":
-      return ssh.readProfiles();
+      return ssh.readClientProfiles();
     case "ssh.profiles.write":
       return ssh.writeClientProfiles(data);
     case "ssh.forward.add":
@@ -793,27 +760,13 @@ async function handleInvoke(
       return ssh.listForwards(sid);
     }
     case "savedTabs.read":
-      try {
-        if (!fs.existsSync(savedTabsFile)) return [];
-        return JSON.parse(fs.readFileSync(savedTabsFile, "utf-8"));
-      } catch { return []; }
+      return (await savedTabs.read()) ?? [];
     case "savedTabs.write":
-      try {
-        ensureDataDir();
-        fs.writeFileSync(savedTabsFile, JSON.stringify(data, null, 2), "utf-8");
-        return true;
-      } catch { return false; }
+      return savedTabs.write(data);
     case "remote.profiles.read":
-      try {
-        if (!fs.existsSync(remoteProfilesFile)) return [];
-        return JSON.parse(fs.readFileSync(remoteProfilesFile, "utf-8"));
-      } catch { return []; }
+      return (await remoteProfiles.read()) ?? [];
     case "remote.profiles.write":
-      try {
-        ensureDataDir();
-        fs.writeFileSync(remoteProfilesFile, JSON.stringify(data, null, 2), "utf-8");
-        return true;
-      } catch { return false; }
+      return remoteProfiles.write(data);
     case "terminal.history.getStats":
       return terminal.getPersistedHistoryStats();
     case "terminal.history.clearAll":
@@ -869,19 +822,17 @@ async function handleInvoke(
     case "log.saveSessionLog":
       return terminal.saveSessionLog(data);
     case "sessions.read":
-      return clientSessions.get(clientId) || null;
-    case "sessions.write": {
-      // Merge top-level keys (allows multiple contexts to coexist: _layout, _agent, etc.)
-      const existing = (clientSessions.get(clientId) || {}) as Record<string, unknown>;
-      clientSessions.set(clientId, { ...existing, ...data });
-      saveJsonMap(sessionsFile, clientSessions);
-      return true;
-    }
+      return pageOf(folderOf(clientId), ONLY_PAGE).read();
+    case "sessions.write":
+      return pageOf(folderOf(clientId), ONLY_PAGE).write(data);
     case "config.read":
-      return clientConfigs.get(clientId) || null;
+      return (await settingsOf(folderOf(clientId)).read()) ?? null;
     case "config.write":
-      clientConfigs.set(clientId, data);
-      return saveJsonMap(configsFile, clientConfigs);
+      return settingsOf(folderOf(clientId)).write(data);
+    case "storage.keychain":
+      return keychainState();
+    case "storage.broken":
+      return brokenFiles;
     case "config.getSystemPaths": {
       const home = process.env.HOME || os.homedir();
       return {
@@ -1010,6 +961,9 @@ server.on("error", (err: any) => {
   // Brief delay so the IPC message lands before exit
   setTimeout(() => process.exit(1), 50);
 });
+
+// Keys of older versions are plain text until a file has been read once.
+void Promise.allSettled([savedTabs.read(), remoteProfiles.read(), ssh.readClientProfiles()]);
 
 server.listen(PORT, HOST, () => {
   console.log(`[Tron Web] Server running on http://${HOST}:${PORT}`);

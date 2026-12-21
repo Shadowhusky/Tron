@@ -82,6 +82,7 @@ export const test = base.extend<AppFixture>({
       await use(app);
     } finally {
       await quitTron(app);
+      // A shell that is just ending may still write its history.
       fs.rmSync(profilePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   },

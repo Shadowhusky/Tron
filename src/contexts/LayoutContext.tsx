@@ -12,6 +12,7 @@ import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
 import { IPC } from "../constants/ipc";
 import { isSshOnly } from "../services/mode";
+import { withoutKeys } from "../services/ai/storedKeys";
 import { onServerReconnect } from "../services/ws-bridge";
 import { connectSavedHost } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
@@ -401,7 +402,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         // Only use the file when localStorage is empty (private mode, storage
         // cleared, first launch after migration, etc.).
         if (!localStorage.getItem(STORAGE_KEYS.LAYOUT) && sessionsData && (sessionsData as any)._layout) {
-          fileLayout = JSON.stringify((sessionsData as any)._layout);
+          fileLayout = JSON.stringify((sessionsData as any)._layout, withoutKeys);
           setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, fileLayout);
         }
       } catch { /* ignore — continue with normal hydration */ }
