@@ -70,6 +70,9 @@ export function diffLines(before: string, after: string): DiffLine[] {
   const changed = lines.flatMap((l, at) => (l.sign === " " ? [] : [at]));
   if (!changed.length) return [];
   const shown = lines.slice(Math.max(0, changed[0] - CONTEXT), changed.at(-1)! + CONTEXT + 1);
+  const empty = (l?: DiffLine) => l?.sign === " " && !l.text.trim();
+  while (empty(shown[0])) shown.shift();
+  while (empty(shown.at(-1))) shown.pop();
   const indents = shown.filter((l) => l.text.trim()).map((l) => /^[ \t]*/.exec(l.text)![0].length);
   const shared = Math.min(...indents);
   return shown.map((l) => ({ ...l, text: l.text.slice(shared) }));

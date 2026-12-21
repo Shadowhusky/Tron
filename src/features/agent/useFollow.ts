@@ -11,8 +11,7 @@ const WHOLE = 0.75;
 const TOUCHES = ["touchstart", "touchend", "touchcancel"] as const;
 
 const headOf = (part: Element) => part.closest("article")?.querySelector(".thread-head")?.clientHeight ?? 0;
-const wholeAnswer = (content: HTMLElement) =>
-  [...(content.lastElementChild?.querySelectorAll(".answer:not([data-growing])") ?? [])].at(-1);
+const wholeAnswer = (part: Element | null) => [...(part?.querySelectorAll(".answer:not([data-growing])") ?? [])].at(-1);
 const endOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
 
 interface FollowOptions {
@@ -34,6 +33,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
   const settle = useRef(onSettled);
   const save = useRef(onSave);
   const restored = useRef(false);
+  const last = useRef(0);
   useEffect(() => {
     settle.current = onSettled;
     save.current = onSave;
@@ -51,6 +51,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
   const toEnd = useCallback((smooth: boolean) => {
     const el = scroller.current;
     if (!el) return;
+    last.current = el.scrollTop;
     if (!smooth || still || endOf(el) - el.scrollTop < 1) {
       moving.current?.stop();
       moving.current = null;
@@ -100,7 +101,6 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
     const el = scroller.current;
     const inside = content.current;
     if (!el || !inside) return;
-    let last = el.scrollTop;
     let end = endOf(el);
     let height = el.clientHeight;
     let touching = false;
@@ -109,9 +109,14 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
     const onScroll = () => {
       const top = el.scrollTop;
       const gap = endOf(el) - top;
-      if (following.current && top < last - 1 && gap > 1) setFollowing(false);
-      else if (!following.current && gap < (top > last ? NEAR : 1)) setFollowing(true);
-      last = top;
+      // Content that got shorter moves the view up as well. Only a person can do it otherwise.
+      const pulled = top < last.current - 1 && endOf(el) >= end;
+      if (following.current && pulled && gap > 1) setFollowing(false);
+      else if (!following.current && gap < (top > last.current ? NEAR : 1)) {
+        setFollowing(true);
+        settle.current();
+      }
+      last.current = top;
       clearTimeout(timer);
       timer = setTimeout(() => save.current(following.current ? undefined : el.scrollTop), SAVE_AFTER);
     };
@@ -134,7 +139,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
     const watch = new ResizeObserver(() => {
       const resized = height !== el.clientHeight;
       const grew = endOf(el) - end;
-      const answer = grew > el.clientHeight * WHOLE && wholeAnswer(inside);
+      const answer = grew > el.clientHeight * WHOLE && wholeAnswer(inside.lastElementChild);
       height = el.clientHeight;
       end = endOf(el);
       if (following.current && !touching) {
@@ -147,7 +152,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
       } else if (!following.current) {
         setFollowing(end - el.scrollTop <= 1);
       }
-      last = el.scrollTop;
+      last.current = el.scrollTop;
     });
     watch.observe(el);
     watch.observe(inside, { box: "border-box" });

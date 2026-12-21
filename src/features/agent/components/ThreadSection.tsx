@@ -148,7 +148,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
   };
 
   return (
-    <article className="thread-part" data-last={last || undefined}>
+    <article className="thread-part" data-last={last || undefined} data-folds={folds || undefined}>
       <header className="thread-head" ref={head}>
         <Heading text={prompt || "Commands you ran"} />
         {pinned && <PinnedPlan todos={plan!.todos} />}

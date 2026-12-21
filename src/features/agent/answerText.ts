@@ -15,6 +15,19 @@ export interface AnswerBlocks {
   links: number;
 }
 
+const count = (text: string, mark: RegExp) => text.match(mark)?.length ?? 0;
+
+/** Closes what is still being written, so half a link or a lone ** never shows. */
+export function closeEnds(text: string): string {
+  if (count(text, /^\s*(?:```|~~~)/gm) % 2) return text;
+  const at = text.lastIndexOf("\n") + 1;
+  let line = text.slice(at);
+  if (count(line, /`/g) % 2) line = line.endsWith("`") ? line.slice(0, -1) : `${line}\``;
+  else line = line.replace(/\[([^\]]*)(?:\](?:\([^)]*)?)?$/, "$1");
+  if (count(line, /\*\*/g) % 2) line = line.endsWith("**") ? line.slice(0, -2) : `${line.replace(/\*$/, "")}**`;
+  return text.slice(0, at) + line;
+}
+
 export function readAnswer(text: string): AnswerBlocks {
   const tokens = marked.lexer(text);
   return {
