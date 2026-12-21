@@ -34,7 +34,8 @@
 .settings-back svg { width: 18px; height: 18px; stroke-width: 1.75; color: var(--ink-2); }
 
 .settings { --bleed: 16px; }
-.settings-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; outline: none; }
+/* Pages with and without a scrollbar stand in the same place. */
+.settings-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; outline: none; }
 .settings-body { max-width: 932px; margin: 0 auto; padding: 40px 41px 64px; }
 .settings-title { margin-bottom: 30px; }
 .settings-title h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.016em; }

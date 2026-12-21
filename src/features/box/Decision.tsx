@@ -52,23 +52,23 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
   return (
     <div className="decision" role="alertdialog" aria-label={title} aria-describedby={code || facts ? codeId : undefined} data-testid="approval">
       <h3>{title}</h3>
-      {facts && (facts.length ? (
-        <dl id={codeId} className="decision-facts" data-short={(long && !whole) || undefined}>
-          {facts.map(([name, value], n) => (
-            <Fragment key={n}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      ) : (
-        <p id={codeId} className="decision-reason">It gets no input.</p>
-      ))}
-      {code && (
-        <pre id={codeId} className="decision-code" data-short={(long && !whole) || undefined}>
-          <code>{code}</code>
-        </pre>
+      {said && (
+        <div id={codeId} className="decision-what" data-short={(long && !whole) || undefined}>
+          {facts ? (
+            <dl className="decision-facts">
+              {facts.map(([name, value], n) => (
+                <Fragment key={n}>
+                  <dt>{name}</dt>
+                  <dd>{value}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          ) : (
+            <pre className="decision-code">{code}</pre>
+          )}
+        </div>
       )}
+      {facts?.length === 0 && <p id={codeId} className="decision-reason">It gets no input.</p>}
       {long && (
         <button type="button" className="text-button" onPointerDown={keepFocus} onClick={() => setWhole(!whole)}>
           {whole ? "Show less" : `Show all ${lines > LONG.lines ? `${lines} lines` : "of it"}`}

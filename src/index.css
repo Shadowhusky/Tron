@@ -66,23 +66,22 @@ button:disabled {
   -webkit-app-region: drag;
 }
 
-/* Thin modern scrollbar */
-::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
+/* Thin with a mouse. Touch screens have their own, which float and need no room. */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
 }
 
 /* On touch devices, disable native panning on xterm canvas and viewport.
@@ -94,15 +93,6 @@ button:disabled {
     touch-action: none !important;
     overscroll-behavior: none;
   }
-}
-
-/* Wider scrollbars on touch/mobile devices for easier interaction */
-@media (pointer: coarse) {
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
 }
 
 .markdown-content p {

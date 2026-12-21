@@ -1,5 +1,8 @@
-/* The one place to type. It stands on the bottom of its pane and grows upwards over the sheets. */
+/* The one place to type. It stands on the bottom of its pane and grows upwards over the sheets.
+   What has an edge of its own stays --edge away from the box on every side. Text starts at --inset. */
 .box {
+  --edge: 10px;
+  --text: calc(var(--inset) - var(--edge));
   position: absolute;
   right: calc(var(--aside) + 1px);
   bottom: calc(var(--under) + 1px);
@@ -13,11 +16,11 @@
 }
 .box[hidden] { display: none; }
 .box-inner { position: absolute; right: 0; bottom: 0; left: 0; }
-.box-fields { padding: 13px 12px 10px var(--inset); cursor: text; }
+.box-fields { padding: 13px var(--edge) var(--edge) var(--inset); cursor: text; }
 /* While something else is asked, what was typed waits here and keeps the keyboard. */
 .box-fields[data-away] { position: absolute; inset: 0; z-index: -1; opacity: 0; pointer-events: none; overflow: hidden; }
 
-.composer { position: relative; display: grid; min-width: 0; margin-right: 10px; font-size: 17px; line-height: 26px; }
+.composer { position: relative; display: grid; min-width: 0; margin-right: var(--text); font-size: 17px; line-height: 26px; }
 .composer > * { grid-area: 1 / 1; }
 .composer :is(textarea, .composer-copy) {
   min-width: 0;
@@ -68,7 +71,7 @@
 .composer-use { flex-shrink: 0; height: 40px; margin: -7px 0; padding: 0 12px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14.5px; font-weight: 500; pointer-events: auto; }
 
 .box-row { display: flex; align-items: center; gap: 6px; height: 34px; margin-top: 9px; color: var(--ink-2); font-size: 13.5px; }
-.box-add { margin-left: -7px; }
+.box-add { margin-left: calc(2px - var(--text)); }
 .box-end { display: flex; align-items: center; flex-shrink: 0; gap: 2px; margin-left: auto; }
 .box-machine, .box-model, .box-working {
   display: flex;
@@ -127,21 +130,21 @@
 .key[data-danger] > button { background: var(--danger-fill); color: #fff; }
 @keyframes word { from { opacity: 0; } }
 
-.box-note { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 12px 22px 0 var(--inset); color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
+.box-note { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 12px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 .box-note > span { min-width: 0; overflow-wrap: anywhere; }
 .text-button { flex-shrink: 0; height: 26px; margin-inline: -7px; padding: 0 7px; border-radius: 6px; color: var(--ink); font-size: 13.5px; font-weight: 500; }
 .text-button:hover { background: var(--hover); }
 
 .box-inner > .offline-bar { height: 44px; margin: 0; padding: 4px 9px 0 calc(var(--inset) - 3px); background: none; }
 
-.suggestions { max-height: 292px; padding: 6px; border-bottom: 1px solid var(--hair); overflow: hidden auto; overscroll-behavior: contain; }
+.suggestions { max-height: 296px; padding: var(--edge) var(--edge) 0; overflow: hidden auto; overscroll-behavior: contain; }
 .suggestions > button {
   display: flex;
   align-items: center;
   gap: 16px;
   width: 100%;
   height: 32px;
-  padding: 0 14px 0 calc(var(--inset) - 6px);
+  padding: 0 var(--text);
   border-radius: 9px;
   text-align: left;
 }
@@ -149,12 +152,11 @@
 .suggestions > button[aria-selected="true"] { background: var(--press); }
 .suggestions code { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
 .suggestions small { flex-shrink: 0; color: var(--ink-3); font-size: 13px; }
-.suggestions > p { padding: 6px 14px 6px calc(var(--inset) - 6px); color: var(--ink-2); font-size: 13.5px; }
+.suggestions > p { padding: 6px var(--text); color: var(--ink-2); font-size: 13.5px; }
 
-.queue { border-bottom: 1px solid var(--hair); }
-.queue-head { display: flex; align-items: center; gap: 18px; height: 34px; padding: 4px 20px 0 var(--inset); color: var(--ink-2); font-size: 13.5px; }
+.queue-head { display: flex; align-items: center; gap: 18px; height: 40px; padding: 10px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; }
 .queue-head > span { margin-right: auto; }
-.queue-rows { max-height: 140px; padding: 0 8px 6px 0; overflow: hidden auto; overscroll-behavior: contain; }
+.queue-rows { max-height: 140px; padding: 0 var(--edge) 0 0; overflow: hidden auto; overscroll-behavior: contain; }
 .queue-row { display: flex; align-items: center; height: 34px; padding-left: calc(var(--inset) - 20px); background: var(--raised); }
 .queue-grip { display: grid; place-items: center; flex-shrink: 0; width: 20px; height: 100%; color: var(--ink-3); cursor: grab; opacity: 0; touch-action: none; }
 .queue-row:hover > .queue-grip { opacity: 1; }
@@ -165,8 +167,8 @@
 .queue-count { display: flex; align-items: center; gap: 5px; margin: 0 8px; color: var(--ink-2); font-size: 13px; }
 .queue-count svg { width: 14px; height: 14px; }
 
-.attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 13px 16px 0 var(--inset); }
-.attachment { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; height: 34px; padding: 0 4px 0 10px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; }
+.attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: var(--edge) var(--edge) 0; }
+.attachment { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; height: 34px; padding: 0 5px 0 var(--text); border-radius: 9px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; }
 .attachment > svg { width: 15px; height: 15px; stroke-width: 1.75; color: var(--ink-2); }
 .attachment > button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-2); }
 .attachment > button:hover { background: var(--hover); color: var(--ink); }
@@ -175,16 +177,17 @@
 .attachment > img { width: 100%; height: 100%; border-radius: 9px; object-fit: cover; }
 .attachment[data-image] > button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; background: rgb(16 17 19 / .72); color: #fff; }
 
-.decision { padding: 15px 12px 10px var(--inset); animation: word .18s ease-out; }
+.decision { padding: 15px var(--edge) var(--edge) var(--inset); animation: word .18s ease-out; }
 .decision > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
-.decision-code { margin: 10px 10px 0 0; padding: 9px 14px; max-height: 40cqh; border-radius: 9px; background: var(--field); font: 400 13.5px/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; user-select: text; }
-.decision-code[data-short] { max-height: 178px; overflow: hidden; }
+.decision-what { margin: 10px 0 0 calc(-1 * var(--text)); padding: 9px var(--text); max-height: 40cqh; border-radius: 9px; background: var(--field); overflow-y: auto; user-select: text; }
+.decision-what > * { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Eight whole lines, or seven, so that none is cut through the middle. */
+.decision-what[data-short] > * { max-height: 160px; overflow: hidden; }
+.decision-code { font: 400 13.5px/20px var(--font-mono); }
 /* What a tool gets, in words instead of JSON. */
-.decision-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 18px; margin: 10px 10px 0 0; padding: 10px 14px; max-height: 40cqh; border-radius: 9px; background: var(--field); font-size: 14px; line-height: 21px; overflow-y: auto; user-select: text; }
-.decision-facts[data-short] { max-height: 178px; overflow: hidden; }
+.decision-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 18px; font-size: 14px; line-height: 24px; }
+.decision-what[data-short] > .decision-facts { max-height: 168px; }
 .decision-facts dt { color: var(--ink-3); }
-.decision-facts dd { overflow-wrap: anywhere; white-space: pre-wrap; }
-.light .decision-code { background: var(--field); }
 .decision-reason { margin-top: 9px; color: var(--ink-2); font-size: 13.5px; }
 .decision > .text-button { margin: 6px 0 0 -7px; }
 .decision-row { margin-top: 12px; }
@@ -214,11 +217,14 @@
 .menu-item[aria-checked="false"] > svg { visibility: hidden; }
 
 /* One row: the text, and the key beside it. */
-.box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: 10px; }
+.box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: var(--edge); }
 .box[data-short] .composer { flex: 1; margin-bottom: 4px; }
 .box[data-short] .box-fields > .box-row { flex-shrink: 0; margin-top: 0; }
 .box[data-short] :is(.box-machine, .box-model, .context-ring, .box-chips):not(.decision-row *) { display: none; }
 
+@media (max-width: 599px) {
+  .box { --inset: 20px; }
+}
 @container box (max-width: 520px) {
   .box-model { max-width: 128px; }
   /* No room for its name. The ring next to it opens it, right here. */
@@ -226,11 +232,10 @@
   .box-end:has(.context-ring) > .box-model { width: 0; margin: 0; padding: 0; overflow: hidden; pointer-events: none; opacity: 0; }
 }
 @container box (max-width: 480px) {
-  .decision { padding: 16px var(--inset) 14px; }
-  :is(.decision-code, .decision-facts) { margin-right: 0; }
+  .decision { padding-top: 16px; }
   .decision > .decision-row { flex-direction: column; align-items: stretch; height: auto; gap: 12px; }
   .decision-row > .box-machine { height: 20px !important; }
-  .decision-row > .box-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+  .decision-row > .box-end { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 0 calc(-1 * var(--text)); }
   .decision-row .key { order: -1; grid-column: 1 / -1; margin: 0; }
   .decision-row .key > .key-main { flex: 1; height: 46px; border-radius: 11px; font-size: 16px; }
   .decision-row .button { min-height: 46px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 15px; }
@@ -238,8 +243,7 @@
 }
 @media (pointer: coarse) {
   .box-row { height: 40px; }
-  .box-fields { padding-bottom: 10px; }
-  .box-add { margin-left: -11px; }
+  .box-add { width: 32px; margin-left: calc(-1 * var(--text)); }
   .key > button { height: 40px; }
   .key-main { min-width: 78px; font-size: 15px; }
   .key-more { width: 30px; }
