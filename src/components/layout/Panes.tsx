@@ -5,11 +5,19 @@ import type { Tab } from "../../types";
 import { onDemand } from "../../utils/onDemand";
 import { layoutPanes, moveDivider, placeOf, replaceSizes, sheetLayout, toPixels, WHOLE, type PlacedDivider, type PlacedPane, type SheetLayout } from "../../utils/paneLayout";
 import { Divider } from "../ui/Divider";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { Trouble } from "../ui/Trouble";
 import BrowserPane from "./BrowserPane";
 import TerminalPane from "./TerminalPane";
 
 const CodeEditorPane = lazy(() => import("./CodeEditorPane"));
 const SettingsPane = onDemand(() => import("../../features/settings/components/SettingsPane"));
+
+const PaneTrouble = ({ retry }: { retry: () => void }) => (
+  <div className="pane">
+    <Trouble actions={[{ label: "Try again", run: retry }]}>This pane stopped working.</Trouble>
+  </div>
+);
 
 const GAP = 8;
 /** Below this a pane only has room for a box with one row. */
@@ -117,12 +125,14 @@ export function Panes({ tab }: { tab: Tab }) {
             data-resting={tab.activeSessionId !== id || undefined}
             inert={covered}
           >
-            <Content
-              leaf={leaf}
-              layout={sheetLayout(toPixels(at.width, size.width), height)}
-              short={height > 0 && height < SHORT}
-              tall={at.height.pct === 100}
-            />
+            <ErrorBoundary name={`A ${leaf.contentType ?? "terminal"} pane`} fallback={(retry) => <PaneTrouble retry={retry} />}>
+              <Content
+                leaf={leaf}
+                layout={sheetLayout(toPixels(at.width, size.width), height)}
+                short={height > 0 && height < SHORT}
+                tall={at.height.pct === 100}
+              />
+            </ErrorBoundary>
           </div>
         );
       })}

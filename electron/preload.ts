@@ -62,6 +62,11 @@ const ALLOWED_INVOKE_CHANNELS = [
   "webServer.status",
   "webServer.checkPort",
   "webServer.killPort",
+  "devices.list",
+  "devices.code",
+  "devices.remove",
+  "devices.open",
+  "devices.self",
   "updater.checkForUpdates",
   "updater.downloadUpdate",
   "updater.quitAndInstall",
@@ -80,6 +85,18 @@ const ALLOWED_INVOKE_CHANNELS = [
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "mcp.list",
+  "mcp.switch",
+  "mcp.add",
+  "mcp.remove",
+  "mcp.retry",
+  "mcp.signIn",
+  "mcp.signOut",
+  "mcp.tools",
+  "mcp.describe",
+  "mcp.call",
+  "mcp.result",
+  "mcp.cancel",
   "changes",
 ] as const;
 
@@ -92,6 +109,7 @@ const ALLOWED_SEND_CHANNELS = [
   "window.closeConfirmed",
   "window.closeCancelled",
   "window.themeChanged",
+  "trouble.note",
 ] as const;
 
 const ALLOWED_RECEIVE_CHANNELS = [
@@ -103,9 +121,11 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "window.confirmClose",
   "ssh.statusChange",
   "ssh.forwardsChanged",
+  "devices.changed",
   "updater.status",
   "updater.downloadProgress",
   "cliAgent.event",
+  "mcp.changed",
 ] as const;
 
 type InvokeChannel = (typeof ALLOWED_INVOKE_CHANNELS)[number];

@@ -1,3 +1,4 @@
+import { explainRefusal, SignInNeeded, whereToFind } from "../../services/signIn";
 import { cleanConnectError } from "../../utils/reconnect";
 import type { Draft, Need } from "./draft";
 
@@ -5,6 +6,8 @@ export interface Failure {
   text: string;
   /** The field that would fix it. */
   need?: Need;
+  /** What the form keeps from now on. */
+  changes?: Partial<Draft>;
 }
 
 const noKeys = (d: Draft): Failure => ({
@@ -39,6 +42,11 @@ const TRON: [RegExp, string][] = [
 
 /** Turns what ssh, the network or the other Tron said into plain words and the field to fix. */
 export function explain(error: unknown, draft: Draft): Failure {
+  if (error instanceof SignInNeeded) {
+    const { needs, refusal } = error;
+    const text = (refusal && explainRefusal(refusal, needs)) || whereToFind(error);
+    return { text, need: "code", changes: { asks: needs, ...(refusal?.why === "gone" && { code: "" }) } };
+  }
   const message = cleanConnectError(error instanceof Error ? error.message : String(error));
   if (draft.via === "tron") return { text: TRON.find(([pattern]) => pattern.test(message))?.[1] ?? message };
   return SSH.find(([pattern]) => pattern.test(message))?.[1](draft) ?? { text: message };

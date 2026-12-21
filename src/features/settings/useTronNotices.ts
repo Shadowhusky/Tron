@@ -1,0 +1,87 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { IPC } from "../../constants/ipc";
+import { useConfig } from "../../contexts/ConfigContext";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useKeychain } from "../../hooks/useKeychain";
+import { isElectronApp } from "../../utils/platform";
+import { isWatchingJoins, onDevicesChanged, type Joined } from "./useDevices";
+import { webServerOf } from "./useWebServer";
+
+export interface TronNotice {
+  id: string;
+  name: string;
+  text: string;
+  kind: string;
+  onOpen?: () => void;
+  onDismiss: () => void;
+}
+
+const fileName = (kept: string) => kept.split(/[\\/]/).pop()!.replace(/\.broken-[\d-T]+$/, "");
+
+/** What Tron itself has to say: who came in, what changed with this version, and what it could not read. */
+export function useTronNotices(): TronNotice[] {
+  const { config, isLoaded, updateConfig } = useConfig();
+  const { openSettingsTab } = useLayout();
+  const keychain = useKeychain();
+  const [gone, setGone] = useState<string[]>([]);
+  const [joined, setJoined] = useState<Joined[]>([]);
+  const { data: broken = [] } = useQuery({
+    queryKey: ["broken-files"],
+    queryFn: () => window.electron.ipcRenderer.invoke(IPC.STORAGE_BROKEN) as Promise<string[]>,
+    staleTime: Infinity,
+    retry: false,
+  });
+
+  useEffect(() => onDevicesChanged((device) => device && !isWatchingJoins() && setJoined((now) => [...now, device])), []);
+
+  const app = isElectronApp();
+  const server = webServerOf(config);
+  const hide = (id: string) => setGone((now) => [...now, id]);
+  const remote = () => openSettingsTab("remote-access");
+  const notices: TronNotice[] = [];
+
+  if (app && isLoaded && server.enabled && !server.signInTold) {
+    const told = () => updateConfig({ webServer: { ...server, signInTold: true } });
+    notices.push({
+      id: "sign-in",
+      name: "Remote access",
+      text: "Devices sign in with a code now",
+      kind: "devices",
+      onOpen: () => (told(), remote()),
+      onDismiss: told,
+    });
+  }
+  for (const device of joined) {
+    const forget = () => setJoined((now) => now.filter((one) => one !== device));
+    notices.push({
+      id: `joined-${device.id}`,
+      name: device.name,
+      text: "Can use this computer now",
+      kind: "devices",
+      onOpen: () => (forget(), remote()),
+      onDismiss: forget,
+    });
+  }
+  for (const kept of broken) {
+    notices.push({
+      id: kept,
+      name: fileName(kept),
+      text: "Could not be read, so it was set aside",
+      kind: "failed",
+      onOpen: app ? () => void window.electron.ipcRenderer.showItemInFolder(kept) : undefined,
+      onDismiss: () => hide(kept),
+    });
+  }
+  if (keychain?.locked) {
+    notices.push({
+      id: "locked",
+      name: "Saved keys",
+      text: "Some did not open. Enter them again",
+      kind: "failed",
+      onOpen: () => openSettingsTab("models"),
+      onDismiss: () => hide("locked"),
+    });
+  }
+  return notices.filter((notice) => !gone.includes(notice.id));
+}

@@ -35,7 +35,9 @@ import type { SheetLayout } from "../../utils/paneLayout";
 import { onDemand } from "../../utils/onDemand";
 import { isTouchDevice } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
+import { Trouble } from "../ui/Trouble";
 import { DisconnectedBanner } from "./DisconnectedBanner";
 
 import { PaneHead } from "./PaneHead";
@@ -366,11 +368,27 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
           inert={!open}
           style={{ x: single ? threadX : 0 }}
         >
-          <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          <ErrorBoundary
+            name="A conversation"
+            fallback={(retry) => (
+              <Trouble actions={[{ label: "Try again", run: retry }, { label: "New conversation", run: () => { startOver(); retry(); } }]}>
+                The conversation could not be shown.
+              </Trouble>
+            )}
+          >
+            <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          </ErrorBoundary>
           {changes.face === "changes" && (
-            <Suspense fallback={null}>
-              <ChangesSheet sessionId={sessionId} live={changes.shown} onClose={changes.close} onMarked={focusBox} onUse={onUse} />
-            </Suspense>
+            <ErrorBoundary
+              name="The changes"
+              fallback={(retry) => (
+                <Trouble actions={[{ label: "Try again", run: retry }, { label: "Close", run: changes.close }]}>The changes could not be shown.</Trouble>
+              )}
+            >
+              <Suspense fallback={null}>
+                <ChangesSheet sessionId={sessionId} live={changes.shown} onClose={changes.close} onMarked={focusBox} onUse={onUse} />
+              </Suspense>
+            </ErrorBoundary>
           )}
         </motion.section>
       </div>

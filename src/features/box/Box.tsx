@@ -112,7 +112,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const { hotkeys } = useConfig();
   const { sessions, openSettingsTab } = useLayout();
   const { addToHistory } = useHistory();
-  const { machineOf } = useMachines();
+  const { machineOf, here: thisComputer } = useMachines();
   const models = useAllConfiguredModels();
   const fullScreen = useAlternateBuffer(sessionId);
   const listId = useId();
@@ -440,7 +440,7 @@ export const Box = memo(function Box(props: BoxProps) {
     >
       <div ref={inner} className="box-inner">
         {trouble}
-        {approval && <Decision approval={approval} machine={machine} decision={decision} />}
+        {approval && <Decision approval={approval} machine={approval.here ? thisComputer : machine} decision={decision} />}
         {!approval && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
         {!approval && lines.open && !chips.length && (
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={(item) => accept(item.line)} />

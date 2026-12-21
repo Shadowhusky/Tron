@@ -7,7 +7,7 @@ import { showSection, useCurrentSection } from "../currentSection";
 import { LOOKS } from "../looks";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 
-import { SECTIONS, type SectionId } from "../sections";
+import { sections, type SectionId } from "../sections";
 import { useModelConfig } from "../useModelConfig";
 
 /** The first level on small screens, with what each section is set to now. */
@@ -31,7 +31,7 @@ export function SectionList() {
   };
   return (
     <div ref={list} className="settings-list" onKeyDown={(e) => arrowFocus(e, "button")}>
-      {SECTIONS.map(({ id, label }) => (
+      {sections().map(({ id, label }) => (
         <button key={id} type="button" data-testid={`settings-nav-${id}`} data-section={id} onClick={() => showSection(id)}>
           <span>{label}</span>
           <small>{now[id]}</small>

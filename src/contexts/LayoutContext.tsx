@@ -14,6 +14,8 @@ import { IPC } from "../constants/ipc";
 import { isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { onServerReconnect } from "../services/ws-bridge";
+import { otherTabs } from "../services/page";
+import { SignInNeeded } from "../services/signIn";
 import { connectSavedHost } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { matchesHotkey } from "../hooks/useHotkey";
@@ -26,7 +28,7 @@ import { AgentContext } from "./AgentContext";
 import { runningProgram } from "../services/running";
 import { savedSessions } from "../services/savedSessions";
 import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
-import { savedLayout } from "../utils/savedLayout";
+import { readLayout, savedLayout } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { isElectronApp } from "../utils/platform";
@@ -134,6 +136,7 @@ interface LayoutContextType {
   createSSHTab: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Signs in again for every pane that lost this machine. Each keeps its id and its output. */
   resumeSSH: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
+  resumeRemote: (url: string, signal?: AbortSignal) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state under this name (one-shot, no sync tracking). */
@@ -316,7 +319,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const nextAt = Date.now() + reconnectDelay(failures);
     reconnectFailuresRef.current.set(sessionId, { failures, nextAt });
     if (!isPermanentConnectError(error)) return { error, retryAt: nextAt };
-    return { error, manualOnly: true, signIn: overSsh };
+    return { error, manualOnly: true, signIn: overSsh || err instanceof SignInNeeded };
   };
   // Guard: prevent save effect from running before init has read saved state
   const initDoneRef = useRef(false);
@@ -358,7 +361,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const text = JSON.stringify(state);
     if (text === lastSavedRef.current) return;
     lastSavedRef.current = text;
-    pruneTermSnapshots(localStorage, new Set(sessions.keys()));
+    const isElsewhere = otherTabs();
+    pruneTermSnapshots(localStorage, { has: (id) => sessions.has(id) || isElsewhere(id) });
     if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, text)) {
       // Still over quota: drop the stale copy so hydration uses the file backup below
       try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
@@ -401,19 +405,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         // File-backed layout is a FALLBACK only — localStorage is the primary
         // source because it's written synchronously and survives app crashes.
-        // Only use the file when localStorage is empty (private mode, storage
-        // cleared, first launch after migration, etc.).
-        if (!localStorage.getItem(STORAGE_KEYS.LAYOUT) && sessionsData && (sessionsData as any)._layout) {
+        // Only use the file when localStorage is empty or damaged (private mode,
+        // storage cleared, first launch after migration, etc.).
+        if (!readLayout(localStorage.getItem(STORAGE_KEYS.LAYOUT)) && sessionsData && (sessionsData as any)._layout) {
           fileLayout = JSON.stringify((sessionsData as any)._layout, withoutKeys);
           setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, fileLayout);
         }
       } catch { /* ignore — continue with normal hydration */ }
 
-      const saved = localStorage.getItem(STORAGE_KEYS.LAYOUT) ?? fileLayout;
-      if (saved) {
+      const parsed = readLayout(fileLayout ?? localStorage.getItem(STORAGE_KEYS.LAYOUT));
+      if (parsed) {
+        const activeOf = (tabs: Tab[]) => (tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0]).id;
         try {
-          const parsed = JSON.parse(saved);
-          const savedTabs: Tab[] = parsed.tabs;
+          const savedTabs = parsed.tabs;
           const savedCwds: Record<string, string> = parsed.sessionCwds || {};
 
           console.log("Hydrating layout...", savedTabs);
@@ -536,8 +540,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
             // A web server keeps the conversations of every browser that uses it
             if (isElectronApp()) agents?.keepOnly(regeneratedTabs.flatMap((t) => leaves(t.root)).map((leaf) => leaf.sessionId));
             const liveIds = new Set(regeneratedTabs.map((t) => t.id));
-            tabHistoryRef.current = (Array.isArray(parsed.tabHistory) ? parsed.tabHistory : []).filter((id: string) => liveIds.has(id));
-            setActiveTabId(parsed.activeTabId || regeneratedTabs[0].id);
+            tabHistoryRef.current = parsed.tabHistory.filter((id) => liveIds.has(id));
+            setActiveTabId(activeOf(regeneratedTabs));
             return;
           }
           // All tabs failed to reconnect — try offline restore (keep tab structure without PTYs)
@@ -547,8 +551,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               setSessions(offlineTabs.sessions);
               setTabs(offlineTabs.tabs);
               const offlineIds = new Set(offlineTabs.tabs.map((t) => t.id));
-              tabHistoryRef.current = (Array.isArray(parsed.tabHistory) ? parsed.tabHistory : []).filter((id: string) => offlineIds.has(id));
-              setActiveTabId(parsed.activeTabId || offlineTabs.tabs[0].id);
+              tabHistoryRef.current = parsed.tabHistory.filter((id) => offlineIds.has(id));
+              setActiveTabId(activeOf(offlineTabs.tabs));
               setServerDisconnected(true);
               return;
             }
@@ -557,19 +561,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           console.error("Failed to hydrate state:", e);
           // If the error is a server connection issue, restore tabs offline
           if (e?.message?.includes("unreachable") || e?.message?.includes("timeout") || e?.message?.includes("WebSocket")) {
-            const saved2 = localStorage.getItem(STORAGE_KEYS.LAYOUT);
-            if (saved2) {
-              try {
-                const parsed2 = JSON.parse(saved2);
-                const offlineTabs = restoreTabsOffline(parsed2.tabs || [], parsed2.sessionCwds || {}, parsed2);
-                if (offlineTabs) {
-                  setSessions(offlineTabs.sessions);
-                  setTabs(offlineTabs.tabs);
-                  setActiveTabId(parsed2.activeTabId || offlineTabs.tabs[0].id);
-                  setServerDisconnected(true);
-                  return;
-                }
-              } catch { /* fall through */ }
+            const offlineTabs = restoreTabsOffline(parsed.tabs, parsed.sessionCwds || {}, parsed);
+            if (offlineTabs) {
+              setSessions(offlineTabs.sessions);
+              setTabs(offlineTabs.tabs);
+              setActiveTabId(activeOf(offlineTabs.tabs));
+              setServerDisconnected(true);
+              return;
             }
           }
           localStorage.removeItem(STORAGE_KEYS.LAYOUT);
@@ -1812,8 +1810,25 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const reconnectSession = useCallback(async (sessionId: string) => {
     const session = sessionsRef.current.get(sessionId);
     if (!session?.disconnected?.signIn) return attemptReconnect(sessionId, true);
+    if (session.remoteUrl) return void window.dispatchEvent(new CustomEvent("tron:open-remote-modal", { detail: { url: session.remoteUrl, resume: true } }));
     window.dispatchEvent(new CustomEvent("tron:open-ssh-modal", { detail: { profileId: session.sshProfileId, resume: true } }));
   }, [attemptReconnect]);
+
+  /** Signed in again: the sessions that were lost there come back, or a new one opens. */
+  const resumeRemote = async (url: string, signal?: AbortSignal) => {
+    const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.remoteUrl === url ? [id] : []));
+    if (!lost.length) return createRemoteTab(url, signal);
+    for (const id of lost) await attemptReconnect(id, true);
+  };
+
+  useEffect(() => {
+    const shutOut = (e: Event) => {
+      const { sessionIds, error } = (e as CustomEvent<{ sessionIds: string[]; error: Error }>).detail;
+      for (const id of sessionIds) updateSession(id, { disconnected: recordConnectFailure(id, error) });
+    };
+    window.addEventListener("tron:remote-shut-out", shutOut);
+    return () => window.removeEventListener("tron:remote-shut-out", shutOut);
+  }, []);
 
   const resumeSSH = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
     const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.sshProfileId === config.id ? [id] : []));
@@ -2084,6 +2099,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         refreshCwd,
         reconnectSSH,
         resumeSSH,
+        resumeRemote,
         reconnectSession,
         reconnectAll,
         restartShell,

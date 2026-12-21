@@ -4,7 +4,7 @@
 const { createCipheriv, createDecipheriv, randomBytes } = require("node:crypto");
 
 const MARK = "tron-sealed:1:";
-const NAMES = new Set(["apiKey", "savedPassword", "savedPassphrase", "deviceToken"]);
+const NAMES = new Set(["apiKey", "savedPassword", "savedPassphrase", "deviceToken", "toolSecret"]);
 
 const isSealed = (value) => typeof value === "string" && value.startsWith(MARK);
 const isSecret = (name, value) => NAMES.has(name) && typeof value === "string" && value !== "";

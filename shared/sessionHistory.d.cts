@@ -14,8 +14,8 @@ export class HistoryStore {
   remove(id: string): void;
   saveAll(): void;
   closeAll(): void;
-  stats(): { fileCount: number; totalBytes: number };
-  clearFiles(): { deletedCount: number };
+  stats(isOwn?: (sessionId: string) => boolean): { fileCount: number; totalBytes: number };
+  clearFiles(isOwn?: (sessionId: string) => boolean): { deletedCount: number };
   tidy(): void;
 }
 export const MOST: number;

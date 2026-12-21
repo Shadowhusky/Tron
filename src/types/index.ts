@@ -116,6 +116,8 @@ export interface WebServerConfig {
   enabled: boolean;  // default: false on a new install
   port: number;      // default: 3888
   expose: boolean;   // default: true — bind 0.0.0.0 (network) vs 127.0.0.1 (localhost only)
+  /** Knows that every device has to sign in since 1.13. */
+  signInTold?: boolean;
 }
 
 export interface TronConfig {
@@ -138,7 +140,7 @@ export interface TronConfig {
 }
 
 /** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */
-export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool";
+export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool" | "use";
 
 // --- SSH Types ---
 
@@ -191,6 +193,8 @@ export interface RemoteServerProfile {
   name: string;
   url: string;          // e.g. http://192.168.1.10:3888
   lastConnected?: number;
+  /** Given by that computer when it let this one in. Kept encrypted. */
+  deviceToken?: string;
 }
 
 // --- Terminal & Layout Types ---

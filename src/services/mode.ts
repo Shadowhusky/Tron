@@ -16,6 +16,7 @@ export type TronMode = "local" | "gateway";
 let _mode: TronMode = "local";
 let _sshOnly = false;
 let _hostName = "";
+let _keepsDevices = false;
 
 export function getMode(): TronMode {
   return _mode;
@@ -49,4 +50,13 @@ export function setHostName(name?: string) {
 /** The computer behind this page in web mode, or "" inside the desktop app. */
 export function getHostName() {
   return _hostName;
+}
+
+/** Whether devices sign in at the server behind this page, and those that are in may see and let in others. */
+export function setKeepsDevices(v: boolean) {
+  _keepsDevices = v;
+}
+
+export function keepsDevices() {
+  return _keepsDevices;
 }

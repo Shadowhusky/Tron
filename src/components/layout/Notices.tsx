@@ -5,6 +5,7 @@ import { useAgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { dropCopyNotice, undoBringing, useCopyNotices } from "../../features/changes/copies";
+import { useTronNotices } from "../../features/settings/useTronNotices";
 import type { LineColour } from "../../types";
 import { panesOf, type Closed } from "../../utils/closedTabs";
 import { spring } from "../../utils/motion";
@@ -53,6 +54,7 @@ export function Notices({ hidden }: { hidden: Set<string> }) {
   const { machineOf } = useMachines();
   const { crossTabNotifications, dismissNotification } = useAgentContext();
   const names = useSessionNames();
+  const own = useTronNotices();
   const copies = useCopyNotices();
   const nameOf = (item: Closed) => (item.tabs.length > 1 ? `${item.tabs.length} sessions` : names.get(panesOf(item)[0].sessionId) || "Session");
 
@@ -78,6 +80,9 @@ export function Notices({ hidden }: { hidden: Set<string> }) {
               />
             );
           })}
+        {own.map(({ id, ...notice }) => (
+          <Notice key={id} {...notice} />
+        ))}
         {closed.map((item) => (
           <Notice key={item.id} name={nameOf(item)} text="Closed" kind="closed" onDismiss={() => void letGo(item.id)}>
             <button type="button" className="button" data-kind="ghost" onClick={() => void bringBack(item.id)}>Bring back</button>

@@ -40,17 +40,23 @@ async function readIn(folder, root) {
   }
 }
 
+/** The folders of a project from its root down to this one. The project is the repository, or only the folder where there is none. */
+async function foldersOf(cwd) {
+  const folder = cwd && path.isAbsolute(cwd) ? await fs.realpath(cwd).catch(() => "") : "";
+  if (!folder) return [];
+  const root = await findRoot(folder);
+  const parts = path.relative(root, folder).split(path.sep).filter(Boolean);
+  return [root, ...parts.map((_, i) => path.join(root, ...parts.slice(0, i + 1)))];
+}
+
 /** The person's own instructions, then those of the project from its root down to the folder. The nearest comes last. */
 async function readRules({ cwd, home = os.homedir() } = {}) {
   const own = await readIn(path.join(home, ".tron"));
   const files = own ? [{ ...own, name: `~/.tron/${path.basename(own.path)}`, own: true }] : [];
-  const folder = cwd && path.isAbsolute(cwd) ? await fs.realpath(cwd).catch(() => "") : "";
-  if (!folder) return files;
-  const root = await findRoot(folder);
-  const parts = path.relative(root, folder).split(path.sep).filter(Boolean);
-  for (let i = 0; i <= parts.length; i++) {
-    const found = await readIn(path.join(root, ...parts.slice(0, i)), root);
-    if (found && found.path !== own?.path) files.push({ ...found, name: [...parts.slice(0, i), path.basename(found.path)].join("/") });
+  const folders = await foldersOf(cwd);
+  for (const folder of folders) {
+    const found = await readIn(folder, folders[0]);
+    if (found && found.path !== own?.path) files.push({ ...found, name: path.relative(folders[0], found.path).split(path.sep).join("/") });
   }
   return files;
 }
@@ -141,4 +147,4 @@ async function readRulesOver(exec) {
   return parseRules((await exec(run(FIND_FOLDER + READ_RULES, mark))).stdout, mark);
 }
 
-module.exports = { readRules, readRulesOver, folderCommand };
+module.exports = { foldersOf, readRules, readRulesOver, folderCommand, within };

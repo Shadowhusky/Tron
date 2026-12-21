@@ -146,14 +146,15 @@ class HistoryStore {
     for (const id of [...this.#sessions.keys()]) this.close(id);
   }
 
-  stats() {
-    const files = this.#files().filter(({ file }) => file.endsWith(".txt"));
+  /** `isOwn` picks the sessions that count, by their id. */
+  stats(isOwn = () => true) {
+    const files = this.#files().filter(({ file }) => file.endsWith(".txt") && isOwn(path.parse(file).name));
     return { fileCount: files.length, totalBytes: files.reduce((sum, { size }) => sum + size, 0) };
   }
 
-  /** Running sessions keep theirs in memory. */
-  clearFiles() {
-    const files = this.#files();
+  /** Running sessions keep theirs in memory. `isOwn` picks the sessions whose files go. */
+  clearFiles(isOwn = () => true) {
+    const files = this.#files().filter(({ file }) => isOwn(path.parse(file).name));
     for (const { file } of files) fs.rmSync(file, { force: true });
     return { deletedCount: files.length };
   }

@@ -13,7 +13,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
-import { watchForTrouble } from "./trouble";
+import { noteTrouble, watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
@@ -26,6 +26,7 @@ import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
 import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
+import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -263,6 +264,7 @@ const createWindow = () => {
 
   mainWindow.on("closed", () => {
     stopModelRequests();
+    stopTools();
     cleanupAllCliAgentRuns();
     cleanupAllSSHSessions();
     cleanupAllSessions();
@@ -309,6 +311,7 @@ registerWebHandlers();
 registerSkillsHandlers();
 registerAgentSessionHandlers();
 registerCliAgentHandlers();
+registerMcpHandlers();
 registerChangesHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
@@ -321,6 +324,12 @@ ipcMain.on("window.closeCancelled", () => {
 });
 
 // Update Windows title bar overlay colors when theme changes
+let notes = 0;
+ipcMain.on("trouble.note", (event, text: unknown) => {
+  if (event.sender !== mainWindow?.webContents || typeof text !== "string" || ++notes > 50) return;
+  noteTrouble(`page: ${text.slice(0, 8000)}`);
+});
+
 ipcMain.on("window.themeChanged", (_, { colour, light }: { colour: string; light: boolean }) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setBackgroundColor(colour);
@@ -381,6 +390,7 @@ app.on("before-quit", (e) => {
     askToClose(mainWindow);
     return;
   }
+  stopTools();
   cleanupAllCliAgentRuns();
   cleanupAllSSHSessions();
   cleanupAllSessions();

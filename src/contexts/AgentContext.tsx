@@ -350,10 +350,11 @@ export class AgentStore {
     scrollPosition?: number;
   }) => {
     const nextStates = new Map(this.states);
+    const agentThread = readable(data.agentThread);
     nextStates.set(sessionId, {
       ...defaultState,
-      agentThread: data.agentThread,
-      isOverlayVisible: data.agentThread.length > 0,
+      agentThread,
+      isOverlayVisible: agentThread.length > 0,
       draftInput: data.draftInput,
       thinkingEnabled: data.thinkingEnabled ?? defaultState.thinkingEnabled,
       scrollPosition: data.scrollPosition,
@@ -386,17 +387,22 @@ const persisted = (state: AgentState | undefined): PersistedSession | null =>
       }
     : null;
 
+/** Files outlive versions and can be damaged, so only the steps that can be read come back. */
+const readable = (steps: unknown): AgentStep[] =>
+  Array.isArray(steps) ? steps.filter((s) => typeof s?.step === "string" && typeof s.output === "string") : [];
+
 function parsePersistedData(parsed: Record<string, PersistedSession>): Map<string, AgentState> {
   const map = new Map<string, AgentState>();
   const transientSteps = new Set(["thinking", "streaming", "executing"]);
 
   for (const [id, data] of Object.entries(parsed)) {
-    const hasThread = !!data?.agentThread?.length;
+    const thread = readable(data?.agentThread);
+    const hasThread = thread.length > 0;
     const hasDraft = !!data?.draftInput;
 
     if (hasThread || hasDraft) {
       let wasInterrupted = false;
-      const cleanedThread = (data.agentThread || []).filter((s) => {
+      const cleanedThread = thread.filter((s) => {
         if (transientSteps.has(s.step)) {
           wasInterrupted = true;
           return false;

@@ -8,7 +8,7 @@ import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
 import { spring } from "../../../utils/motion";
 import { showSection, useCurrentSection } from "../currentSection";
-import { resolveSection, SECTIONS, type SectionId } from "../sections";
+import { resolveSection, sections, type SectionId } from "../sections";
 import { useSettingsTab } from "../useSettingsTab";
 import { Agent } from "./Agent";
 import { Appearance } from "./Appearance";
@@ -19,11 +19,13 @@ import { SectionList } from "./SectionList";
 import { SettingsNav } from "./SettingsNav";
 import { Shortcuts } from "./Shortcuts";
 import { Storage } from "./Storage";
+import { Tools } from "./Tools";
 import { Updates } from "./Updates";
 
 const PAGES: Record<SectionId, ComponentType> = {
   models: Models,
   agent: Agent,
+  tools: Tools,
   appearance: Appearance,
   machines: Machines,
   "remote-access": RemoteAccess,
@@ -33,7 +35,7 @@ const PAGES: Record<SectionId, ComponentType> = {
 };
 
 function Page({ id, level }: { id: SectionId; level?: boolean }) {
-  const { label, intro } = SECTIONS.find((s) => s.id === id)!;
+  const { label, intro } = sections().find((s) => s.id === id)!;
   const Content = PAGES[id];
   return (
     <div className="settings-scroll">
@@ -75,7 +77,7 @@ function Level({ id }: { id: SectionId }) {
         >
           <ChevronLeft />
         </button>
-        <h1 className="pane-name">{SECTIONS.find((s) => s.id === id)!.label}</h1>
+        <h1 className="pane-name">{sections().find((s) => s.id === id)!.label}</h1>
       </header>
       <Page id={id} level />
     </motion.div>
@@ -112,7 +114,7 @@ export default function SettingsPane() {
   }, [active]);
 
   if (!compact) {
-    const id = section ?? SECTIONS[0].id;
+    const id = section ?? sections()[0].id;
     return (
       <div ref={pane} className="pane settings drag-region" data-testid="settings-pane" data-beside={!docked || undefined}>
         {!docked && <SettingsNav />}
