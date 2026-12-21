@@ -54,6 +54,35 @@ test("replay only the output missed by a dropped browser socket", async ({
   for (const marker of ["before-417", "after-513"])
     expect(await countOnScreen(screen, marker)).toBe(1);
 });
+test("a page that wakes up asks its server at once, and gets what it missed on a new socket", async ({ page }) => {
+  const quiet = new Set<WebSocketRoute>();
+  let current: WebSocketRoute | undefined;
+  let slow = false;
+  await page.routeWebSocket(/\/ws\?v=2/, async (ws) => {
+    // After the network was gone, a new connection takes a moment.
+    if (slow) await new Promise((resolve) => setTimeout(resolve, 1500));
+    current = ws;
+    const server = ws.connectToServer();
+    ws.onMessage((message) => quiet.has(ws) || server.send(message));
+    server.onMessage((message) => quiet.has(ws) || ws.send(message));
+  });
+  await page.goto(await tron.invite());
+  const screen = page.locator(".xterm-screen").first();
+  await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await screen.click();
+  await page.keyboard.type("sleep 1; echo WOKE_$((6*7))");
+  await page.keyboard.press("Enter");
+  await expect(screen).toContainText("echo WOKE_");
+  // The socket stays open and nothing passes any more, like after a night asleep.
+  quiet.add(current!);
+  slow = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const lost = page.getByText("Reconnecting. Your text is kept.");
+  await expect(lost).toBeVisible({ timeout: 6000 });
+  await expect(lost).toBeHidden({ timeout: 10_000 });
+  await expect(screen).toContainText("WOKE_42");
+  expect((await screen.innerText()).split("WOKE_42").length).toBe(2);
+});
 test("verify host identity before authenticating and resume a live SSH shell", async ({
   page,
 }) => {

@@ -111,6 +111,8 @@ const HEADS: [RegExp, Reader][] = [
   [/^Circuit breaker: /, () => said("Tried another way", { outcome: "skipped" })],
   [/^(\w+: missing required arguments?[\s\S]*|Received invalid argument types[\s\S]*|send_text: empty[\s\S]*)$/, ([detail]) =>
     said("Skipped an incomplete step", { outcome: "skipped", detail })],
+  [/^(.+) — asking again \((\d+)\/(\d+)\)$/, ([what, n, all]) =>
+    said(`${what}, asking again`, { outcome: "skipped", result: `${n} of ${all}`, repeats: true })],
   [/^([\s\S]+) — retrying \((\d+)\/(\d+)\)$/, ([detail, n, all]) =>
     said("The model didn't answer, trying again", { outcome: "skipped", result: `${n} of ${all}`, detail, repeats: true })],
   [/^([\s\S]*switching to native tool declarations[\s\S]*)$/, ([detail]) =>

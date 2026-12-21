@@ -13,5 +13,8 @@ declare const project: {
   readRulesOver(exec: (command: string) => Promise<{ stdout: string }>): Promise<RuleFile[]>;
   /** Prints the folder the shell of an SSH connection is in. */
   folderCommand: string;
+  /** The folders of the project from its root down to this one, without links. */
+  foldersOf(cwd?: string): Promise<string[]>;
+  within(folder: string, file: string): boolean;
 };
 export = project;

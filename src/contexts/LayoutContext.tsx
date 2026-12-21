@@ -1370,6 +1370,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     return remove;
   }, []);
 
+  // A connection that was lost, and not a shell that ended, comes back in place by itself.
+  // One that keeps dropping waits like one that cannot be reached.
+  const lostAtRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    return window.electron?.ipcRenderer?.on?.(IPC.SSH_STATUS_CHANGE, ({ sessionId, lost }: { sessionId: string; lost?: boolean }) => {
+      const session = sessionsRef.current.get(sessionId);
+      if (!lost || !session?.sshProfileId || session.disconnected) return;
+      const again = Date.now() - (lostAtRef.current.get(sessionId) ?? 0) < 60_000;
+      lostAtRef.current.set(sessionId, Date.now());
+      updateSession(sessionId, { disconnected: again ? recordConnectFailure(sessionId, new Error("The connection dropped again.")) : { connecting: true } });
+    });
+  }, []);
+
   /** Respawn a dead pane's PTY under the SAME session id — the mounted
    *  Terminal keeps its buffer and IPC wiring; the new shell's prompt simply
    *  appends. SSH panes have their own reconnect path. */

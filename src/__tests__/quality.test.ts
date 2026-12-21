@@ -102,7 +102,7 @@ describe("Provider stream integrity", () => {
   it("cancels the reader after an idle deadline", async () => {
     const cancel = vi.fn();
     const lines = modelLines(new Response(new ReadableStream({ cancel })), 10);
-    await expect(lines.next()).rejects.toThrow(/stopped sending/);
+    await expect(lines.next()).rejects.toThrow(/sent nothing/);
     expect(cancel).toHaveBeenCalledOnce();
   });
   it("rejects malformed JSON and incomplete tool arguments", () => {
