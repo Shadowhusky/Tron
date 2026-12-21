@@ -41,7 +41,8 @@
   --color-danger-fill: var(--danger-fill);
 }
 
-:root {
+/* data-look draws a part of the page in a look that is not the chosen one. */
+:root, [data-look] {
   /* The window, the sheets on it, and what floats above them. */
   --side: #101113;
   --bg: #17181b;
@@ -83,7 +84,7 @@
   --head-h: 46px;
 }
 
-:root.light {
+:root.light, [data-look="light"] {
   --side: #eceef1;
   --bg: #ffffff;
   --field: #f4f5f7;
@@ -130,7 +131,7 @@
 [data-line="red"] { --line: var(--red); --fill: #d63f41; --on-fill: #ffffff; }
 
 /* White text needs a darker step of the same hue to stay readable. */
-.light { --fill: #00824c; }
+.light, [data-look="light"] { --fill: #00824c; }
 .light [data-line="green"] { --fill: #00824c; }
 .light [data-line="blue"] { --fill: #0b66d6; }
 .light [data-line="pink"] { --fill: #c1297e; }
@@ -139,6 +140,16 @@
 .light [data-line="sky"] { --fill: #0077a4; }
 .light [data-line="slate"] { --fill: #505f71; }
 .light [data-line="red"] { --fill: #ce222c; }
+
+/* Colour paints the desk in the colour of the machine you are on. */
+.modern .app, [data-look="colour"] { --side: color-mix(in srgb, var(--line) 36%, black); }
+.modern .sidebar, [data-look="colour"] > .look-side {
+  --ink-2: rgb(255 255 255 / .72);
+  --ink-3: rgb(255 255 255 / .6);
+  --hover: rgb(255 255 255 / .07);
+  --press: rgb(255 255 255 / .13);
+  --here: rgb(255 255 255 / .14);
+}
 
 @media (pointer: coarse) {
   :root { --head-h: 52px; }
