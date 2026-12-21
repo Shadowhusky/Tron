@@ -4,8 +4,10 @@ import {
   Menu,
   MenuItemConstructorOptions,
   ipcMain,
+  nativeTheme,
   shell,
 } from "electron";
+import fs from "fs";
 import path from "path";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
@@ -32,7 +34,6 @@ if (!app.isPackaged && process.env.NODE_ENV !== "test" && process.env.NODE_ENV !
 
 // Ensure Playwright E2E tests do not mutate the user's real application state
 if (process.env.TRON_TEST_PROFILE) {
-  const fs = require("fs");
   if (!fs.existsSync(process.env.TRON_TEST_PROFILE)) {
     fs.mkdirSync(process.env.TRON_TEST_PROFILE, { recursive: true });
   }
@@ -138,10 +139,26 @@ const createMenu = (win: BrowserWindow) => {
 };
 
 // --- Window Creation ---
+
+/** The desk before the page has drawn it: `--side` in src/styles/tokens.css. */
+const DESK = { dark: "#101113", light: "#eceef1", modern: "#0f482d" };
+
+function savedLook(): keyof typeof DESK {
+  let theme = "dark";
+  try {
+    theme = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "tron.config.json"), "utf-8")).theme ?? theme;
+  } catch { /* first run */ }
+  if (theme === "system") return nativeTheme.shouldUseDarkColors ? "dark" : "light";
+  return theme in DESK ? (theme as keyof typeof DESK) : "dark";
+}
+
+const overlayColours = (color: string, light: boolean) => ({ color, symbolColor: light ? "#14171a" : "#eceef0" });
+
 const createWindow = () => {
   const preloadPath = path.join(__dirname, "preload.js");
 
   const isMacOS = process.platform === "darwin";
+  const look = savedLook();
 
   const shouldHide = process.argv.includes("--hidden");
   mainWindow = new BrowserWindow({
@@ -157,27 +174,14 @@ const createWindow = () => {
       // controlled content — contextIsolation + preload allowlist remain active.
       webSecurity: false,
     },
+    backgroundColor: DESK[look],
     ...(isMacOS
-      ? {
-        titleBarStyle: "hiddenInset",
-        vibrancy: "under-window",
-        visualEffectState: "active",
-        backgroundColor: "#00000000",
-      }
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 19, y: 24 } }
       : {
-        // Windows/Linux: hide title bar, use native overlay buttons
         titleBarStyle: "hidden" as const,
         ...(process.platform === "win32"
-          ? {
-            titleBarOverlay: {
-              color: "#0a0a0a",
-              symbolColor: "#ffffff",
-              height: 40,
-            },
-            backgroundMaterial: "mica" as const,
-          }
+          ? { titleBarOverlay: { ...overlayColours(DESK[look], look === "light"), height: 36 } }
           : {}),
-        backgroundColor: "#0a0a0a",
       }),
   });
 
@@ -326,13 +330,10 @@ ipcMain.on("window.closeCancelled", () => {
 });
 
 // Update Windows title bar overlay colors when theme changes
-ipcMain.on("window.themeChanged", (_, resolvedTheme: string) => {
-  if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed()) return;
-  const isLight = resolvedTheme === "light";
-  mainWindow.setTitleBarOverlay({
-    color: isLight ? "#f3f4f6" : "#0a0a0a",
-    symbolColor: isLight ? "#111827" : "#ffffff",
-  });
+ipcMain.on("window.themeChanged", (_, { colour, light }: { colour: string; light: boolean }) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setBackgroundColor(colour);
+  if (process.platform === "win32") mainWindow.setTitleBarOverlay(overlayColours(colour, light));
 });
 
 // --- App lifecycle ---
@@ -355,7 +356,6 @@ app.whenReady().then(async () => {
   {
     let autoUpdate = true;
     try {
-      const fs = require("fs");
       const cfgPath = path.join(app.getPath("userData"), "tron.config.json");
       if (fs.existsSync(cfgPath)) {
         const raw = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));

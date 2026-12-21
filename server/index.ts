@@ -19,6 +19,15 @@ import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 
+/** The name people gave this computer, or else the one it has on the network. */
+function computerName(): string {
+  try {
+    if (process.platform === "darwin") return execSync("scutil --get ComputerName", { encoding: "utf8" }).trim();
+  } catch { /* not set */ }
+  return os.hostname().replace(/\.(local|lan|home)$/i, "");
+}
+const HOST_NAME = computerName();
+
 const cliAgents = new CliAgentManager();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -576,7 +585,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
   // Immediately tell client which mode and restrictions we're running with
   if (ws.readyState === WebSocket.OPEN) {
-    const host = sshOnly ? undefined : os.hostname().replace(/\.(local|lan|home)$/i, "");
+    const host = sshOnly ? undefined : HOST_NAME;
     ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, host, stream: replay.stream }));
     for (const frame of replay.frames) ws.send(frame);
   }

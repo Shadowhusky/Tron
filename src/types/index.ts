@@ -102,9 +102,6 @@ export interface HotkeyMap {
   switchTabLast: string;
   tabSearch: string;
   tabWheel: string;
-  togglePanelInput: string;
-  togglePanelHints: string;
-  togglePanelFooter: string;
   togglePanelChrome: string;
   jumpPrevCommand: string;
   jumpNextCommand: string;
@@ -123,8 +120,6 @@ export interface TronConfig {
   ai?: AIConfig;
   providerConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string }>;
   theme?: string;
-  hideAgentDock?: boolean;
-  hideGreeting?: boolean;
   viewMode?: string;
   configured?: boolean;
   tutorialCompleted?: boolean;
@@ -132,27 +127,14 @@ export interface TronConfig {
   aiBehavior?: AIBehavior;
   webServer?: WebServerConfig;
   autoUpdate?: boolean;
-  showAgentStatusBar?: boolean;
   /** OS notifications while the window is unfocused (default on). */
   desktopNotifications?: boolean;
   /** Line colour per machine, keyed by `machineKey`. */
   machineColours?: Record<string, LineColour>;
   hideSidebar?: boolean;
-  /** Global master-hide for the per-panel input box. When true, hidden in
-   *  ALL panels regardless of per-panel state. */
+  /** Without the box, typing goes straight to the terminal. */
   hidePanelInput?: boolean;
-  /** Global master-hide for the per-panel hints/desc bar under the input. */
-  hidePanelHints?: boolean;
-  /** Global master-hide for the per-panel footer (context bar). */
-  hidePanelFooter?: boolean;
 }
-
-/** The three independently-collapsible chrome regions of a terminal panel. */
-export type PanelChromeRegion = "input" | "hints" | "footer";
-
-/** Per-panel visibility overrides. A region absent from the map follows the
- *  auto (height-based) default; `true` forces shown, `false` forces hidden. */
-export type PanelChromeState = Partial<Record<PanelChromeRegion, boolean>>;
 
 /** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */
 export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool";
@@ -294,7 +276,6 @@ export interface SyncTab {
   }>;
   agentState: Record<string, {
     agentThread: AgentStep[];
-    overlayHeight?: number;
     draftInput?: string;
     thinkingEnabled?: boolean;
     scrollPosition?: number;

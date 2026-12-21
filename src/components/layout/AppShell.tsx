@@ -14,6 +14,7 @@ import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
+import { useWindowColour } from "../../hooks/useWindowColour";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
@@ -128,6 +129,8 @@ export function AppShell() {
   const settings = useSettingsTab();
   useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);
+  const toggleBox = useCallback(() => updateConfig({ hidePanelInput: !config.hidePanelInput }), [config.hidePanelInput, updateConfig]);
+  useHotkey("togglePanelChrome", toggleBox, [toggleBox]);
   useHotkey("maximizePane", () => toggleMaximizePane(), [toggleMaximizePane]);
   useHotkey("commandPalette", () => setPalette((p) => ({ open: !p.open || p.sessionsOnly, query: "", sessionsOnly: false })));
   useHotkey("tabSearch", () => setPalette((p) => ({ open: !p.open || !p.sessionsOnly, query: "", sessionsOnly: true })));
@@ -146,7 +149,7 @@ export function AppShell() {
     [saveTab, getSessionPersistable],
   );
   const actions = usePaletteActions({
-    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, focusPane,
+    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, focusPane,
   });
   const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
 
@@ -187,13 +190,17 @@ export function AppShell() {
     loader.classList.add("fade-out");
     setTimeout(() => loader.remove(), 300);
   }, [ready]);
+  const desk = useRef<HTMLDivElement>(null);
+  const colour = activeSessionId ? machineOf(activeSessionId).colour : "green";
+  useWindowColour(desk, ready ? resolvedTheme : "", colour);
   if (!ready) return null;
 
   const sidebar = { onConnect, onOpenSaved, onSave, confirm };
   return (
     <div
+      ref={desk}
       className="app"
-      data-line={activeSessionId ? machineOf(activeSessionId).colour : "green"}
+      data-line={colour}
       data-sidebar={docked ? (hideSidebar ? "hidden" : "docked") : "drawer"}
       data-strip={(isElectronApp() && isWindows()) || undefined}
       data-lights={(isElectronApp() && isMacOS()) || undefined}

@@ -20,19 +20,21 @@ interface Options {
   onSetup: () => void;
   onTutorial: () => void;
   onToggleSidebar: () => void;
+  onToggleBox: () => void;
   focusPane: (direction: FocusDirection) => void;
 }
 
 const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 export function usePaletteActions(options: Options): PaletteAction[] {
-  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, focusPane } = options;
+  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
     createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
   } = useLayout();
-  const { hotkeys } = useConfig();
-  const { setTheme, viewMode } = useTheme();
+  const { hotkeys, config } = useConfig();
+  const hidesBox = !!config.hidePanelInput;
+  const { setTheme } = useTheme();
   const { stopAgentForSession } = useAgentContext();
   const [hosts, setHosts] = useState<SSHConnectionConfig[]>([]);
 
@@ -89,7 +91,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
         : []),
       ...remotes.map((r) => ({ id: `leave-${r.id}`, label: `Disconnect ${r.host}`, section: "Sessions and panes", run: () => disconnectRemote(r.id) })),
 
-      onTerminal && viewMode === "terminal" && { id: "thread", label: "Show or hide the agent", hint: key("toggleOverlay"), section: "Agent", run: send("tron:toggleAgent") },
+      onTerminal && { id: "thread", label: "Show or hide the conversation", hint: key("toggleOverlay"), section: "Agent", run: send("tron:toggleAgent") },
       onTerminal && { id: "explain", label: "Explain what is on screen", section: "Agent", run: send("tron:assist", { sessionId: activeSessionId, action: "explain" }) },
       onTerminal && { id: "review", label: "Review my changes", section: "Agent", run: send("tron:assist", { sessionId: activeSessionId, action: "review" }) },
       onTerminal && { id: "stop", label: "Stop the agent", hint: key("stopAgent"), section: "Agent", run: () => stopAgentForSession(activeSessionId!) },
@@ -97,8 +99,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       onTerminal && { id: "clear", label: "Clear the terminal", hint: key("clearTerminal"), section: "Terminal", run: send("tron:clearTerminal", { sessionId: activeSessionId }) },
       onTerminal && { id: "prev", label: "Go to the previous command", hint: key("jumpPrevCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: -1 }) },
       onTerminal && { id: "next", label: "Go to the next command", hint: key("jumpNextCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: 1 }) },
-      onTerminal && { id: "input", label: "Show or hide the input line", hint: key("togglePanelInput"), section: "Terminal", run: send("tron:togglePanelRegion", { sessionId: activeSessionId, region: "input" }) },
-      onTerminal && { id: "details", label: "Show or hide the details under it", hint: key("togglePanelFooter"), section: "Terminal", run: send("tron:togglePanelRegion", { sessionId: activeSessionId, region: "footer" }) },
+      { id: "input", label: hidesBox ? "Show the box you type in" : "Hide the box you type in", hint: key("togglePanelChrome"), section: "Terminal", run: onToggleBox },
       onTerminal && !!session?.sshProfileId && !isSshOnly() && { id: "forward", label: "Forward a port", section: "Terminal", run: send("tron:openPortForwards", { sessionId: activeSessionId }) },
       onTerminal && local && isElectronApp() && !!session?.cwd && {
         id: "reveal",
@@ -128,8 +129,8 @@ export function usePaletteActions(options: Options): PaletteAction[] {
     ];
     return actions.filter((a): a is PaletteAction => !!a);
   }, [
-    open, hosts, hotkeys, viewMode, sessions, activeTabId, activeSessionId, maximizedSessionId,
+    open, hosts, hotkeys, hidesBox, sessions, activeTabId, activeSessionId, maximizedSessionId,
     createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
-    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, focusPane,
+    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, focusPane,
   ]);
 }

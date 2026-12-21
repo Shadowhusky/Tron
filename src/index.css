@@ -79,15 +79,6 @@ button:disabled {
   background: rgba(255, 255, 255, 0.3);
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
 /* On touch devices, disable native panning on xterm canvas and viewport.
    We handle touch scrolling ourselves via term.scrollLines() —
    native pan-y fights with it and causes scroll-to-top jumps. */
@@ -108,22 +99,6 @@ button:disabled {
 
 }
 
-/* GPU-accelerated dropdown/suggestion animations (avoids framer-motion main-thread cost) */
-@keyframes dropdown-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes indeterminate {
-  0% { transform: translateX(-100%); }
-  50% { transform: translateX(150%); }
-  100% { transform: translateX(-100%); }
-}
-.animate-dropdown-in {
-  animation: dropdown-in 0.12s ease-out both;
-  will-change: transform, opacity;
-}
-
-/* Markdown content styles for agent thinking panel */
 .markdown-content p {
   margin: 0.25em 0;
 }
@@ -154,18 +129,6 @@ button:disabled {
 }
 
 /* Light theme overrides for markdown code blocks */
-.markdown-light code {
-  background: rgba(0, 0, 0, 0.05) !important;
-  color: #1f2937;
-}
-.markdown-light pre {
-  background: rgba(249, 250, 251, 0.9) !important;
-  border-color: rgba(0, 0, 0, 0.08) !important;
-  color: #374151;
-}
-.markdown-light pre code {
-  color: inherit;
-}
 .markdown-content ul,
 .markdown-content ol {
   margin: 0.3em 0;
@@ -202,23 +165,7 @@ button:disabled {
   opacity: 0.85;
 }
 
-/* Clickable links in agent done output */
-.linkified-content a {
-  color: rgba(96, 165, 250, 0.9);
-  text-decoration: underline;
-  text-decoration-color: rgba(96, 165, 250, 0.3);
-  text-underline-offset: 2px;
-  cursor: pointer;
-  transition: color 0.15s, text-decoration-color 0.15s;
-}
-.linkified-content a:hover {
-  color: rgba(96, 165, 250, 1);
-  text-decoration-color: rgba(96, 165, 250, 0.7);
-}
-
-/* ── Press feedback (Apple: respond on pointer-down, not release) ──────────
-   Transform-only so layout never shifts; inline transforms from framer-motion
-   still win where a component animates its own press state. */
+/* Buttons answer on the press, not on the release. */
 @media (prefers-reduced-motion: no-preference) {
   button {
     transition: transform 80ms ease-out;
@@ -228,9 +175,7 @@ button:disabled {
   }
 }
 
-/* ── Anchored pop-in for context menus / popovers ──────────────────────────
-   Radix sets --radix-popover-content-transform-origin to the trigger side, so
-   the menu grows from where it was summoned (spatial anchoring). */
+/* Menus grow out of what opened them. */
 @media (prefers-reduced-motion: no-preference) {
   .tron-pop {
     transform-origin: var(--radix-popover-content-transform-origin, top left);
@@ -242,14 +187,4 @@ button:disabled {
       transform: scale(0.96);
     }
   }
-}
-
-/* Agent thread: entrance for newly appended steps only (never on scroll remount) */
-@keyframes tron-step-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: none; }
-}
-.step-enter { animation: tron-step-in 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) {
-  .step-enter { animation: none; }
 }

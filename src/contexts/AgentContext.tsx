@@ -8,7 +8,7 @@ import React, {
   useSyncExternalStore,
   useMemo,
 } from "react";
-import type { AgentStep, ApprovalKind, CliSession, PanelChromeState } from "../types";
+import type { AgentStep, ApprovalKind, CliSession } from "../types";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
@@ -26,16 +26,12 @@ interface AgentState {
   alwaysAllowSession: boolean;
   isOverlayVisible: boolean;
   thinkingEnabled: boolean;
-  /** Custom overlay height (px) set by drag resize. undefined = default (50vh). */
-  overlayHeight?: number;
   /** Draft input text preserved across tab switches. */
   draftInput?: string;
-  /** Which element had focus last: "input" (SmartInput) or "terminal" (xterm). */
+  /** Which element had focus last: the box or the terminal. */
   focusTarget?: "input" | "terminal";
   /** Persisted scroll position (scrollTop px) for the agent panel. */
   scrollPosition?: number;
-  /** Per-panel collapsible-chrome overrides (input / hints / footer). */
-  panelChrome?: PanelChromeState;
   /** Claude Code / Codex conversation this pane continues on follow-ups. */
   cliSession?: CliSession;
 }
@@ -287,16 +283,10 @@ class AgentStore {
     this.notify(toSessionId);
   }
 
-  /** A pane split off another starts with the same hidden-chrome overrides. */
-  inheritPanelChrome = (fromSessionId: string, toSessionId: string) => {
-    const chrome = this.states.get(fromSessionId)?.panelChrome;
-    if (chrome && Object.keys(chrome).length > 0) this.updateState(toSessionId, { panelChrome: { ...chrome } });
-  };
-
   /** Extract persistable agent state for saving a tab snapshot. */
   getSessionPersistable = (sessionId: string): {
     agentThread: AgentStep[];
-    overlayHeight?: number;
+   
     draftInput?: string;
     thinkingEnabled?: boolean;
     scrollPosition?: number;
@@ -305,7 +295,6 @@ class AgentStore {
     if (!state || state.agentThread.length === 0) return null;
     return {
       agentThread: state.agentThread.filter(s => s.step !== "thinking"),
-      overlayHeight: state.overlayHeight,
       draftInput: state.draftInput,
       thinkingEnabled: state.thinkingEnabled,
       scrollPosition: state.scrollPosition,
@@ -325,7 +314,6 @@ class AgentStore {
       ...defaultState,
       agentThread: data.agentThread,
       isOverlayVisible: data.agentThread.length > 0,
-      overlayHeight: data.overlayHeight,
       draftInput: data.draftInput,
       thinkingEnabled: data.thinkingEnabled ?? defaultState.thinkingEnabled,
       scrollPosition: data.scrollPosition,
@@ -342,7 +330,7 @@ class AgentStore {
 
 const AgentContext = createContext<AgentStore | null>(null);
 
-type PersistedSession = { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number; isOverlayVisible?: boolean; panelChrome?: PanelChromeState; cliSession?: CliSession };
+type PersistedSession = { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number; isOverlayVisible?: boolean; cliSession?: CliSession };
 
 function parsePersistedData(parsed: Record<string, PersistedSession>): Map<string, AgentState> {
   const map = new Map<string, AgentState>();
@@ -351,10 +339,8 @@ function parsePersistedData(parsed: Record<string, PersistedSession>): Map<strin
   for (const [id, data] of Object.entries(parsed)) {
     const hasThread = data.agentThread?.length > 0;
     const hasDraft = !!data.draftInput;
-    const hasHeight = typeof data.overlayHeight === "number";
-    const hasChrome = !!data.panelChrome && Object.keys(data.panelChrome).length > 0;
 
-    if (hasThread || hasDraft || hasHeight || hasChrome) {
+    if (hasThread || hasDraft) {
       let wasInterrupted = false;
       const cleanedThread = (data.agentThread || []).filter((s) => {
         if (transientSteps.has(s.step)) {
@@ -376,11 +362,9 @@ function parsePersistedData(parsed: Record<string, PersistedSession>): Map<strin
         agentThread: cleanedThread,
         // Use persisted visibility if available; only fall back to "has thread" for old data
         isOverlayVisible: typeof data.isOverlayVisible === "boolean" ? data.isOverlayVisible : cleanedThread.length > 0,
-        overlayHeight: data.overlayHeight,
         draftInput: data.draftInput,
         thinkingEnabled: data.thinkingEnabled ?? defaultState.thinkingEnabled,
         scrollPosition: data.scrollPosition,
-        panelChrome: data.panelChrome,
         cliSession: data.cliSession,
       });
     }
@@ -433,21 +417,17 @@ export const AgentProvider: React.FC<{ children: React.ReactNode }> = ({
     for (const [id, state] of store.getSnapshot()) {
       const hasThread = state.agentThread.length > 0;
       const hasDraft = !!state.draftInput;
-      const hasHeight = typeof state.overlayHeight === "number";
-      const hasChrome = !!state.panelChrome && Object.keys(state.panelChrome).length > 0;
 
-      if (hasThread || hasDraft || hasHeight || hasChrome) {
+      if (hasThread || hasDraft) {
         const persistableThread = state.agentThread.filter(
           (s) => s.step !== "thinking" && s.step !== "streaming",
         );
         serializable[id] = {
           agentThread: persistableThread,
-          ...(hasHeight ? { overlayHeight: state.overlayHeight } : {}),
           ...(hasDraft ? { draftInput: state.draftInput } : {}),
           thinkingEnabled: state.thinkingEnabled,
           ...(typeof state.scrollPosition === "number" ? { scrollPosition: state.scrollPosition } : {}),
           isOverlayVisible: state.isOverlayVisible,
-          ...(hasChrome ? { panelChrome: state.panelChrome } : {}),
           ...(state.cliSession ? { cliSession: state.cliSession } : {}),
         };
       }
@@ -530,13 +510,6 @@ export const useAgentContext = () => {
   };
 };
 
-/** Store action only — no subscription, so the layout doesn't re-render on agent updates. */
-export const useInheritPanelChrome = () => {
-  const store = useContext(AgentContext);
-  if (!store) throw new Error("useInheritPanelChrome must be used within an AgentProvider");
-  return store.inheritPanelChrome;
-};
-
 export const useAgent = (sessionId: string) => {
   const store = useContext(AgentContext);
   if (!store) {
@@ -562,8 +535,6 @@ export const useAgent = (sessionId: string) => {
     setAlwaysAllowSession: (allow: boolean) => store.updateState(sessionId, { alwaysAllowSession: allow }),
     isOverlayVisible: state.isOverlayVisible,
     setIsOverlayVisible: (visible: boolean) => store.updateState(sessionId, { isOverlayVisible: visible }),
-    overlayHeight: state.overlayHeight,
-    setOverlayHeight: (height: number | undefined) => store.updateState(sessionId, { overlayHeight: height }),
     draftInput: state.draftInput,
     setDraftInput: (text: string | undefined) => store.updateState(sessionId, { draftInput: text }),
     thinkingEnabled: state.thinkingEnabled,
@@ -572,8 +543,6 @@ export const useAgent = (sessionId: string) => {
     setFocusTarget: (target: "input" | "terminal") => store.updateState(sessionId, { focusTarget: target }),
     scrollPosition: state.scrollPosition,
     setScrollPosition: (pos: number | undefined) => store.updateState(sessionId, { scrollPosition: pos }),
-    panelChrome: state.panelChrome,
-    setPanelChrome: (chrome: PanelChromeState | undefined) => store.updateState(sessionId, { panelChrome: chrome }),
     cliSession: state.cliSession,
     setCliSession: (cliSession: CliSession | undefined) => store.updateState(sessionId, { cliSession }),
     registerAbortController: (controller: AbortController) => store.registerAbortController(sessionId, controller),

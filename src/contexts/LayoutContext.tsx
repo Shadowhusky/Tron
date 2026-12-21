@@ -20,7 +20,6 @@ import { selectTabByIndex } from "../utils/tabSwitcher";
 import { groupTabs } from "../utils/machines";
 import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
-import { useInheritPanelChrome } from "./AgentContext";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { isElectronApp } from "../utils/platform";
@@ -114,9 +113,9 @@ interface LayoutContextType {
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
-  saveTab: (tabId: string, getAgentState: (sessionId: string) => { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null) => Promise<void>;
+  saveTab: (tabId: string, getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null) => Promise<void>;
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
-  loadSavedTab: (saved: SyncTab, restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void) => Promise<void>;
+  loadSavedTab: (saved: SyncTab, restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void) => Promise<void>;
   /** Delete a saved tab snapshot from persistent storage. */
   deleteSavedTab: (savedTabId: string) => Promise<void>;
   isHydrated: boolean;
@@ -152,7 +151,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const [sessions, setSessions] = useState<Map<string, TerminalSession>>(
     new Map(),
   );
-  const inheritPanelChrome = useInheritPanelChrome();
 
   // Expose sessions for E2E tests
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1282,7 +1280,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         ...(newSshProfileId ? { sshProfileId: newSshProfileId } : {}),
       }),
     );
-    inheritPanelChrome(tab.activeSessionId, newSessionId);
 
     // Recursive function to find and split the active leaf
     const splitNode = (node: LayoutNode, targetId: string): LayoutNode => {
@@ -1782,7 +1779,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
   const saveTab = async (
     tabId: string,
-    getAgentState: (sessionId: string) => { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null,
+    getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null,
   ) => {
     const tab = tabsRef.current.find(t => t.id === tabId);
     if (!tab) return;
@@ -1850,7 +1847,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
   const loadSavedTab = async (
     saved: SyncTab,
-    restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void,
+    restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void,
   ) => {
     const recreateNode = async (node: LayoutNode): Promise<LayoutNode | null> => {
       if (node.type === "leaf") {
