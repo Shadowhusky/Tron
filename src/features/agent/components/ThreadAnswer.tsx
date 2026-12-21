@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import type { Tokens } from "marked";
-import { blockHtml, readAnswer, type Block } from "../answerText";
+import { blockHtml, closeEnds, readAnswer, type Block } from "../answerText";
 import { shellSnippet, snapshot } from "../assistant";
 import { linkifyPaths } from "../linkifyPaths";
 import { followLink } from "../links";
@@ -75,7 +75,7 @@ function Thought({ text }: { text: string }) {
 export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd }: { item: AnswerItem; cwd?: string }) {
   const { sessionId } = useThread();
   const { text, growing, plan, thought } = item;
-  const { blocks, links } = useMemo(() => readAnswer(growing ? text : linkifyPaths(text)), [text, growing]);
+  const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : linkifyPaths(text)), [text, growing]);
   return (
     <>
       {thought && <Thought text={thought} />}

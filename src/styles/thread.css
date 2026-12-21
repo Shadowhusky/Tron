@@ -52,13 +52,10 @@
 }
 .thread-head h3 span[data-open] { display: block; max-height: 38cqh; overflow-y: auto; }
 
-.thread-body { padding: 0 var(--inset) 44px; }
+.thread-body { contain-intrinsic-size: auto 240px; padding: 2px var(--inset) 40px; }
 .thread-part[data-last] > .thread-body { padding-bottom: calc(68px + var(--grow, 0px)); }
 @supports (overflow-anchor: auto) {
-  .thread[data-measured] .thread-part:not([data-last]) > .thread-body {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 240px;
-  }
+  .thread[data-measured] .thread-part[data-folds] > .thread-body { content-visibility: auto; }
 }
 .thread-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 10px; }
 .thread-images img { width: 44px; height: 44px; border-radius: 8px; background: var(--field); object-fit: cover; }
@@ -79,7 +76,6 @@
   line-height: 20px;
   text-align: left;
 }
-button.step-line:hover { background: var(--hover); color: var(--ink); }
 button.step-line:active { transform: none; background: var(--press); }
 .step-row > .quiet-button { margin-right: 1px; }
 
@@ -101,6 +97,9 @@ button.step-line:active { transform: none; background: var(--press); }
 /* The folder makes room before the file name does. */
 .step-label > .step-folder { flex: 0 1000 auto; min-width: 2ch; }
 .step-result { flex-shrink: 0; margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.step-line:has(> .step-said) { align-items: flex-start; }
+.step-line:has(> .step-said) > .step-mark { margin-block: 8px; }
+.step-line > .step-said + .step-result { padding: 5px 0; }
 .step-said { flex: 1; min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
 .step[data-kind="note"] .step-line { color: var(--ink-3); }
 .step[data-kind="added"] .step-line { color: var(--ink); }
@@ -127,6 +126,8 @@ button.step-line:active { transform: none; background: var(--press); }
 
 .step-body { padding: 4px 0 10px; }
 .step-body > * + * { margin-top: 8px; }
+/* What opened by itself takes less room than what someone opened. */
+.step-body[data-peek] .code-field > pre { max-height: 214px; }
 .step-thought {
   display: flex;
   flex-direction: column-reverse;
@@ -181,14 +182,14 @@ button.step-line:active { transform: none; background: var(--press); }
   font-size: 13.5px;
   font-weight: 500;
 }
-.quiet-button:hover { background: var(--hover); color: var(--ink); }
 .quiet-button:active { background: var(--press); }
-.swap { display: grid; }
+.swap { display: grid; justify-items: start; }
 .swap > span { grid-area: 1 / 1; }
 .swap > :nth-child(2), .swap[data-on] > :nth-child(1) { opacity: 0; }
 .swap[data-on] > :nth-child(2) { opacity: 1; }
 
-.plan { padding: 0; }
+.plan { padding-bottom: 14px; }
+.plan-pop .plan { padding: 0; }
 .plan li { display: flex; gap: 10px; min-height: 30px; padding: 5px 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 .plan li > .step-mark { height: 20px; }
 .plan li > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
@@ -208,7 +209,6 @@ button.step-line:active { transform: none; background: var(--press); }
   font-size: 13.5px;
   text-align: left;
 }
-.plan-pinned:hover { color: var(--ink); }
 .plan-pinned > span:first-child { flex-shrink: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .plan-pinned > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-pop {
@@ -240,7 +240,6 @@ button.step-line:active { transform: none; background: var(--press); }
 .answer-text li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .answer-text strong { font-weight: 600; }
 .answer-text a { color: inherit; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
-.answer-text a:hover { text-decoration-color: currentColor; }
 .answer-text :not(pre) > code { padding: 1.5px 5px; border-radius: 5px; background: var(--field); font: .9em var(--font-mono); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .answer-text blockquote { padding-left: 14px; color: var(--ink-2); }
 .answer-text hr { height: 1px; border: 0; background: var(--hair); }
@@ -250,6 +249,7 @@ button.step-line:active { transform: none; background: var(--press); }
 .answer-text :is(th, td)[align="right"] { text-align: right; }
 .answer-text :is(th, td)[align="center"] { text-align: center; }
 .answer-text :is(th, td):last-child { padding-right: 0; }
+.answer-text :is(th, td):first-child { text-align: left; }
 .answer-text tr:last-child > td { border-bottom: 0; }
 .answer-text th { color: var(--ink-3); font-weight: 500; }
 
@@ -272,26 +272,34 @@ button.step-line:active { transform: none; background: var(--press); }
   text-align: left;
   overflow-wrap: anywhere;
 }
-.thread-starters > button:hover { background: var(--hover); color: var(--ink); }
 .thread-starters > button:active { transform: none; background: var(--press); }
 
+/* A tap would leave these on. */
+@media (hover: hover) {
+  .step-line:is(button):hover, .quiet-button:hover, .thread-starters > button:hover { background: var(--hover); color: var(--ink); }
+  .plan-pinned:hover { color: var(--ink); }
+  .answer-text a:hover { text-decoration-color: currentColor; }
+}
 @media (pointer: coarse) {
   .thread { --tools: 52px; }
   .thread[data-closes] { --tools: 94px; }
   .thread-head { padding-top: calc((var(--head-h) - 22px) / 2); }
   .thread-head h3 { font-size: 16px; line-height: 22px; }
   .step-line { min-height: 40px; font-size: 15px; }
-  .step-said { padding-block: 10px; }
+  .step-said, .step-line > .step-said + .step-result { padding-block: 10px; }
+  .step-line:has(> .step-said) > .step-mark { margin-block: 13px; }
   .step-tail, .step-thought { font-size: 14px; }
   .plan li { min-height: 36px; padding-block: 8px; font-size: 15px; }
   .plan-pinned { height: 44px; font-size: 15px; }
   .quiet-button { min-height: 44px; padding-inline: 14px; font-size: 15px; }
+  .step-row > .quiet-button { margin-right: -6px; }
   .thread-message { font-size: 15px; }
   .answer { font-size: 16px; line-height: 1.55; }
   .answer-text :is(h1, h2, h3, h4, h5, h6) { font-size: 16.5px; }
   .answer-text table { font-size: 15px; }
   .answer-tools { left: -14px; }
   .answer-tools:not([data-plan]), .code-tools { opacity: 1; }
+  .code-tools { top: 1px; right: 1px; }
   .code-field pre { padding-right: 50px; }
   .code-field pre:has(> .diff-line) { padding-right: 86px; }
   .thread-body { padding-bottom: 58px; }

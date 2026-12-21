@@ -18,15 +18,16 @@ function lastPart(text: string): string {
 function Tail({ text, code }: { text: string; code: boolean }) {
   return (
     <div className="step-tail" data-code={code || undefined} aria-hidden>
-      <p>{lastPart(text)}</p>
+      <p>{lastPart(code ? text : text.replace(/\n{2,}/g, "\n"))}</p>
     </div>
   );
 }
 
-function Output({ row, cwd }: { row: StepRow; cwd?: string }) {
+function Output({ row, cut, cwd }: { row: StepRow; cut: boolean; cwd?: string }) {
   const { sessionId } = useThread();
-  const { source, deed, full } = row;
-  const output = useMemo(() => source && readOutput(source, deed, !!full), [source, deed, full]);
+  const { source, deed } = row;
+  const shortened = cut || !!row.full;
+  const output = useMemo(() => source && readOutput(source, deed, shortened), [source, deed, shortened]);
   if (!output) return null;
 
   if (output.kind === "pages") {
@@ -91,6 +92,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   // Once a row has opened by itself it stays open, whatever comes after it.
   const [opened, setOpened] = useState(row.startsOpen);
   if (row.startsOpen && !opened) setOpened(true);
+  const [cut, setCut] = useState(false);
 
   const { state, deed } = row;
   const opens = row.hasOutput || !!row.thought;
@@ -101,7 +103,11 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
 
   const press = (e: MouseEvent<HTMLElement>) => {
     if (opens) {
-      if (!open) hold();
+      if (!open) {
+        const name = e.currentTarget.querySelector(".step-name");
+        setCut(!!name && name.scrollWidth > name.clientWidth);
+        hold();
+      }
       setChoice(!open);
     } else if (file) void openFile(deed.subject, e, sessionId, cwd);
     else openPage(deed.subject, e, sessionId);
@@ -109,7 +115,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   const label = (
     <>
       <Mark state={state} />
-      <span className="step-label" title={row.full || undefined}>
+      <span className="step-label" title={row.full || row.folder + row.name}>
         {row.verb && <span>{row.verb}&nbsp;</span>}
         {row.folder && <span className="step-folder">{row.folder}</span>}
         <span className="step-name">{row.name}</span>
@@ -133,9 +139,9 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         {onContinue && <button type="button" className="quiet-button" onClick={onContinue}>Continue</button>}
       </div>
       {open && (
-        <div className="step-body">
+        <div className="step-body" data-peek={choice === null || undefined}>
           {row.thought && (choice || !row.hasOutput) && <div className="step-thought"><p>{row.thought}</p></div>}
-          {row.hasOutput && <Output row={row} cwd={cwd} />}
+          {row.hasOutput && <Output row={row} cut={cut} cwd={cwd} />}
         </div>
       )}
       {live && !open && row.tail && <Tail text={row.tail} code={row.code} />}
