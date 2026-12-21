@@ -17,6 +17,7 @@ import {OutputJournal} from "./handlers/replay.js";
 import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
+import { createChanges } from "./handlers/changes.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { mayConnect } from "./origin.js";
 
@@ -62,6 +63,7 @@ console.log(`[Tron Web] Mode: ${serverMode}${sshOnly ? " (SSH-only)" : ""}`);
 // File-backed persistence for web mode (survives server restarts & reconnects)
 // ---------------------------------------------------------------------------
 const tronDataDir = path.join(os.homedir(), ".tron");
+const changes = createChanges(tronDataDir);
 const sessionsFile = path.join(tronDataDir, "web-sessions.json");
 const configsFile = path.join(tronDataDir, "web-configs.json");
 
@@ -585,6 +587,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   // reloaded or reconnected — on a refresh the old socket's close can arrive
   // after this, and its stale-close guard would skip the cleanup below.
   cliAgents.stopAll(clientId);
+  changes.away(clientId);
 
   // Immediately tell client which mode and restrictions we're running with
   if (ws.readyState === WebSocket.OPEN) {
@@ -640,6 +643,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
+    changes.away(clientId);
 
     // Health probes have no resumable identity or terminal.
     if (!wsUrl.searchParams.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
@@ -674,6 +678,7 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "changes",
   // Forward listeners and -R targets would live on the gateway's own loopback,
   // shared by every user of the gateway.
   "ssh.forward.add",
@@ -841,6 +846,8 @@ async function handleInvoke(
       return cliAgents.stop(data);
     case "cliAgent.complete":
       return cliAgents.complete(data);
+    case "changes":
+      return changes.answer(data, clientId);
     case "skills.discover":
       return discoverSkills(data?.cwd);
     case "skills.read":
@@ -1020,10 +1027,11 @@ server.listen(PORT, HOST, () => {
 });
 
 // Cleanup on server shutdown
-const shutdownHandler = () => {
+const shutdownHandler = async () => {
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   terminal.cleanupAllServerSessions();
+  await changes.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdownHandler);

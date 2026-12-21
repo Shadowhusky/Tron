@@ -417,6 +417,18 @@ async function getCwdForPid(pid: number, sessionId?: string): Promise<string | n
   }
 }
 
+export async function getCwd(sessionId: string): Promise<string | null> {
+  // SSH session: get remote CWD
+  if (sshSessionIds.has(sessionId)) {
+    const sshSession = sshSessions.get(sessionId);
+    if (sshSession) return sshSession.getCwd();
+    return null;
+  }
+  const session = sessions.get(sessionId);
+  if (!session) return null;
+  return getCwdForPid(session.pid, sessionId);
+}
+
 export function getSessions() {
   return sessions;
 }
@@ -826,18 +838,7 @@ export function registerTerminalHandlers(
     },
   );
 
-  // Get CWD
-  ipcMain.handle("terminal.getCwd", async (_event, sessionId: string) => {
-    // SSH session: get remote CWD
-    if (sshSessionIds.has(sessionId)) {
-      const sshSession = sshSessions.get(sessionId);
-      if (sshSession) return sshSession.getCwd();
-      return null;
-    }
-    const session = sessions.get(sessionId);
-    if (!session) return null;
-    return getCwdForPid(session.pid, sessionId);
-  });
+  ipcMain.handle("terminal.getCwd", (_event, sessionId: string) => getCwd(sessionId));
 
   // Get system info (OS, shell, arch) for agent environment context
   ipcMain.handle("terminal.getSystemInfo", async (_event, sessionId?: string) => {
