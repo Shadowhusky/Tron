@@ -1,22 +1,9 @@
 import type { Page } from "@playwright/test";
+import { expectScreen } from "./screen";
 
-/**
- * Wait for terminal output containing the given text.
- * Since xterm.js renders to canvas, we read via .xterm-screen textContent.
- */
-export async function waitForTerminalOutput(
-  page: Page,
-  text: string,
-  timeout = 15_000,
-): Promise<void> {
-  await page.waitForFunction(
-    (t) => {
-      const screen = document.querySelector(".xterm-screen");
-      return screen?.textContent?.includes(t) ?? false;
-    },
-    text,
-    { timeout },
-  );
+/** Waits until the first terminal shows `text`. */
+export async function waitForTerminalOutput(page: Page, text: string, timeout = 15_000): Promise<void> {
+  await expectScreen(page.locator(".xterm-screen").first(), timeout).toContain(text);
 }
 
 /**

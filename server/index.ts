@@ -15,6 +15,7 @@ import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
 import connections from "../shared/connections.cjs";
+import pasted from "../shared/pasted.cjs";
 import project from "../shared/project.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
@@ -818,14 +819,8 @@ async function handleInvoke(
     }
     case "skills.read":
       return readSkill(data?.path || "");
-    case "file.saveTempImage": {
-      const tmpDir = path.join(os.tmpdir(), "tron-images");
-      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const name = `paste-${Date.now()}.${data.ext || "png"}`;
-      const filePath = path.join(tmpDir, name);
-      fs.writeFileSync(filePath, Buffer.from(data.base64, "base64"));
-      return filePath;
-    }
+    case "file.saveTempImage":
+      return pasted.savePasted(data);
     case "file.writeFile":
       return terminal.writeFile(data.filePath, data.content);
     case "file.readFile":

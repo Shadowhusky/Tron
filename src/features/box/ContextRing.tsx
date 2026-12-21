@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import Modal from "../../components/ui/Modal";
 import { keepFocus } from "./Key";
@@ -17,7 +17,7 @@ interface ContextRingProps {
 }
 
 /** How much of what the model can take in is used, and what that is. */
-export function ContextRing({ sessionId, hidden, onModel, onNew }: ContextRingProps) {
+export const ContextRing = memo(function ContextRing({ sessionId, hidden, onModel, onNew }: ContextRingProps) {
   const { percent, text, managed, summarising, summarise } = useSessionContext(sessionId);
   const { models, label } = useCurrentModel(sessionId);
   const [looking, setLooking] = useState(false);
@@ -75,4 +75,4 @@ export function ContextRing({ sessionId, hidden, onModel, onNew }: ContextRingPr
       </Modal>
     </>
   );
-}
+});

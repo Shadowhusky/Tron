@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ChevronDown, Square } from "lucide-react";
 import { Menu, MenuItem, MenuRule } from "../../components/ui/Menu";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -36,7 +37,7 @@ interface KeyProps {
 }
 
 /** Says what happens next and does it. The small key beside it changes what that is. */
-export function Key({ state, choice, managed, filled, working, onPress, onChoose, onSteer, onStop }: KeyProps) {
+export const Key = memo(function Key({ state, choice, managed, filled, working, onPress, onChoose, onSteer, onStop }: KeyProps) {
   const { hotkeys } = useConfig();
   const hints: Partial<Record<Act, string>> = {
     run: formatHotkey(hotkeys.forceCommand),
@@ -86,4 +87,4 @@ export function Key({ state, choice, managed, filled, working, onPress, onChoose
       </Menu>}
     </span>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { History, ImageIcon, Plus, SquareTerminal, TextSelect, Terminal } from "lucide-react";
 import { Menu, MenuItem, MenuRule } from "../../components/ui/Menu";
 import { formatHotkey } from "../../hooks/useHotkey";
@@ -16,7 +16,7 @@ interface AddMenuProps {
 }
 
 /** Things to send along: pictures, what the terminal shows, or a line from before. */
-export function AddMenu({ sessionId, sees, onImages, onText, onHistory }: AddMenuProps) {
+export const AddMenu = memo(function AddMenu({ sessionId, sees, onImages, onText, onHistory }: AddMenuProps) {
   const [found, setFound] = useState<Record<"selection" | "screen" | "last", Attachment | null> | null>(null);
   // Opening the menu clears the selection in some browsers, so it is read first.
   const look = () => {
@@ -47,4 +47,4 @@ export function AddMenu({ sessionId, sees, onImages, onText, onHistory }: AddMen
       <MenuItem icon={History} hint={formatHotkey("ctrl+r")} onSelect={onHistory}>Earlier commands</MenuItem>
     </Menu>
   );
-}
+});

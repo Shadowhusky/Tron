@@ -40,6 +40,7 @@ export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom
     () => ({ current: { getBoundingClientRect: () => new DOMRect(point?.x ?? 0, point?.y ?? 0, 0, 0) } }),
     [point?.x, point?.y],
   );
+  if (!trigger && !point) return null;
   return (
     <Popover.Root open={trigger ? open : !!point} onOpenChange={onOpenChange}>
       {trigger ? <Popover.Trigger asChild>{trigger}</Popover.Trigger> : <Popover.Anchor virtualRef={anchor} />}

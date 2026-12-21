@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/app";
+import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 
 test.describe("The box", () => {
@@ -53,6 +54,6 @@ test.describe("The box", () => {
     await page.waitForTimeout(800);
     await box.fill("ls tron_e2e_marker || echo never_made");
     await box.press("Enter");
-    await expect(page.locator(".xterm-rows").first()).toContainText("never_made");
+    await expectScreen(page.locator(".xterm-screen").first()).toContain("never_made");
   });
 });
