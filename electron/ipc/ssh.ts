@@ -112,6 +112,8 @@ class SSHSession implements PtyLike {
   private client: Client;
   private channel: any | null = null;
   private dataListeners: ((data: string) => void)[] = [];
+  // The first output can arrive with the answer that opens the shell, before anyone listens.
+  private unheard = "";
   private exitListeners: ((info: { exitCode: number }) => void)[] = [];
   private _connected = false;
   private cachedCwd: string | null = null;
@@ -177,15 +179,9 @@ class SSHSession implements PtyLike {
             this._connected = true;
             this.channel = stream;
 
-            stream.on("data", (data: Buffer) => {
-              const str = data.toString("utf-8");
-              for (const listener of this.dataListeners) listener(str);
-            });
+            stream.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
 
-            stream.stderr?.on("data", (data: Buffer) => {
-              const str = data.toString("utf-8");
-              for (const listener of this.dataListeners) listener(str);
-            });
+            stream.stderr?.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
 
             stream.on("close", () => {
               this.client.end();
@@ -216,8 +212,18 @@ class SSHSession implements PtyLike {
     });
   }
 
+  private receive(data: string) {
+    if (!this.dataListeners.length) this.unheard += data;
+    else for (const listener of this.dataListeners) listener(data);
+  }
+
   onData(cb: (data: string) => void): Disposable {
     this.dataListeners.push(cb);
+    if (this.unheard) {
+      const first = this.unheard;
+      this.unheard = "";
+      cb(first);
+    }
     return {
       dispose: () => {
         const idx = this.dataListeners.indexOf(cb);
