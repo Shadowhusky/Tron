@@ -31,7 +31,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
   const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
-    createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
+    createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
   } = useLayout();
   const { hotkeys, config } = useConfig();
   const hidesBox = !!config.hidePanelInput;
@@ -71,7 +71,8 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       { id: "rename", label: "Rename this session", section: "Sessions and panes", run: send("tron:renameActiveTab") },
       { id: "duplicate", label: "Duplicate this session", section: "Sessions and panes", run: () => void duplicateTab(activeTabId) },
       { id: "save", label: "Save this session for later", section: "Sessions and panes", run: () => onSave(activeTabId) },
-      { id: "close", label: "Close this session", hint: key("closeTab"), section: "Sessions and panes", run: () => closeTab(activeTabId) },
+      { id: "close", label: "Close this session", hint: key("closeTab"), section: "Sessions and panes", run: () => void closeTabs([activeTabId]) },
+      { id: "bring-back", label: "Bring back what was closed last", hint: key("bringBack"), section: "Sessions and panes", run: () => void bringBack() },
       { id: "split-right", label: "Split to the right", hint: key("splitHorizontal"), section: "Sessions and panes", run: () => void splitUserAction("horizontal") },
       { id: "split-down", label: "Split downwards", hint: key("splitVertical"), section: "Sessions and panes", run: () => void splitUserAction("vertical") },
       ...splits.flatMap((s) => [
@@ -81,7 +82,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       ...(activeSessionId
         ? [
             { id: "maximise", label: maximizedSessionId ? "Show all panes" : "Fill the window with this pane", hint: key("maximizePane"), section: "Sessions and panes", run: () => toggleMaximizePane(activeSessionId) },
-            { id: "close-pane", label: "Close this pane", section: "Sessions and panes", run: () => closePane(activeSessionId) },
+            { id: "close-pane", label: "Close this pane", section: "Sessions and panes", run: () => void closePane(activeSessionId) },
             ...(["left", "right", "up", "down"] as const).map((d) => ({
               id: `focus-${d}`,
               label: { left: "Go to the pane on the left", right: "Go to the pane on the right", up: "Go to the pane above", down: "Go to the pane below" }[d],
@@ -132,7 +133,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
     return actions.filter((a): a is PaletteAction => !!a);
   }, [
     open, hosts, hotkeys, hidesBox, sessions, activeTabId, activeSessionId, maximizedSessionId,
-    createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
+    createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
     setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane,
   ]);
 }

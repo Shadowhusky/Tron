@@ -5,6 +5,7 @@ export const IPC = {
   // Terminal — invoke (request/response)
   TERMINAL_CREATE: "terminal.create",
   TERMINAL_SESSION_EXISTS: "terminal.sessionExists",
+  TERMINAL_FOREGROUND: "terminal.foreground",
   TERMINAL_CHECK_COMMAND: "terminal.checkCommand",
   TERMINAL_EXEC: "terminal.exec",
   TERMINAL_GET_CWD: "terminal.getCwd",
@@ -78,6 +79,7 @@ export const IPC = {
   // Menu — main→renderer events
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
+  MENU_BRING_BACK: "menu.bringBack",
 
   // Config — invoke
   CONFIG_READ: "config.read",

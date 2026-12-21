@@ -33,7 +33,7 @@ export function DisconnectedBanner({ state, label, disconnectedCount, onReconnec
         : `Offline. ${seconds ? `Trying again in ${seconds} s` : "Trying again"}`;
 
   return (
-    <div className="offline-bar" data-testid="disconnected-banner">
+    <div className="offline-bar" data-soon={(connecting && !error) || undefined} data-testid="disconnected-banner">
       <span className="state-slot" aria-hidden>
         <i className={connecting ? "spinner" : "dot"} data-off />
       </span>

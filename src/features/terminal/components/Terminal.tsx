@@ -105,6 +105,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const stopAgentRef = useRef(stopAgent);
   const focusTargetRef = useRef(focusTarget);
   useEffect(() => { focusTargetRef.current = focusTarget; }, [focusTarget]);
+  const isActiveRef = useRef(isActive);
+  useEffect(() => { isActiveRef.current = isActive; }, [isActive]);
   useEffect(() => { stopAgentRef.current = stopAgent; }, [stopAgent]);
   const hotkeysRef = useRef(hotkeys);
   useEffect(() => { hotkeysRef.current = hotkeys; }, [hotkeys]);
@@ -1437,10 +1439,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
             }
           }
 
-          // Re-focus after reconnect settles or animation completes
+          // The cover may have taken the focus. By now someone may also be typing elsewhere.
           setTimeout(() => {
-            if (xtermRef.current && focusTargetRef.current === "terminal") {
-              xtermRef.current.focus();
+            if (document.activeElement === document.body && isActiveRef.current && focusTargetRef.current === "terminal") {
+              xtermRef.current?.focus();
             }
           }, 350);
       };

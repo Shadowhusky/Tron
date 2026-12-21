@@ -7,7 +7,6 @@ import type {
   AIConfig,
   SSHConnectionConfig,
   SyncTab,
-  AgentStep,
 } from "../types";
 import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
@@ -22,6 +21,11 @@ import { groupTabs, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines"
 import { dropDraft, unsavedChanges } from "../services/drafts";
 import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
+import { AgentContext } from "./AgentContext";
+import { runningProgram } from "../services/running";
+import { savedSessions } from "../services/savedSessions";
+import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
+import { savedLayout } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { isElectronApp } from "../utils/platform";
@@ -33,6 +37,12 @@ function uuid() {
     ? crypto.randomUUID()
     : Math.random().toString(36).substring(2);
 }
+
+/** How long a closed session goes on, ready to come back. */
+const COMES_BACK_MS = 10_000;
+/** Snapshots of sessions that ended, for the shortcut that brings back the last one. */
+const MOST_ENDED = 10;
+const NOT_A_SHELL = /^(settings|ssh-connect|browser-|editor-|pixel-agents)/;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -71,12 +81,18 @@ interface LayoutContextType {
   createTab: () => Promise<void>;
   /** A new tab on whichever machine this session runs on. */
   createTabOnMachineOf: (sessionId: string) => Promise<void>;
-  closeTab: (tabId: string) => void;
+  /** Takes sessions off the screen, and asks first only if something would be lost for good. */
+  closeTabs: (tabIds: string[]) => Promise<void>;
+  /** The same for one pane. */
+  closePane: (sessionId: string) => Promise<void>;
+  /** Closed a moment ago. Their shells still run. */
+  closed: Closed[];
+  /** Puts back what was closed last, or this one. */
+  bringBack: (id?: string) => Promise<void>;
+  /** Ends what was closed without waiting. */
+  letGo: (id: string) => Promise<void>;
   selectTab: (tabId: string) => void;
   splitUserAction: (direction: SplitDirection, opts?: SplitOptions) => Promise<void>;
-  closeSession: (sessionId: string) => void;
-  /** Remove a specific pane from the layout tree and kill its PTY session. */
-  closePane: (sessionId: string) => void;
   updateSessionConfig: (sessionId: string, config: Partial<AIConfig>) => void;
   updateSession: (sessionId: string, updates: Partial<TerminalSession>) => void;
   addInteraction: (
@@ -118,9 +134,9 @@ interface LayoutContextType {
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state under this name (one-shot, no sync tracking). */
-  saveTab: (tabId: string, name: string, getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null) => Promise<void>;
+  saveTab: (tabId: string, name: string) => Promise<void>;
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
-  loadSavedTab: (saved: SyncTab, restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void) => Promise<void>;
+  loadSavedTab: (saved: SyncTab) => Promise<void>;
   isHydrated: boolean;
   /** Server is unreachable — tabs restored from cache, terminal panes show retry overlay. */
   serverDisconnected: boolean;
@@ -153,6 +169,7 @@ const isEditorFor = (pane: Extract<LayoutNode, { type: "leaf" }>, filePath: stri
 export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const agents = useContext(AgentContext);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("");
   const [sessions, setSessions] = useState<Map<string, TerminalSession>>(
@@ -300,6 +317,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
   // Guard: prevent save effect from running before init has read saved state
   const initDoneRef = useRef(false);
+  const lastSavedRef = useRef("");
   // Guard: prevent double-init from React StrictMode (effects fire twice in dev)
   const initCalledRef = useRef(false);
 
@@ -326,130 +344,25 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       localStorage.removeItem(STORAGE_KEYS.LAYOUT);
       return;
     }
-    // Filter out ssh-connect tabs from persistence (they're regenerated on startup)
-    const persistableTabs = tabs.filter((t) => t.root.type !== "leaf" || t.root.contentType !== "ssh-connect");
-    if (persistableTabs.length === 0) {
-      // All tabs are connect-tabs or empty — clear stale layout so refresh starts fresh
+    // A page for connecting is made again at the start
+    const kept = tabs.filter((t) => t.root.type !== "leaf" || t.root.contentType !== "ssh-connect");
+    if (kept.length === 0) {
+      lastSavedRef.current = "";
       localStorage.removeItem(STORAGE_KEYS.LAYOUT);
       return;
     }
-    if (persistableTabs.length > 0) {
-      const state = {
-        tabs: persistableTabs,
-        activeTabId,
-        tabHistory: tabHistoryRef.current.slice(-50),
-        sessionCwds: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: session.cwd || "",
-          }),
-          {} as Record<string, string>,
-        ),
-        sessionConfigs: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: session.aiConfig,
-          }),
-          {} as Record<string, AIConfig | undefined>,
-        ),
-        sessionInteractions: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: session.interactions,
-          }),
-          {} as Record<
-            string,
-            | { role: "user" | "agent"; content: string; timestamp: number }[]
-            | undefined
-          >,
-        ),
-        sessionSummaries: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: {
-              summary: session.contextSummary,
-              sourceLength: session.contextSummarySourceLength,
-            },
-          }),
-          {} as Record<
-            string,
-            { summary?: string; sourceLength?: number } | undefined
-          >,
-        ),
-        sessionDirtyFlags: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: session.dirty ?? false,
-          }),
-          {} as Record<string, boolean>,
-        ),
-        sessionSSHProfileIds: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => {
-            if (session.sshProfileId) acc[id] = session.sshProfileId;
-            return acc;
-          },
-          {} as Record<string, string>,
-        ),
-        sessionRemoteUrls: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => {
-            if (session.remoteUrl) acc[id] = session.remoteUrl;
-            return acc;
-          },
-          {} as Record<string, string>,
-        ),
-        sessionTitles: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => ({
-            ...acc,
-            [id]: session.title,
-          }),
-          {} as Record<string, string>,
-        ),
-        sessionTitleLocked: Array.from(sessions.entries()).reduce(
-          (acc, [id, session]) => {
-            if (session.titleLocked) acc[id] = true;
-            return acc;
-          },
-          {} as Record<string, boolean>,
-        ),
-        savedAt: Date.now(),
-      };
-      pruneTermSnapshots(localStorage, new Set(sessions.keys()));
-      if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, JSON.stringify(state))) {
-        // Still over quota: drop the stale copy so hydration uses the file backup below
-        try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
-      }
-      // Async backup to file (survives localStorage loss, private mode, etc.)
-      window.electron?.ipcRenderer?.writeSessions?.({ _layout: state })?.catch?.(() => { });
+    const state = savedLayout(kept, activeTabId, tabHistoryRef.current, sessions);
+    const text = JSON.stringify(state);
+    if (text === lastSavedRef.current) return;
+    lastSavedRef.current = text;
+    pruneTermSnapshots(localStorage, new Set(sessions.keys()));
+    if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, text)) {
+      // Still over quota: drop the stale copy so hydration uses the file backup below
+      try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
     }
+    // Async backup to file (survives localStorage loss, private mode, etc.)
+    window.electron?.ipcRenderer?.writeSessions?.({ _layout: state })?.catch?.(() => { });
   }, [tabs, activeTabId, sessions]);
-
-  // Periodic crash-resilience save (every 5s) — safety net for force-quit / kill -9.
-  // Uses atomic file writes (write-then-rename) so a crash mid-write never corrupts the file.
-  const periodicSaveRef = useRef<{ tabs: Tab[]; activeTabId: string; sessions: Map<string, TerminalSession> }>({ tabs, activeTabId, sessions });
-  periodicSaveRef.current = { tabs, activeTabId, sessions };
-  useEffect(() => {
-    const id = setInterval(() => {
-      const { tabs: t, activeTabId: aId, sessions: s } = periodicSaveRef.current;
-      if (!t.length) return;
-      const state = {
-        tabs: t.map((tab) => ({ ...tab })),
-        activeTabId: aId,
-        tabHistory: tabHistoryRef.current.slice(-50),
-        sessionCwds: Array.from(s.entries()).reduce((acc, [sid, sess]) => ({ ...acc, [sid]: sess.cwd || "" }), {} as Record<string, string>),
-        sessionConfigs: Array.from(s.entries()).reduce((acc, [sid, sess]) => ({ ...acc, [sid]: sess.aiConfig }), {} as Record<string, any>),
-        sessionInteractions: Object.fromEntries(Array.from(s.entries()).map(([sid, sess]) => [sid, sess.interactions])),
-        sessionSummaries: Array.from(s.entries()).reduce((acc, [sid, sess]) => ({ ...acc, [sid]: { summary: sess.contextSummary, sourceLength: sess.contextSummarySourceLength } }), {} as Record<string, { summary?: string; sourceLength?: number } | undefined>),
-        sessionDirtyFlags: Array.from(s.entries()).reduce((acc, [sid, sess]) => ({ ...acc, [sid]: sess.dirty ?? false }), {} as Record<string, boolean>),
-        sessionSSHProfileIds: Array.from(s.entries()).reduce((acc, [sid, sess]) => { if (sess.sshProfileId) acc[sid] = sess.sshProfileId; return acc; }, {} as Record<string, string>),
-        sessionRemoteUrls: Array.from(s.entries()).reduce((acc, [sid, sess]) => { if (sess.remoteUrl) acc[sid] = sess.remoteUrl; return acc; }, {} as Record<string, string>),
-        sessionTitles: Array.from(s.entries()).reduce((acc, [sid, sess]) => ({ ...acc, [sid]: sess.title }), {} as Record<string, string>),
-        sessionTitleLocked: Array.from(s.entries()).reduce((acc, [sid, sess]) => { if (sess.titleLocked) acc[sid] = true; return acc; }, {} as Record<string, boolean>),
-        savedAt: Date.now(),
-      };
-      window.electron?.ipcRenderer?.writeSessions?.({ _layout: state })?.catch?.(() => {});
-    }, 5000);
-    return () => clearInterval(id);
-  }, []);
 
   // Hydration / Initialization
   useEffect(() => {
@@ -473,10 +386,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       // Check file-based discard flag (written by "Exit Without Saving")
       // This is reliable because fs.writeFileSync guarantees it's on disk
       try {
-        const sessionsData = await window.electron?.ipcRenderer?.readSessions?.();
+        const sessionsData = await savedSessions();
         if (sessionsData && (sessionsData as any)._discardLayout) {
           // Clear stale localStorage and reset sessions file
           localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+          if (isElectronApp()) agents?.keepOnly([]);
           window.electron?.ipcRenderer?.writeSessions?.({ _discardLayout: false, _layout: null })?.catch?.(() => { });
           // Fall through to create fresh tab
           if (isSshOnly()) { createConnectTab(); } else { createTab(); }
@@ -529,39 +443,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
               let newId: string;
               let disconnected: TerminalSession["disconnected"];
-              const savedTitle = (parsed.sessionTitles || {})[oldId];
-              let sessionTitle = savedTitle || "Terminal";
 
-              if (remoteUrl) {
-                // Remote session — reconnect to remote Tron server
-                try {
-                  const connectionId = await connectRemote(remoteUrl);
-                  const result = await createRemotePTY(connectionId, 80, 30, cwd, oldId);
-                  newId = result.sessionId;
-                  if (result.reconnected) livePtyReconnectsRef.current.add(newId);
-                  sessionTitle = new URL(remoteUrl).host || "Remote";
-                  console.log(`Reconnected remote session: ${oldId} → ${newId} (${remoteUrl})`);
-                } catch (err: any) {
-                  // Keep the pane with its last output; it retries in the background
-                  console.warn(`Remote session ${oldId} unreachable, will retry:`, err.message);
-                  newId = oldId;
-                  disconnected = recordConnectFailure(oldId, err);
-                }
-              } else if (sshProfileId) {
-                // SSH session — reconnect via profile
-                try {
-                  // Same id: the pane keeps its persisted history and snapshot
-                  const result = await connectSavedHost(sshProfileId, oldId);
-                  newId = result.sessionId;
-                  if (result.reconnected) livePtyReconnectsRef.current.add(newId);
-                  sessionTitle = result.title;
-                  console.log(`Reconnected SSH session: ${oldId} → ${newId}`);
-                } catch (err: any) {
-                  // Keep the pane with its last output; it retries in the background
-                  console.warn(`SSH session ${oldId} unreachable, will retry:`, err.message);
-                  newId = oldId;
-                  disconnected = recordConnectFailure(oldId, err, true);
-                }
+              if (remoteUrl || sshProfileId) {
+                // Opens at once with its last output, and connects while everything else is already in use
+                newId = oldId;
+                disconnected = { connecting: true };
               } else if (isSshOnly()) {
                 // Non-SSH session in SSH-only mode — cannot reconnect
                 return null;
@@ -576,7 +462,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               const config = aiConfig || aiService.getConfig();
               newSessions.set(newId, {
                 id: newId,
-                title: sessionTitle,
+                title: (parsed.sessionTitles || {})[oldId] || "Terminal",
                 titleLocked,
                 cwd,
                 aiConfig: config,
@@ -644,6 +530,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           if (regeneratedTabs.length > 0) {
             setSessions(newSessions);
             setTabs(regeneratedTabs);
+            // A web server keeps the conversations of every browser that uses it
+            if (isElectronApp()) agents?.keepOnly(regeneratedTabs.flatMap((t) => leaves(t.root)).map((leaf) => leaf.sessionId));
             const liveIds = new Set(regeneratedTabs.map((t) => t.id));
             tabHistoryRef.current = (Array.isArray(parsed.tabHistory) ? parsed.tabHistory : []).filter((id: string) => liveIds.has(id));
             setActiveTabId(parsed.activeTabId || regeneratedTabs[0].id);
@@ -1059,83 +947,107 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTabId);
   };
 
-  const creatingTabRef = useRef(false); // Guard against double-create in StrictMode
-  const closeTab = (tabId: string) => {
-    // Find tab to close
-    const tab = tabsRef.current.find((t) => t.id === tabId);
-    if (tab) {
-      // Clear settings tab guard if closing a settings tab
-      if (tab.root.type === "leaf" && tab.root.contentType === "settings") {
-        pendingSettingsTabIdRef.current = null;
-      }
-      // Clean up all sessions in this tab
-      const closeNodeSessions = (node: LayoutNode) => {
-        if (node.type === "leaf") {
-          closeSession(node.sessionId);
-        } else {
-          node.children.forEach(closeNodeSessions);
-        }
-      };
-      closeNodeSessions(tab.root);
-    }
-
-    // Synchronously update tabsRef so checkAllTabs doesn't see ghost tabs
-    const closedIdx = tabsRef.current.findIndex(t => t.id === tabId);
-    tabsRef.current = tabsRef.current.filter(t => t.id !== tabId);
-
-    // Determine next tab BEFORE updating state, using refs for latest values
-    const remainingTabs = tabsRef.current;
-    const isClosingActive = tabId === activeTabIdRef.current;
-
-    if (isClosingActive && remainingTabs.length > 0) {
-      // Walk back through visit history to find the most recently visited tab
-      const remaining = new Set(remainingTabs.map(t => t.id));
-      const h = tabHistoryRef.current;
-      let nextTab = "";
-      while (h.length > 0) {
-        const candidate = h.pop()!;
-        if (remaining.has(candidate)) {
-          nextTab = candidate;
-          break;
-        }
-      }
-      // No usable history (e.g. first close after app restart): fall back to the
-      // adjacent tab — the one that slides into the closed slot — like Chrome/Safari.
-      if (!nextTab) {
-        const idx = Math.min(Math.max(closedIdx, 0), remainingTabs.length - 1);
-        nextTab = remainingTabs[idx].id;
-      }
-      // Sync the ref immediately so a rapid second close (before React re-renders)
-      // still sees the correct active tab.
-      activeTabIdRef.current = nextTab;
-      setActiveTabId(nextTab);
-    }
-
-    // Clean closed tab from history
-    tabHistoryRef.current = tabHistoryRef.current.filter(id => id !== tabId);
-
-    setTabs((prev) => {
-      const newTabs = prev.filter((t) => t.id !== tabId);
-      if (newTabs.length === 0) {
-        if (isSshOnly()) {
-          if (!creatingTabRef.current) {
-            creatingTabRef.current = true;
-            setTimeout(() => {
-              createTab().finally(() => { creatingTabRef.current = false; });
-            }, 0);
-          }
-          return newTabs;
-        }
-        if (!creatingTabRef.current) {
-          creatingTabRef.current = true;
-          setTimeout(() => {
-            createTab().finally(() => { creatingTabRef.current = false; });
-          }, 0);
-        }
-        return newTabs;
-      }
-      return newTabs;
+  /** For good. */
+  const endSession = useCallback((sessionId: string) => {
+    dropDraft(sessionId);
+    agents?.forgetSession(sessionId);
+    if (NOT_A_SHELL.test(sessionId)) return;
+    // The local or the remote server, whichever has it (remote-bridge knows)
+    window.electron?.ipcRenderer.send(IPC.TERMINAL_CLOSE, sessionId);
+    unregisterRemoteSession(sessionId);
+    setSessions((prev) => {
+      const next = new Map(prev);
+      next.delete(sessionId);
+      return next;
     });
+  }, [agents]);
+
+  const [closed, setClosed] = useState<Closed[]>([]);
+  const closedRef = useRef(closed);
+  const endedRef = useRef<SyncTab[][]>([]);
+
+  const setGone = (next: Closed[]) => {
+    closedRef.current = next;
+    agents?.silence(next.flatMap(panesOf).map((leaf) => leaf.sessionId));
+    setClosed(next);
+  };
+
+  /** Off the screen, with everything still running for as long as it can come back. */
+  const setAside = (item: Omit<Closed, "id">) => {
+    const aside = { ...item, id: uuid() };
+    panesOf(aside).forEach((leaf) => agents?.stopAgent(leaf.sessionId));
+    setGone([...closedRef.current, aside]);
+    setTimeout(() => void letGo(aside.id), COMES_BACK_MS);
+  };
+
+  const letGo = async (id: string) => {
+    const item = closedRef.current.find((c) => c.id === id);
+    if (!item) return;
+    const roots = [...item.tabs.map(({ tab }) => tab), ...(item.pane ? [{ title: "Terminal", root: item.pane.leaf }] : [])];
+    const kept = await Promise.all(roots.map((tab) => snapshot(tab, tab.title)));
+    if (!closedRef.current.includes(item)) return;
+    setGone(closedRef.current.filter((c) => c !== item));
+    endedRef.current = [...endedRef.current, kept].slice(-MOST_ENDED);
+    panesOf(item).forEach((leaf) => endSession(leaf.sessionId));
+  };
+
+  const bringBack = async (id?: string) => {
+    const item = id ? closedRef.current.find((c) => c.id === id) : closedRef.current.at(-1);
+    if (item) {
+      setGone(closedRef.current.filter((c) => c !== item));
+      const place = uuid();
+      const { show } = putBack(tabsRef.current, item, place);
+      setTabs((prev) => putBack(prev, item, place).tabs);
+      if (show) setActiveTabId(show);
+      return;
+    }
+    if (id) return;
+    const ended = endedRef.current.pop();
+    if (!ended) return toast("There is nothing to bring back.");
+    for (const tab of ended) await loadSavedTab(tab).catch((e: Error) => toast(e.message));
+  };
+
+  /** A page that goes away takes along what was closed. */
+  useEffect(() => {
+    const end = () => closedRef.current.flatMap(panesOf).forEach((leaf) => endSession(leaf.sessionId));
+    window.addEventListener("pagehide", end);
+    return () => window.removeEventListener("pagehide", end);
+  }, [endSession]);
+
+  /** Closing can be taken back for a moment, so it asks only about what would be gone after that. */
+  const mayClose = async (count: number, sessionIds: string[]) => {
+    const running = await Promise.all(
+      sessionIds.map((id) => (agents?.getSessionSnapshot(id).isAgentRunning ? "The agent" : NOT_A_SHELL.test(id) ? null : runningProgram(id))),
+    );
+    const question = closeQuestion(count, unsavedChanges(sessionIds), running.filter((name) => name !== null));
+    return !question || (confirmHandlerRef.current ?? window.confirm)(...question);
+  };
+
+  const removeTabs = (tabIds: string[]) => {
+    const before = tabsRef.current;
+    const gone = before.flatMap((tab, index) => (tabIds.includes(tab.id) ? [{ tab, index }] : []));
+    if (!gone.length) return;
+    const left = before.filter((tab) => !tabIds.includes(tab.id));
+    if (gone.some(({ tab }) => tab.id === pendingSettingsTabIdRef.current)) pendingSettingsTabIdRef.current = null;
+
+    // Refs first: a second close may come before React has drawn this one
+    tabsRef.current = left;
+    tabHistoryRef.current = tabHistoryRef.current.filter((id) => left.some((tab) => tab.id === id));
+    if (left.length && tabIds.includes(activeTabIdRef.current)) {
+      // The session somebody was in before, or else the one that takes this place in the list
+      const at = before.findIndex((tab) => tab.id === activeTabIdRef.current);
+      activeTabIdRef.current = tabHistoryRef.current.pop() ?? left[Math.min(at, left.length - 1)].id;
+      setActiveTabId(activeTabIdRef.current);
+    }
+    setTabs((prev) => prev.filter((tab) => !tabIds.includes(tab.id)));
+    const sessions = gone.filter(({ tab }) => isSession(tab));
+    if (sessions.length) setAside({ tabs: sessions });
+    if (!left.length) void createTab();
+  };
+
+  const closeTabs = async (tabIds: string[]) => {
+    const panes = tabsRef.current.filter((tab) => tabIds.includes(tab.id)).flatMap((tab) => leaves(tab.root));
+    if (await mayClose(tabIds.length, panes.map((leaf) => leaf.sessionId))) removeTabs(tabIds);
   };
 
   const selectTab = (tabId: string) => {
@@ -1340,187 +1252,51 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
-  // Close Active Pane Logic
-  const closeActivePane = () => {
-    const tab = getActiveTab();
-    if (!tab || !tab.activeSessionId) return;
-
-    const targetId = tab.activeSessionId;
-
-    // Remove with minimal layout shift: the adjacent sibling absorbs the
-    // freed space; all other panes keep their exact sizes (see paneNav).
-    const newRoot = removePaneFromTree(tab.root, targetId);
-
-    // Kill the session process
-    closeSession(targetId);
-
-    if (!newRoot) {
-      // Tab is empty, close it
-      closeTab(tab.id);
-    } else {
-      // Find new active session (first available leaf)
-      const findFirstSession = (n: LayoutNode): string => {
-        if (n.type === "leaf") return n.sessionId;
-        return findFirstSession(n.children[0]);
-      };
-      const newActiveId = findFirstSession(newRoot);
-
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.id === tab.id
-            ? {
-              ...t,
-              root: newRoot,
-              activeSessionId: newActiveId,
-              maximizedSessionId:
-                t.maximizedSessionId === targetId || countLeaves(newRoot) < 2 ? null : t.maximizedSessionId,
-            }
-            : t,
-        ),
-      );
-    }
-  };
-
-  /** Remove a specific pane (by sessionId) from the layout tree and kill its PTY. */
-  const closePane = (targetId: string) => {
-    // Find the tab containing this session
-    const tab = tabs.find((t) => {
-      const findSession = (n: LayoutNode): boolean => {
-        if (n.type === "leaf") return n.sessionId === targetId;
-        return n.children.some(findSession);
-      };
-      return findSession(t.root);
-    });
+  const closePane = async (sessionId: string) => {
+    if (!(await mayClose(1, [sessionId]))) return;
+    const tab = tabsRef.current.find((t) => subtreeContainsSession(t.root, sessionId));
     if (!tab) return;
+    const after = removePaneFromTree(tab.root, sessionId);
+    if (!after) return removeTabs([tab.id]);
 
-    const newRoot = removePaneFromTree(tab.root, targetId);
-    closeSession(targetId);
-
-    if (!newRoot) {
-      closeTab(tab.id);
-    } else {
-      const findFirstSession = (n: LayoutNode): string => {
-        if (n.type === "leaf") return n.sessionId;
-        return findFirstSession(n.children[0]);
-      };
-      const newActiveId = findFirstSession(newRoot);
-      setTabs((prev) =>
-        prev.map((t) => (t.id === tab.id
+    const panes = leaves(tab.root);
+    const at = panes.findIndex((l) => l.sessionId === sessionId);
+    const beside = leaves(after)[Math.max(0, at - 1)].sessionId;
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tab.id
           ? {
             ...t,
-            root: newRoot,
-            activeSessionId: newActiveId,
-            maximizedSessionId:
-              t.maximizedSessionId === targetId || countLeaves(newRoot) < 2 ? null : t.maximizedSessionId,
+            root: after,
+            activeSessionId: t.activeSessionId === sessionId ? beside : t.activeSessionId,
+            maximizedSessionId: t.maximizedSessionId === sessionId || countLeaves(after) < 2 ? null : t.maximizedSessionId,
           }
-          : t)),
-      );
-    }
+          : t,
+      ),
+    );
+    setAside({ tabs: [], pane: { tabId: tab.id, leaf: panes[at], before: tab.root, after } });
   };
 
-  const closeSession = (sessionId: string) => {
-    dropDraft(sessionId);
-    if (sessionId === "settings" || sessionId.startsWith("ssh-connect") || sessionId.startsWith("browser-") || sessionId.startsWith("editor-") || sessionId.startsWith("pixel-agents")) return; // pseudo-sessions
-
-    // Close the terminal on local or remote server (routing handled by remote-bridge)
-    if (window.electron) {
-      window.electron.ipcRenderer.send(IPC.TERMINAL_CLOSE, sessionId);
-    }
-    // Clean up remote session routing if applicable
-    unregisterRemoteSession(sessionId);
-
+  /** The same values again change nothing, so nothing is drawn or saved again. */
+  const updateSession = (sessionId: string, change: Partial<TerminalSession> | ((was: TerminalSession) => Partial<TerminalSession>)) =>
     setSessions((prev) => {
-      const next = new Map(prev);
-      next.delete(sessionId);
-      return next;
+      const was = prev.get(sessionId);
+      if (!was) return prev;
+      const updates = typeof change === "function" ? change(was) : change;
+      const same = (Object.keys(updates) as (keyof TerminalSession)[]).every((key) => was[key] === updates[key]);
+      return same ? prev : new Map(prev).set(sessionId, { ...was, ...updates });
     });
-  };
 
-  // Update a session's CWD
-  const updateSessionCwd = (sessionId: string, cwd: string) => {
-    setSessions((prev) => {
-      const next = new Map(prev);
-      const session = next.get(sessionId);
-      if (session) {
-        next.set(sessionId, { ...session, cwd });
-      }
-      return next;
-    });
-  };
+  const updateSessionConfig = (sessionId: string, config: Partial<AIConfig>) =>
+    updateSession(sessionId, ({ aiConfig }) => ({ aiConfig: { ...aiConfig!, ...config } }));
 
-  const updateSessionConfig = (
-    sessionId: string,
-    config: Partial<AIConfig>,
-  ) => {
-    setSessions((prev) => {
-      const next = new Map(prev);
-      const session = next.get(sessionId);
-      if (session) {
-        next.set(sessionId, {
-          ...session,
-          aiConfig: { ...session.aiConfig!, ...config },
-        });
-      }
-      return next;
-    });
-  };
+  const addInteraction = (sessionId: string, interaction: { role: "user" | "agent"; content: string; timestamp: number }) =>
+    updateSession(sessionId, ({ interactions = [] }) => ({ interactions: [...interactions, interaction] }));
 
-  const updateSession = (
-    sessionId: string,
-    updates: Partial<TerminalSession>,
-  ) => {
-    setSessions((prev) => {
-      const next = new Map(prev);
-      const session = next.get(sessionId);
-      if (session) {
-        next.set(sessionId, { ...session, ...updates });
-      }
-      return next;
-    });
-  };
+  const clearInteractions = (sessionId: string) =>
+    updateSession(sessionId, { interactions: [], contextSummary: undefined, contextSummarySourceLength: undefined });
 
-  const addInteraction = (
-    sessionId: string,
-    interaction: { role: "user" | "agent"; content: string; timestamp: number },
-  ) => {
-    setSessions((prev) => {
-      const next = new Map(prev);
-      const session = next.get(sessionId);
-      if (session) {
-        const existing = session.interactions || [];
-        next.set(sessionId, {
-          ...session,
-          interactions: [...existing, interaction],
-        });
-      }
-      return next;
-    });
-  };
-
-  const clearInteractions = (sessionId: string) => {
-    setSessions((prev) => {
-      const session = prev.get(sessionId);
-      if (!session) return prev;
-      const next = new Map(prev);
-      next.set(sessionId, {
-        ...session,
-        interactions: [],
-        contextSummary: undefined,
-        contextSummarySourceLength: undefined,
-      });
-      return next;
-    });
-  };
-
-  const markSessionDirty = (sessionId: string) => {
-    setSessions((prev) => {
-      const session = prev.get(sessionId);
-      if (!session || session.dirty) return prev;
-      const next = new Map(prev);
-      next.set(sessionId, { ...session, dirty: true });
-      return next;
-    });
-  };
+  const markSessionDirty = (sessionId: string) => updateSession(sessionId, { dirty: true });
 
   const updateSplitSizes = (path: number[], newSizes: number[]) => {
     const updateAtPath = (node: LayoutNode, p: number[]): LayoutNode => {
@@ -1798,50 +1574,32 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTabId); // Focus the duplicated tab immediately
   };
 
-  const saveTab = async (
-    tabId: string,
-    name: string,
-    getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null,
-  ) => {
-    const tab = tabsRef.current.find(t => t.id === tabId);
-    if (!tab) return;
-
-    const sessionData: SyncTab["sessions"] = {};
-    const agentData: SyncTab["agentState"] = {};
-
-    const ipc = window.electron?.ipcRenderer;
-    for (const { sessionId: sid } of leaves(tab.root)) {
-      const session = sessions.get(sid);
-      if (session) {
-        let terminalHistory: string | undefined;
-        try {
-          terminalHistory = await ipc?.getHistory?.(sid) || undefined;
-        } catch { /* best effort */ }
-
-        sessionData[sid] = {
-          title: session.title,
-          cwd: session.cwd,
-          aiConfig: session.aiConfig,
-          interactions: session.interactions,
-          contextSummary: session.contextSummary,
-          contextSummarySourceLength: session.contextSummarySourceLength,
-          sshProfileId: session.sshProfileId,
-          remoteUrl: session.remoteUrl,
-          terminalHistory,
-        };
-      }
-      const agent = getAgentState(sid);
-      if (agent) agentData[sid] = agent;
-    }
-
-    const entry: SyncTab = {
+  const snapshot = async (tab: Pick<Tab, "title" | "titleLocked" | "root">, name: string): Promise<SyncTab> => {
+    const kept: SyncTab = {
       id: uuid(),
       name,
       savedAt: Date.now(),
       tab: { title: tab.title, titleLocked: tab.titleLocked, root: tab.root },
-      sessions: sessionData,
-      agentState: agentData,
+      sessions: {},
+      agentState: {},
     };
+    for (const { sessionId } of leaves(tab.root)) {
+      const session = sessionsRef.current.get(sessionId);
+      if (session) {
+        const { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl } = session;
+        const terminalHistory = (await Promise.resolve(window.electron?.ipcRenderer?.getHistory?.(sessionId)).catch(() => "")) || undefined;
+        kept.sessions[sessionId] = { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl, terminalHistory };
+      }
+      const conversation = agents?.getSessionPersistable(sessionId);
+      if (conversation) kept.agentState[sessionId] = conversation;
+    }
+    return kept;
+  };
+
+  const saveTab = async (tabId: string, name: string) => {
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (!tab) return;
+    const entry = await snapshot(tab, name);
     await editSavedTabs((saved) => {
       const taken = new Set(saved.map((t) => t.name));
       for (let n = 2; taken.has(entry.name); n++) entry.name = `${name} ${n}`;
@@ -1850,10 +1608,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
-  const loadSavedTab = async (
-    saved: SyncTab,
-    restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void,
-  ) => {
+  const loadSavedTab = async (saved: SyncTab) => {
     const newIds = new Map<string, string>();
 
     const recreateNode = async (node: LayoutNode): Promise<LayoutNode | null> => {
@@ -1892,7 +1647,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }),
       );
       const agent = saved.agentState[oldId];
-      if (agent) restoreAgent(newId, agent);
+      if (agent) agents?.restoreSession(newId, agent);
       return { ...node, sessionId: newId };
     };
 
@@ -1929,9 +1684,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     cwdInFlightRef.current = true;
     try {
       const cwd = await window.electron.ipcRenderer.getCwd(sid);
-      if (cwd) {
-        updateSessionCwd(sid, cwd);
-      }
+      if (cwd) updateSession(sid, { cwd });
     } catch (e) {
       console.warn("Error polling CWD:", e);
     } finally {
@@ -1954,27 +1707,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     confirmHandlerRef.current = handler;
   }, []);
 
-  // Close pane with confirmation — skips confirm for settings or new (non-dirty) sessions
-  const closeActivePaneWithConfirm = async () => {
-    const tab = tabs.find((t) => t.id === activeTabId);
-    if (!tab) return;
-    if (tab.root.type === "leaf" && tab.root.contentType === "settings") {
-      closeActivePane();
-      return;
-    }
-    const session = sessions.get(tab.activeSessionId || "");
-    const unsaved = unsavedChanges([tab.activeSessionId ?? ""]);
-    if (!session?.dirty && !unsaved) {
-      closeActivePane();
-      return;
-    }
-    const question = unsaved ? "Close without saving?" : "Close this terminal session?";
-    const confirmed = confirmHandlerRef.current
-      ? await confirmHandlerRef.current(question, unsaved ?? undefined)
-      : window.confirm(question);
-    if (confirmed) {
-      closeActivePane();
-    }
+  const closeActivePane = () => {
+    const pane = getActiveTab()?.activeSessionId;
+    if (pane) void closePane(pane);
   };
 
   /** Swap a pane's session id in place (sessions map + every tab's layout). */
@@ -2042,6 +1777,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSession(sessionId, { disconnected: null });
         window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
       } else {
+        agents?.moveSession(sessionId, liveId);
         swapSessionId(sessionId, liveId, { disconnected: null });
       }
     } catch (err) {
@@ -2050,7 +1786,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       reconnectInFlightRef.current.delete(sessionId);
     }
-  }, []);
+  }, [agents]);
 
   const reconnectSession = useCallback(async (sessionId: string) => {
     const session = sessionsRef.current.get(sessionId);
@@ -2092,6 +1828,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       for (const entry of reconnectFailuresRef.current.values()) entry.nextAt = 0;
       tick();
     };
+    tick();
     const timer = setInterval(tick, 1000);
     window.addEventListener("online", onOnline);
     return () => {
@@ -2196,7 +1933,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       if (isElectron && matchesHotkey(e, hotkeys.closeTab)) {
         e.preventDefault();
-        closeActivePaneWithConfirm();
+        closeActivePane();
+        return;
+      }
+      if (isElectron && !e.defaultPrevented && matchesHotkey(e, hotkeys.bringBack)) {
+        e.preventDefault();
+        void bringBack();
         return;
       }
       if (isElectron && matchesHotkey(e, hotkeys.splitHorizontal)) {
@@ -2249,7 +1991,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const removeCloseListener = window.electron.ipcRenderer.on(
         IPC.MENU_CLOSE_TAB,
         () => {
-          closeActivePaneWithConfirm();
+          closeActivePane();
         },
       );
       const removeCreateListener = window.electron.ipcRenderer.on(
@@ -2258,9 +2000,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           createTab();
         },
       );
+      const removeBringBackListener = window.electron.ipcRenderer.on(IPC.MENU_BRING_BACK, () => void bringBack());
 
       return () => {
         removeCloseListener();
+        removeBringBackListener();
         removeCreateListener();
         window.removeEventListener("keydown", handleKeyDown);
       };
@@ -2278,10 +2022,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         activeSessionId,
         createTab,
         createTabOnMachineOf,
-        closeTab,
+        closeTabs,
+        closed,
+        bringBack,
+        letGo,
         selectTab,
         splitUserAction,
-        closeSession,
         closePane,
         updateSessionConfig,
         updateSession,

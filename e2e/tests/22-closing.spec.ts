@@ -1,0 +1,94 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "../fixtures/app";
+import { sel } from "../helpers/selectors";
+
+const [CLOSE, BACK, SPLIT] =
+  process.platform === "darwin" ? ["Meta+W", "Meta+Shift+T", "Meta+D"] : ["Control+Shift+W", "Control+Shift+Z", "Control+Shift+D"];
+
+const activeId = (page: Page) =>
+  page.evaluate(() => document.querySelector<HTMLElement>(".workspace-tab[data-active] [data-pane-session]:not([data-resting])")!.dataset.paneSession!);
+const ask = (page: Page, channel: string, id: string) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  page.evaluate(([channel, id]) => (window as any).electron.ipcRenderer.invoke(channel, id), [channel, id]);
+const printed = async (page: Page) => (await ask(page, "terminal.getHistory", await activeId(page))) as string;
+
+const run = async (page: Page, command: string) => {
+  await page.keyboard.type(command);
+  await page.keyboard.press("Enter");
+};
+const sessions = (page: Page) => page.locator(sel.session);
+const panes = (page: Page) => page.locator(".xterm-screen").locator("visible=true");
+
+test.beforeEach(async ({ page }) => {
+  await panes(page).click();
+  await page.locator(sel.tabCreate).click();
+  await expect(sessions(page)).toHaveCount(2);
+  await panes(page).click();
+});
+
+test("a session comes back with the program that runs in it", async ({ page }) => {
+  await run(page, "sleep 300");
+  const program = async () => ask(page, "terminal.foreground", await activeId(page));
+  await expect.poll(program).toBe("sleep");
+
+  await page.keyboard.press(CLOSE);
+  const question = page.getByRole("dialog");
+  await expect(question).toContainText("sleep 300 is still running.");
+  await question.getByRole("button", { name: "Close" }).click();
+  await expect(sessions(page)).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Bring back" }).click();
+  await expect(sessions(page)).toHaveCount(2);
+  expect(await program()).toBe("sleep");
+  await page.keyboard.press("Control+C");
+  await run(page, "echo still-$((1+1))");
+  await expect.poll(() => printed(page)).toContain("still-2");
+});
+
+test("an idle pane closes without a question and returns to its place", async ({ page }) => {
+  await page.keyboard.press(SPLIT);
+  await expect(panes(page)).toHaveCount(2);
+  await run(page, "SIDE=right");
+  const id = await activeId(page);
+
+  await page.keyboard.press(CLOSE);
+  await expect(panes(page)).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.keyboard.press(BACK);
+  await expect(panes(page)).toHaveCount(2);
+  expect(await activeId(page)).toBe(id);
+  await run(page, "echo on-the-$SIDE");
+  await expect.poll(() => printed(page)).toContain("on-the-right");
+});
+
+test("a session that has ended comes back with what it showed", async ({ page }) => {
+  await run(page, "echo remember-$((40+2))");
+  await expect.poll(() => printed(page)).toContain("remember-42");
+  const id = await activeId(page);
+
+  await page.keyboard.press(CLOSE);
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect.poll(() => ask(page, "terminal.sessionExists", id)).toBe(false);
+
+  await page.keyboard.press(BACK);
+  await expect(sessions(page)).toHaveCount(2);
+  await expect.poll(() => printed(page)).toContain("remember-42");
+});
+
+test("a session that has just started does not take the keyboard from a newer one", async ({ page }) => {
+  await page.locator(sel.tabCreate).click();
+  await expect(sessions(page)).toHaveCount(3);
+  await page.keyboard.press(SPLIT);
+  await expect(panes(page)).toHaveCount(2);
+  const id = await activeId(page);
+  const taken = await page.evaluate(
+    () =>
+      new Promise<string[]>((done) => {
+        const seen: string[] = [];
+        document.addEventListener("focusin", (e) => seen.push((e.target as HTMLElement).closest<HTMLElement>("[data-pane-session]")?.dataset.paneSession ?? "elsewhere"));
+        setTimeout(() => done(seen), 700);
+      }),
+  );
+  expect(taken.filter((to) => to !== id)).toEqual([]);
+});

@@ -63,7 +63,7 @@ export const test = base.extend<{ page: Page }, { stopServer: void }>({
     async ({}, use) => {
       await use();
       serverProcess?.kill();
-      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
     { scope: "worker", auto: true },
   ],

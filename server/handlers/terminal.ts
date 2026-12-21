@@ -373,6 +373,10 @@ export function sessionExists(sessionId: string): boolean {
   return sessions.has(sessionId);
 }
 
+/** The program that has the terminal, or null when nobody can tell. */
+export const foreground = (sessionId: string): string | null =>
+  sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null;
+
 export function createSession(
   { cols, rows, cwd, reconnectId }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string },
   clientId: string,

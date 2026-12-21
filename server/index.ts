@@ -694,6 +694,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.setHistory",
   "terminal.execInTerminal",
   "terminal.sessionExists",
+  "terminal.foreground",
   "terminal.checkCommand",
 ]);
 
@@ -734,6 +735,8 @@ async function handleInvoke(
       return terminal.createSession(data || {}, clientId, pushEvent);
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
+    case "terminal.foreground":
+      return terminal.foreground(data);
     case "terminal.checkCommand":
       return terminal.checkCommand(typeof data === "string" ? data : data.command, typeof data === "object" ? data.sessionId : undefined);
     case "terminal.exec":

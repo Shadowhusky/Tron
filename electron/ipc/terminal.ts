@@ -563,6 +563,10 @@ export function registerTerminalHandlers(
     return sessions.has(sessionId);
   });
 
+  // The program that has the terminal, or null when nobody can tell
+  ipcMain.handle("terminal.foreground", (_event, sessionId: string) =>
+    sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null);
+
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
