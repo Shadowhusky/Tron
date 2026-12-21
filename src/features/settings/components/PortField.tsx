@@ -59,7 +59,11 @@ export function PortField({ port, own, onSave }: PortFieldProps) {
         onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))}
         onBlur={() => !changed && setTyped(null)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") save();
+          if (e.key === "Enter") {
+            // Without this the same key press would answer the question that may open.
+            e.preventDefault();
+            save();
+          }
           if (e.key === "Escape" && typed !== null) {
             e.preventDefault();
             setTyped(null);

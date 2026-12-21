@@ -40,7 +40,7 @@
 .settings-title h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.016em; }
 .settings-title p { margin-top: 4px; max-width: 620px; color: var(--ink-2); font-size: 15px; line-height: 22px; text-wrap: pretty; }
 .settings-body h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
-.settings-group + .settings-group { margin-top: 34px; }
+.settings-group:not(:first-child) { margin-top: 32px; }
 .settings-group > h2 { margin-bottom: 6px; }
 .settings-scroll { -webkit-app-region: no-drag; }
 /* The window is dragged by the top of the sheet on a Mac. Content scrolls below it. */

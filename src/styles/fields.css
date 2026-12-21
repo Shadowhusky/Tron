@@ -73,7 +73,8 @@
 }
 button.setting:hover { background: var(--hover); }
 button.setting:focus-visible { outline-offset: -2px; }
-button.setting:disabled { background: none; opacity: .5; }
+button.setting:disabled { background: none; }
+button.setting:disabled :is(b, .switch) { opacity: .5; }
 .setting-text { flex: 1; min-width: 0; max-width: 560px; }
 .setting-text > b { display: block; font-size: 14px; font-weight: 500; line-height: 1.45; }
 .setting-text > small { display: block; margin-top: 1px; color: var(--ink-2); font-size: 13px; line-height: 1.45; text-wrap: pretty; }

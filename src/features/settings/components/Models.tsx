@@ -32,15 +32,18 @@ export function Models() {
   const moreRows = useRef<HTMLElement>(null);
   const place = (id: AIProvider) => [...near, ...far].indexOf(id);
 
+  // Only rows further down close by themselves. Closing one above would pull this one away.
+  const openFrom = (id: AIProvider) => {
+    const above = [...open, ...(models.inUse ? [models.inUse] : [])].filter((o) => place(o) < place(id));
+    return [...new Set([...above, id])];
+  };
   const toggle = (id: AIProvider) => {
     const closes = open.includes(id);
-    // Only rows further down close by themselves. Closing one above would pull this one away.
-    setOpen(closes ? open.filter((o) => o !== id) : [...open.filter((o) => place(o) < place(id)), id]);
+    setOpen(closes ? open.filter((o) => o !== id) : openFrom(id));
     setCurrent(closes ? null : id);
   };
   const use = (id: AIProvider) => {
-    const before = models.inUse;
-    setOpen([...new Set([...open, ...(before ? [before] : []), id])]);
+    setOpen(openFrom(id));
     setCurrent(null);
   };
 
