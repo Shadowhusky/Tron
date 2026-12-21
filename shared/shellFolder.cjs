@@ -1,0 +1,105 @@
+// Which folder a shell is in.
+const { execFile } = require("node:child_process");
+const fs = require("node:fs");
+const { promisify } = require("node:util");
+
+/** How long a shell may take to answer an Enter, and when its answer counts as complete. */
+const ANSWER_MS = 500;
+const QUIET_MS = 60;
+const LOOK_MS = 10;
+
+/** What it knows holds only for as long as nothing has happened in the shell that could change it. */
+class ShellFolder {
+  #blockEnd;
+  #lookUp;
+  #known = null;
+  /** The shell itself said so at its prompt, see `TronBlockEnd` in shellIntegration.ts. */
+  #told = false;
+  #enteredAt = 0;
+  #printedAt = 0;
+  #looking = null;
+
+  constructor(pid, lookUp) {
+    // Text that only looks like a message of the shell does not know its process id.
+    this.#blockEnd = `\x1b]1337;TronBlockEnd;${pid};`;
+    this.#lookUp = lookUp;
+  }
+
+  /** Plain text waits for an Enter and changes nothing. */
+  typed(data) {
+    if (!/[\x00-\x1f\x7f]/.test(data)) return;
+    this.#forget();
+    if (/[\r\n]/.test(data)) this.#enteredAt = Date.now();
+  }
+
+  printed(text) {
+    this.#printedAt = Date.now();
+    if (text.includes(this.#blockEnd)) this.#hear(text);
+    else if (!this.#told) this.#forget();
+  }
+
+  /** Right after an Enter the shell gets a moment to do what it was told. */
+  async get() {
+    while (this.#known === null && this.#isAnswering()) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+    if (this.#known !== null) return this.#known;
+    const looking = (this.#looking ??= this.#lookUp());
+    const folder = await looking;
+    if (this.#looking === looking) {
+      this.#looking = null;
+      this.#known = folder;
+    }
+    return this.#known ?? folder;
+  }
+
+  #hear(text) {
+    const [, , folder] = text.slice(text.lastIndexOf(this.#blockEnd) + this.#blockEnd.length).split("\x07", 1)[0].split(";");
+    this.#forget();
+    if (!folder) return;
+    try {
+      this.#known = decodeURIComponent(folder);
+      this.#told = true;
+      this.#enteredAt = 0;
+    } catch {
+      // Not UTF-8.
+    }
+  }
+
+  #forget() {
+    this.#known = null;
+    this.#told = false;
+    this.#looking = null;
+  }
+
+  #isAnswering() {
+    const now = Date.now();
+    const answered = this.#printedAt >= this.#enteredAt && now - this.#printedAt > QUIET_MS;
+    return now - this.#enteredAt < ANSWER_MS && !answered;
+  }
+}
+
+/** The last prompt of PowerShell ("PS C:\path>") or cmd.exe ("C:\path>"). */
+function folderInPrompt(printed) {
+  const lines = printed.split("\n").slice(-20).reverse();
+  for (const line of lines) {
+    const plain = line.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[a-zA-Z]|\x1b[^[\]]/g, "").trim();
+    const folder = plain.match(/^(?:PS\s+)?([A-Z]:\\[^>]*?)>$/i)?.[1];
+    if (folder) return folder;
+  }
+  return null;
+}
+
+/** Asks the system. PowerShell keeps its folder to itself, so on Windows the last prompt in `printed` has to do. */
+async function lookUpFolder(pid, printed) {
+  try {
+    if (process.platform === "win32") return folderInPrompt(printed());
+    if (process.platform === "linux") return await fs.promises.readlink(`/proc/${pid}/cwd`);
+    // Without a language, as after a start from the Dock, lsof writes é as \xc3\xa9.
+    const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
+    const { stdout } = await promisify(execFile)("lsof", ["-a", "-d", "cwd", "-Fn", "-p", String(pid)], { env });
+    return stdout.split("\n").find((line) => line.startsWith("n"))?.slice(1) || null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { ShellFolder, folderInPrompt, lookUpFolder };

@@ -1162,7 +1162,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           // On mobile, truncate history to reduce write time and layout thrashing.
           // Scrollback is limited to 1000 lines anyway, so excess data is discarded.
           if (effectiveHistory && isTouch && effectiveHistory.length > 20000) {
-            effectiveHistory = effectiveHistory.slice(-20000);
+            effectiveHistory = effectiveHistory.slice(effectiveHistory.indexOf("\n", effectiveHistory.length - 20000) + 1);
           }
 
           // Suppress outgoing onData → PTY during history replay.
