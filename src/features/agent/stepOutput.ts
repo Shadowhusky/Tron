@@ -99,6 +99,7 @@ export function hasOutput({ output, payload }: AgentStep, deed: Deed, shortened:
   if (payload?.searchResults?.length || deed.detail) return true;
   if (deed.kind === "run" && shortened) return true;
   if (deed.kind === "write" && payload?.content) return true;
+  if (deed.kind === "edit" && typeof payload?.replace === "string" && deed.outcome !== "failed") return true;
   const rest = after(output).trim();
   return !!rest && !NOTHING.test(rest) && deed.outcome !== "declined" && deed.kind !== "find";
 }
