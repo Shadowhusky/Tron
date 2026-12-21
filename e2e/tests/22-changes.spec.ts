@@ -190,14 +190,17 @@ test("comments go to a Claude Code in the terminal as one paste", async ({ page,
 });
 
 test("work goes on in a copy, comes back all at once or not at all, and the copy can be thrown away", async ({ page }) => {
+  project.write("draft.md", "Not committed.\n");
   await goTo(page, project.top);
   const shown = (id: string) => page.locator(`[data-testid="${id}"]:visible`);
   const branch = shown("pane-branch");
   await expect(branch).toHaveText("main");
+  await expect(shown("change-count")).toHaveText("+1");
   await branch.click();
   await expect(page.getByRole("menu")).toContainText("A second folder on its own branch.");
   await page.getByTestId("make-copy").click();
 
+  await expect(page.locator(".toast", { hasText: "Changes not yet committed stayed in the original." })).toBeVisible();
   await expect(shown("pane-name")).toHaveText("checkout copy");
   await expect(shown("cwd-display")).toHaveText(/^Copy of .+checkout$/);
   await expect(branch).toHaveText("main-copy");
