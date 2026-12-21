@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const electron_1 = require("electron");
+const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const terminal_1 = require("./ipc/terminal");
 const system_1 = require("./ipc/system");
@@ -60,11 +61,13 @@ if (!electron_1.app.isPackaged && process.env.NODE_ENV !== "test" && process.env
 }
 // Ensure Playwright E2E tests do not mutate the user's real application state
 if (process.env.TRON_TEST_PROFILE) {
-    const fs = require("fs");
-    if (!fs.existsSync(process.env.TRON_TEST_PROFILE)) {
-        fs.mkdirSync(process.env.TRON_TEST_PROFILE, { recursive: true });
+    if (!fs_1.default.existsSync(process.env.TRON_TEST_PROFILE)) {
+        fs_1.default.mkdirSync(process.env.TRON_TEST_PROFILE, { recursive: true });
     }
     electron_1.app.setPath("userData", process.env.TRON_TEST_PROFILE);
+    // A hidden test run must not take the focus from whoever is at the computer.
+    if (process.platform === "darwin" && process.argv.includes("--hidden"))
+        electron_1.app.setActivationPolicy("accessory");
 }
 // Note: do NOT use disable-gpu / disable-software-rasterizer — they force
 // Chromium into a very slow CPU-only rendering path. The macOS
@@ -101,21 +104,21 @@ const createMenu = (win) => {
             label: "File",
             submenu: [
                 {
-                    label: "New Tab",
-                    accelerator: "CmdOrCtrl+T",
+                    label: "New Session",
+                    accelerator: isMac ? "Cmd+T" : "Ctrl+Shift+T",
                     click: () => {
                         win.webContents.send("menu.createTab");
                     },
                 },
                 {
-                    label: "Close Tab",
-                    accelerator: "CmdOrCtrl+W",
+                    label: "Close Pane",
+                    accelerator: isMac ? "Cmd+W" : "Ctrl+Shift+W",
                     click: () => {
                         win.webContents.send("menu.closeTab");
                     },
                 },
                 { type: "separator" },
-                { role: "close" },
+                isMac ? { role: "close" } : { role: "close", accelerator: "Alt+F4" },
             ],
         },
         { role: "editMenu" },
@@ -160,9 +163,23 @@ const createMenu = (win) => {
     electron_1.Menu.setApplicationMenu(menu);
 };
 // --- Window Creation ---
+/** The desk before the page has drawn it: `--side` in src/styles/tokens.css. */
+const DESK = { dark: "#101113", light: "#eceef1", modern: "#0f482d" };
+function savedLook() {
+    let theme = "dark";
+    try {
+        theme = JSON.parse(fs_1.default.readFileSync(path_1.default.join(electron_1.app.getPath("userData"), "tron.config.json"), "utf-8")).theme ?? theme;
+    }
+    catch { /* first run */ }
+    if (theme === "system")
+        return electron_1.nativeTheme.shouldUseDarkColors ? "dark" : "light";
+    return theme in DESK ? theme : "dark";
+}
+const overlayColours = (color, light) => ({ color, symbolColor: light ? "#14171a" : "#eceef0" });
 const createWindow = () => {
     const preloadPath = path_1.default.join(__dirname, "preload.js");
     const isMacOS = process.platform === "darwin";
+    const look = savedLook();
     const shouldHide = process.argv.includes("--hidden");
     mainWindow = new electron_1.BrowserWindow({
         width: 1200,
@@ -177,27 +194,14 @@ const createWindow = () => {
             // controlled content — contextIsolation + preload allowlist remain active.
             webSecurity: false,
         },
+        backgroundColor: DESK[look],
         ...(isMacOS
-            ? {
-                titleBarStyle: "hiddenInset",
-                vibrancy: "under-window",
-                visualEffectState: "active",
-                backgroundColor: "#00000000",
-            }
+            ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 19, y: 24 } }
             : {
-                // Windows/Linux: hide title bar, use native overlay buttons
                 titleBarStyle: "hidden",
                 ...(process.platform === "win32"
-                    ? {
-                        titleBarOverlay: {
-                            color: "#0a0a0a",
-                            symbolColor: "#ffffff",
-                            height: 40,
-                        },
-                        backgroundMaterial: "mica",
-                    }
+                    ? { titleBarOverlay: { ...overlayColours(DESK[look], look === "light"), height: 36 } }
                     : {}),
-                backgroundColor: "#0a0a0a",
             }),
     });
     createMenu(mainWindow);
@@ -355,14 +359,12 @@ electron_1.ipcMain.on("window.closeCancelled", () => {
     quitPending = false;
 });
 // Update Windows title bar overlay colors when theme changes
-electron_1.ipcMain.on("window.themeChanged", (_, resolvedTheme) => {
-    if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed())
+electron_1.ipcMain.on("window.themeChanged", (_, { colour, light }) => {
+    if (!mainWindow || mainWindow.isDestroyed())
         return;
-    const isLight = resolvedTheme === "light";
-    mainWindow.setTitleBarOverlay({
-        color: isLight ? "#f3f4f6" : "#0a0a0a",
-        symbolColor: isLight ? "#111827" : "#ffffff",
-    });
+    mainWindow.setBackgroundColor(colour);
+    if (process.platform === "win32")
+        mainWindow.setTitleBarOverlay(overlayColours(colour, light));
 });
 // --- App lifecycle ---
 electron_1.app.whenReady().then(async () => {
@@ -383,10 +385,9 @@ electron_1.app.whenReady().then(async () => {
     {
         let autoUpdate = true;
         try {
-            const fs = require("fs");
             const cfgPath = path_1.default.join(electron_1.app.getPath("userData"), "tron.config.json");
-            if (fs.existsSync(cfgPath)) {
-                const raw = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));
+            if (fs_1.default.existsSync(cfgPath)) {
+                const raw = JSON.parse(fs_1.default.readFileSync(cfgPath, "utf-8"));
                 if (raw?.autoUpdate === false)
                     autoUpdate = false;
             }

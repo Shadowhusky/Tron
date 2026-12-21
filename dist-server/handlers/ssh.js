@@ -3,6 +3,7 @@ import { Client } from "ssh2";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { completionCommand } from "./completions.js";
 import { pushSessionData } from "./terminal.js";
 import { ForwardManager, missingRememberedForwards, preserveProfileForwards, sameForwardSpec, toPersistedSpec, validateForwardSpec, } from "./sshForward.js";
 // --- Friendly error messages ---
@@ -46,6 +47,8 @@ export class SSHSession {
     constructor() {
         this.channel = null;
         this.dataListeners = [];
+        // The first output can arrive with the answer that opens the shell, before anyone listens.
+        this.unheard = "";
         this.exitListeners = [];
         this._connected = false;
         this.cachedCwd = null;
@@ -56,6 +59,8 @@ export class SSHSession {
     }
     get connected() { return this._connected; }
     get sshClient() { return this.client; }
+    /** Gives up at once, also while the host has not answered yet. */
+    abandon() { this.client.destroy(); }
     async connect(config, cols, rows) {
         this.config = config;
         const trust = connections.verify(config, readProfiles());
@@ -104,18 +109,8 @@ export class SSHSession {
                     }
                     this._connected = true;
                     this.channel = stream;
-                    stream.on("data", (data) => {
-                        const str = data.toString("utf-8");
-                        for (const listener of this.dataListeners) {
-                            listener(str);
-                        }
-                    });
-                    stream.stderr?.on("data", (data) => {
-                        const str = data.toString("utf-8");
-                        for (const listener of this.dataListeners) {
-                            listener(str);
-                        }
-                    });
+                    stream.on("data", (data) => this.receive(data.toString("utf-8")));
+                    stream.stderr?.on("data", (data) => this.receive(data.toString("utf-8")));
                     stream.on("close", () => {
                         this.client.end();
                         this._connected = false;
@@ -148,8 +143,20 @@ export class SSHSession {
             }
         });
     }
+    receive(data) {
+        if (!this.dataListeners.length)
+            this.unheard += data;
+        else
+            for (const listener of this.dataListeners)
+                listener(data);
+    }
     onData(cb) {
         this.dataListeners.push(cb);
+        if (this.unheard) {
+            const first = this.unheard;
+            this.unheard = "";
+            cb(first);
+        }
         return {
             dispose: () => {
                 const idx = this.dataListeners.indexOf(cb);
@@ -259,11 +266,7 @@ export class SSHSession {
     /** Get completions over SSH using compgen. */
     async getCompletions(prefix) {
         try {
-            const parts = prefix.trim().split(/\s+/);
-            const safeWord = (parts.length <= 1 ? (parts[0] || "") : parts[parts.length - 1]).replace(/"/g, '\\"');
-            const compType = parts.length <= 1 ? "-abck" : "-df";
-            const cmd = `bash -c 'compgen ${compType} "${safeWord}" 2>/dev/null | sort -u | head -30'`;
-            const result = await this.exec(cmd, 5000);
+            const result = await this.exec(completionCommand(prefix), 5000);
             const results = result.stdout.trim().split("\n").filter(Boolean);
             return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
         }
@@ -287,6 +290,8 @@ export class SSHSession {
 export const sshSessionIds = new Set();
 // Map of session ID → SSHSession instance (for SSH-specific operations)
 export const sshSessions = new Map();
+// Still connecting, so that disconnectSession can cancel them.
+const connecting = new Map();
 // sessionId → SSH profile id (forwards are remembered per profile) and the
 // owning client's latest event pusher (updated on every forward call).
 const sshSessionProfiles = new Map();
@@ -419,7 +424,13 @@ export async function createSSHSession(config, clientId, pushEvent, sessionMap, 
     }
     const session = new SSHSession();
     const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    await session.connect(config, config.cols || 80, config.rows || 30);
+    connecting.set(sessionId, session);
+    try {
+        await session.connect(config, config.cols || 80, config.rows || 30);
+    }
+    finally {
+        connecting.delete(sessionId);
+    }
     // Reconnecting a pane in place: retire whatever is still registered under its id
     const stale = sshSessions.get(sessionId);
     if (stale) {
@@ -549,6 +560,7 @@ export async function testConnection(config) {
     });
 }
 export function disconnectSession(sessionId) {
+    connecting.get(sessionId)?.abandon();
     const session = sshSessions.get(sessionId);
     if (!session)
         return false;

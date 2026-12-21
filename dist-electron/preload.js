@@ -36,6 +36,7 @@ const ALLOWED_INVOKE_CHANNELS = [
     "system.flushStorage",
     "log.saveSessionLog",
     "connections.discover",
+    "connections.reach",
     "ssh.inspectHost",
     "ssh.chooseKey",
     "ssh.connect",
@@ -165,7 +166,6 @@ const electronAPI = {
         flushStorage: () => electron_1.ipcRenderer.invoke("system.flushStorage"),
         saveSessionLog: (data) => electron_1.ipcRenderer.invoke("log.saveSessionLog", data),
         // SSH
-        connectSSH: (config) => electron_1.ipcRenderer.invoke("ssh.connect", config),
         testSSHConnection: (config) => electron_1.ipcRenderer.invoke("ssh.testConnection", config),
         disconnectSSH: (sessionId) => electron_1.ipcRenderer.invoke("ssh.disconnect", sessionId),
         readSSHProfiles: () => electron_1.ipcRenderer.invoke("ssh.profiles.read"),

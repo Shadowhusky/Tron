@@ -18,6 +18,16 @@ import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
+/** The name people gave this computer, or else the one it has on the network. */
+function computerName() {
+    try {
+        if (process.platform === "darwin")
+            return execSync("scutil --get ComputerName", { encoding: "utf8" }).trim();
+    }
+    catch { /* not set */ }
+    return os.hostname().replace(/\.(local|lan|home)$/i, "");
+}
+const HOST_NAME = computerName();
 const cliAgents = new CliAgentManager();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -514,7 +524,7 @@ else {
     app.use("/assets", (_req, res) => { res.setHeader("Cache-Control", "no-store"); res.sendStatus(404); });
     app.get("/index.html", (_req, res) => {
         res.setHeader("Cache-Control", "private, no-cache");
-        res.sendFile(path.join(staticPath, "index.html"));
+        res.sendFile("index.html", { root: staticPath });
     });
     // Other static files (favicons, icons) — cache for 1 day
     app.use(express.static(staticPath, {
@@ -524,7 +534,7 @@ else {
     // SPA fallback — no cache for index.html so updates take effect immediately
     app.get("/{*path}", (_req, res) => {
         res.setHeader("Cache-Control", "private, no-cache");
-        res.sendFile(path.join(staticPath, "index.html"));
+        res.sendFile("index.html", { root: staticPath });
     });
 }
 // WebSocket server
@@ -557,7 +567,8 @@ wss.on("connection", (ws, req) => {
     cliAgents.stopAll(clientId);
     // Immediately tell client which mode and restrictions we're running with
     if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, stream: replay.stream }));
+        const host = sshOnly ? undefined : HOST_NAME;
+        ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, host, stream: replay.stream }));
         for (const frame of replay.frames)
             ws.send(frame);
     }
@@ -714,9 +725,10 @@ async function handleInvoke(channel, data, clientId, pushEvent) {
         case "ai.getModelCapabilities":
             return ai.getModelCapabilities(data);
         case "connections.discover":
+        case "connections.reach":
             if (sshOnly || serverMode === "gateway" || process.env.TRON_DISABLE_DISCOVERY === "1")
                 throw new Error("Host discovery is disabled on this server.");
-            return connections.discover(data.source, data.refresh);
+            return channel === "connections.reach" ? connections.reach(data) : connections.discover(data.source, data.refresh);
         case "ssh.inspectHost":
             return connections.inspectHost(data);
         case "ssh.connect":

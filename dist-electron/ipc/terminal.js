@@ -159,24 +159,7 @@ const child_process_1 = require("child_process");
 const ssh_1 = require("./ssh");
 const shellIntegration_1 = require("./shellIntegration");
 const execOutput_1 = require("./execOutput");
-/** Strip sentinel patterns from display data (Unix printf + Windows Write-Host) */
-function stripSentinels(text) {
-    let d = text;
-    // Match ANSI escape codes (e.g., \x1b[32m) injected by zsh-syntax-highlighting
-    const A = "(?:\\x1B\\[[0-9;]*[a-zA-Z])*";
-    // Unix: "; printf '\n__TRON_DONE_...' $?" (ignores ANSI colors anywhere inside)
-    const unixRegex = new RegExp(`;${A}\\s*${A}printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-    d = d.replace(unixRegex, "");
-    const unixRegexNoSemi = new RegExp(`printf${A}\\s+${A}["']?${A}\\\\n${A}__TRON_DONE_[a-z0-9]+__(?:%d|\\d+)${A}\\\\n${A}["']?${A}\\s*${A}\\$\\?${A}`, "g");
-    d = d.replace(unixRegexNoSemi, "");
-    // Windows: '; Write-Host "__TRON_DONE_...$LASTEXITCODE"'
-    d = d.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-    d = d.replace(/Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-    // Sentinel output itself (e.g. __TRON_DONE_abc12345__0 or __TRON_DONE_...__%d)
-    // Only consume leading \n (part of printf format), keep trailing \n so prompt starts on new line
-    d = d.replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
-    return d;
-}
+const completions_1 = require("./completions");
 /** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
 function detectShell() {
     if (os_1.default.platform() === "win32") {
@@ -345,25 +328,6 @@ function clearAllPersistedHistory() {
 const displayBuffers = new Map();
 const execActiveSessions = new Set(); // Sessions currently running execInTerminal
 /**
- * Check if the buffer tail might contain a partial sentinel pattern that would
- * be completed by more incoming data. This prevents the 8ms flush timer from
- * splitting the sentinel across two flushes (e.g. when the command echo wraps
- * in a narrow terminal and the PTY sends data in multiple chunks).
- */
-function mightHavePartialSentinel(data) {
-    const tail = data.slice(-50);
-    // Check for partial "; printf" or "__TRON_DONE_" at the end
-    const markers = ["__TRON_DONE_", "; printf"];
-    for (const marker of markers) {
-        // Start from 4 chars to avoid false positives on very short matches
-        for (let len = 4; len <= marker.length; len++) {
-            if (tail.endsWith(marker.slice(0, len)))
-                return true;
-        }
-    }
-    return false;
-}
-/**
  * If the session is currently running execInTerminal, buffer data and strip sentinels.
  * Returns true if data was buffered (caller should NOT send it directly).
  */
@@ -380,12 +344,12 @@ function bufferIfExecActive(sessionId, data, send) {
         clearTimeout(buf.timer);
     const flush = () => {
         // If buffer tail looks like a partial sentinel, hold back for more data (max 3 times)
-        if (buf.holdbacks < 3 && mightHavePartialSentinel(buf.data)) {
+        if (buf.holdbacks < 3 && (0, execOutput_1.endsInsideSentinel)(buf.data)) {
             buf.holdbacks++;
             buf.timer = setTimeout(flush, 25);
             return;
         }
-        const cleaned = stripSentinels(buf.data);
+        const cleaned = (0, execOutput_1.stripSentinels)(buf.data);
         buf.data = "";
         buf.timer = null;
         buf.holdbacks = 0;
@@ -406,7 +370,7 @@ function flushDisplayBuffer(sessionId) {
             const remaining = buf.data;
             buf.data = "";
             if (remaining) {
-                const cleaned = stripSentinels(remaining);
+                const cleaned = (0, execOutput_1.stripSentinels)(remaining);
                 if (cleaned)
                     buf.send(cleaned);
             }
@@ -935,28 +899,7 @@ function registerTerminalHandlers(getMainWindow) {
             }
         }
         try {
-            const isWin = os_1.default.platform() === "win32";
-            const parts = prefix.trim().split(/\s+/);
-            if (parts.length <= 1) {
-                const word = parts[0] || "";
-                const safeWinWord = word.replace(/'/g, "''");
-                const safeUnixWord = word.replace(/"/g, '\\"');
-                const cmd = isWin
-                    ? `powershell -NoProfile -Command "Get-Command '${safeWinWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-                    : `bash -c 'compgen -abck "${safeUnixWord}" 2>/dev/null | sort -u | head -30'`;
-                const { stdout } = await trackedExec(cmd, { cwd: workDir });
-                const results = stdout.trim().split("\n").filter(Boolean);
-                return [...new Set(results)]
-                    .sort((a, b) => a.length - b.length)
-                    .slice(0, 15);
-            }
-            const lastWord = parts[parts.length - 1];
-            const safeWinLastWord = lastWord.replace(/'/g, "''");
-            const safeUnixLastWord = lastWord.replace(/"/g, '\\"');
-            const cmd = isWin
-                ? `powershell -NoProfile -Command "Get-ChildItem '${safeWinLastWord}*' -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name"`
-                : `bash -c 'compgen -df "${safeUnixLastWord}" 2>/dev/null | head -30'`;
-            const { stdout } = await trackedExec(cmd, { cwd: workDir });
+            const { stdout } = await trackedExec((0, completions_1.completionCommand)(prefix, os_1.default.platform() === "win32"), { cwd: workDir });
             const results = stdout.trim().split("\n").filter(Boolean);
             return [...new Set(results)]
                 .sort((a, b) => a.length - b.length)
@@ -970,7 +913,7 @@ function registerTerminalHandlers(getMainWindow) {
         // A restored pane whose SSH host is unreachable has no live session yet —
         // show its output from the previous run.
         const raw = sessionHistory.get(sessionId) ?? loadPersistedHistory(sessionId);
-        return stripSentinels(raw);
+        return (0, execOutput_1.stripSentinels)(raw);
     });
     // Inject saved terminal history into a session (used when loading sync tabs)
     electron_1.ipcMain.handle("terminal.setHistory", (_event, { sessionId, history }) => {
@@ -1251,7 +1194,7 @@ function registerTerminalHandlers(getMainWindow) {
                     // eslint-disable-next-line no-control-regex
                     terminalOutput = (0, execOutput_1.stripOscSequences)(terminalOutput).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
                     // Use robust sentinels stripped
-                    terminalOutput = stripSentinels(terminalOutput);
+                    terminalOutput = (0, execOutput_1.stripSentinels)(terminalOutput);
                     // eslint-disable-next-line no-control-regex
                     terminalOutput = terminalOutput.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
                     return { step: s.step, command, terminalOutput, payload: s.payload };
