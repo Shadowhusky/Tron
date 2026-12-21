@@ -78,3 +78,18 @@ export async function pasteToTerminal(sessionId: string) {
   const text = (await fromBrowser()) || (await fromApp()) || (await fromField());
   if (text) window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
 }
+
+/** Leaves time for the program to take the paste in before Enter. */
+const ENTER_AFTER = 300;
+
+/**
+ * Gives a program in a session a text as one paste, like Claude Code or Codex, and sends it. Nothing in the text
+ * can end the paste early or act as a key.
+ */
+export function sendAsPaste(sessionId: string, text: string) {
+  const ipc = window.electron?.ipcRenderer;
+  // eslint-disable-next-line no-control-regex
+  const plain = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\n/g, "\r");
+  ipc?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: `\x1b[200~${plain}\x1b[201~` });
+  setTimeout(() => ipc?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: "\r" }), ENTER_AFTER);
+}

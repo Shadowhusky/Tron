@@ -59,7 +59,7 @@ export function Key({ state, choice, managed, filled, working, onPress, onChoose
         {state.word && <span key={state.word}>{state.word}</span>}
         {stop ? <Square className="stop-sign" aria-hidden /> : <ReturnSign />}
       </button>
-      <Menu
+      {!state.plain && <Menu
         label="What the key does"
         side="top"
         align="end"
@@ -83,7 +83,7 @@ export function Key({ state, choice, managed, filled, working, onPress, onChoose
             </MenuItem>
           ))
         )}
-      </Menu>
+      </Menu>}
     </span>
   );
 }

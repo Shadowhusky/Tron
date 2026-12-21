@@ -10,6 +10,7 @@ import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import type { Block } from "../../services/blocks";
 import { useAlternateBuffer } from "../../services/terminalBuffer";
+import { useNotes } from "../changes/notes";
 import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { isTouchDevice } from "../../utils/platform";
@@ -128,6 +129,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const lookup = useLookup(sessionId, sessions.get(sessionId)?.aiConfig);
   const recall = useRecall();
   const lines = useSuggestions(sessionId, text);
+  const notes = useNotes(sessionId);
 
   const config = sessions.get(sessionId)?.aiConfig;
   const machine = machineOf(sessionId);
@@ -147,7 +149,9 @@ export const Box = memo(function Box(props: BoxProps) {
   };
   const act = settle(shown, () => read);
   const decision = useDecision(approval, props.onAnswer);
-  const { text: placeholder, offer } = usePlaceholder({ sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy });
+  const said = usePlaceholder({ sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy });
+  const placeholder = notes.hint ?? said.text;
+  const offer = notes.hint ? null : said.offer;
   const inner = useBoxHeight(height, text);
 
   const focus = () => {
@@ -197,8 +201,11 @@ export const Box = memo(function Box(props: BoxProps) {
       setProblem(about);
     });
 
-  const ask = async (prompt: string, mode: AssistantMode, steer: boolean) => {
-    if (models.isSuccess && !models.data.length && !managed) return setProblem(NO_MODEL);
+  const ask = async (prompt: string, mode: AssistantMode, steer: boolean): Promise<boolean> => {
+    if (models.isSuccess && !models.data.length && !managed) {
+      setProblem(NO_MODEL);
+      return false;
+    }
     const sent = { text, images: images.images, texts };
     const attachment = together(texts);
     if (prompt) addToHistory(prompt);
@@ -206,17 +213,23 @@ export const Box = memo(function Box(props: BoxProps) {
     if (working) {
       if (steer && mode === "agent" && !along) onSteer(prompt);
       else queue.add({ type: "agent", content: prompt, images: sent.images, mode, attachment });
-      return;
+      return true;
     }
-    if (await onAsk(prompt || "Describe the attached images", { mode, images: sent.images, attachment })) return;
+    if (await onAsk(prompt || "Describe the attached images", { mode, images: sent.images, attachment })) return true;
     setText((now) => now || sent.text);
     setTexts((now) => (now.length ? now : sent.texts));
     images.put((now) => (now.length ? now : sent.images));
+    return false;
   };
 
   const send = (forced?: Act, steer = false) => {
     const command = lines.ghost && lines.items[0].note ? lines.items[0].line : shown;
     const value = command.trim();
+    if (notes.marked) {
+      if (notes.add(value)) write("");
+      return field.current?.focus();
+    }
+    if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer), empty);
     if (!value && !images.images.length) return field.current?.focus();
     if (!online) return;
     if (value === "/clear" || value === "/log") {
@@ -239,7 +252,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const press = () => {
     if (lookup.busy) return lookup.stop();
     if (searching) return lines.picked && accept(lines.picked.line);
-    if (working && !filled) return onStop();
+    if (working && !filled && !notes.waiting) return onStop();
     send();
   };
   const search = () => {
@@ -261,6 +274,7 @@ export const Box = memo(function Box(props: BoxProps) {
       setText(found.asked);
       return setFound(null);
     }
+    if (notes.marked) return notes.unmark();
     if (text) return lines.clear();
     if (choice) return setChoice(null);
     const back = queue.takeBack();
@@ -328,7 +342,7 @@ export const Box = memo(function Box(props: BoxProps) {
       done();
       if (e.repeat) return;
       if (e.altKey && filled) return send(undefined, true);
-      if (filled || searching) press();
+      if (filled || searching || notes.waiting) press();
       return;
     }
     if (e.key === "Tab" && plain) {
@@ -380,7 +394,7 @@ export const Box = memo(function Box(props: BoxProps) {
   }, [active, approval, terminalFocused]);
 
   const here = active && !terminalFocused && online;
-  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here });
+  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, marking: !!notes.marked, notes: notes.waiting > 0 });
   const keys = touch && (terminalFocused || fullScreen);
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
@@ -419,12 +433,14 @@ export const Box = memo(function Box(props: BoxProps) {
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={(item) => accept(item.line)} />
         )}
         {!approval && note}
-        {!approval && along && (
+        {!approval && (along || notes.marked) && (
           <Attachments
             images={images.images}
             texts={texts}
             onRemoveImage={images.remove}
             onRemoveText={(at) => setTexts((was) => was.filter((_, i) => i !== at))}
+            mark={notes.marked}
+            onUnmark={notes.unmark}
           />
         )}
         <div className="box-fields" data-away={!!approval || undefined}>
@@ -477,7 +493,9 @@ export const Box = memo(function Box(props: BoxProps) {
                     </>
                   )}
                   <span className="box-end">
-                    {working ? <Working onShow={props.onShowThread} /> : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
+                    {working ? <Working onShow={props.onShowThread} />
+                      : notes.to ? <span className="box-model"><span>{notes.to}</span></span>
+                      : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
                     <ContextRing sessionId={sessionId} hidden={working} onModel={() => setChoosingModel(true)} onNew={props.onNew} />
                     <Key
                       state={state}

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { installClis } from "../helpers/cli";
@@ -95,3 +96,95 @@ for (const provider of ["claude-code", "codex-cli"]) {
     }
   });
 }
+
+/** Changes of every kind that has to look right: Chinese names, a file that is not text, a long line, no new line at the end. */
+function change() {
+  project.write("src/cart.ts", project.read("src/cart.ts")!.replace("  let sum = 0\n", "  let sum = 0 // cents\n"));
+  project.write("价格/说明.md", "价格以分计算。\n");
+  fs.writeFileSync(project.at("logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d, 1, 2, 3]));
+  project.write("wide.txt", `${"a long line, ".repeat(60)}end\n`);
+  project.write("notes.md", "Prices are in cents.");
+}
+
+const typeInTerminal = (page: Page, line: string) =>
+  page.evaluate((data) => {
+    const { tabs, activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1")!);
+    const id = tabs.find((t: { id: string }) => t.id === activeTabId).activeSessionId;
+    window.electron!.ipcRenderer.send("terminal.write", { id, data: `${data}\r` });
+  }, line);
+
+/** Opens the changes from the number in the head and marks the line with this text. */
+async function comment(page: Page, line: string, text: string) {
+  const count = page.getByTestId("change-count");
+  await expect(count).toHaveText("+4 −2");
+  await count.click();
+  const sheet = page.getByTestId("changes");
+  await sheet.locator(".change-line", { hasText: line }).click();
+  await expect(page.getByTestId("marked-lines")).toContainText("cart.ts 9");
+  await page.locator(sel.boxText).fill(text);
+  await expect(page.locator(sel.key)).toHaveText("Add");
+  await page.locator(sel.boxText).press("Enter");
+  await expect(sheet.locator(".change-note")).toHaveText(text);
+  return sheet;
+}
+
+test("changes are read in the place of the conversation, and a comment goes to the agent", async ({ page }) => {
+  const asked: string[] = [];
+  model = await startModel(["changes-test"], (request) => {
+    if (!isAgentRequest(request)) return "Checkout";
+    asked.push(request);
+    return JSON.stringify({ tool: "final_answer", content: "It counts in cents now." });
+  });
+  await useServer(page, model.address, "changes-test");
+  await goTo(page, project.top);
+  change();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  const sheet = await comment(page, "let sum = 0 // cents", "Say why in a comment.");
+  await expect(sheet.locator(".change-name", { hasText: "说明.md" })).toContainText("价格/");
+  await expect(sheet.locator(".change-file", { hasText: "logo.png" })).toBeVisible();
+  await expect(sheet).toContainText("A file that is not text");
+  await expect(sheet).toContainText("No new line at the end of the file");
+  const wide = sheet.locator(".change-line", { hasText: "a long line" });
+  expect((await wide.boundingBox())!.height).toBeGreaterThan(40);
+  expect(await sheet.locator(".changes-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+  await expect(page.locator(sel.key)).toHaveText("Send");
+  await expect(page.locator(sel.boxText)).toHaveAttribute("aria-label", "Send 1 comment to changes-test");
+  await page.locator(sel.boxText).press("Enter");
+  const conversation = page.locator(sel.conversation);
+  await expect(conversation).toContainText("It counts in cents now.");
+  await expect(sheet).toBeHidden();
+  expect(asked.at(-1)).toContain("Address these comments on the changes:");
+  expect(asked.at(-1)).toContain("src/cart.ts, line 9");
+  expect(asked.at(-1)).toContain("Say why in a comment.");
+
+  await page.getByTestId("change-count").click();
+  await expect(page.getByTestId("changes")).toBeVisible();
+  await page.getByTestId("changes-close").click();
+  await expect(page.getByTestId("changes")).toBeHidden();
+  await expect(conversation).toContainText("It counts in cents now.");
+});
+
+test("comments go to a Claude Code in the terminal as one paste", async ({ page, electronApp }) => {
+  const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+  installClis(home);
+  change();
+  await goTo(page, project.top);
+  await typeInTerminal(page, `"${path.join(home, "bin", "claude")}"`);
+  await expect(page.locator(".xterm-screen").first()).toContainText("Welcome to Claude Code");
+
+  await comment(page, "let sum = 0 // cents", "Say why in a comment.");
+  await expect(page.locator(sel.boxText)).toHaveAttribute("aria-label", "Send 1 comment to Claude Code");
+  await page.locator(sel.boxText).press("Enter");
+  // The place of the conversation was closed before, so it closes again.
+  await expect(page.getByTestId("change-count")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-sheet="thread"]')).toHaveAttribute("inert", "");
+  const typed = path.join(home, "bin", "claude-typed.log");
+  await expect.poll(() => fs.existsSync(typed) && fs.readFileSync(typed, "utf8")).toMatch(/\r$/);
+  const sent = fs.readFileSync(typed, "utf8");
+  expect(sent.startsWith("\x1b[200~Address these comments on the changes:")).toBe(true);
+  expect(sent.endsWith("\x1b[201~\r")).toBe(true);
+  expect(sent).toContain("Say why in a comment.");
+  expect(sent).not.toContain("\n");
+});

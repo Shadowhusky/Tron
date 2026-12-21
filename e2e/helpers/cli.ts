@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Speaks as much of both protocols as a turn needs, and does what stands behind DO: in the request. */
+/**
+ * Speaks as much of both protocols as a turn needs, and does what stands behind DO: in the request.
+ * Started without arguments in a terminal, it looks like Claude Code there and keeps what it is sent in `<name>-typed.log`.
+ */
 const FAKE = `const fs = require("node:fs");
 const { execSync } = require("node:child_process");
 const [name, ...args] = process.argv.slice(2);
@@ -10,6 +13,16 @@ const say = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 if (args[0] === "--version") { console.log(claude ? "2.1.294 (Claude Code)" : "codex-cli 0.140.0"); process.exit(0); }
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
 if (args[0] === "login") { console.log("Logged in using ChatGPT"); process.exit(0); }
+if (!args.length && process.stdin.isTTY) {
+  const log = require("node:path").join(__dirname, name + "-typed.log");
+  process.stdout.write("\\x1b]0;✳ Claude Code\\x07\\x1b[?2004h✻ Welcome to Claude Code!\\r\\n\\r\\n> ");
+  process.stdin.setRawMode(true);
+  process.stdin.on("data", (part) => {
+    if (part.includes(3)) process.exit(0);
+    fs.appendFileSync(log, part);
+  });
+  return;
+}
 
 function work(text) {
   const steps = JSON.parse((/DO:(\\[.*\\])/.exec(text) || [, "[]"])[1]);

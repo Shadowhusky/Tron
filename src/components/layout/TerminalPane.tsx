@@ -8,6 +8,8 @@ import { useMachines } from "../../contexts/MachineContext";
 import { AgentThread } from "../../features/agent/components/AgentThread";
 import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../features/agent/assistant";
 import { describeApproval } from "../../features/box/approval";
+import { ChangeCount } from "../../features/changes/components/ChangeCount";
+import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import { rescanPrograms } from "../../features/box/programs";
 import Terminal from "../../features/terminal/components/Terminal";
@@ -42,6 +44,7 @@ import { PaneLinks, PanePlace } from "./PanePlace";
 import { PaneState } from "./PaneState";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
+const ChangesSheet = onDemand(() => import("../../features/changes/components/ChangesSheet").then((m) => ({ default: m.ChangesSheet })));
 
 const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
 /** The box at rest, with two rows and with one. */
@@ -190,6 +193,8 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const openThread = useHandler(() => setOpen(true));
   const closeThread = useHandler(() => show(false));
   const onUse = useHandler<Parameters<BoxHandle["use"]>, void>((text, more) => box.current?.use(text, more));
+  const changes = useChangesSheet(sessionId, open, setOpen);
+  const focusBox = useHandler(() => box.current?.focus());
   const onAskAgain = useHandler((prompt: string) => void ask(prompt, { mode: "agent", images: [], attachment: null }));
   const onBoxFocus = useHandler(() => agent.setFocusTarget("input"));
   const onDraft = useHandler((text: string | undefined) => agent.setDraftInput(text));
@@ -289,6 +294,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     >
       <div className="sheets" onPointerDown={swipe} onContextMenu={onContextMenu}>
         <PaneHead sessionId={sessionId} detail={<PanePlace sessionId={sessionId} />}>
+          {!session?.sshProfileId && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
           {(single || !open) && (
             <button
@@ -351,8 +357,21 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         {layout === "beside" && open && (
           <Divider axis="x" label="Resize the conversation" onStart={thread.start} onMove={thread.move} onEnd={thread.end} onReset={thread.reset} />
         )}
-        <motion.section ref={threadSheet} className="sheet" data-sheet="thread" aria-label="Conversation" inert={!open} style={{ x: single ? threadX : 0 }}>
+        <motion.section
+          ref={threadSheet}
+          className="sheet"
+          data-sheet="thread"
+          data-face={changes.face}
+          aria-label={changes.face === "changes" ? "Changes" : "Conversation"}
+          inert={!open}
+          style={{ x: single ? threadX : 0 }}
+        >
           <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          {changes.face === "changes" && (
+            <Suspense fallback={null}>
+              <ChangesSheet sessionId={sessionId} live={changes.shown} onClose={changes.close} onMarked={focusBox} onUse={onUse} />
+            </Suspense>
+          )}
         </motion.section>
       </div>
 
