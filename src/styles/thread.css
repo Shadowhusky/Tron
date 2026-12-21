@@ -1,6 +1,7 @@
 /* The conversation: a heading for each request, what was done, the answer. */
 .thread {
   --tools: 46px;
+  --bar: 4px;
   position: relative;
   width: 100%;
   height: 100%;
@@ -14,8 +15,10 @@
   inset: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   container-type: size;
 }
+.thread ::-webkit-scrollbar-thumb { background: var(--thumb); }
 .thread-tools {
   position: absolute;
   top: 0;
@@ -52,7 +55,7 @@
 }
 .thread-head h3 span[data-open] { display: block; max-height: 38cqh; overflow-y: auto; }
 
-.thread-body { contain-intrinsic-size: auto 240px; padding: 2px var(--inset) 40px; }
+.thread-body { contain-intrinsic-size: auto 240px; padding: 2px calc(var(--inset) - var(--bar)) 40px var(--inset); }
 .thread-part[data-last] > .thread-body { padding-bottom: calc(68px + var(--grow, 0px)); }
 @supports (overflow-anchor: auto) {
   .thread[data-measured] .thread-part[data-folds] > .thread-body { content-visibility: auto; }
@@ -94,8 +97,8 @@ button.step-line:active { transform: none; background: var(--press); }
 .step-label > span { flex: 0 0 auto; }
 .step-label > :is(.step-folder, .step-name) { overflow: hidden; text-overflow: ellipsis; }
 .step-label > .step-name { flex: 0 1 auto; }
-/* The folder makes room before the file name does. */
-.step-label > .step-folder { flex: 0 1000 auto; min-width: 2ch; }
+/* The folder makes room before the file name does, and keeps the part next to the name. */
+.step-label > .step-folder { flex: 0 100000 auto; min-width: 2ch; direction: rtl; }
 .step-result { flex-shrink: 0; margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step-line:has(> .step-said) { align-items: flex-start; }
 .step-line:has(> .step-said) > .step-mark { margin-block: 8px; }
@@ -145,7 +148,6 @@ button.step-line:active { transform: none; background: var(--press); }
   max-height: 320px;
   padding: 11px 14px 12px;
   overflow: auto;
-  overscroll-behavior: contain;
   border-radius: inherit;
   color: var(--ink);
   font: 12.5px/19px var(--font-mono);
@@ -188,8 +190,8 @@ button.step-line:active { transform: none; background: var(--press); }
 .swap > :nth-child(2), .swap[data-on] > :nth-child(1) { opacity: 0; }
 .swap[data-on] > :nth-child(2) { opacity: 1; }
 
-.plan { padding-bottom: 14px; }
-.plan-pop .plan { padding: 0; }
+.thread-plan { padding-bottom: 14px; }
+:is(.step, .thread-message) + .thread-plan { padding-top: 10px; }
 .plan li { display: flex; gap: 10px; min-height: 30px; padding: 5px 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 .plan li > .step-mark { height: 20px; }
 .plan li > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
@@ -281,7 +283,7 @@ button.step-line:active { transform: none; background: var(--press); }
   .answer-text a:hover { text-decoration-color: currentColor; }
 }
 @media (pointer: coarse) {
-  .thread { --tools: 52px; }
+  .thread { --tools: 52px; --bar: 0px; }
   .thread[data-closes] { --tools: 94px; }
   .thread-head { padding-top: calc((var(--head-h) - 22px) / 2); }
   .thread-head h3 { font-size: 16px; line-height: 22px; }

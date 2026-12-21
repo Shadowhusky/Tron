@@ -117,7 +117,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
       <Mark state={state} />
       <span className="step-label" title={row.full || row.folder + row.name}>
         {row.verb && <span>{row.verb}&nbsp;</span>}
-        {row.folder && <span className="step-folder">{row.folder}</span>}
+        {row.folder && <span className="step-folder"><bdi>{row.folder}</bdi></span>}
         <span className="step-name">{row.name}</span>
       </span>
       {!onContinue && (
