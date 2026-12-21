@@ -12,13 +12,13 @@ import { lookAgain, newId } from "./requests";
 
 type Why = changes.LeftAlone["why"];
 
-/** What bringing changes back did. Until it is dismissed, what was brought can be taken back from here. */
+/** What a copy is doing, and what bringing changes back did. Until it is dismissed, what was brought can be taken back from here. */
 export interface CopyNotice {
   id: string;
   sessionId: string;
   name: string;
   text: string;
-  kind: "brought" | "blocked";
+  kind: "working" | "brought" | "blocked";
   /** Sessions whose numbers change with it. */
   around: string[];
 }
@@ -36,6 +36,8 @@ const subscribe = (listener: () => void) => {
 
 export const useCopyNotices = () => useSyncExternalStore(subscribe, () => notices);
 export const dropCopyNotice = (id: string) => show(notices.filter((notice) => notice.id !== id));
+/** In the place of the notice with its id, so that what comes after a wait does not move. */
+const put = (notice: CopyNotice) => show(notices.some((one) => one.id === notice.id) ? notices.map((one) => (one.id === notice.id ? notice : one)) : [...notices, notice]);
 
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 
@@ -77,6 +79,12 @@ export async function undoBringing(id: string) {
   notice.around.forEach(lookAgain);
 }
 
+/** A copy of a large repository takes a while to make, to bring back or to throw away. Gives what stops the notice from coming. */
+function working(id: string, sessionId: string, name: string, text: string) {
+  const timer = setTimeout(() => put({ id, sessionId, name, text, kind: "working", around: [] }), 1000);
+  return () => clearTimeout(timer);
+}
+
 const inside = (cwd: string | undefined, folder: string) => !!cwd && (cwd === folder || cwd.startsWith(`${folder}/`) || cwd.startsWith(`${folder}\\`));
 
 /** "Copy of ~/projects/checkout" while a session is in a copy, with the folder it is in there. */
@@ -113,15 +121,16 @@ export function useCopies(sessionId: string) {
   const make = async () => {
     if (making.has(sessionId)) return;
     making.add(sessionId);
-    const slow = setTimeout(() => toast("Making the copy…"), 600);
+    const id = newId();
+    const stop = working(id, sessionId, name, "Making a copy…");
     try {
-      const copy = await ask(sessionId, "makeCopy", { name: `${name} copy` });
+      const copy = await ask(sessionId, "makeCopy", { name: `${name} copy` }).finally(stop);
       await goTo(copy.path, copy.name);
       if (copy.missing.length) toast(`${sayNames(copy.missing)} ${copy.missing.length > 1 ? "were" : "was"} too large to take along.`);
     } catch (error) {
       fail(error, "The copy could not be made.");
     } finally {
-      clearTimeout(slow);
+      dropCopyNotice(id);
       making.delete(sessionId);
     }
   };
@@ -129,12 +138,18 @@ export function useCopies(sessionId: string) {
   const bringBack = async (origin: string) => {
     const id = newId();
     const around = [sessionId, ...sessionsIn(origin)];
+    const stop = working(id, sessionId, name, "Bringing the changes back…");
     try {
-      const { state, names } = await ask(sessionId, "bringBack", { id });
-      if (state === "nothing") return toast("There is nothing new to bring back.");
+      const { state, names } = await ask(sessionId, "bringBack", { id }).finally(stop);
+      if (state === "nothing") {
+        dropCopyNotice(id);
+        return toast("There is nothing new to bring back.");
+      }
       const said = state === "done" ? { kind: "brought" as const, text: `${sayFiles(names.length)} brought back` } : { kind: "blocked" as const, text: `Nothing was brought back. ${sayInTheWay(names)}` };
-      show([...notices.filter((one) => one.sessionId !== sessionId || one.kind !== "blocked"), { id, sessionId, name, around, ...said }]);
+      show(notices.filter((one) => one.id === id || one.sessionId !== sessionId || one.kind !== "blocked"));
+      put({ id, sessionId, name, around, ...said });
     } catch (error) {
+      dropCopyNotice(id);
       fail(error, "The changes could not be brought back.");
     } finally {
       around.forEach(lookAgain);
@@ -159,7 +174,12 @@ export function useCopies(sessionId: string) {
       if (route) revealSession(route);
       else route = await openFolder(sessionId, origin);
       for (const id of new Set([sessionId, ...sessionsIn(top)])) await closePane(id, true);
-      await ask(route, "throwAway", { path: top });
+      const id = newId();
+      const stop = working(id, route, name, "Throwing the copy away…");
+      await ask(route, "throwAway", { path: top }).finally(() => {
+        stop();
+        dropCopyNotice(id);
+      });
       // What was brought from it can still be taken back, through a session that is still there.
       show(notices.flatMap((one) => (one.sessionId !== sessionId ? [one] : one.kind === "brought" ? [{ ...one, sessionId: route }] : [])));
       toast(`${name} was thrown away.`);
