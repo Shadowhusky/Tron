@@ -33,15 +33,18 @@ import { isAbsolutePath, pathFrom } from "../../utils/platform";
 import { contextCharsFor, conversationBudgetChars } from "../../utils/modelContext";
 import { getRecentCompletedBlocks } from "../blocks";
 import { isRemoteSession } from "../remote-bridge";
-import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
+import { AGENT_TOOLS, AGENT_TOOL_NAMES, OTHER_PROGRAMS_TOOLS, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
+import { deviceToken } from "../page";
 import { withoutKeys } from "./storedKeys";
 import { parseAction } from "./agent/parse";
 import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/derive";
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
 import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
+import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
+import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
 import {
   isTerminalTool,
   buildActionKey,
@@ -62,6 +65,7 @@ export interface AgentContinuation {
   usedScaffold: boolean;
   wroteFiles: boolean;
   usedWebTools?: boolean;
+  usedTools?: boolean;
   lastWriteDir: string;
   terminalBusy: boolean;
   /** Active plan published via todo_write — survives ask_question pauses. */
@@ -357,6 +361,7 @@ export function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
     const proxyPath = `/api/ai-proxy${parsed.pathname}${parsed.search}`;
     const headers = new Headers(init?.headers as HeadersInit);
     headers.set("X-Target-Base", `${parsed.protocol}//${parsed.host}`);
+    headers.set("X-Tron-Token", deviceToken());
     return fetchModel(proxyPath, { ...init, headers });
   } catch {
     return fetchModel(url, init);
@@ -2133,7 +2138,17 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     thinkingEnabled: boolean = true,
     continuation?: AgentContinuation,
     images?: AttachedImage[],
-    options?: { isSSH?: boolean; sessionId?: string; rawUserTask?: string; isAlternateBuffer?: () => boolean; conversation?: Array<{ role: string; content: string }>; /** The folder the session was in when it was last seen. */ lastFolder?: () => string | undefined },
+    options?: {
+      isSSH?: boolean;
+      sessionId?: string;
+      rawUserTask?: string;
+      isAlternateBuffer?: () => boolean;
+      conversation?: Array<{ role: string; content: string }>;
+      /** The folder the session was in when it was last seen. */
+      lastFolder?: () => string | undefined;
+      /** Asks before a tool of another program is used. Throws when the answer is no. */
+      checkToolUse?: (use: ToolUse) => Promise<void>;
+    },
     checkFilePermission?: (description: string) => Promise<void>,
   ): Promise<AgentResult> {
     const cfg = this.configOf(sessionConfig);
@@ -2169,7 +2184,12 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       return now || getRecentCompletedBlocks(options.sessionId, 1)[0]?.cwd || options.lastFolder?.() || undefined;
     };
 
+    const away = !!options?.isSSH || (!!options?.sessionId && isRemoteSession(options.sessionId));
+    // Project servers are read from this computer, so a terminal elsewhere gets only the person's own.
+    const toolsFolder = async () => (away ? undefined : await sessionFolder());
+    let offered: OfferedServer[] = [];
     if (continuation) {
+      offered = await readTools(await toolsFolder());
       // Resume after ask_question — restore full conversation and tracking state
       history = continuation.history;
       history.push({ role: "user", content: prompt });
@@ -2183,8 +2203,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       // available, then expands a skill's body on demand via read_skill.
       let skillsBlock = "";
       const folder = await sessionFolder();
-      const away = !!options?.isSSH || (!!options?.sessionId && isRemoteSession(options.sessionId));
       const reading = readRules(folder, options?.sessionId, away);
+      const tooling = readTools(await toolsFolder());
       try {
         const ipc = (window as any)?.electron?.ipcRenderer;
         if (ipc?.invoke) {
@@ -2205,12 +2225,13 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       }
       const rules = fitRules(await reading, conversationBudgetChars(contextCharsFor(model, cfg.contextWindow || this.config.contextWindow)));
       if (rules.length) onUpdate("following", rulesStep(rules));
+      offered = await tooling;
 
       history = [
         {
           role: "system",
           content: `Terminal agent. Respond ONLY with one valid JSON tool call per turn.
-${skillsBlock}
+${skillsBlock}${toolsPrompt(offered, contextCharsFor(model, cfg.contextWindow || this.config.contextWindow), away)}
 ═══ TOOLS ═══
 
 {"tool":"execute_command","command":"..."}
@@ -2684,6 +2705,7 @@ ${rulesPrompt(rules)}`,
           usedScaffold: runState().usedScaffold,
           wroteFiles: runState().wroteFiles,
           usedWebTools: runState().usedWebTools,
+          usedTools: runState().usedTools,
           lastWriteDir: runState().lastWriteDir,
           terminalBusy,
           agentTodos: planForCont.length > 0 ? [...planForCont] : undefined,
@@ -3203,7 +3225,7 @@ ${rulesPrompt(rules)}`,
             "json",
             baseUrl,
             thinkingEnabled,
-            useNativeTools ? AGENT_TOOLS : undefined,
+            useNativeTools ? AGENT_TOOLS.filter((t) => offered.length || !OTHER_PROGRAMS_TOOLS.has(t.function.name)) : undefined,
             // Generous enough for a large write_file, bounded enough that a
             // degenerating model fails in seconds rather than minutes.
             AGENT_MAX_TOKENS,
@@ -3319,8 +3341,7 @@ ${rulesPrompt(rules)}`,
             // is already complete (observed in log 4304fe81c5.json: vite
             // app scaffolded, files written, dev server running, then
             // the model fell silent and we surfaced "model failed").
-            const workComplete =
-              runState().wroteFiles || runState().executedCommands.size > 0 || runState().usedWebTools;
+            const workComplete = hasDoneWork(runState());
             if (workComplete) {
               history.push({
                 role: "user",
@@ -3365,8 +3386,7 @@ ${rulesPrompt(rules)}`,
         // can't articulate it. wroteFiles / executedCommands / usedWebTools
         // are true post-success-side-effect; surfacing "model failed" then
         // is straightforwardly wrong (observed in log 4304fe81c5.json).
-        const workComplete =
-          runState().wroteFiles || runState().executedCommands.size > 0 || runState().usedWebTools;
+        const workComplete = hasDoneWork(runState());
         if (workComplete) {
           const summaryParts: string[] = [];
           if (runState().wroteFiles) summaryParts.push("wrote project files");
@@ -3376,6 +3396,7 @@ ${rulesPrompt(rules)}`,
             );
           }
           if (runState().usedWebTools) summaryParts.push("looked up docs online");
+          if (runState().usedTools) summaryParts.push("used tools of other programs");
           markPlanCompleteOnFinish();
           return {
             success: true,
@@ -3928,6 +3949,69 @@ ${rulesPrompt(rules)}`,
         continue;
       }
 
+      const otherProgram = !TOOL_NAMES.has(action.tool) ? findTool(offered, action.tool) : null;
+      if (action.tool === "describe_tool" || action.tool === "use_tool" || otherProgram) {
+        const found = otherProgram ?? findTool(offered, action.name);
+        if (!found) {
+          history.push({
+            role: "user",
+            content: `<tool_use_error>${action.tool}: there is no tool "${action.name ?? ""}". Tools: ${toolNames(offered)}</tool_use_error>`,
+          });
+          continue;
+        }
+        const named = `${found.server.name}.${found.tool}`;
+        const label = `${found.tool} from ${found.server.name}`;
+        const cwd = await toolsFolder();
+        const described = await describeTool(found.server.id, found.tool, cwd).catch((err: Error) => ({ error: err.message, text: "", schema: undefined }));
+        if (action.tool === "describe_tool") {
+          onUpdate(described.error ? "failed" : "executed", `Description of ${label}${described.error ? `\n---\n${described.error}` : ""}`, action);
+          history.push({
+            role: "user",
+            content: described.error ? `<tool_use_error>describe_tool: ${described.error}</tool_use_error>` : describedTool(named, described.text, described.schema),
+          });
+          continue;
+        }
+        // A model may call the tool by its own name, with the arguments next to it.
+        const args = argumentsOf(otherProgram && action.arguments === undefined ? { arguments: Object.fromEntries(Object.entries(action).filter(([key]) => key !== "tool")) } : action);
+        const missing = args ? missingArguments(described.schema, args) : [];
+        if (!args || missing.length) {
+          history.push({
+            role: "user",
+            content: `<tool_use_error>use_tool: ${args ? `${named} needs ${missing.join(", ")}` : "arguments must be a JSON object"}.\n${described.error ? "" : describedTool(named, described.text, described.schema)}</tool_use_error>`,
+          });
+          continue;
+        }
+        const use = { ...action, tool: "use_tool", name: named, arguments: args };
+        try {
+          await options?.checkToolUse?.({ id: found.server.id, server: found.server.name, tool: found.tool, args });
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          const said = err instanceof Error ? err.message : String(err);
+          onUpdate("failed", `Tool ${label}\n---\n${said}`, use);
+          history.push({
+            role: "user",
+            content: /^User denied/.test(said)
+              ? `The user DECLINED ${named}. Do NOT call it again. Ask what they prefer with ask_question, take another way, or say with final_answer that you cannot go on without it.`
+              : `<tool_use_error>use_tool: ${said}</tool_use_error>`,
+          });
+          continue;
+        }
+        onUpdate("executing", `Tool ${label}`, use);
+        const answer = await callTool(found.server.id, found.tool, args, cwd, signal).catch((err: Error) => {
+          if (signal?.aborted) throw err;
+          return { text: err.message, failed: true, cut: false };
+        });
+        runLog.append({ type: "tool/used", name: named });
+        onUpdate(answer.failed ? "failed" : "executed", `Tool ${label}\n---\n${answer.text.slice(0, 2000)}`, use);
+        history.push({
+          role: "user",
+          content: answer.failed
+            ? `<tool_use_error>${named} failed: ${answer.text.slice(0, 4000)}</tool_use_error>`
+            : toolAnswer(named, answer.text, !!answer.cut, conversationBudgetChars(contextCharsFor(model, cfg.contextWindow || this.config.contextWindow))),
+        });
+        continue;
+      }
+
       if (action.tool === "remember") {
         const text = (action.content || "").trim();
         if (!text) {
@@ -4110,6 +4194,7 @@ ${rulesPrompt(rules)}`,
             usedScaffold: runState().usedScaffold,
             wroteFiles: runState().wroteFiles,
             usedWebTools: runState().usedWebTools,
+            usedTools: runState().usedTools,
             lastWriteDir: runState().lastWriteDir,
             terminalBusy,
             agentTodos: agentTodos.length > 0 ? [...agentTodos] : undefined,

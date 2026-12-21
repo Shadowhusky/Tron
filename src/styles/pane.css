@@ -242,3 +242,22 @@
   text-align: center;
   resize: none;
 }
+
+/* Something could not be drawn and says so where it stood. The rest goes on. */
+.trouble {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: var(--inset);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.trouble > h1 { font-size: 20px; font-weight: 600; }
+.trouble > p { max-width: 440px; text-wrap: balance; }
+.trouble > h1 + p { color: var(--ink-2); }
+.trouble > div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.window-trouble { height: 100vh; background: var(--side); }

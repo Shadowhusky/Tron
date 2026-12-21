@@ -1,6 +1,7 @@
 import net from "node:net";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
+import { expectScreen } from "../helpers/screen";
 
 const shell = (page: Page, data: string) =>
   page.evaluate((data) => {
@@ -10,14 +11,14 @@ const shell = (page: Page, data: string) =>
     (window as any).electron.ipcRenderer.send("terminal.write", { id, data });
   }, data);
 
-const screen = (page: Page) => page.locator(".xterm-rows").first();
+const screen = (page: Page) => expectScreen(page.locator(".xterm-screen").first());
 const openWindows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 
 test("the question before closing waits for as long as it takes", async ({ electronApp, page }) => {
   await page.locator(".xterm-screen").first().click();
   await page.keyboard.type("echo worked");
   await page.keyboard.press("Enter");
-  await expect(screen(page)).toContainText("worked");
+  await screen(page).toContain("worked");
 
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   const question = page.getByTestId("close-confirm-modal");
@@ -28,7 +29,7 @@ test("the question before closing waits for as long as it takes", async ({ elect
 
   await page.getByTestId("close-confirm-cancel").click();
   await expect(question).toBeHidden();
-  await expect(screen(page)).toContainText("worked");
+  await screen(page).toContain("worked");
 });
 
 test("shells outlive a page that crashes", async ({ electronApp, page }) => {
@@ -51,10 +52,33 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
     );
     await new Promise((done) => setTimeout(done, 700));
     return electronApp.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`document.querySelector(".xterm-rows")?.textContent ?? ""`),
+      BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => {
+        const id = document.querySelector("[data-pane-session]")?.dataset.paneSession;
+        return (id && window.__tronScreen?.(id)) || "";
+      })()`),
     );
   };
   await expect.poll(seen, { timeout: 20_000 }).toContain("still yes");
+});
+
+test("when the shells' own process ends, the window stays and a new shell starts", async ({ electronApp, page }) => {
+  await shell(page, "echo first-shell\r");
+  await screen(page).toContain("first-shell");
+  const host = () =>
+    electronApp.evaluate(({ app }) => app.getAppMetrics().find((metric) => metric.name === "Tron shells")?.pid ?? 0);
+  const pid = await host();
+  expect(pid).toBeGreaterThan(0);
+
+  process.kill(pid, "SIGKILL");
+  await screen(page).toContain("[Process exited]");
+  await expect(page.getByText("The shell has ended.")).toBeVisible();
+  expect(await openWindows(electronApp)).toBe(1);
+
+  await page.getByRole("button", { name: "Start it again" }).click();
+  await expect(page.getByText("The shell has ended.")).toBeHidden();
+  await shell(page, "echo second-shell\r");
+  await screen(page).toContain("second-shell");
+  expect(await host()).not.toBe(pid);
 });
 
 test("the window opens without waiting for a machine that does not answer", async ({ page }) => {
@@ -82,3 +106,21 @@ test("the window opens without waiting for a machine that does not answer", asyn
     silent.close();
   }
 });
+
+test("a conversation that cannot be drawn leaves the window and its terminal working", async ({ page }) => {
+  const id = await page.locator("[data-pane-session]").first().getAttribute("data-pane-session");
+  // A plan as a confused model might make it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.evaluate((id) => (window as any).__agentStore.updateState(id, { agentThread: [{ step: "plan", output: "", payload: { todos: [null] } }], isOverlayVisible: true }), id);
+  const trouble = page.getByText("The conversation could not be shown.");
+  await expect(trouble).toBeVisible();
+
+  const box = page.locator('[data-testid="box"] textarea:visible').first();
+  await box.fill("echo still-working");
+  await box.press("Enter");
+  await screen(page).toContain("still-working");
+
+  await page.getByRole("button", { name: "New conversation" }).click();
+  await expect(trouble).toHaveCount(0);
+});
+

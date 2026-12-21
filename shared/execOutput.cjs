@@ -1,12 +1,7 @@
-/**
- * Pure output-capture cleaning for execInTerminal. No electron/node imports so
- * vitest (src/__tests__/execOutput.test.ts) can cover it directly.
- * server/handlers/execOutput.ts is a byte-identical copy.
- */
+// What an agent's command printed, and the marker that Tron adds behind it to know when it is done.
 
 /** Remove COMPLETE OSC sequences (ESC ] ... BEL|ST), payload included. */
-export function stripOscSequences(text: string): string {
-  // eslint-disable-next-line no-control-regex
+function stripOscSequences(text) {
   return text.replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, "");
 }
 
@@ -17,7 +12,7 @@ export function stripOscSequences(text: string): string {
 const ANSI = "\\x1B\\[[0-9;?]*[a-zA-Z]";
 const BREAK = ` \\r(?:${ANSI})*(?:[^\\r\\n\\x1B](?:${ANSI})*\\r)?`;
 const GAP = `(?:${ANSI}|${BREAK})*`;
-const literal = (text: string) =>
+const literal = (text) =>
   [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + GAP).join("");
 
 const ECHOED = new RegExp(
@@ -28,7 +23,7 @@ const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON
 const GAPS = new RegExp(GAP, "g");
 
 /** Takes the marker that Tron adds to the agent's commands out of what the terminal shows. */
-export function stripSentinels(text: string): string {
+function stripSentinels(text) {
   return text
     .replace(ECHOED, "")
     .replace(/(?:; )?Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "")
@@ -37,7 +32,7 @@ export function stripSentinels(text: string): string {
 }
 
 /** Whether the text stops inside a marker, so the rest is still to come. */
-export function endsInsideSentinel(text: string): boolean {
+function endsInsideSentinel(text) {
   return HALF_ECHOED.test(stripSentinels(text.slice(-400)).replace(GAPS, "").slice(-60));
 }
 
@@ -59,9 +54,8 @@ export function endsInsideSentinel(text: string): boolean {
  * command echo's copy is followed by "%d", so it can never be mistaken for the
  * printf'd sentinel output when zle redraws didn't erase the echo.
  */
-export function cleanExecCapture(output: string, sentinel: string): string {
+function cleanExecCapture(output, sentinel) {
   let captured = stripOscSequences(output);
-  // eslint-disable-next-line no-control-regex
   captured = captured.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
   // Handle \r overwrites (keep only text after last \r on each segment)
   captured = captured.replace(/[^\n]*\r(?!\n)/g, "");
@@ -84,7 +78,6 @@ export function cleanExecCapture(output: string, sentinel: string): string {
   captured = captured.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
   captured = captured.replace(/; Write-Host [^\n]*$/m, "");
   captured = captured.replace(/__TRON_DONE_[a-z0-9]+__(?:%d|\d+)?/g, "");
-  // eslint-disable-next-line no-control-regex
   captured = captured.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
   captured = captured.trim();
 
@@ -97,34 +90,47 @@ export function cleanExecCapture(output: string, sentinel: string): string {
 const KEPT = 100_000;
 
 /** What a command prints: its beginning and its end. A model reads 8,000 characters of it, however much there is. */
-export class ExecCapture {
-  private readonly marker: RegExp;
-  private readonly reach: number;
-  private recent = "";
-  private start = "";
-  private end = "";
-  private shortened = false;
+class ExecCapture {
+  #marker;
+  #reach;
+  #recent = "";
+  #start = "";
+  #end = "";
+  #shortened = false;
 
-  constructor(sentinel: string) {
+  constructor(sentinel) {
     // The character after the code shows that all of its digits have arrived.
-    this.marker = new RegExp(`${sentinel}(\\d+)\\D`);
-    this.reach = sentinel.length + 12;
+    this.#marker = new RegExp(`${sentinel}(\\d+)\\D`);
+    this.#reach = sentinel.length + 12;
   }
 
   /** Returns the exit code once the marker behind the command has arrived. */
-  add(data: string): number | null {
-    this.recent = this.recent.slice(-this.reach) + data;
-    if (this.start.length < KEPT) this.start += data;
-    else this.end += data;
-    if (this.end.length > 2 * KEPT) {
-      this.end = this.end.slice(-KEPT);
-      this.shortened = true;
+  add(data) {
+    this.#recent = this.#recent.slice(-this.#reach) + data;
+    if (this.#start.length < KEPT) this.#start += data;
+    else this.#end += data;
+    if (this.#end.length > 2 * KEPT) {
+      this.#end = this.#end.slice(-KEPT);
+      this.#shortened = true;
     }
-    const code = this.marker.exec(this.recent)?.[1];
+    const code = this.#marker.exec(this.#recent)?.[1];
     return code === undefined ? null : Number(code);
   }
 
-  get text(): string {
-    return this.start + (this.shortened ? "\n" : "") + this.end;
+  get text() {
+    return this.#start + (this.#shortened ? "\n" : "") + this.#end;
   }
 }
+
+/** The last `lines` lines of a terminal's history as plain text, for the agent. */
+function readableHistory(history, lines = 100) {
+  if (!history) return "(No terminal output yet)";
+  const clean = stripSentinels(
+    stripOscSequences(history)
+      .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
+      .replace(/[^\n]*\r(?!\n)/g, ""),
+  ).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+  return clean.split("\n").filter((line) => line.trim() !== "").slice(-lines).join("\n") || "(No output)";
+}
+
+module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, readableHistory };

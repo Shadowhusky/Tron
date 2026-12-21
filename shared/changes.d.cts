@@ -76,8 +76,10 @@ declare namespace changes {
     lines(where: { path: string; start: number; count: number; against?: Against; id?: string }): string[];
     begin(request: { id: string }): boolean;
     start(request: { id: string }): void;
-    step(request: { id: string; files?: string[] }): void;
+    step(request: { id: string; files?: string[]; goesOn?: boolean }): void;
     end(request: { id: string }): Made | null;
+    /** The request did something before its folder was known, so it cannot be taken back. */
+    forget(request: { id: string }): void;
     request(request: { id: string }): Made | null;
     undo(request: { id: string }): Made;
     redo(request: { id: string }): Made;

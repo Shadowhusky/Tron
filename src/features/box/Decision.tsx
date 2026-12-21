@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { keepFocus, ReturnSign } from "./Key";
 import type { Approval } from "./approval";
 
@@ -41,16 +41,29 @@ const LONG = { characters: 300, lines: 8 };
 
 /** The question the box turns into when the agent needs a yes. */
 export function Decision({ approval, machine, decision }: DecisionProps) {
-  const { title, code = "", reason, lasting, yes } = approval;
-  const lines = code.split("\n").length;
-  const long = code.length > LONG.characters || lines > LONG.lines;
+  const { title, code = "", reason, lasting, yes, facts } = approval;
+  const said = facts ? facts.map((fact) => fact.join(" ")).join("\n") : code;
+  const lines = said.split("\n").length;
+  const long = said.length > LONG.characters || lines > LONG.lines;
   const [whole, setWhole] = useState(false);
   const codeId = useId();
   const no = yes === "Run" ? "Don’t run" : yes === "Start" ? "Not yet" : "Don’t allow";
 
   return (
-    <div className="decision" role="alertdialog" aria-label={title} aria-describedby={code ? codeId : undefined} data-testid="approval">
+    <div className="decision" role="alertdialog" aria-label={title} aria-describedby={code || facts ? codeId : undefined} data-testid="approval">
       <h3>{title}</h3>
+      {facts && (facts.length ? (
+        <dl id={codeId} className="decision-facts" data-short={(long && !whole) || undefined}>
+          {facts.map(([name, value], n) => (
+            <Fragment key={n}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : (
+        <p id={codeId} className="decision-reason">It gets no input.</p>
+      ))}
       {code && (
         <pre id={codeId} className="decision-code" data-short={(long && !whole) || undefined}>
           <code>{code}</code>
@@ -63,7 +76,7 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
       )}
       {reason && <p className="decision-reason">{reason}.</p>}
       <div className="box-row decision-row">
-        <span className="box-machine"><i className="dot" />{machine.name}</span>
+        <span className="box-machine" data-line={machine.colour}><i className="dot" />{machine.name}</span>
         <span className="box-end">
           <button type="button" className="button" data-kind="ghost" data-testid="approval-deny" onPointerDown={keepFocus} onClick={decision.no}>{no}</button>
           {lasting && (

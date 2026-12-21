@@ -93,193 +93,63 @@ function applyTolerantEdit(content: string, search: string, replace: string): { 
   return { content: updated, replacements: matches.length, mode: "normalized" };
 }
 
-import { ipcMain, BrowserWindow, app, type WebContents } from "electron";
-import * as pty from "node-pty";
+import { ipcMain, BrowserWindow, app, powerMonitor } from "electron";
+import type { IPty } from "node-pty";
 import os from "os";
 import fs from "fs";
 import path from "path";
 import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
-import shells from "../../shared/shellIntegration.cjs";
-import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "./execOutput";
-import type { Pausable } from "./outputBrake";
-import { SessionOutput } from "./sessionOutput";
+import shellIntegration from "../../shared/shellIntegration.cjs";
+import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import type { Pausable } from "../../shared/outputBrake.cjs";
+import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { savePasted } from "../../shared/pasted.cjs";
+import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { completionCommand } from "./completions";
+import { Outputs } from "./outputs";
+import { pageOwner } from "./pageOwner";
+import { ShellHost } from "./shells";
 
-const sessions = new Map<string, pty.IPty>();
-const sessionHistory = new Map<string, string>();
-const outputs = new Map<string, SessionOutput>();
-const occupiedSessions = new Set<string>(); // Sessions with a stalled process still running
+/** SSH sessions. This computer's shells run in `host`. */
+const sessions = new Map<string, IPty>();
+const historyFolder = () => path.join(app.getPath("userData"), "terminal-history");
+const histories = new HistoryStore(historyFolder);
+const outputs = new Outputs(histories);
+const commands = new VisibleCommands((id) => {
+  const shell = sessions.get(id);
+  return shell && { shell, type: (data: string) => shell.write(data), output: outputs.get(id) };
+});
 const activeChildProcesses = new Set<ChildProcess>();
+let getWindow: () => BrowserWindow | null = () => null;
 
-// ---------------------------------------------------------------------------
-// Terminal history persistence — survives app restarts
-// ---------------------------------------------------------------------------
-const historyDir = path.join(app.getPath("userData"), "terminal-history");
-const historyDirtySet = new Set<string>();
-let historyFlushTimer: ReturnType<typeof setTimeout> | null = null;
-
-function ensureHistoryDir() {
-  try { fs.mkdirSync(historyDir, { recursive: true }); } catch { /* exists */ }
-}
-
-/** Remove stale history files to prevent disk bloat from abandoned sessions.
- *  1. Delete files older than 24 hours
- *  2. If still over MAX_FILES, delete oldest until under the cap */
-function cleanupStaleHistoryFiles() {
-  ensureHistoryDir();
-  const now = Date.now();
-  const MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
-  const MAX_FILES = 50;
-  try {
-    const entries: { file: string; mtime: number }[] = [];
-    for (const file of fs.readdirSync(historyDir)) {
-      const filePath = path.join(historyDir, file);
-      const stat = fs.statSync(filePath);
-      if (now - stat.mtimeMs > MAX_AGE) {
-        fs.unlinkSync(filePath);
-      } else {
-        entries.push({ file, mtime: stat.mtimeMs });
-      }
-    }
-    // Cap total file count — remove oldest first
-    if (entries.length > MAX_FILES) {
-      entries.sort((a, b) => a.mtime - b.mtime);
-      const excess = entries.length - MAX_FILES;
-      for (let i = 0; i < excess; i++) {
-        try { fs.unlinkSync(path.join(historyDir, entries[i].file)); } catch { /* ok */ }
-      }
-    }
-  } catch { /* best effort */ }
-}
-
-cleanupStaleHistoryFiles();
-
-function persistSessionHistory(sessionId: string) {
-  ensureHistoryDir();
-  const history = sessionHistory.get(sessionId);
-  if (history === undefined) return;
-  try {
-    const filePath = path.join(historyDir, `${sessionId}.txt`);
-    fs.writeFileSync(filePath, history, "utf-8");
-  } catch (err) {
-    console.error(`[Terminal] Failed to persist history for ${sessionId}:`, err);
+const host = new ShellHost(historyFolder, (ended) => {
+  const page = getWindow()?.webContents;
+  for (const id of ended) {
+    histories.remove(id);
+    if (!page || page.isDestroyed()) continue;
+    page.send("terminal.incomingData", { id, data: "\r\n\x1b[31m[Process exited]\x1b[0m\r\n" });
+    page.send("terminal.exit", { id, exitCode: 0 });
   }
-}
+});
 
-export function loadPersistedHistory(sessionId: string): string {
-  try {
-    return fs.readFileSync(path.join(historyDir, `${sessionId}.txt`), "utf-8");
-  } catch {
-    return "";
-  }
-}
-
-function removePersistedHistory(sessionId: string) {
-  try { fs.unlinkSync(path.join(historyDir, `${sessionId}.txt`)); } catch { /* ok */ }
-}
-
-/** Mark a session's history as dirty; batched flush runs every 500ms. */
-function markHistoryDirty(sessionId: string) {
-  historyDirtySet.add(sessionId);
-  if (!historyFlushTimer) {
-    historyFlushTimer = setTimeout(flushDirtyHistory, 500);
-  }
-}
-
-function flushDirtyHistory() {
-  historyFlushTimer = null;
-  for (const sid of historyDirtySet) {
-    persistSessionHistory(sid);
-  }
-  historyDirtySet.clear();
-}
-
-/** Persist all session history to disk (called on shutdown). */
+/** Called when closing may be cut short. */
 export function persistAllHistory() {
-  if (historyFlushTimer) { clearTimeout(historyFlushTimer); historyFlushTimer = null; }
-  for (const [sid] of sessionHistory) {
-    persistSessionHistory(sid);
-  }
-  historyDirtySet.clear();
+  histories.saveAll();
+  if (host.running) void host.call("save").catch(() => {});
 }
 
-export function getPersistedHistoryStats(): { fileCount: number; totalBytes: number } {
-  ensureHistoryDir();
-  let fileCount = 0, totalBytes = 0;
-  try {
-    for (const file of fs.readdirSync(historyDir)) {
-      const stat = fs.statSync(path.join(historyDir, file));
-      fileCount++;
-      totalBytes += stat.size;
-    }
-  } catch { /* best effort */ }
-  return { fileCount, totalBytes };
-}
-
-export function clearAllPersistedHistory(): { deletedCount: number } {
-  ensureHistoryDir();
-  let deletedCount = 0;
-  try {
-    for (const file of fs.readdirSync(historyDir)) {
-      fs.unlinkSync(path.join(historyDir, file));
-      deletedCount++;
-    }
-  } catch { /* best effort */ }
-  return { deletedCount };
-}
-
-/** Everything a shell prints, here or over SSH, is kept for later and sent to the page. */
+/** Everything a shell prints over SSH is kept for later and sent to the page. */
 export function openOutput(
   sessionId: string,
   shell: Pausable & { onData(listener: (data: string) => void): unknown },
   send: (data: string, at: number) => void,
-): SessionOutput {
-  closeOutput(sessionId);
-  const output = new SessionOutput(shell, send);
-  outputs.set(sessionId, output);
-  shell.onData((data) => {
-    if (outputs.get(sessionId) !== output) return;
-    const history = sessionHistory.get(sessionId) ?? "";
-    sessionHistory.set(sessionId, (history.length < 100000 ? history : history.slice(-80000)) + data);
-    markHistoryDirty(sessionId);
-    output.push(data);
-  });
-  return output;
+) {
+  return outputs.open(sessionId, shell, send);
 }
 
-function closeOutput(sessionId: string) {
-  outputs.get(sessionId)?.end();
-  outputs.delete(sessionId);
-}
-
-/** A screen has drawn the output of a session up to `at`, or with `null` does not show it any more. */
-export function confirmOutput(screen: string, sessionId: string, at: number | null) {
-  const brake = outputs.get(sessionId)?.brake;
-  if (at === null) brake?.forget(screen);
-  else brake?.confirm(screen, at);
-}
-
-/** No shell waits for this screen any more. */
-export function forgetScreen(screen: string) {
-  for (const { brake } of outputs.values()) brake.forget(screen);
-}
-
-const knownPages = new WeakSet<WebContents>();
-
-/** A page that crashed, closed or was loaded again never confirms what the one before it was sent. */
-function screenOf(page: WebContents): string {
-  const screen = `page-${page.id}`;
-  if (!knownPages.has(page)) {
-    knownPages.add(page);
-    const forget = () => forgetScreen(screen);
-    page.on("did-navigate", forget);
-    page.on("render-process-gone", forget);
-    page.once("destroyed", forget);
-  }
-  return screen;
-}
+const forgetScreen = (screen: string) => outputs.forget(screen);
 
 /** Spawn a child process and track it for cleanup. */
 function trackedExec(
@@ -296,83 +166,15 @@ function trackedExec(
   });
 }
 
-/** CWD cache — avoids spawning lsof/readlink on every IPC call (completions fire per keystroke). */
-const cwdCache = new Map<number, { cwd: string; ts: number }>();
-const CWD_CACHE_TTL = 2000; // 2 seconds
-
 /** command-existence cache for terminal.checkCommand. The auto-mode classifier
  *  probes per keystroke; the interactive-shell resolve is slow, so memoize the
  *  result for the process lifetime (a command appearing/disappearing mid-session
  *  is rare and the worst case is one stale classification). */
 const commandExistsCache = new Map<string, boolean>();
 
-/** Strip ANSI escape sequences (CSI, OSC, simple escapes) from a string. */
-function stripAnsiCodes(text: string): string {
-  return text
-    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, "")   // CSI sequences (e.g. \x1b[32m)
-    .replace(/\x1B\][^\x07]*\x07/g, "")       // OSC sequences (e.g. \x1b]0;title\x07)
-    .replace(/\x1B\][^\x1B]*\x1B\\/g, "")     // OSC with ST terminator
-    .replace(/\x1B[^[\]]/g, "");               // Other simple escape sequences
-}
-
-/**
- * Parse CWD from shell prompt in terminal history (Windows fallback).
- * PowerShell shows "PS C:\path>" and cmd.exe shows "C:\path>".
- * History contains raw ANSI codes, so we strip them before matching.
- */
-function parseCwdFromHistory(sessionId: string): string | null {
-  const history = sessionHistory.get(sessionId);
-  if (!history) return null;
-  const lines = history.split("\n").slice(-20);
-  // Scan from bottom up for the most recent prompt
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = stripAnsiCodes(lines[i]).trim();
-    // PowerShell: "PS C:\Users\foo\project> " or "PS C:\Users\foo\project>"
-    const psMatch = line.match(/^PS\s+([A-Z]:\\[^>]*?)>\s*$/i);
-    if (psMatch) return psMatch[1];
-    // cmd.exe: "C:\Users\foo\project>"
-    const cmdMatch = line.match(/^([A-Z]:\\[^>]*?)>\s*$/i);
-    if (cmdMatch) return cmdMatch[1];
-  }
-  return null;
-}
-
-/** Get CWD for a PID. Uses cache to avoid expensive subprocess spawns. */
-async function getCwdForPid(pid: number, sessionId?: string): Promise<string | null> {
-  // Check cache first
-  const cached = cwdCache.get(pid);
-  if (cached && Date.now() - cached.ts < CWD_CACHE_TTL) {
-    return cached.cwd;
-  }
-
-  try {
-    let result: string | null = null;
-    if (os.platform() === "darwin") {
-      // Use -Fn for machine-parseable output — handles paths with spaces
-      const { stdout } = await trackedExec(
-        `lsof -a -d cwd -Fn -p ${pid} 2>/dev/null`,
-      );
-      // Output format: "p<pid>\nfcwd\nn<path>\n"
-      const nLine = stdout.split("\n").find(l => l.startsWith("n"));
-      result = nLine ? nLine.slice(1) : null;
-    } else if (os.platform() === "linux") {
-      const { stdout } = await trackedExec(`readlink /proc/${pid}/cwd`);
-      result = stdout.trim() || null;
-    } else if (os.platform() === "win32") {
-      // Windows: PowerShell doesn't update the OS-level CWD on cd (Set-Location),
-      // so we parse the prompt from terminal history instead.
-      if (sessionId) {
-        result = parseCwdFromHistory(sessionId);
-      }
-    }
-
-    if (result) {
-      cwdCache.set(pid, { cwd: result, ts: Date.now() });
-    }
-    return result;
-  } catch {
-    return null;
-  }
+function typeInto(sessionId: string, data: string) {
+  if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data });
+  else sessions.get(sessionId)?.write(data);
 }
 
 export async function getCwd(sessionId: string): Promise<string | null> {
@@ -382,9 +184,7 @@ export async function getCwd(sessionId: string): Promise<string | null> {
     if (sshSession) return sshSession.getCwd();
     return null;
   }
-  const session = sessions.get(sessionId);
-  if (!session) return null;
-  return getCwdForPid(session.pid, sessionId);
+  return host.sessions.has(sessionId) ? host.call("cwd", sessionId).catch(() => null) : null;
 }
 
 export function getSessions() {
@@ -392,12 +192,12 @@ export function getSessions() {
 }
 
 export function getSessionHistory() {
-  return sessionHistory;
+  return histories;
 }
 
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */
 export function cleanupAllSessions() {
-  persistAllHistory();
+  histories.closeAll();
 
   for (const child of activeChildProcesses) {
     try {
@@ -407,13 +207,13 @@ export function cleanupAllSessions() {
   activeChildProcesses.clear();
 
   for (const [id, session] of sessions) {
-    closeOutput(id);
+    outputs.close(id);
     try {
       session.kill();
     } catch { }
   }
   sessions.clear();
-  sessionHistory.clear();
+  void host.closeAll().catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -518,9 +318,22 @@ export function getShellHistory(): string[] {
 export function registerTerminalHandlers(
   getMainWindow: () => BrowserWindow | null,
 ) {
-  // Terminal history stats
-  ipcMain.handle("terminal.history.getStats", () => getPersistedHistoryStats());
-  ipcMain.handle("terminal.history.clearAll", () => clearAllPersistedHistory());
+  getWindow = getMainWindow;
+  histories.tidy();
+  app.on("render-process-gone", persistAllHistory);
+  process.on("exit", persistAllHistory);
+  void app.whenReady().then(() => powerMonitor.on("suspend", persistAllHistory));
+  ipcMain.on("terminal.connect", (event) => host.connect(event.sender));
+  let quitting = false;
+  app.on("will-quit", (event) => {
+    if (quitting || !host.running) return;
+    event.preventDefault();
+    quitting = true;
+    void host.quit().finally(() => app.quit());
+  });
+
+  ipcMain.handle("terminal.history.getStats", () => histories.stats());
+  ipcMain.handle("terminal.history.clearAll", () => histories.clearFiles());
 
   // Shell history (reads ~/.zsh_history, ~/.bash_history, etc.)
   ipcMain.handle("terminal.getShellHistory", () => getShellHistory());
@@ -530,37 +343,29 @@ export function registerTerminalHandlers(
     if (sshSessionIds.has(sessionId)) {
       return sshSessions.get(sessionId)?.connected === true;
     }
-    return sessions.has(sessionId);
+    return host.sessions.has(sessionId);
   });
 
   // The program that has the terminal, or null when nobody can tell
   ipcMain.handle("terminal.foreground", (_event, sessionId: string) =>
-    sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null);
+    host.sessions.has(sessionId) ? host.call("foreground", sessionId).catch(() => null) : null);
 
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
-    (_event, { cols, rows, cwd, reconnectId }) => {
+    async (_event, { cols, rows, cwd, reconnectId }) => {
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.
       // Resizing now would trigger SIGWINCH → TUI redraw before the renderer
       // can capture the output, causing stale data in the history buffer.
-      if (reconnectId && sessions.has(reconnectId)) {
+      if (reconnectId && host.sessions.has(reconnectId)) {
         return { sessionId: reconnectId, reconnected: true };
       }
 
-      const { shell, args: shellArgs } = shells.detectShell();
+      const { shell, args: shellArgs } = shellIntegration.detectShell();
       // Reuse old session ID when reconnecting after app restart
       const sessionId = reconnectId || randomUUID();
-
-      // Load persisted history from a previous app run so getHistory works
-      if (reconnectId) {
-        const persisted = loadPersistedHistory(reconnectId);
-        if (persisted) {
-          sessionHistory.set(sessionId, persisted);
-        }
-      }
 
       try {
         // Clean environment: strip Electron/Node npm vars that conflict
@@ -583,53 +388,18 @@ export function registerTerminalHandlers(
         }
 
         // Markers around every command (zsh, bash, fish, PowerShell).
-        const started = shells.integrate(shell, shellArgs, cleanEnv, path.join(app.getPath("userData"), "shell-init"));
-
-        const ptyProcess = pty.spawn(shell, started.args, {
-          name: "xterm-256color",
+        const started = shellIntegration.integrate(shell, shellArgs, cleanEnv, path.join(app.getPath("userData"), "shell-init"));
+        const created = await host.call("create", {
+          sessionId,
+          shell,
+          args: started.args,
           cols: cols || 80,
           rows: rows || 30,
           cwd: safeCwd,
           env: started.env,
         });
-
-        // Preserve persisted history (loaded above) or start fresh
-        if (!sessionHistory.has(sessionId)) {
-          sessionHistory.set(sessionId, "");
-        }
-
-        const output = openOutput(sessionId, ptyProcess, (data, at) => {
-          const mainWindow = getMainWindow();
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
-          }
-        });
-
-        const createdAt = Date.now();
-        ptyProcess.onExit(({ exitCode }) => {
-          // If the shell exited within 3 seconds, it likely failed to start.
-          // Push a visible error so the user doesn't see a blank screen.
-          // Mid-session death (crash, kill, memory pressure): print the exit
-          // code into the pane so it never dies silently.
-          output.push(Date.now() - createdAt < 3000 && exitCode !== 0
-            ? `\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`
-            : `\r\n\x1b[31m[Process exited with code ${exitCode}]\x1b[0m\r\n`);
-          output.end();
-          const mainWindow = getMainWindow();
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode });
-          }
-          // Closed by us, and its place may be taken by a new shell already. When
-          // Tron quits, the history file stays for the next launch.
-          if (sessions.get(sessionId) !== ptyProcess) return;
-          sessions.delete(sessionId);
-          outputs.delete(sessionId);
-          sessionHistory.delete(sessionId);
-          removePersistedHistory(sessionId);
-        });
-
-        sessions.set(sessionId, ptyProcess);
-        return { sessionId, reconnected: false };
+        host.sessions.add(sessionId);
+        return created;
       } catch (e) {
         console.error("Failed to create PTY session:", e);
         throw e;
@@ -639,29 +409,32 @@ export function registerTerminalHandlers(
 
   // Terminal Input/Output/Resize
   ipcMain.on("terminal.write", (_event, { id, data }) => {
-    const session = sessions.get(id);
-    if (session) session.write(data);
+    typeInto(id, data);
   });
 
   ipcMain.on("terminal.resize", (_event, { id, cols, rows }) => {
-    const session = sessions.get(id);
-    if (session) session.resize(cols, rows);
+    if (host.sessions.has(id)) host.tell({ type: "resize", id, cols, rows });
+    else sessions.get(id)?.resize(cols, rows);
   });
 
+  // For SSH sessions. Pages tell this computer's shells through their port.
   ipcMain.on("terminal.drawn", (event, { id, at }: { id: string; at: number | null }) => {
-    confirmOutput(screenOf(event.sender), id, at);
+    outputs.confirm(pageOwner(event.sender, forgetScreen), id, at);
   });
 
   ipcMain.on("terminal.close", (_event, id) => {
+    if (host.sessions.delete(id)) {
+      host.tell({ type: "close", id });
+      return;
+    }
     const session = sessions.get(id);
-    closeOutput(id);
+    outputs.close(id);
     if (session) {
       session.kill();
       sessions.delete(id);
     }
     // Also for panes with no live session (dropped / never-reconnected SSH)
-    sessionHistory.delete(id);
-    removePersistedHistory(id);
+    histories.remove(id);
   });
 
   ipcMain.handle("terminal.checkCommand", async (_event, data) => {
@@ -736,13 +509,7 @@ export function registerTerminalHandlers(
         }
       }
 
-      const session = sessions.get(sessionId);
-
-      let cwd = os.homedir() || "/";
-      if (session) {
-        const resolved = await getCwdForPid(session.pid, sessionId);
-        if (resolved) cwd = resolved;
-      }
+      const cwd = (await getCwd(sessionId)) || os.homedir() || "/";
 
       return new Promise((resolve) => {
         const child = exec(
@@ -788,7 +555,7 @@ export function registerTerminalHandlers(
       if (sshSession) return sshSession.getSystemInfo();
       return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
     }
-    const { shell } = shells.detectShell();
+    const { shell } = shellIntegration.detectShell();
     const shellName = path.basename(shell).replace(/\.exe$/i, "");
     return {
       platform: os.platform(),
@@ -816,14 +583,7 @@ export function registerTerminalHandlers(
       }
 
       // Resolve CWD from session if available
-      let workDir = cwd || os.homedir() || "/";
-      if (!cwd && sessionId) {
-        const session = sessions.get(sessionId);
-        if (session) {
-          const resolved = await getCwdForPid(session.pid, sessionId);
-          if (resolved) workDir = resolved;
-        }
-      }
+      const workDir = cwd || (sessionId && await getCwd(sessionId)) || os.homedir() || "/";
 
       try {
         const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
@@ -837,20 +597,21 @@ export function registerTerminalHandlers(
     },
   );
 
-  ipcMain.handle("terminal.getHistory", (_event, sessionId: string) => {
+  // Pages ask the shells' process through their port, where the answer cannot overtake the output.
+  ipcMain.handle("terminal.getHistory", async (_event, sessionId: string) => {
+    const running = host.sessions.has(sessionId) ? await host.call("history", sessionId).catch(() => null) : null;
+    if (running !== null) return running;
     // The page draws the history first: what is in it must not arrive again afterwards.
     outputs.get(sessionId)?.flush();
     // A restored pane whose SSH host is unreachable has no live session yet —
     // show its output from the previous run.
-    const raw = sessionHistory.get(sessionId) ?? loadPersistedHistory(sessionId);
-    return stripSentinels(raw);
+    return stripSentinels(histories.text(sessionId));
   });
 
   // Inject saved terminal history into a session (used when loading sync tabs)
   ipcMain.handle("terminal.setHistory", (_event, { sessionId, history }: { sessionId: string; history: string }) => {
-    if (sessions.has(sessionId)) {
-      sessionHistory.set(sessionId, history);
-    }
+    if (host.sessions.has(sessionId)) return host.call("setHistory", sessionId, history);
+    if (sessions.has(sessionId)) histories.replace(sessionId, history);
   });
 
   // Scan all available commands on the system (for auto-mode classification)
@@ -893,36 +654,18 @@ export function registerTerminalHandlers(
   });
 
   // Read session history (for agent "read_terminal" tool)
-  ipcMain.handle("terminal.readHistory", (_event, { sessionId, lines = 100 }) => {
+  ipcMain.handle("terminal.readHistory", async (_event, { sessionId, lines = 100 }) => {
     try {
-      const history = sessionHistory.get(sessionId) || "";
-      if (!history) return "(No terminal output yet)";
-      // Clean escape codes for easier reading by LLM. Complete OSC sequences
-      // first — the ESC strip below leaves their payloads behind otherwise
-      // (shell integration's TronBlockStart markers would show as junk lines).
-      // eslint-disable-next-line no-control-regex
-      let clean = stripOscSequences(history).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
-      // Handle \r overwrites (keep only text after last \r on each segment)
-      clean = clean.replace(/[^\n]*\r(?!\n)/g, "");
-      // Strip sentinel patterns so agent doesn't see internal markers (Unix + Windows)
-      clean = clean.replace(/; printf '\\n__TRON_DONE_[^']*' \$\?/g, "");
-      clean = clean.replace(/printf\s+'\\n__TRON_DONE_[^']*'\s*\$\?/g, "");
-      clean = clean.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-      clean = clean.replace(/Write-Host\s+["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
-      clean = clean.replace(/__TRON_DONE_[a-z0-9]+__\d*/g, "");
-      // Strip remaining control characters (except newline/tab)
-      // eslint-disable-next-line no-control-regex
-      clean = clean.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-      const allLines = clean.split("\n")
-        .filter(line => line.trim() !== "");
-      return allLines.slice(-lines).join("\n") || "(No output)";
+      if (host.sessions.has(sessionId)) return await host.call("readHistory", sessionId, lines);
+      return readableHistory(histories.text(sessionId), lines);
     } catch (err: any) {
       return `(Error reading terminal: ${err.message})`;
     }
   });
 
   ipcMain.handle("terminal.clearHistory", (_event, sessionId: string) => {
-    sessionHistory.set(sessionId, "");
+    if (host.sessions.has(sessionId)) return host.call("clearHistory", sessionId);
+    histories.replace(sessionId, "");
   });
 
   // Execute a command visibly in the PTY and capture output via sentinel marker.
@@ -930,127 +673,11 @@ export function registerTerminalHandlers(
   // the output to feed back to the agent.
   ipcMain.handle(
     "terminal.execInTerminal",
-    async (
-      _event,
-      { sessionId, command }: { sessionId: string; command: string },
-    ) => {
-      const session = sessions.get(sessionId);
-      if (!session) {
-        return { stdout: "", exitCode: 1, error: "No PTY session found" };
-      }
-
-      // If a previous command left the terminal occupied (stalled process),
-      // send Ctrl+C to kill it and wait for the shell to recover.
-      if (occupiedSessions.has(sessionId)) {
-        occupiedSessions.delete(sessionId);
-        session.write("\x03");
-        await new Promise(r => setTimeout(r, 500));
-      }
-
-      // Use a unique sentinel so concurrent calls don't collide
-      const nonce = Math.random().toString(36).slice(2, 8);
-      const sentinel = `__TRON_DONE_${nonce}__`;
-      // Wrap: run command, then emit sentinel with exit code.
-      const isWin = os.platform() === "win32";
-      const wrappedCommand = isWin
-        ? `${command}; Write-Host "${sentinel}$LASTEXITCODE"`
-        : `${command}; printf '\\n${sentinel}%d\\n' $?`;
-
-      outputs.get(sessionId)?.hideMarkers(true);
-      const finishExec = () => outputs.get(sessionId)?.hideMarkers(false);
-
-      // Clear any text the user (or a prior agent strategy like q\r) may
-      // have left in the terminal's input buffer. Ctrl+U on bash/zsh,
-      // Esc on Windows PowerShell/Cmd. We send TWICE with a brief gap
-      // because a single \x15 race-condition'd with a still-arriving
-      // shell prompt redraw can be ineffective — observed in log
-      // 1fc9961d1f.json producing 'lls -la' from a leaked `l` byte.
-      const clearChar = os.platform() === "win32" ? "\x1b" : "\x15";
-      session.write(clearChar);
-      await new Promise((r) => setTimeout(r, 30));
-      session.write(clearChar);
-      await new Promise((r) => setTimeout(r, 30));
-
-      return new Promise<{ stdout: string; exitCode: number }>((resolve) => {
-        const capture = new ExecCapture(sentinel);
-        let resolved = false;
-        let stallTimer: ReturnType<typeof setTimeout> | null = null;
-
-        // Stall detection: if no new PTY output for 8s, assume process is
-        // waiting for input. Return early so agent can interact via send_text.
-        // Do NOT kill the process — mark session as occupied instead.
-        // 8s is generous enough to handle docker progress bars, npm install, etc.
-        // that may pause briefly between output bursts.
-        const resetStallTimer = () => {
-          if (stallTimer) clearTimeout(stallTimer);
-          stallTimer = setTimeout(() => {
-            if (!resolved && capture.text) {
-              resolved = true;
-              disposable.dispose();
-              clearTimeout(hardTimer);
-              occupiedSessions.add(sessionId); // Let agent interact
-              finishExec();
-              resolve({
-                stdout: cleanOutput(capture.text, sentinel),
-                exitCode: 124,
-              });
-            }
-          }, 8000);
-        };
-
-        const disposable = session.onData((data: string) => {
-          const exitCode = capture.add(data);
-          resetStallTimer();
-
-          if (exitCode !== null) {
-            resolved = true;
-            disposable.dispose();
-            clearTimeout(hardTimer);
-            if (stallTimer) clearTimeout(stallTimer);
-            occupiedSessions.delete(sessionId); // Command completed normally
-
-            const captured = cleanOutput(capture.text, sentinel);
-            finishExec();
-            resolve({ stdout: captured, exitCode });
-          }
-        });
-
-        // Write the wrapped command to the PTY
-        session.write(wrappedCommand + "\r");
-        resetStallTimer();
-
-        // Hard timeout after 120s — safety net (long builds, docker pull, etc.)
-        const hardTimer = setTimeout(() => {
-          if (!resolved) {
-            resolved = true;
-            disposable.dispose();
-            if (stallTimer) clearTimeout(stallTimer);
-            occupiedSessions.add(sessionId); // Let agent interact or clean up later
-            finishExec();
-            resolve({
-              stdout: cleanOutput(capture.text, sentinel),
-              exitCode: 124,
-            });
-          }
-        }, 120000);
-      });
-    },
+    (_event, { sessionId, command }: { sessionId: string; command: string }) =>
+      host.sessions.has(sessionId) ? host.call("run", sessionId, command) : commands.run(sessionId, command),
   );
 
-  // Save a clipboard image to a temp file and return the path.
-  // Used when pasting images into the terminal (e.g. for Claude CLI).
-  ipcMain.handle(
-    "file.saveTempImage",
-    async (_event, { base64, ext }: { base64: string; ext: string }) => {
-      const os = require("os");
-      const tmpDir = path.join(os.tmpdir(), "tron-images");
-      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const name = `paste-${Date.now()}.${ext}`;
-      const filePath = path.join(tmpDir, name);
-      fs.writeFileSync(filePath, Buffer.from(base64, "base64"));
-      return filePath;
-    },
-  );
+  ipcMain.handle("file.saveTempImage", (_event, data: { base64: string; ext?: string }) => savePasted(data));
 
   // Write a file directly via Node.js fs (bypasses terminal/PTY).
   // This avoids heredoc corruption for large files.
@@ -1346,6 +973,3 @@ export function registerTerminalHandlers(
     },
   );
 }
-
-// Helper to clean captured output
-const cleanOutput = cleanExecCapture;

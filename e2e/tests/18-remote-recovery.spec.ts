@@ -1,13 +1,18 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
 import ssh2 from "ssh2";
+import { countOnScreen, expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { TestServer } from "../helpers/server";
 import type { AddressInfo } from "node:net";
-const url = process.env.TRON_TEST_URL || "";
-test.skip(
-  !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url),
-  "Requires an isolated loopback Tron server",
-);
+
+let tron: TestServer;
+let url = "";
+test.beforeAll(async () => {
+  tron = await TestServer.start();
+  url = tron.url;
+});
+test.afterAll(() => tron.end());
 
 test("replay only the output missed by a dropped browser socket", async ({
   page,
@@ -25,14 +30,14 @@ test("replay only the output missed by a dropped browser socket", async ({
   );
   let peer: WebSocketRoute | undefined;
   let resume = false;
-  await page.routeWebSocket(/\/ws\?token=/, (ws) => {
+  await page.routeWebSocket(/\/ws\?v=2/, (ws) => {
     peer = ws;
     if (ws.url().includes("resume=")) resume = true;
     ws.connectToServer();
   });
-  await page.goto(url);
+  await page.goto(await tron.invite());
   const screen = page.locator(".xterm-screen").first();
-  await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(screen).toMatch(/\S/);
   await page.getByLabel("Web connection details").first().click();
   await expect(page.getByText("Round trip")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -41,12 +46,13 @@ test("replay only the output missed by a dropped browser socket", async ({
     "printf 'before-%d\\n' 417; sleep 0.25; printf 'after-%d\\n' 513",
   );
   await page.keyboard.press("Enter");
-  await expect(screen).toContainText("before-417");
+  await expectScreen(screen).toContain("before-417");
   await peer!.close();
-  await expect(screen).toContainText("after-513");
-  expect(resume).toBe(true);
+  await expectScreen(screen).toContain("after-513");
+  // On a busy computer the second line can arrive before the socket is dropped.
+  await expect.poll(() => resume).toBe(true);
   for (const marker of ["before-417", "after-513"])
-    expect((await screen.innerText()).split(marker).length).toBe(2);
+    expect(await countOnScreen(screen, marker)).toBe(1);
 });
 test("verify host identity before authenticating and resume a live SSH shell", async ({
   page,
@@ -90,7 +96,7 @@ test("verify host identity before authenticating and resume a live SSH shell", a
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   try {
-    await page.goto(url);
+    await page.goto(await tron.invite());
     await expect(page.locator(".xterm-screen").first()).toBeVisible();
     await page.evaluate(() =>
       window.dispatchEvent(new Event("tron:open-ssh-modal")),
@@ -109,12 +115,12 @@ test("verify host identity before authenticating and resume a live SSH shell", a
     await connect.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(connect).toBeHidden();
     const shell = page.locator(".xterm-screen:visible").last();
-    await expect(shell).toContainText("TRON_TEST_HOST");
+    await expectScreen(shell).toContain("TRON_TEST_HOST");
     await page.reload();
-    await expect(shell).toContainText("TRON_TEST_HOST");
+    await expectScreen(shell).toContain("TRON_TEST_HOST");
     await shell.click();
     await page.keyboard.type("resumed-ssh");
-    await expect(shell).toContainText("resumed-ssh");
+    await expectScreen(shell).toContain("resumed-ssh");
     expect(shells).toBe(1);
     expect(auth).toBe(2);
   } finally {

@@ -4,6 +4,7 @@ const zlib = require("zlib");
 const { promisify } = require("util");
 const { fs, git, lstat, WINDOWS, MB } = require("./git.cjs");
 const { readDiff, TOO_LARGE } = require("./changesView.cjs");
+const { writeFileLater } = require("./files.cjs");
 
 const deflate = promisify(zlib.deflate);
 const inflate = promisify(zlib.inflate);
@@ -26,11 +27,7 @@ async function replace(temporary, file) {
   }
 }
 
-async function writeJson(file, value) {
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-  await fs.promises.writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
-  await replace(temporary, file);
-}
+const writeJson = (file, value) => writeFileLater(file, JSON.stringify(value));
 
 async function readJson(file) {
   try {

@@ -15,6 +15,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | `phones`, `duo` | Phone, iPhone Duo open both ways |
 | `colour` | The Colour theme |
 | `overview` | Every session at once |
+| `1.13/` | Changes and comments, Undo under an answer, copies, signing in from another device, tools, offers in the box. Its own [README](prototypes/1.13/README.md) says how each one behaves |
 
 ## Rules
 
@@ -78,6 +79,16 @@ Text reads as a request until it is recognised as a command. Then the typed text
 ## Every session at once
 
 The overview shows each session as a small live sheet, grouped by machine. The session on screen shrinks into its card and the picked card grows back into the window, so it is always clear where things are. A session that waits for an answer is outlined in its machine's colour. Arrow keys move, Enter opens, typing searches.
+
+## Closing and bringing back
+
+Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
+
+What was closed leaves a notice at the bottom, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
+
+## Machines that do not answer
+
+The window never waits for a machine. A session on a machine that is far away or switched off shows what it showed last, at once. Its row says Connecting and the pane says Reconnecting, but only after 0.4 s, since most machines answer before anyone needs to know.
 
 ## The conversation
 

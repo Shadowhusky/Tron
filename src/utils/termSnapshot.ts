@@ -23,7 +23,7 @@ export function serializeWithinBudget(
 }
 
 /** Remove every snapshot whose session isn't in `keep` (all of them when omitted). */
-export function pruneTermSnapshots(storage: Storage, keep?: ReadonlySet<string>): number {
+export function pruneTermSnapshots(storage: Storage, keep?: Pick<ReadonlySet<string>, "has">): number {
   const stale: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);

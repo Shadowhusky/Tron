@@ -16,7 +16,7 @@ export function noteTrouble(what: string, error?: unknown) {
   } catch { /* a full disk must not make it worse */ }
 }
 
-/** The shells live in this process, so one bad socket or file must not end it. Before there is a window, it does. */
+/** Every window and SSH session depends on this process, so one bad socket or file must not end it. Before there is a window, it does. */
 export function watchForTrouble(started: () => boolean) {
   process.on("uncaughtException", (error) => {
     noteTrouble("uncaught", error);

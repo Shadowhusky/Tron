@@ -266,7 +266,7 @@ class View {
     const known = (await this.ask(["for-each-ref", "--format=%(refname)", ...from])).out.toString().trim().split("\n").filter(Boolean);
     if (!known.length) return null;
     const base = (await this.ask(["merge-base", "HEAD", ...known], { codes: [0, 1] })).out.toString().trim().split("\n")[0];
-    if (!base || base === head) return null;
+    if (!base) return null;
     return { name: known.includes(`refs/heads/${name}`) ? name : `origin/${name}`, base };
   }
 

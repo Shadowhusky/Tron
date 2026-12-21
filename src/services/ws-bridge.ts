@@ -5,8 +5,10 @@
  */
 
 import { StreamCursor } from "./streamCursor";
-import { setMode, setSshOnly, setHostName } from "./mode";
+import { setMode, setSshOnly, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
+import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
+import { codeInAddress, describeBrowser, type Refusal } from "./signIn";
 
 type Listener = (...args: any[]) => void;
 
@@ -19,6 +21,47 @@ interface PendingInvoke {
 const stream = new StreamCursor();
 let pageHidden = false;
 let clientToken: string | undefined;
+
+/** Somebody has to sign in before this page can be used. */
+export interface Door {
+  /** What the computer calls itself. */
+  host: string;
+  needs: "code" | "password";
+  /** Tron runs there with its settings, and not only its server. */
+  app: boolean;
+  /** What was typed is on its way. */
+  trying?: boolean;
+  refusal?: Refusal;
+}
+let door: Door | null = null;
+const doorWatchers = new Set<() => void>();
+/** What the server asked for when this socket opened. Null where nobody has to sign in. */
+let asked: Door | null = null;
+/** Typed, or in the address. It is sent once. */
+let entered = "";
+/** The token this socket signed in with. */
+let offered = "";
+/** Each load of the page is another visit, which tells a tab from its copy. */
+const visit = uuid();
+
+/** Null while this page may be used, or before the server has said. */
+export const theDoor = () => door;
+export function watchDoor(watcher: () => void) {
+  doorWatchers.add(watcher);
+  return () => void doorWatchers.delete(watcher);
+}
+function setDoor(next: Door | null) {
+  door = next;
+  doorWatchers.forEach((watcher) => watcher());
+}
+
+/** Tries a code or a password. What comes of it shows at the door. */
+export function signIn(typed: string) {
+  if (!door || door.trying) return;
+  entered = typed;
+  setDoor({ ...door, trying: true, refusal: undefined });
+  connect();
+}
 let connectedSince = 0;
 export function linkDetails() {
   return { connectedSince, attempts: reconnectAttempts };
@@ -120,10 +163,11 @@ function getClientToken(): string {
   return (clientToken = token);
 }
 
+/** The old id goes along: servers before 1.13 and those without signing in know a browser by it. */
 function getWsUrl(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const token = getClientToken();
-  return `${proto}//${location.host}/ws?token=${encodeURIComponent(token)}${stream.query()}`;
+  return `${proto}//${location.host}/ws?v=2&token=${encodeURIComponent(token)}${stream.query()}`;
 }
 
 function uuid(): string {
@@ -133,8 +177,50 @@ function uuid(): string {
   );
 }
 
+/** Signs in with what there is: a token, a code, or nothing where nobody has to. */
+function introduce(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
+  asked = needs ? { host, needs, app } : null;
+  const code = entered;
+  entered = "";
+  offered = asked ? deviceToken() : "";
+  if (asked && !offered && !code) return turnBack(asked);
+  const page = tabPage() || undefined;
+  socket.send(JSON.stringify({ type: "signin", token: offered || undefined, code: code || undefined, page, visit, device: describeBrowser(navigator) }));
+}
+
+/** Back to the door, without a socket. A page that was in use loads again, so that nothing of it stays on the screen. */
+function turnBack(next: Door) {
+  drop();
+  connected = false;
+  _notifyConnectionChange();
+  setDoor(next);
+}
+
+/** Lets go of the socket without waiting for the other end. */
+function drop() {
+  if (!ws) return;
+  ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+  try {
+    ws.close();
+  } catch {
+    /* already dead */
+  }
+  ws = null;
+}
+
+function refused(at: Door, refusal: Refusal) {
+  if (refusal.why !== "removed") return turnBack({ ...at, refusal: { ...refusal, until: Date.now() + (refusal.wait ?? 0) * 1000 } });
+  // Another tab may have signed in since.
+  if (deviceToken() !== offered) {
+    drop();
+    return connect();
+  }
+  forgetDevice();
+  turnBack(at);
+}
+
 function connect() {
-  if (pageHidden || (ws && ws.readyState <= WebSocket.OPEN)) return;
+  if (pageHidden || (door && !door.trying) || (ws && ws.readyState <= WebSocket.OPEN)) return;
   clearTimeout(reconnectTimer);
   const socket = (ws = new WebSocket(getWsUrl()));
   lastRx = Date.now();
@@ -160,8 +246,14 @@ function connect() {
       pingAt = 0;
       return;
     }
+    if (msg.type === "signin") return introduce(socket, msg);
+    if (msg.type === "refused" && asked) return refused(asked, msg);
     if (msg.type === "mode") {
       if (connected) return;
+      if (msg.token) keepToken(msg.token);
+      if (!settlePage(msg.page)) return loadAgain();
+      setKeepsDevices(!!msg.devices);
+      if (door) setDoor(null);
       lastRx = Date.now();
       stream.start(msg.stream);
       connectedSince = Date.now();
@@ -219,6 +311,7 @@ function connect() {
   ws.onclose = () => {
     if (ws !== socket) return;
     ws = null;
+    if (door) return setDoor({ ...door, trying: false, refusal: { why: "away" } });
     connected = false;
     measure(null);
     connectionFailed = ++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
@@ -322,6 +415,18 @@ export function initWebSocketBridge() {
   }
 
   console.log("[WS Bridge] No Electron detected, installing WebSocket shim");
+  const codeFromAddress = () => {
+    const code = codeInAddress(location.hash);
+    // Nobody should find it in the history, or copy it along with the address.
+    if (code) history.replaceState(history.state, "", location.pathname + location.search);
+    return code;
+  };
+  entered = codeFromAddress();
+  window.addEventListener("hashchange", () => {
+    const code = codeFromAddress();
+    if (code) signIn(code);
+  });
+  onTokenElsewhere(() => door && !door.trying && signIn(""));
   connect();
 
   /** Tear down the current WS (null handlers, close) and reject orphaned invokes. */
@@ -332,18 +437,8 @@ export function initWebSocketBridge() {
     connectionFailed = false;
     measure(null);
     _notifyConnectionChange();
-    if (ws) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onclose = null;
-      ws.onerror = null;
-      try {
-        ws.close();
-      } catch {
-        /* already dead */
-      }
-      ws = null;
-    }
+    drop();
+    if (door?.trying) setDoor({ ...door, trying: false, refusal: { why: "away" } });
     // Reject pending invokes — their responses would go to the dead WS
     rejectPendingInvokes("WebSocket reconnecting");
     connect();

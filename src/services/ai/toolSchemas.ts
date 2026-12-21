@@ -81,6 +81,11 @@ export const AGENT_TOOLS: OpenAITool[] = [
   }),
   tool("remember", "Store a short note for later in this session.", { content: str("The note") }),
   tool("read_skill", "Expand a listed skill's full guidance.", { name: str("Skill name") }),
+  tool("describe_tool", "What a tool of another program does and the arguments it takes.", { name: str("<server>.<tool>") }),
+  tool("use_tool", "Use a tool of another program. The user is asked first.", {
+    name: str("<server>.<tool>"),
+    arguments: { type: "object", description: "The arguments its description names" },
+  }, ["name"]),
   tool(
     "read_history",
     "Recall earlier turns of THIS conversation in full. Use when a short follow-up ('continue', 'do it again', 'more') refers to something older than the context you were given, or when you need the exact wording of a previous request.",
@@ -99,6 +104,9 @@ export const AGENT_TOOLS: OpenAITool[] = [
 ];
 
 export const AGENT_TOOL_NAMES: string[] = AGENT_TOOLS.map((t) => t.function.name);
+
+/** Declared only when there are tools of other programs to use. */
+export const OTHER_PROGRAMS_TOOLS = new Set(["describe_tool", "use_tool"]);
 
 /**
  * Accumulates streamed `tool_calls` deltas and renders them as the agent's

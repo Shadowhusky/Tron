@@ -1,6 +1,7 @@
 import { test, expect } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { isAgentRequest, startModel } from "../helpers/model";
+import { screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 
@@ -51,7 +52,7 @@ test.describe("Agent controls", () => {
     await page.locator(sel.approvalDeny).click();
     await expect(approval).toBeHidden();
     await expect(conversation).toContainText("Understood.");
-    await expect(page.locator(".xterm-screen").first()).not.toContainText("TRON_DENIED");
+    expect(await screenText(page.locator(".xterm-screen").first())).not.toContain("TRON_DENIED");
   });
 
   test("what is sent while the agent works waits its turn, and stopping keeps it", async ({ page }) => {

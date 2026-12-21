@@ -1,11 +1,12 @@
 import { expect, type Page } from "@playwright/test";
 import { sel } from "./selectors";
 
-/** The gear closes the settings again, so it is only pressed while they are not on screen. */
+/** The gear closes the settings again, so it is only pressed while they are not open. They load the first time they are shown. */
 export async function openSettings(page: Page, section = "models") {
   const pane = page.locator(sel.settingsPane);
-  await expect(page.locator(sel.tabSettings)).toBeAttached({ timeout: 15_000 });
-  if (!(await pane.isVisible())) await page.locator(sel.tabSettings).click();
+  const gear = page.locator(sel.tabSettings);
+  await expect(page.locator(sel.activeTab)).toBeAttached({ timeout: 15_000 });
+  if ((await gear.getAttribute("aria-pressed")) !== "true") await gear.click();
   await expect(pane).toBeVisible({ timeout: 10_000 });
   await page.locator(sel.settingsNav(section)).click();
 }

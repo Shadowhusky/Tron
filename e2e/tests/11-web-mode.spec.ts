@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/web";
 import { sel } from "../helpers/selectors";
+import { expectScreen } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Web Mode", () => {
@@ -47,20 +48,9 @@ test.describe("Web Mode", () => {
   });
 
   test("terminal displays shell prompt", async ({ page }) => {
-    // Wait for xterm to render — the terminal should show a shell prompt
-    // xterm renders to canvas, but .xterm-screen has accessible textContent
     await page.waitForSelector(".xterm-screen", { timeout: 10_000 });
-
-    // Wait for shell prompt indicator ($ for bash/zsh, % for zsh, > for fish)
-    await page.waitForFunction(
-      () => {
-        const screen = document.querySelector(".xterm-screen");
-        const text = screen?.textContent || "";
-        // Shell prompt characters
-        return text.includes("$") || text.includes("%") || text.includes(">");
-      },
-      { timeout: 15_000 },
-    );
+    // $ for bash, % for zsh, > for fish, ❯ for Tron's own
+    await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/[$%>❯]/);
   });
 
   test("terminal executes commands and shows output", async ({ page }) => {
@@ -93,14 +83,7 @@ test.describe("Web Mode", () => {
     // Wait for terminal to be interactive
     const termStartTime = Date.now();
     await page.waitForSelector(".xterm-screen", { timeout: 15_000 });
-    await page.waitForFunction(
-      () => {
-        const screen = document.querySelector(".xterm-screen");
-        const text = screen?.textContent || "";
-        return text.includes("$") || text.includes("%") || text.includes(">");
-      },
-      { timeout: 15_000 },
-    );
+    await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/[$%>❯]/);
     const termReadyTime = Date.now() - termStartTime;
 
     console.log(`[Web Mode] Terminal ready time (after tab-bar): ${termReadyTime}ms`);

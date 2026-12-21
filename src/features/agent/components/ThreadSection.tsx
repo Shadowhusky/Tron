@@ -1,4 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { MadeLine } from "../../changes/components/MadeLine";
+import { useRow } from "../../changes/requests";
 import type { EndingItem, PlanItem, Section, StepRow, TextItem, ThreadItem } from "../threadModel";
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
@@ -130,8 +132,9 @@ interface ThreadSectionProps {
 }
 
 export const ThreadSection = memo(function ThreadSection({ section, last, folds }: ThreadSectionProps) {
-  const { ask, hold } = useThread();
+  const { sessionId, ask, hold } = useThread();
   const [open, setOpen] = useState(false);
+  const made = useRow(sessionId, section.running ? undefined : section.request);
   const head = useRef<HTMLElement>(null);
   const planBox = useRef<HTMLDivElement>(null);
   const { items, cwd, running, prompt, images, steps } = section;
@@ -147,7 +150,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
       case "step":
         return <ThreadStep key={item.key} row={item} cwd={cwd} onContinue={item === stoppedAt ? goAgain : waitsForYou(item) ? goOn : undefined} />;
       case "answer":
-        return <ThreadAnswer key={item.key} item={item} cwd={cwd} />;
+        return <ThreadAnswer key={item.key} item={item} cwd={cwd} made={item === items.at(-1) ? made : undefined} />;
       case "plan":
         return <div key={item.key} ref={planBox} className="thread-plan"><PlanRows todos={item.todos} /></div>;
       case "ending":
@@ -183,6 +186,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
           </div>
         )}
         {(folded && !open ? items.filter(stays) : rows).map(show)}
+        {made && items.at(-1)?.kind !== "answer" && <MadeLine sessionId={sessionId} row={made} />}
       </div>
     </article>
   );

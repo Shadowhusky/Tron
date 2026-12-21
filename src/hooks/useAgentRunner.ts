@@ -3,6 +3,7 @@ import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
+import type { ToolUse } from "../services/mcp";
 import { readOnlyInstructions, withContext, type AssistantMode, type Attachment } from "../features/agent/assistant";
 import { useHistory } from "../contexts/HistoryContext";
 import { useAgent } from "../contexts/AgentContext";
@@ -23,6 +24,7 @@ import { describePermission, runCliAgent, type CliPermissionRequest } from "../s
 import { restartClock, stampTimes } from "../features/agent/stampTimes";
 import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
+import { followRequest } from "../features/changes/requests";
 
 /**
  * Extracts agent orchestration logic from the terminal pane component.
@@ -187,6 +189,9 @@ export function useAgentRunner(
   useEffect(() => {
     alwaysAllowRef.current = alwaysAllowSession;
   }, [alwaysAllowSession]);
+  /** Tools of other programs allowed for the rest of the session, one by one. */
+  const toolsAllowed = useRef(new Set<string>());
+  const askedTool = useRef<string | null>(null);
 
   /**
    * Write a command to the terminal.
@@ -242,6 +247,7 @@ export function useAgentRunner(
     images: AttachedImage[] | undefined,
     controller: AbortController,
     shouldGenerateTitle: boolean,
+    work: ReturnType<typeof followRequest>,
   ) => {
     const label = CLI_AGENT_PROVIDERS[provider].shortLabel;
     const finish = () => {
@@ -288,6 +294,7 @@ export function useAgentRunner(
     };
     const onEvent = (ev: CliAgentEvent) => {
       if (stopped()) return;
+      work.heard(ev);
       if (ev.type === "session") {
         setCliSession({ provider, id: ev.id, cwd });
         return;
@@ -324,6 +331,8 @@ export function useAgentRunner(
     const resumeId = cliSession?.provider === provider && cliSession.cwd === cwd ? cliSession.id : undefined;
 
     try {
+      await work.ready();
+      if (stopped()) return;
       const result = await runCliAgent({
         provider,
         prompt: fullPrompt,
@@ -434,7 +443,9 @@ export function useAgentRunner(
     const separatorOutput = images && images.length > 0
       ? prompt + "\n---images---\n" + JSON.stringify(images.map(img => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })))
       : prompt;
-    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label, cwd: session?.cwd, startedAt: Date.now() } }]);
+    const usesTools = !readOnly && !session?.sshProfileId && (isCliAgentProvider(cliConfig.provider) || !images?.length);
+    const work = followRequest(usesTools ? sessionId : null, controller.signal);
+    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label, cwd: session?.cwd, startedAt: Date.now(), request: work.id } }]);
     const userPrompt = prompt;
     prompt = withContext(prompt, opts?.attachment ?? null);
 
@@ -442,7 +453,8 @@ export function useAgentRunner(
     const shouldGenerateTitle = !isTabTitleLocked(sessionId) && sessionId && prompt.trim() && aiBehavior.aiTabTitles;
 
     if (isCliAgentProvider(cliConfig.provider)) {
-      await runCliAgentTurn(cliConfig, cliConfig.provider, prompt, images, controller, !!shouldGenerateTitle);
+      await runCliAgentTurn(cliConfig, cliConfig.provider, prompt, images, controller, !!shouldGenerateTitle, work);
+      work.end();
       return true;
     }
 
@@ -745,14 +757,28 @@ ${prompt}
       const requestPermission = async (description: string, kind: ApprovalKind = "command") => {
         const file = kind === "file";
         assertLive();
-        if (file ? alwaysAllowRef.current : !requiresPrompt(description)) return;
+        if (kind !== "use" && (file ? alwaysAllowRef.current : !requiresPrompt(description))) return work.before();
         setPendingCommand(description, kind);
         const allowed = await new Promise<boolean>(resolve => setPermissionResolve(resolve));
         controller.signal.throwIfAborted();
         setPendingCommand(null);
         setPermissionResolve(null);
-        if (!allowed) throw new Error(file ? "User denied file operation." : "User denied command execution.");
+        if (!allowed) throw new Error(file ? "User denied file operation." : kind === "use" ? "User denied the tool." : "User denied command execution.");
+        await work.before();
         assertLive();
+      };
+      const checkToolUse = async ({ id, server, tool, args }: ToolUse) => {
+        const key = `${id}\n${tool}`;
+        if (toolsAllowed.current.has(key)) {
+          assertLive();
+          return work.before();
+        }
+        askedTool.current = key;
+        try {
+          await requestPermission(JSON.stringify({ server, tool, args }), "use");
+        } finally {
+          askedTool.current = null;
+        }
       };
       assertLive();
       const finalAnswer = await aiService.runAgent(
@@ -945,6 +971,7 @@ ${prompt}
               return;
             }
 
+            if (step === "executed" || step === "failed") work.after(payload?.path);
             // Real step arrived — clean all streaming entries, then update
             setAgentThread((prev) => {
               const cleaned = prev.filter(s => s.step !== "streaming");
@@ -987,6 +1014,7 @@ ${prompt}
           rawUserTask: prompt,
           isAlternateBuffer: () => isAlternateBuffer(sessionId),
           lastFolder: () => sessionRef.current?.cwd,
+          checkToolUse,
           // Full, untruncated thread so read_history can recall anything the
           // budget-limited context block above had to leave out.
           conversation: (session?.interactions || [])
@@ -1073,6 +1101,7 @@ ${prompt}
       }
       // For aborts, stopAgent() already set isAgentRunning=false and added the stopped step
     } finally {
+      work.end();
       if (!controller.signal.aborted) setIsThinking(false);
     }
     return true;
@@ -1081,7 +1110,10 @@ ${prompt}
   const handlePermission = (choice: "allow" | "always" | "deny") => {
     if (!permissionResolve) return;
     if (choice !== "deny") setAgentThread(restartClock);
-    if (choice === "always") {
+    if (choice === "always" && askedTool.current) {
+      toolsAllowed.current.add(askedTool.current);
+      permissionResolve(true);
+    } else if (choice === "always") {
       // Update the ref synchronously: resolving resumes the agent loop on a
       // microtask, BEFORE React re-renders and the effect syncs the ref — the
       // next command would otherwise still see always-allow off and prompt.
