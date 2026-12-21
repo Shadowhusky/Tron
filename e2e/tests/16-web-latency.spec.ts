@@ -1,4 +1,6 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
+import { sel } from "../helpers/selectors";
+import { openProvider, openSettings } from "../helpers/settings";
 
 // Use a fresh, loopback-only Tron web server with a zsh prompt.
 const url = process.env.TRON_TEST_URL || "";
@@ -74,8 +76,7 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
     /* deliberately withhold mode */
   });
   await page.goto(url);
-  await page.getByTestId("tab-settings").click();
-  await page.getByTestId("settings-nav-remote").click();
+  await openSettings(page, "machines");
   const open = page.getByTitle("New Remote Connection");
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Remote server" });
@@ -105,7 +106,7 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
   await expect(page.locator(".workspace-tab")).toHaveCount(3);
 });
 
-test("test a draft, surface a rejected key, save and reload a compatible provider", async ({
+test("a refused key is not saved, an accepted server is and answers", async ({
   page,
 }) => {
   const api = "http://127.0.0.1:17900";
@@ -114,69 +115,50 @@ test("test a draft, surface a rejected key, save and reload a compatible provide
     const req = route.request();
     if (req.headers()["x-target-base"] !== api) return route.continue();
     requests++;
-    if (req.url().endsWith("/v1/models"))
-      return route.fulfill({ json: { data: [{ id: "workspace-model" }] } });
     if (req.headers().authorization === "Bearer example-invalid")
       return route.fulfill({
         status: 401,
         json: { error: { message: "Invalid API key" } },
       });
+    if (req.url().endsWith("/v1/models"))
+      return route.fulfill({ json: { data: [{ id: "workspace-model" }] } });
     return route.fulfill({
       contentType: "text/event-stream",
       body: 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
     });
   });
   await page.goto(url);
-  await page.getByTestId("tab-settings").click();
-  const edit = page.getByTestId("provider-select");
-  await edit.selectOption("openai-compat");
-  await page.getByTestId("base-url-input").fill(api + "/v1/chat/completions");
-  const key = page.getByTestId("api-key-input");
+  await openSettings(page);
+  const row = await openProvider(page, "openai-compat");
+  const address = row.locator(sel.baseUrlInput);
+  const key = row.locator(sel.apiKeyInput);
+  await address.fill(api + "/v1/chat/completions");
   await key.fill("example-invalid");
   expect(requests).toBe(0);
-  await page.getByTestId("base-url-confirm").click();
-  await expect(page.getByTestId("custom-model-input")).toHaveValue(
-    "workspace-model",
-  );
-  await page.getByTestId("test-connection-button").click();
-  await expect(page.getByTestId("test-status")).toContainText("Access denied");
-  await page.getByTestId("base-url-input").fill(api + "/v1");
-  await expect(key).toHaveValue("");
-  await page.getByTestId("test-connection-button").click();
-  await expect(page.getByTestId("test-status")).toContainText("Connected");
-  await page.getByTestId("save-provider").click();
-  await expect(page.getByTestId("test-status")).toContainText("Saved");
+  await row.locator(sel.baseUrlConfirm).click();
+  await expect(row).toContainText("That key was refused");
+  await key.fill("");
+  await row.locator(sel.baseUrlConfirm).click();
+  await expect(row.locator(sel.modelSelect)).toContainText("workspace-model");
+  await row.locator(sel.testConnectionButton).click();
+  await expect(row.locator(sel.testStatus)).toContainText("Replied in");
+  await row.locator(sel.useProvider("openai-compat")).click();
+  await expect(row).toContainText("In use");
+
   await page.reload();
-  await page.getByTestId("tab-settings").click();
-  await expect(edit).toHaveValue("openai-compat");
-  await expect(page.getByTestId("custom-model-input")).toHaveValue(
-    "workspace-model",
-  );
-  await expect(page.getByTestId("base-url-input")).toHaveValue(api + "/v1");
+  await openSettings(page);
+  await expect(row).toContainText("In use");
+  await expect(row.locator(sel.modelSelect)).toContainText("workspace-model");
 });
 
-test("wizard controls stay anchored through steps and validation at phone width", async ({
-  page,
-}) => {
+test("setup keeps its steps in place at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(url);
-  await page.getByTitle("Guided setup", { exact: true }).click();
-  const next = page.getByTestId("onboarding-next");
-  await expect(next).toBeVisible();
-  const initial = await next.boundingBox();
-  for (let i = 0; i < 2; i++) {
-    await next.click();
-    expect(await next.boundingBox()).toEqual(initial);
-  }
-  await page
-    .getByTestId("onboarding-provider-select")
-    .selectOption("openai-compat");
-  await next.click();
-  await expect(page.getByTestId("onboarding-wizard")).toContainText(
-    "No model validated yet",
-  );
-  expect(await next.boundingBox()).toEqual(initial);
-  await next.click();
-  expect(await next.boundingBox()).toEqual(initial);
-  await expect(next).toHaveText("Get Started");
+  await expect(page.locator(sel.smartInput).first()).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("tron:setup")));
+  const looks = page.getByRole("heading", { name: /How it looks/ });
+  const before = await looks.boundingBox();
+  await page.locator(sel.onboardingNext).click();
+  await expect(page.locator(sel.setupStep("model"))).toHaveAttribute("data-state", "open");
+  await expect.poll(() => looks.boundingBox()).toEqual(before);
 });

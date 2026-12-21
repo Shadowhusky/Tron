@@ -94,29 +94,10 @@ test.describe("Tab Management", () => {
     expect(countAfter).toBe(countBefore - 1);
   });
 
-  test("can open settings tab", async ({ page }) => {
-    // Click settings button
+  test("the gear opens the settings and closes them again", async ({ page }) => {
     await page.locator(sel.tabSettings).click();
-    await page.waitForTimeout(1_000);
-
-    // Verify the settings pane is now visible
-    const providerSelect = page.locator(sel.providerSelect);
-    await expect(providerSelect).toBeVisible({ timeout: 5_000 });
-
-    // Verify settings sidebar navigation is visible
-    const aiNav = page.locator(sel.settingsNav("ai"));
-    await expect(aiNav).toBeVisible();
-  });
-
-  test("settings pane renders all navigation sections", async ({ page }) => {
+    await expect(page.locator(sel.settingsPane)).toBeVisible({ timeout: 5_000 });
     await page.locator(sel.tabSettings).click();
-    await page.waitForTimeout(1_000);
-
-    // All six navigation sections should be visible
-    const sections = ["ai", "ai-features", "view", "appearance", "ssh", "shortcuts"];
-    for (const section of sections) {
-      const nav = page.locator(sel.settingsNav(section));
-      await expect(nav).toBeVisible({ timeout: 5_000 });
-    }
+    await expect(page.locator(sel.settingsPane)).toBeHidden();
   });
 });

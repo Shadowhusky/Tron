@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
+import { useServer } from "../helpers/settings";
 
 async function submit(
   page: Page,
@@ -131,13 +132,7 @@ test.describe("Agent controls", () => {
           "\n\ndata: [DONE]\n\n",
       });
     });
-    await page.getByTestId("tab-settings").click();
-    await page.getByTestId("provider-select").selectOption("openai-compat");
-    await page.getByTestId("base-url-input").fill(address);
-    await page.getByTestId("custom-model-input").fill("controls-test");
-    await page.getByTestId("save-provider").click();
-    await expect(page.getByTestId("test-status")).toContainText("Saved");
-    await page.locator(".workspace-tab").first().click();
+    await useServer(page, address, "controls-test");
   });
   test("a requested command can be denied before execution", async ({
     page,

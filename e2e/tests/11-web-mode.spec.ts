@@ -59,8 +59,7 @@ test.describe("Web Mode", () => {
     await page.locator(sel.tabSettings).click();
     await page.waitForTimeout(1_000);
 
-    const providerSelect = page.locator(sel.providerSelect);
-    await expect(providerSelect).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator(sel.settingsPane)).toBeVisible({ timeout: 5_000 });
   });
 
   test("terminal displays shell prompt", async ({ page }) => {

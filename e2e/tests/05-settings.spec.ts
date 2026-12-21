@@ -1,140 +1,54 @@
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
+import { closeSettings, openProvider, openSettings } from "../helpers/settings";
+
+const SECTIONS = ["models", "agent", "appearance", "machines", "remote-access", "shortcuts", "updates", "storage"];
 
 test.describe("Settings", () => {
   test.beforeEach(async ({ page }) => {
-    // Open the settings tab
-    await expect(page.locator(sel.tabSettings)).toBeVisible({ timeout: 10_000 });
-    await page.locator(sel.tabSettings).click();
-    await page.waitForTimeout(1_000);
-    // Wait for the provider select to confirm settings pane rendered
-    await expect(page.locator(sel.providerSelect)).toBeVisible({ timeout: 10_000 });
+    await openSettings(page);
   });
 
-  test("all navigation sections are visible", async ({ page }) => {
-    const sections = ["ai", "ai-features", "view", "appearance", "ssh", "shortcuts"];
-    for (const section of sections) {
-      const nav = page.locator(sel.settingsNav(section));
-      await expect(nav).toBeVisible();
-    }
-  });
-
-  test("can click each navigation section", async ({ page }) => {
-    const sections = ["ai", "ai-features", "view", "appearance", "ssh", "shortcuts"];
-    for (const section of sections) {
+  test("every section opens", async ({ page }) => {
+    for (const section of SECTIONS) {
       const nav = page.locator(sel.settingsNav(section));
       await nav.click();
-      await page.waitForTimeout(500);
-      // The nav button should still be visible after clicking
-      await expect(nav).toBeVisible();
+      await expect(nav).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(sel.settingsPane).getByRole("heading", { level: 1 }).first()).toHaveText((await nav.innerText()).trim());
     }
   });
 
-  test("provider select is visible and has options", async ({ page }) => {
-    const providerSelect = page.locator(sel.providerSelect);
-    await expect(providerSelect).toBeVisible();
-
-    // Verify it has optgroups (Local / Cloud / Custom)
-    const optgroups = providerSelect.locator("optgroup");
-    const count = await optgroups.count();
-    expect(count).toBeGreaterThanOrEqual(2);
+  test("the way back leads to the session", async ({ page }) => {
+    await closeSettings(page);
+    await expect(page.locator(".xterm:visible").first()).toBeVisible();
   });
 
-  test("can change provider selection", async ({ page }) => {
-    const providerSelect = page.locator(sel.providerSelect);
-
-    // Get the initial value
-    const initialValue = await providerSelect.inputValue();
-
-    // Change to anthropic provider
-    await providerSelect.selectOption("anthropic");
-    await page.waitForTimeout(500);
-
-    const newValue = await providerSelect.inputValue();
-    expect(newValue).toBe("anthropic");
-
-    // If initial was already anthropic, switch to openai instead
-    if (initialValue === "anthropic") {
-      await providerSelect.selectOption("openai");
-      await page.waitForTimeout(500);
-      const switchedValue = await providerSelect.inputValue();
-      expect(switchedValue).toBe("openai");
+  test("the look changes at once and is kept", async ({ page }) => {
+    await openSettings(page, "appearance");
+    for (const theme of ["light", "system", "modern", "dark"]) {
+      await page.locator(sel.themeButton(theme)).click();
+      expect(await page.evaluate(() => localStorage.getItem("tron_theme"))).toBe(theme);
     }
   });
 
+  test("a provider that needs a key asks for one, a server asks for its address", async ({ page }) => {
+    const anthropic = await openProvider(page, "anthropic");
+    await expect(anthropic.locator(sel.apiKeyInput)).toBeVisible();
+    await expect(anthropic.locator(sel.baseUrlInput)).toHaveCount(0);
 
-  test("theme buttons are visible in appearance section", async ({ page }) => {
-    // Navigate to appearance section
-    await page.locator(sel.settingsNav("appearance")).click();
-    await page.waitForTimeout(500);
-
-    // Verify all theme buttons exist
-    const themes = ["light", "dark", "system", "modern"];
-    for (const themeId of themes) {
-      const themeBtn = page.locator(sel.themeButton(themeId));
-      await expect(themeBtn).toBeVisible({ timeout: 5_000 });
-    }
+    const server = await openProvider(page, "openai-compat");
+    await expect(server.locator(sel.baseUrlInput)).toBeVisible();
+    await expect(server.locator(sel.apiKeyInput)).toBeVisible();
   });
 
-  test("can click theme buttons to change theme", async ({ page }) => {
-    // Navigate to appearance section
-    await page.locator(sel.settingsNav("appearance")).click();
-    await page.waitForTimeout(500);
-
-    // Click the light theme button
-    await page.locator(sel.themeButton("light")).click();
-    await page.waitForTimeout(500);
-
-    // Click the dark theme button
-    await page.locator(sel.themeButton("dark")).click();
-    await page.waitForTimeout(500);
-
-    // Click the modern theme button
-    await page.locator(sel.themeButton("modern")).click();
-    await page.waitForTimeout(500);
-
-    // Verify the buttons remain interactive (no crash)
-    await expect(page.locator(sel.themeButton("modern"))).toBeVisible();
-  });
-
-  test("changing provider shows relevant fields", async ({ page }) => {
-    const providerSelect = page.locator(sel.providerSelect);
-
-    // Switch to a cloud provider that requires an API key
-    await providerSelect.selectOption("anthropic");
-    await page.waitForTimeout(1_000);
-
-    // API key input should appear for cloud providers
-    const apiKeyInput = page.locator(sel.apiKeyInput);
-    await expect(apiKeyInput).toBeVisible({ timeout: 5_000 });
-  });
-
-  test("local provider shows base URL field", async ({ page }) => {
-    const providerSelect = page.locator(sel.providerSelect);
-
-    // Switch to Ollama (local provider with base URL)
-    await providerSelect.selectOption("ollama");
-    await page.waitForTimeout(1_000);
-
-    // Base URL input should be visible for local providers
-    const baseUrlInput = page.locator(sel.baseUrlInput);
-    await expect(baseUrlInput).toBeVisible({ timeout: 5_000 });
-  });
-
-  test("switching providers preserves drafts and does not save untested edits", async ({ page }) => {
+  test("what was typed stays when another row is opened, and is not saved", async ({ page }) => {
     const stored = () => page.evaluate(() => localStorage.getItem("tron_ai_config"));
     const before = await stored();
-    const provider = page.locator(sel.providerSelect);
-    await provider.selectOption("anthropic");
-    const key = page.locator(sel.apiKeyInput);
-    await key.fill("test-draft");
-    await provider.selectOption("openai");
-    await expect(key).not.toHaveValue("test-draft");
-    await provider.selectOption("anthropic");
-    await expect(key).toHaveValue("test-draft");
-    await page.waitForTimeout(1150);
+    let row = await openProvider(page, "anthropic");
+    await row.locator(sel.apiKeyInput).fill("test-draft");
+    await openProvider(page, "openai");
+    row = await openProvider(page, "anthropic");
+    await expect(row.locator(sel.apiKeyInput)).toHaveValue("test-draft");
     expect(await stored()).toEqual(before);
-    await page.getByTestId("provider-reset").click();
-    await expect(key).not.toHaveValue("test-draft");
   });
 });

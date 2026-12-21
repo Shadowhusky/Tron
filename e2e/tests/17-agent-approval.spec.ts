@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/app";
+import { useServer } from "../helpers/settings";
 
 // Exercise the actual PTY and approval UI with a deterministic local provider.
 test("Agent waits for approval and runs exactly one command in an idle shell", async ({
@@ -30,12 +31,7 @@ test("Agent waits for approval and runs exactly one command in an idle shell", a
       body: "data: " + JSON.stringify(response) + "\n\ndata: [DONE]\n\n",
     });
   });
-  await page.getByTestId("tab-settings").click();
-  await page.getByTestId("provider-select").selectOption("openai-compat");
-  await page.getByTestId("base-url-input").fill(address);
-  await page.getByTestId("custom-model-input").fill("approval-test");
-  await page.getByTestId("save-provider").click();
-  await page.locator(".workspace-tab").first().click();
+  await useServer(page, address, "approval-test");
   const dock = page.getByRole("complementary", { name: "Tron Agent" });
   await expect(dock.getByTestId("model-selector")).toContainText(
     "approval-test",

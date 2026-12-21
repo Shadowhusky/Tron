@@ -1,114 +1,48 @@
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
+import { openSettings } from "../helpers/settings";
 
-// All hotkey actions defined in the SettingsPane (matches HOTKEY_LABELS keys)
-const HOTKEY_ACTIONS = [
-  "openSettings",
-  "toggleOverlay",
-  "stopAgent",
-  "clearTerminal",
-  "clearAgent",
-  "modeCommand",
-  "modeAdvice",
-  "modeAgent",
-  "modeAuto",
-  "forceAgent",
-  "forceCommand",
-];
+const ACTIONS = ["openSettings", "toggleOverlay", "stopAgent", "clearTerminal", "clearAgent", "cycleMode", "forceAgent", "forceCommand"];
 
-test.describe("Keyboard Shortcuts Settings", () => {
+test.describe("Shortcuts", () => {
   test.beforeEach(async ({ page }) => {
-    // Open settings
-    const settingsTab = page.locator(sel.tabSettings);
-    await expect(settingsTab).toBeVisible({ timeout: 15_000 });
-    await settingsTab.click();
-
-    // Navigate to shortcuts section
-    const shortcutsNav = page.locator(sel.settingsNav("shortcuts"));
-    await expect(shortcutsNav).toBeVisible({ timeout: 10_000 });
-    await shortcutsNav.click();
+    await openSettings(page, "shortcuts");
   });
 
-  test("all hotkey buttons are visible", async ({ page }) => {
-    for (const action of HOTKEY_ACTIONS) {
-      const hotkeyBtn = page.locator(sel.hotkeyButton(action));
-      await expect(hotkeyBtn).toBeVisible({ timeout: 5_000 });
-    }
+  test("every action has its keys", async ({ page }) => {
+    for (const action of ACTIONS) await expect(page.locator(sel.hotkeyButton(action))).toBeVisible();
   });
 
-  test("clicking a hotkey button enters recording mode", async ({ page }) => {
-    // Click the openSettings hotkey button to start recording
-    const hotkeyBtn = page.locator(sel.hotkeyButton("openSettings"));
-    await expect(hotkeyBtn).toBeVisible({ timeout: 5_000 });
-    await hotkeyBtn.click();
-
-    // Should now show "Press keys..." text indicating recording mode
-    await expect(hotkeyBtn).toContainText("Press keys", { timeout: 3_000 });
-  });
-
-  test("pressing Escape cancels hotkey recording", async ({ page }) => {
-    // Click a hotkey button to enter recording mode
-    const hotkeyBtn = page.locator(sel.hotkeyButton("toggleOverlay"));
-    await expect(hotkeyBtn).toBeVisible({ timeout: 5_000 });
-
-    // Remember the original text before recording
-    const originalText = await hotkeyBtn.textContent();
-    expect(originalText).toBeTruthy();
-
-    // Enter recording mode
-    await hotkeyBtn.click();
-    await expect(hotkeyBtn).toContainText("Press keys", { timeout: 3_000 });
-
-    // Press Escape to cancel
+  test("Escape keeps the keys as they were", async ({ page }) => {
+    const keys = page.locator(sel.hotkeyButton("toggleOverlay"));
+    const before = await keys.innerText();
+    await keys.click();
+    const recorder = page.getByText("Press the new keys");
+    await expect(recorder).toBeVisible();
     await page.keyboard.press("Escape");
-
-    // Should revert to the original hotkey display (no longer recording)
-    await expect(hotkeyBtn).not.toContainText("Press keys", { timeout: 3_000 });
+    await expect(recorder).toHaveCount(0);
+    expect(await keys.innerText()).toBe(before);
   });
 
-  test("recording a new hotkey updates the button display", async ({ page }) => {
-    // Click the clearTerminal hotkey button
-    const hotkeyBtn = page.locator(sel.hotkeyButton("clearTerminal"));
-    await expect(hotkeyBtn).toBeVisible({ timeout: 5_000 });
-    await hotkeyBtn.click();
+  test("new keys are taken, and all of them can be put back", async ({ page }) => {
+    const keys = page.locator(sel.hotkeyButton("clearTerminal"));
+    const before = await keys.innerText();
+    await keys.click();
+    await page.keyboard.press("Control+Shift+L");
+    await expect(page.getByText("Press the new keys")).toHaveCount(0);
+    await expect(keys).not.toHaveText(before);
 
-    // Should be in recording mode
-    await expect(hotkeyBtn).toContainText("Press keys", { timeout: 3_000 });
-
-    // Press a key combo (Ctrl+Shift+L)
-    await page.keyboard.press("Control+Shift+l");
-
-    // Should exit recording mode — button text should update
-    await expect(hotkeyBtn).not.toContainText("Press keys", { timeout: 3_000 });
+    await page.getByTestId("reset-hotkeys").click();
+    await page.getByTestId("confirm-reset-hotkeys").click();
+    await expect(keys).toHaveText(before);
   });
 
-  test("only one hotkey can be recorded at a time", async ({ page }) => {
-    // Click the first hotkey button to enter recording
-    const firstBtn = page.locator(sel.hotkeyButton("openSettings"));
-    await firstBtn.click();
-    await expect(firstBtn).toContainText("Press keys", { timeout: 3_000 });
-
-    // Press Escape to cancel
+  test("keys that are taken are not given away without asking", async ({ page }) => {
+    const taken = await page.locator(sel.hotkeyButton("openSettings")).innerText();
+    await page.locator(sel.hotkeyButton("clearTerminal")).click();
+    await page.keyboard.press("ControlOrMeta+,");
+    await expect(page.getByTestId("swap-keys")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(firstBtn).not.toContainText("Press keys", { timeout: 3_000 });
-
-    // Click a different hotkey button
-    const secondBtn = page.locator(sel.hotkeyButton("stopAgent"));
-    await secondBtn.click();
-    await expect(secondBtn).toContainText("Press keys", { timeout: 3_000 });
-
-    // First button should not be in recording mode
-    await expect(firstBtn).not.toContainText("Press keys");
-
-    // Cancel the second recording
-    await page.keyboard.press("Escape");
-    await expect(secondBtn).not.toContainText("Press keys", { timeout: 3_000 });
-  });
-
-  test("shortcuts section has a Reset button", async ({ page }) => {
-    // The shortcuts section header has a Reset button
-    // Look for a button containing "Reset" text near the shortcuts section
-    const resetButton = page.getByTitle("Reset all shortcuts to defaults");
-    await expect(resetButton).toBeVisible({ timeout: 5_000 });
+    expect(await page.locator(sel.hotkeyButton("openSettings")).innerText()).toBe(taken);
   });
 });
