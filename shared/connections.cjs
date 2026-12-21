@@ -2,7 +2,7 @@
 // verification rules. No command line, path or environment comes from the UI.
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
-const { isIP } = require("node:net");
+const net = require("node:net");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -20,7 +20,11 @@ const byName = (a, b) =>
   a.name.localeCompare(b.name, undefined, { numeric: true });
 function devices(status) {
   if (status?.BackendState !== "Running")
-    throw Error("Start Tailscale and sign in on the Tron host, then refresh.");
+    throw Error(
+      status?.BackendState === "NeedsLogin"
+        ? "Tailscale is signed out."
+        : "Tailscale is not running.",
+    );
   const rows = [];
   for (const peer of Object.values(status.Peer || {})) {
     if (
@@ -31,9 +35,9 @@ function devices(status) {
     )
       continue;
     const ips = peer.TailscaleIPs.filter(
-      (ip) => typeof ip === "string" && isIP(ip),
+      (ip) => typeof ip === "string" && net.isIP(ip),
     );
-    const host = ips.find((ip) => isIP(ip) === 4) || ips[0];
+    const host = ips.find((ip) => net.isIP(ip) === 4) || ips[0];
     if (!host) continue;
     const dns = clean(peer.DNSName).replace(/\.$/, "");
     const name = clean(peer.HostName) || dns.split(".")[0] || host;
@@ -75,13 +79,11 @@ async function tailscale() {
       data = JSON.parse(stdout);
     } catch (error) {
       if (error.code === "ENOENT") continue;
-      throw Error(
-        "Cannot read Tailscale status. Check that the host is signed in and the CLI is available.",
-      );
+      throw Error("Tailscale did not answer. Check that it is running.");
     }
     return devices(data);
   }
-  throw Error("Install the Tailscale CLI on the Tron host, then refresh.");
+  return [];
 }
 
 // Static, direct aliases only. Never evaluate Match exec, Include, ProxyCommand
@@ -158,9 +160,7 @@ async function openSSH() {
     return aliases(await file.readFile("utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return [];
-    throw Error(
-      "Cannot read the host’s ~/.ssh/config. Check file permissions and size.",
-    );
+    throw Error("Could not read ~/.ssh/config. Check its permissions.");
   } finally {
     await file?.close();
   }
@@ -200,6 +200,25 @@ function endpoint(config) {
   )
     throw Error("Enter a valid SSH host and port (1–65535).");
   return { host, port };
+}
+// One TCP handshake. A refusal still proves that the machine is up.
+function reach(config) {
+  const addr = endpoint(config);
+  return new Promise((resolve) => {
+    let started = performance.now();
+    const restart = () => (started = performance.now());
+    const socket = net.connect(addr);
+    const finish = (open, up) => {
+      const ms = up ? Math.max(1, Math.round(performance.now() - started)) : null;
+      socket.destroy();
+      resolve({ open, ms });
+    };
+    socket.setTimeout(4000, () => finish(false, false));
+    socket.on("lookup", restart);
+    socket.on("connectionAttempt", restart);
+    socket.on("connect", () => finish(true, true));
+    socket.on("error", (e) => finish(false, e.code === "ECONNREFUSED"));
+  });
 }
 const fingerprint = (key) =>
   "SHA256:" +
@@ -271,6 +290,7 @@ module.exports = {
   devices,
   aliases,
   discover,
+  reach,
   inspectHost,
   verify,
   fingerprint,

@@ -36,6 +36,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "system.flushStorage",
   "log.saveSessionLog",
   "connections.discover",
+  "connections.reach",
   "ssh.inspectHost",
   "ssh.chooseKey",
   "ssh.connect",
@@ -224,8 +225,6 @@ const electronAPI = {
         error?: string;
       }>,
     // SSH
-    connectSSH: (config: any) =>
-      ipcRenderer.invoke("ssh.connect", config) as Promise<{ sessionId: string }>,
     testSSHConnection: (config: any) =>
       ipcRenderer.invoke("ssh.testConnection", config) as Promise<{ success: boolean; error?: string }>,
     disconnectSSH: (sessionId: string) =>

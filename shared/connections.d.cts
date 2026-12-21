@@ -5,6 +5,7 @@ declare const connections: {
     source: string,
     refresh?: boolean,
   ): Promise<{ name: string; host: string }[]>;
+  reach(config: Target): Promise<{ open: boolean; ms: number | null }>;
   inspectHost(config: Target): Promise<string>;
   verify(
     config: Target,

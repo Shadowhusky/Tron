@@ -488,8 +488,6 @@ export function initWebSocketBridge() {
           error?: string;
         }>,
       // SSH
-      connectSSH: (config: any) =>
-        invoke("ssh.connect", config) as Promise<{ sessionId: string }>,
       testSSHConnection: (config: any) =>
         invoke("ssh.testConnection", config) as Promise<{
           success: boolean;

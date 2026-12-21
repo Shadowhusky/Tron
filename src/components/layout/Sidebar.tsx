@@ -22,7 +22,7 @@ interface SidebarProps {
   onOpenSaved: () => void;
   onSave: (tabId: string) => void;
   confirm: (message: string) => Promise<boolean>;
-  /** Called after something was chosen, so the drawer can close. */
+  /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
 }
 
@@ -140,8 +140,8 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
     },
   };
   const then = (run: () => unknown) => () => {
-    run();
     onDone?.();
+    run();
   };
 
   return (

@@ -741,9 +741,10 @@ async function handleInvoke(
     case "ai.getModelCapabilities":
       return ai.getModelCapabilities(data);
     case "connections.discover":
+    case "connections.reach":
       if (sshOnly || serverMode === "gateway" || process.env.TRON_DISABLE_DISCOVERY === "1")
         throw new Error("Host discovery is disabled on this server.");
-      return connections.discover(data.source, data.refresh);
+      return channel === "connections.reach" ? connections.reach(data) : connections.discover(data.source, data.refresh);
     case "ssh.inspectHost":
       return connections.inspectHost(data);
     case "ssh.connect":

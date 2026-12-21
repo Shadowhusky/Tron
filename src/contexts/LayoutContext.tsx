@@ -108,7 +108,9 @@ interface LayoutContextType {
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
   lockTabTitle: (sessionId: string) => void;
   duplicateTab: (tabId: string) => Promise<void>;
-  createSSHTab: (config: SSHConnectionConfig) => Promise<void>;
+  createSSHTab: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
+  /** Signs in again for every pane that lost this machine. Each keeps its id and its output. */
+  resumeSSH: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
@@ -126,7 +128,7 @@ interface LayoutContextType {
   refreshCwd: (sessionId?: string) => Promise<void>;
   /** Reconnect a disconnected SSH session using its stored profile. */
   reconnectSSH: (sessionId: string) => Promise<void>;
-  /** Retry a disconnected SSH/remote pane now, even one held for manual retry. */
+  /** Retry a disconnected SSH/remote pane now, or ask for what it needs to sign in. */
   reconnectSession: (sessionId: string) => Promise<void>;
   /** Retry every disconnected SSH/remote pane now. */
   reconnectAll: () => void;
@@ -283,11 +285,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const reconnectInFlightRef = useRef(new Set<string>());
 
   /** Count a failed connect for a disconnected pane and return its new `disconnected` state. */
-  const recordConnectFailure = (sessionId: string, err: unknown): NonNullable<TerminalSession["disconnected"]> => {
+  const recordConnectFailure = (sessionId: string, err: unknown, overSsh = false): NonNullable<TerminalSession["disconnected"]> => {
     const error = cleanConnectError(err instanceof Error ? err.message : String(err));
     const failures = (reconnectFailuresRef.current.get(sessionId)?.failures ?? 0) + 1;
-    reconnectFailuresRef.current.set(sessionId, { failures, nextAt: Date.now() + reconnectDelay(failures) });
-    return { error, manualOnly: isPermanentConnectError(error) };
+    const nextAt = Date.now() + reconnectDelay(failures);
+    reconnectFailuresRef.current.set(sessionId, { failures, nextAt });
+    if (!isPermanentConnectError(error)) return { error, retryAt: nextAt };
+    return { error, manualOnly: true, signIn: overSsh };
   };
   // Guard: prevent save effect from running before init has read saved state
   const initDoneRef = useRef(false);
@@ -551,7 +555,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                   // Keep the pane with its last output; it retries in the background
                   console.warn(`SSH session ${oldId} unreachable, will retry:`, err.message);
                   newId = oldId;
-                  disconnected = recordConnectFailure(oldId, err);
+                  disconnected = recordConnectFailure(oldId, err, true);
                 }
               } else if (isSshOnly()) {
                 // Non-SSH session in SSH-only mode — cannot reconnect
@@ -702,7 +706,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         if (session.exited != null) continue;
         if (session.remoteUrl) {
           if (!getRemoteConnectionId(sessionId) && !session.disconnected) {
-            updateSession(sessionId,{disconnected:{error:"Restoring remote session…",manualOnly:false}});
+            updateSession(sessionId,{disconnected:{connecting:true}});
           }
           continue;
         }
@@ -815,17 +819,23 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  const createSSHTab = async (config: SSHConnectionConfig) => {
-    const ipc = window.electron?.ipcRenderer;
-    if (!ipc) return;
+  /** The id is chosen by the caller, so that the attempt can be called off before the host has answered. */
+  const openSSH = async (sessionId: string, config: SSHConnectionConfig, signal?: AbortSignal) => {
+    const ipc = window.electron.ipcRenderer;
+    const cancel = () => void ipc.invoke(IPC.SSH_DISCONNECT, sessionId);
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 });
+      signal?.throwIfAborted();
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  };
 
-    const connectFn = (ipc as any).connectSSH || ((c: any) => ipc.invoke("ssh.connect", c));
-    const result = await connectFn({
-      ...config,
-      cols: 80,
-      rows: 30,
-    });
-    const sessionId = result.sessionId;
+  const createSSHTab = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
+    const sessionId = `ssh-${uuid()}`;
+    await openSSH(sessionId, config, signal);
     const newTabId = uuid();
 
     const defaultConfig = aiService.getConfig();
@@ -2060,13 +2070,28 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     } catch (err) {
       console.warn(`[Layout] Reconnect failed for ${sessionId.slice(0, 12)}:`, err);
-      updateSession(sessionId, { disconnected: recordConnectFailure(sessionId, err) });
+      updateSession(sessionId, { disconnected: recordConnectFailure(sessionId, err, !!session.sshProfileId) });
     } finally {
       reconnectInFlightRef.current.delete(sessionId);
     }
   }, []);
 
-  const reconnectSession = useCallback((sessionId: string) => attemptReconnect(sessionId, true), [attemptReconnect]);
+  const reconnectSession = useCallback(async (sessionId: string) => {
+    const session = sessionsRef.current.get(sessionId);
+    if (!session?.disconnected?.signIn) return attemptReconnect(sessionId, true);
+    window.dispatchEvent(new CustomEvent("tron:open-ssh-modal", { detail: { profileId: session.sshProfileId, resume: true } }));
+  }, [attemptReconnect]);
+
+  const resumeSSH = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
+    const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.sshProfileId === config.id ? [id] : []));
+    if (!lost.length) return createSSHTab(config, signal);
+    for (const id of lost) {
+      await openSSH(id, config, signal);
+      reconnectFailuresRef.current.delete(id);
+      updateSession(id, { disconnected: null });
+      window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId: id } }));
+    }
+  };
 
   const reconnectAll = useCallback(() => {
     for (const [id, session] of sessionsRef.current) {
@@ -2091,7 +2116,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       for (const entry of reconnectFailuresRef.current.values()) entry.nextAt = 0;
       tick();
     };
-    const timer = setInterval(tick, 2500);
+    const timer = setInterval(tick, 1000);
     window.addEventListener("online", onOnline);
     return () => {
       clearInterval(timer);
@@ -2105,8 +2130,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       await connectSSHInPlace(sessionId);
       window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
-    } catch (err: any) {
-      console.warn(`Failed to reconnect SSH session ${sessionId}:`, err.message);
+    } catch (err) {
+      updateSession(sessionId, { disconnected: recordConnectFailure(sessionId, err, true) });
     }
   }, [attemptReconnect]);
 
@@ -2329,6 +2354,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         setConfirmHandler,
         refreshCwd,
         reconnectSSH,
+        resumeSSH,
         reconnectSession,
         reconnectAll,
         restartShell,

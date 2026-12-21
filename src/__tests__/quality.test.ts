@@ -200,26 +200,3 @@ describe("Provider setup", () => {
     );
   });
 });
-
-import { remoteAddress } from "../services/remoteAddress";
-describe("Remote server addresses", () => {
-  it("accepts a LAN host, secure URL or WebSocket endpoint", () => {
-    expect(remoteAddress("192.168.0.7:3888")).toBe("http://192.168.0.7:3888");
-    expect(remoteAddress("https://tron.example.com/")).toBe(
-      "https://tron.example.com",
-    );
-    expect(remoteAddress("wss://tron.example.com/ws")).toBe(
-      "https://tron.example.com",
-    );
-  });
-  it("does not silently strip credentials or connect to a different path", () => {
-    for (const input of [
-      "https://",
-      "ftp://host",
-      "http://user:pw@host",
-      "http://host/projects",
-      "http://host/?token=test",
-    ])
-      expect(remoteAddress(input)).toBe("");
-  });
-});

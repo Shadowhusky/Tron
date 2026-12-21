@@ -5,6 +5,7 @@ import {
   forwardOpensLocally,
   describeForward,
   forwardLocalAddress,
+  readPlace,
 } from "../utils/portForward";
 import type { PortForward } from "../types";
 
@@ -84,11 +85,19 @@ describe("describeForward", () => {
     remoteHost: "localhost", remotePort: 5173, status: "active", ...over,
   });
 
-  it("reads in the direction traffic flows", () => {
-    expect(describeForward(f({}))).toBe("127.0.0.1:5174 → localhost:5173");
-    expect(describeForward(f({ type: "remote", remoteHost: "127.0.0.1", remotePort: 9000, localPort: 3000 }))).toBe(
-      "remote 127.0.0.1:9000 → 127.0.0.1:3000",
-    );
-    expect(describeForward(f({ type: "dynamic", localPort: 1080 }))).toBe("SOCKS5 127.0.0.1:1080");
+  it("names the end you open and where it leads", () => {
+    expect(describeForward(f({}), "staging")).toEqual({ name: "127.0.0.1:5174", detail: "leads to localhost:5173 on staging" });
+    expect(describeForward(f({ type: "remote", remoteHost: "127.0.0.1", remotePort: 9000, localPort: 3000 }), "staging")).toEqual({
+      name: "127.0.0.1:9000 on staging",
+      detail: "leads to 127.0.0.1:3000 here",
+    });
+    expect(describeForward(f({ type: "dynamic", localPort: 1080 }), "staging").name).toBe("127.0.0.1:1080");
+  });
+
+  it("reads a port, alone or with the host it is on", () => {
+    expect(readPlace(" 5173 ")).toEqual({ host: "localhost", port: 5173 });
+    expect(readPlace("db.internal:5432")).toEqual({ host: "db.internal", port: 5432 });
+    expect(readPlace("[::1]:8080")).toEqual({ host: "::1", port: 8080 });
+    for (const text of ["", "db", "db:", "a b:80", "http://x:80"]) expect(readPlace(text)).toBeNull();
   });
 });

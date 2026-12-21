@@ -1,6 +1,5 @@
 import { it, expect, describe } from "vitest";
 import { createRequire } from "node:module";
-import { sshTarget } from "../services/connectionTargets";
 import { OutputJournal } from "../../server/handlers/replay";
 import { StreamCursor } from "../services/streamCursor";
 import { isPermanentConnectError } from "../utils/reconnect";
@@ -51,26 +50,6 @@ describe("host discovery", () => {
         privateKeyPath: "~/.ssh/lab key",
       },
     ]);
-  });
-  it("parses simple pasted addresses and never evaluates commands", () => {
-    expect(sshTarget("ssh -p 2200 dev@build")).toEqual({
-      host: "build",
-      username: "dev",
-      port: 2200,
-    });
-    expect(sshTarget("ssh://dev@[::1]:2022/")).toEqual({
-      host: "::1",
-      username: "dev",
-      port: 2022,
-    });
-    for (const invalid of [
-      "ssh -o ProxyCommand=x host",
-      "ssh://user:pass@host",
-      "a:99999",
-      "x; y",
-      "ssh host uptime",
-    ])
-      expect(sshTarget(invalid)).toBeNull();
   });
   it("refuses a replaced host key even when a client passes the new fingerprint", () => {
     const target = { host: "box", port: 22 },

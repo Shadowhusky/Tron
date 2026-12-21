@@ -1,0 +1,45 @@
+import { cleanConnectError } from "../../utils/reconnect";
+import type { Draft, Need } from "./draft";
+
+export interface Failure {
+  text: string;
+  /** The field that would fix it. */
+  need?: Need;
+}
+
+const noKeys = (d: Draft): Failure => ({
+  text: `${d.host} did not accept your SSH keys. Type the password, or use a key file.`,
+  need: "password",
+});
+const badKey = (d: Draft): Failure => ({ text: `${d.host} did not accept that key for ${d.username}.`, need: "key" });
+const badPassword = (): Failure => ({ text: "The password was not accepted.", need: "password" });
+
+const SSH: [RegExp, (d: Draft) => Failure][] = [
+  [/too many authentication failures/i, (d) => ({ text: `${d.host} stopped listening after too many attempts. Type the password, or use a key file.`, need: "password" })],
+  [/no passphrase given/i, () => ({ text: "That key is locked. Type its passphrase.", need: "passphrase" })],
+  [/bad passphrase|bad decrypt|integrity check/i, () => ({ text: "That passphrase does not open the key.", need: "passphrase" })],
+  [/cannot parse privatekey|unsupported key format|valid\) private key/i, () => ({ text: "That file is not a private key. Choose the one without .pub at the end.", need: "key" })],
+  [/key file not found|cannot read key file|ENOENT|EISDIR|EACCES/i, (d) => ({ text: `Could not read the key file at ${d.keyPath}. Check the path and its permissions.`, need: "key" })],
+  [/agent not available|SSH_AUTH_SOCK/i, () => ({ text: "Tron found no SSH keys to try. Type the password, or use a key file.", need: "password" })],
+  [/agent has no key|no saved password/i, noKeys],
+  [/incorrect password/i, badPassword],
+  [/rejected the private key/i, badKey],
+  [/authentication (methods )?failed/i, (d) => (d.useKey ? badKey(d) : d.password === "" ? noKeys(d) : badPassword())],
+  [/refused/i, (d) => ({ text: `${d.host} is on, but nothing accepts SSH on port ${d.port}. Turn on remote login there, or check the port.`, need: "port" })],
+  [/host not found|ENOTFOUND|getaddrinfo|EAI_AGAIN/i, (d) => ({ text: `No machine found at ${d.host}. Check the spelling, or your VPN.`, need: "host" })],
+  [/timed? ?out/i, (d) => ({ text: `${d.host} did not answer. Check that it is on and that you are on the same network.` })],
+  [/unreachable|EHOSTUNREACH|ENETUNREACH/i, (d) => ({ text: `${d.host} cannot be reached from here. Check your network or VPN.` })],
+  [/ECONNRESET|reset by|closed the ssh handshake|connection closed|before the shell/i, (d) => ({ text: `${d.host} closed the connection. Wait a minute, then try again.` })],
+];
+
+const TRON: [RegExp, string][] = [
+  [/handshake|identified itself/i, "Something answered there, but it is not Tron. Check the port."],
+  [/failed to connect|unreachable|unable to open/i, "Could not reach Tron there. Check the address, and that Tron is open on that computer."],
+];
+
+/** Turns what ssh, the network or the other Tron said into plain words and the field to fix. */
+export function explain(error: unknown, draft: Draft): Failure {
+  const message = cleanConnectError(error instanceof Error ? error.message : String(error));
+  if (draft.via === "tron") return { text: TRON.find(([pattern]) => pattern.test(message))?.[1] ?? message };
+  return SSH.find(([pattern]) => pattern.test(message))?.[1](draft) ?? { text: message };
+}

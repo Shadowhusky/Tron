@@ -4,8 +4,8 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { ConnectPage } from "../../features/connect/ConnectPage";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
-import SSHConnectModal from "../../features/ssh/components/SSHConnectModal";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
@@ -15,7 +15,7 @@ import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
-import { isElectronApp, isMacOS, isWindows } from "../../utils/platform";
+import { isElectronApp, isMacOS, isTouchDevice, isWindows } from "../../utils/platform";
 import CommandPalette from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
 import { TabWheel, type WheelItem } from "../ui/TabWheel";
@@ -23,7 +23,6 @@ import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { Notices } from "./Notices";
-import RemoteConnectionModal from "./RemoteConnectionModal";
 import SavedTabsModal from "./SavedTabsModal";
 import { Sidebar } from "./Sidebar";
 import { Updates } from "./Updates";
@@ -65,7 +64,7 @@ export function AppShell() {
   const {
     tabs, activeTabId, activeSessionId, isHydrated,
     selectTab, revealSession, toggleMaximizePane, openSettingsTab,
-    createSSHTab, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
+    createSSHTab, resumeSSH, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
   const { resolvedTheme } = useTheme();
   const { config, updateConfig, isLoaded } = useConfig();
@@ -79,9 +78,21 @@ export function AppShell() {
 
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [ssh, setSsh] = useState<{ profileId?: string } | null>(null);
-  const [remote, setRemote] = useState<{ profileId?: string } | null>(null);
+  const [connect, setConnect] = useState<{ ssh?: string; remote?: string; resume?: boolean } | null>(null);
   const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false });
+
+  const connecting = !!connect && !settingUp;
+  const closeConnect = useCallback(() => setConnect(null), []);
+  const [connectedFrom, setConnectedFrom] = useState(activeTabId);
+  if (connectedFrom !== activeTabId) {
+    setConnectedFrom(activeTabId);
+    setConnect(null);
+  }
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (connecting || isTouchDevice() || document.activeElement !== document.body) return;
+    lastFocus.current?.focus({ preventScroll: true });
+  }, [connecting]);
 
   const docked = useMediaQuery(DOCKS);
   const [drawer, setDrawer] = useState(false);
@@ -102,8 +113,8 @@ export function AppShell() {
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on("tron:open-ssh-modal", setSsh),
-      on<{ id?: string }>("tron:open-remote-modal", ({ id }) => setRemote({ profileId: id })),
+      on<{ profileId?: string; resume?: boolean }>("tron:open-ssh-modal", ({ profileId, resume }) => setConnect({ ssh: profileId, resume })),
+      on<{ id?: string }>("tron:open-remote-modal", ({ id }) => setConnect({ remote: id })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
       on("tron:toggleSidebar", toggleSidebar),
@@ -121,7 +132,7 @@ export function AppShell() {
   useHotkey("splitWith", () => setPalette({ open: true, query: "split with", sessionsOnly: false }));
   const focusPane = usePaneFocus();
 
-  const onConnect = useCallback(() => setSsh({}), []);
+  const onConnect = useCallback(() => setConnect({}), []);
   const onOpenSaved = useCallback(() => setSaved(true), []);
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
@@ -187,7 +198,7 @@ export function AppShell() {
     >
       {docked ? (
         <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar}>
-          <Sidebar {...sidebar} />
+          <Sidebar onDone={closeConnect} {...sidebar} />
         </div>
       ) : (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Sessions">
@@ -195,7 +206,28 @@ export function AppShell() {
         </Drawer>
       )}
       <main className="workspace" inert={drawerOpen}>
-        <Workspace />
+        <div className="workspace-tabs" inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
+          <Workspace />
+        </div>
+        {connecting && (
+          <div className="connect-cover">
+            <ConnectPage
+              key={connect.ssh ?? connect.remote}
+              machine={connect}
+              onSsh={async (profile, signal) => {
+                const again = connect.resume && profile.id === connect.ssh;
+                await (again ? resumeSSH : createSSHTab)(profile, signal);
+                closeConnect();
+                send("tron:ssh-profiles-changed");
+              }}
+              onRemote={async (url, signal) => {
+                await createRemoteTab(url, signal);
+                closeConnect();
+              }}
+              onClose={closeConnect}
+            />
+          </div>
+        )}
         <Notices hidden={onScreen} />
       </main>
 
@@ -222,28 +254,6 @@ export function AppShell() {
       <LinkMenu />
       <FileMenu />
 
-      <SSHConnectModal
-        profileId={ssh?.profileId}
-        show={!!ssh && !settingUp}
-        resolvedTheme={resolvedTheme}
-        onConnect={async (profile) => {
-          await createSSHTab(profile);
-          setSsh(null);
-          send("tron:ssh-profiles-changed");
-        }}
-        onClose={() => setSsh(null)}
-        preventClose={false}
-      />
-      {remote && (
-        <RemoteConnectionModal
-          profileId={remote.profileId}
-          onConnect={async (url, signal) => {
-            await createRemoteTab(url, signal);
-            setRemote(null);
-          }}
-          onClose={() => setRemote(null)}
-        />
-      )}
       <SavedTabsModal show={saved} resolvedTheme={resolvedTheme} onLoad={loadSaved} onClose={() => setSaved(false)} />
 
       <Onboarding open={settingUp} onOpenChange={setSettingUp} />

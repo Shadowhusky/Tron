@@ -122,6 +122,8 @@ export class SSHSession implements PtyLike {
 
   get connected() { return this._connected; }
   get sshClient() { return this.client; }
+  /** Gives up at once, also while the host has not answered yet. */
+  abandon() { this.client.destroy(); }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
     this.config = config;
@@ -367,6 +369,9 @@ export const sshSessionIds = new Set<string>();
 // Map of session ID → SSHSession instance (for SSH-specific operations)
 export const sshSessions = new Map<string, SSHSession>();
 
+// Still connecting, so that disconnectSession can cancel them.
+const connecting = new Map<string, SSHSession>();
+
 // sessionId → SSH profile id (forwards are remembered per profile) and the
 // owning client's latest event pusher (updated on every forward call).
 const sshSessionProfiles = new Map<string, string>();
@@ -512,7 +517,12 @@ export async function createSSHSession(
   const session = new SSHSession();
   const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-  await session.connect(config, config.cols || 80, config.rows || 30);
+  connecting.set(sessionId, session);
+  try {
+    await session.connect(config, config.cols || 80, config.rows || 30);
+  } finally {
+    connecting.delete(sessionId);
+  }
 
   // Reconnecting a pane in place: retire whatever is still registered under its id
   const stale = sshSessions.get(sessionId);
@@ -652,6 +662,7 @@ export async function testConnection(
 }
 
 export function disconnectSession(sessionId: string): boolean {
+  connecting.get(sessionId)?.abandon();
   const session = sshSessions.get(sessionId);
   if (!session) return false;
   session.kill();

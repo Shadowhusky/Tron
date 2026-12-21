@@ -14,6 +14,23 @@ interface PaneHeadProps {
   children?: ReactNode;
 }
 
+/** Opens the list of sessions. Only shown while that list is not on screen. */
+export function SessionsButton() {
+  const { hotkeys } = useConfig();
+  return (
+    <button
+      type="button"
+      className="icon-button pane-menu"
+      data-testid="pane-menu"
+      aria-label="Sessions"
+      title={`Sessions (${formatHotkey(hotkeys.toggleSidebar)})`}
+      onClick={() => window.dispatchEvent(new Event("tron:toggleSidebar"))}
+    >
+      <Menu />
+    </button>
+  );
+}
+
 /** The top of every pane: what it is, where it is, and what you can do with it. */
 export function PaneHead({ sessionId, title, detail, children }: PaneHeadProps) {
   const { tabs, activeTabId, maximizedSessionId, toggleMaximizePane } = useLayout();
@@ -24,16 +41,7 @@ export function PaneHead({ sessionId, title, detail, children }: PaneHeadProps) 
 
   return (
     <header className="pane-head drag-region">
-      <button
-        type="button"
-        className="icon-button pane-menu"
-        data-testid="pane-menu"
-        aria-label="Sessions"
-        title={`Sessions (${formatHotkey(hotkeys.toggleSidebar)})`}
-        onClick={() => window.dispatchEvent(new Event("tron:toggleSidebar"))}
-      >
-        <Menu />
-      </button>
+      <SessionsButton />
       <b className="pane-name" data-testid="pane-name">{title ?? names.get(sessionId)}</b>
       <span className="pane-detail">{detail}</span>
       <span className="pane-tools">
