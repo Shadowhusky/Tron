@@ -20,7 +20,7 @@ const never = () => () => {};
 const useSecondsTo = (time = 0) =>
   useSyncExternalStore(time ? often : never, () => Math.max(0, Math.ceil((time - Date.now()) / 1000)));
 
-/** Above the last output of a pane that cannot reach its machine. Its height never changes. */
+/** For a pane that cannot reach its machine. Its height never changes. */
 export function DisconnectedBanner({ state, label, disconnectedCount, onReconnect, onReconnectAll }: DisconnectedBannerProps) {
   const { connecting, manualOnly, signIn, error } = state;
   const seconds = useSecondsTo(connecting ? 0 : state.retryAt);

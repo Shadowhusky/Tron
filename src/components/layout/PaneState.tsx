@@ -6,7 +6,7 @@ interface PaneStateProps {
   children: ReactNode;
 }
 
-/** A bar above the last output that says what happened to this session and what to do about it. */
+/** One line that says what happened to this session and what to do about it. */
 export const PaneState = ({ busy, action, children }: PaneStateProps) => (
   <div className="offline-bar" role="status" data-testid="pane-state">
     <span className="state-slot" aria-hidden>

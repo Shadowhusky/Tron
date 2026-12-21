@@ -7,12 +7,7 @@ test.describe("Web Mode", () => {
     // Tab bar should be visible
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 10_000 });
 
-    // At least one tab should exist
-    const tabs = page.locator('[data-testid^="tab-"]').filter({
-      hasNot: page.locator('[data-testid="tab-create"], [data-testid="tab-settings"], [data-testid^="tab-close-"], [data-testid="tab-create-dropdown"]'),
-    });
-    const tabCount = await tabs.count();
-    expect(tabCount).toBeGreaterThanOrEqual(1);
+    await expect(page.locator(sel.session).first()).toBeAttached();
   });
 
   test("no console errors about readSessions or writeSessions", async ({ page }) => {
@@ -32,27 +27,16 @@ test.describe("Web Mode", () => {
     expect(sessionErrors).toHaveLength(0);
   });
 
-  test("smart input is functional", async ({ page }) => {
-    // SmartInput should be visible and interactable
-    const smartInput = page.locator(sel.smartInput);
-    await expect(smartInput.locator("visible=true").first()).toBeVisible({ timeout: 10_000 });
+  test("the box is there", async ({ page }) => {
+    const box = page.locator(sel.box);
+    await expect(box.locator("visible=true").first()).toBeVisible({ timeout: 10_000 });
   });
 
-  test("can create a new tab", async ({ page }) => {
-    const tabBar = page.locator(sel.tabBar);
-    const tabFilter = '[data-testid="tab-create"], [data-testid="tab-settings"], [data-testid^="tab-close-"], [data-testid="tab-create-terminal"], [data-testid="tab-create-ssh"], [data-testid="tab-create-dropdown"]';
-    const initialTabs = await tabBar.locator('[data-testid^="tab-"]').filter({
-      hasNot: page.locator(tabFilter),
-    }).count();
-
-    // Click + to create a new tab
+  test("plus starts another session", async ({ page }) => {
+    const sessions = page.locator(sel.session);
+    const before = await sessions.count();
     await page.locator(sel.tabCreate).click();
-    await page.waitForTimeout(1_000);
-
-    const newTabs = await tabBar.locator('[data-testid^="tab-"]').filter({
-      hasNot: page.locator(tabFilter),
-    }).count();
-    expect(newTabs).toBe(initialTabs + 1);
+    await expect(sessions).toHaveCount(before + 1);
   });
 
   test("settings tab opens", async ({ page }) => {
@@ -84,8 +68,8 @@ test.describe("Web Mode", () => {
     await page.waitForSelector(".xterm-screen", { timeout: 10_000 });
     await page.waitForTimeout(1_000); // Let shell initialize
 
-    // Type a simple command via SmartInput (command mode)
-    const textarea = page.locator(sel.smartInputTextarea).first();
+    // Type a simple command in the box 
+    const textarea = page.locator(sel.boxText).first();
     await expect(textarea).toBeVisible({ timeout: 5_000 });
     await textarea.fill("echo TRON_WEB_TEST_OK");
     await textarea.press("Enter");

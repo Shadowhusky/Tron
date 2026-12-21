@@ -1,43 +1,32 @@
 import { test, expect } from "../fixtures/app";
+import { sel } from "../helpers/selectors";
 
-test("starters prepare editable drafts and keep the shell input untouched", async ({
-  page,
-}) => {
-  const dock = page.getByRole("complementary", { name: "Tron Agent" });
-  const composer = dock.getByLabel("Ask Tron", { exact: true });
-  await expect(dock).toBeVisible();
-  await dock.getByText("Generate a command").click();
-  await expect(composer).toHaveValue("Suggest a shell command to ");
-  await expect(dock.getByLabel("Assistant mode")).toHaveText("Ask");
-  await expect(page.getByTestId("smart-input-textarea")).toHaveValue("");
-  await dock.getByLabel("Assistant mode").click();
-  await page.getByRole("button", { name: /Plan.*Draft steps/ }).click();
-  await expect(dock.getByLabel("Assistant mode")).toHaveText("Plan");
-  await composer.fill("Plan a changelog update");
-  await dock.getByTitle("Close agent").click();
-  await expect(dock).toBeHidden();
-  await page.locator(".agent-toggle").click();
-  await expect(composer).toHaveValue("Plan a changelog update");
-  await expect(page.getByTestId("agent-overlay")).toBeHidden();
+const PALETTE = process.platform === "darwin" ? "Meta+P" : "Control+Shift+P";
+const SPLIT = process.platform === "darwin" ? "Meta+D" : "Control+Shift+D";
+const OVERVIEW = process.platform === "darwin" ? "Meta+Shift+O" : "Control+Shift+O";
+
+test("a draft stays with its session", async ({ page }) => {
+  const box = page.locator(sel.boxText).locator("visible=true");
+  await box.fill("a draft for later");
+  await page.locator(sel.tabCreate).click();
+  await expect(box).toHaveValue("");
+  await page.locator(sel.session).first().click();
+  await expect(box).toHaveValue("a draft for later");
 });
 
-test("splitting a reopened dock leaves both shells usable", async ({
-  page,
-}) => {
-  await expect(
-    page.getByRole("separator", { name: "Resize agent" }),
-  ).toBeVisible();
-  const toggle = page.locator(".agent-toggle");
-  await toggle.click();
-  await toggle.click();
-  await expect(page.locator(".agent-dock")).toBeVisible();
-  await page.locator(".split-action").click();
-  await expect(
-    page.locator(".shell-column:not([inert]) .xterm-screen"),
-  ).toHaveCount(2);
-  await expect(page.locator(".agent-dock")).toHaveCount(0);
-  await toggle.click();
-  await expect(page.locator(".agent-dock")).toHaveCount(1);
-  await page.getByTitle("Close agent").click();
-  await expect(page.locator(".shell-column:not([inert])")).toHaveCount(2);
+test("a split gives both shells a place of their own", async ({ page }) => {
+  await page.locator(sel.boxText).click();
+  await page.keyboard.press(SPLIT);
+  await expect(page.locator(".xterm-screen").locator("visible=true")).toHaveCount(2);
+  await expect(page.getByTestId("maximize-pane").locator("visible=true")).toHaveCount(2);
+});
+
+test("the palette and the overview open and close with keys", async ({ page }) => {
+  await page.keyboard.press(PALETTE);
+  await expect(page.getByRole("combobox", { name: /find/i })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press(OVERVIEW);
+  await expect(page.getByTestId("overview")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("overview")).toBeHidden();
 });

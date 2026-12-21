@@ -198,7 +198,7 @@
   [data-layout="single"] > .sheets > .pane-head { box-shadow: 0 1px var(--hair); }
 }
 
-/* It lies over the oldest lines on screen, so the terminal keeps its size. */
+/* Only while the box is hidden. It lies over the oldest lines on screen, so the terminal keeps its size. */
 [data-sheet="terminal"] > .offline-bar {
   position: absolute;
   top: calc(var(--head-h) + 2px);

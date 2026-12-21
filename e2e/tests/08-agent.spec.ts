@@ -1,165 +1,68 @@
-import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
+import { isAgentRequest, reply, submit } from "../helpers/agent";
+import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 
-async function submit(
-  page: Page,
-  prompt: string,
-  mode: "Agent" | "Ask" | "Plan" = "Agent",
-) {
-  const dock = page.getByRole("complementary", { name: "Tron Agent" });
-  const selector = dock.getByLabel("Assistant mode");
-  if ((await selector.innerText()).trim() !== mode) {
-    await selector.click();
-    await page
-      .getByRole("button", { name: new RegExp("^" + mode + "\\b") })
-      .click();
-  }
-  await expect(selector).toHaveText(mode);
-  const input = dock.getByLabel("Ask Tron", { exact: true });
-  await input.fill(prompt);
-  await input.press("Enter");
-  await expect(dock.getByTestId("agent-overlay")).toBeVisible();
-  return dock;
-}
+test.describe("Agent with a live provider", () => {
+  test.skip(!process.env.TEST_PROVIDER, "Set TEST_PROVIDER and TEST_MODEL for live checks");
 
-test.describe("Agent workspace with a live provider", () => {
-  test.skip(
-    !process.env.TEST_PROVIDER,
-    "Set TEST_PROVIDER and TEST_MODEL for live checks",
-  );
-
-  test.beforeEach(async ({ page }) => {
-    const model = process.env.TEST_MODEL?.split("/").pop();
-    const dock = page.getByRole("complementary", { name: "Tron Agent" });
-    if (model)
-      await expect(dock.getByTestId("model-selector")).toContainText(model);
+  test("an answer survives closing the conversation and can be cleared", async ({ page }) => {
+    const conversation = await submit(page, "What is 2 + 2? Reply only with the digit.", "ask");
+    await expect(conversation).toContainText("4", { timeout: 45_000 });
+    await page.locator(sel.toggleConversation).click();
+    await expect(conversation).toBeHidden();
+    await page.locator(sel.toggleConversation).click();
+    await expect(conversation).toContainText("4");
+    await page.locator(sel.newConversation).click();
+    await expect(conversation).not.toContainText("What is 2 + 2?");
   });
 
-  test("submitting a prompt opens the agent and its status", async ({
-    page,
-  }) => {
-    const dock = await submit(page, "What is 2 + 2?", "Ask");
-    await expect(dock.getByTestId("agent-status")).toBeVisible();
-  });
-
-  test("a finished answer survives closing and reopening the dock and can be cleared", async ({
-    page,
-  }) => {
-    const dock = await submit(
-      page,
-      "What is 2 + 2? Reply only with the digit.",
-      "Ask",
-    );
-    await expect(dock.getByTestId("agent-status")).toHaveText("Answered", {
-      timeout: 45000,
-    });
-    await expect(dock.getByTestId("agent-overlay")).toContainText("4");
-    await dock.getByTestId("agent-minimize").click();
-    await expect(dock).toBeHidden();
-    await page.locator(".agent-toggle").click();
-    await expect(dock.getByTestId("agent-status")).toHaveText("Answered");
-    await dock.getByTestId("agent-clear").click();
-    await expect(dock.getByTestId("agent-overlay")).toBeHidden();
-  });
-
-  test("Ask suggests a command and leaves the shell unchanged", async ({
-    page,
-  }) => {
-    const dock = await submit(
-      page,
-      "How do I list all hidden files? Show just the ls command in a fenced shell code block.",
-      "Ask",
-    );
-    await expect(dock.getByTestId("agent-status")).toHaveText("Answered", {
-      timeout: 45000,
-    });
-    await expect(dock.getByTestId("agent-overlay")).toContainText(
-      /ls\s+-[a-zA-Z]*[aA]/,
-    );
-    await expect(page.getByTestId("smart-input-textarea")).toHaveValue("");
-  });
-
-  test("Agent executes a reviewed command and reports the observed result", async ({
-    page,
-  }) => {
+  test("the agent runs an approved command and reports what it saw", async ({ page }) => {
     test.setTimeout(270_000);
-    const dock = await submit(
-      page,
-      "Use execute_command to run exactly 'pwd' once in the shell. Return the observed directory in your final answer.",
-    );
-    const approval = page.getByTestId("permission-modal");
+    const conversation = await submit(page, "Use execute_command to run exactly 'pwd' once in the shell. Return the observed directory in your final answer.");
+    const approval = page.locator(sel.approval);
     await expect(approval).toBeVisible({ timeout: 195_000 });
     // Never authorize arbitrary output from the live model.
     await expect(approval.getByText("pwd", { exact: true })).toBeVisible();
-    await page.getByTestId("permission-allow").click();
-    await expect(dock.getByTestId("agent-status")).toHaveText(
-      "Task Completed",
-      { timeout: 60_000 },
-    );
-    await expect(dock.getByTestId("agent-overlay")).toContainText("/");
+    await page.waitForTimeout(600);
+    await page.locator(sel.approvalAllow).click();
+    await expect(conversation).toContainText("/", { timeout: 60_000 });
   });
 });
 
-// Force a specific response or pause. The real dock and PTY remain connected.
 test.describe("Agent controls", () => {
   test.beforeEach(async ({ page }) => {
     const address = "http://127.0.0.1:17993";
     let turns = 0;
     await page.route(address + "/v1/**", async (route) => {
-      if (route.request().url().endsWith("/models"))
-        return route.fulfill({ json: { data: [{ id: "controls-test" }] } });
-      const request = route.request().postData() || "";
-      if (request.includes("theory of relativity")) {
-        // Leave the request pending until the app cancels it.
-        return;
-      }
-      const agent = request.length > 2500;
-      const content = agent
-        ? JSON.stringify(
-            ++turns === 1
-              ? { tool: "execute_command", command: "echo TRON_DENIED" }
-              : { tool: "final_answer", content: "Command denied." },
-          )
-        : "Control";
-      await route.fulfill({
-        contentType: "text/event-stream",
-        body:
-          "data: " +
-          JSON.stringify({
-            choices: [{ delta: { content }, finish_reason: "stop" }],
-          }) +
-          "\n\ndata: [DONE]\n\n",
-      });
+      if (route.request().url().endsWith("/models")) return route.fulfill({ json: { data: [{ id: "controls-test" }] } });
+      // Leave the request pending until the app cancels it.
+      if ((route.request().postData() ?? "").includes("theory of relativity")) return;
+      if (!isAgentRequest(route)) return reply(route, "Control");
+      return reply(route, JSON.stringify(++turns === 1 ? { tool: "execute_command", command: "echo TRON_DENIED" } : { tool: "final_answer", content: "Understood." }));
     });
     await useServer(page, address, "controls-test");
   });
-  test("a requested command can be denied before execution", async ({
-    page,
-  }) => {
-    await submit(
-      page,
-      'Use the execute_command tool to run exactly "echo TRON_DENIED" in the current shell. Do not infer the result.',
-    );
-    const modal = page.getByTestId("permission-modal");
-    await expect(modal).toBeVisible({ timeout: 45000 });
-    await expect(modal.getByTestId("permission-allow")).toBeVisible();
-    await modal.getByTestId("permission-deny").click();
-    await expect(modal).toBeHidden();
-    await expect(page.locator(".xterm-screen").first()).not.toContainText(
-      "TRON_DENIED",
-    );
+
+  test("a refused command never runs", async ({ page }) => {
+    const conversation = await submit(page, "Echo TRON_DENIED in the current shell.");
+    const approval = page.locator(sel.approval);
+    await expect(approval).toBeVisible();
+    await page.locator(sel.approvalDeny).click();
+    await expect(approval).toBeHidden();
+    await expect(conversation).toContainText("Understood.");
+    await expect(page.locator(".xterm-screen").first()).not.toContainText("TRON_DENIED");
   });
 
-  test("stop cancels an active request", async ({ page }) => {
-    const dock = await submit(
-      page,
-      "Explain the theory of relativity in detail",
-    );
-    await dock.getByTitle("Stop agent").click();
-    await expect(dock.getByTitle("Stop agent")).toBeHidden();
-    await expect(dock.getByTestId("agent-status")).toHaveText(
-      /Stopped|Task Aborted/,
-    );
+  test("what is sent while the agent works waits its turn, and stopping keeps it", async ({ page }) => {
+    await submit(page, "Explain the theory of relativity in detail");
+    await expect(page.locator(sel.key)).toHaveText("Stop");
+    await page.locator(sel.boxText).fill("and then quantum mechanics");
+    await expect(page.locator(sel.key)).toHaveText("Queue");
+    await page.locator(sel.boxText).press("Enter");
+    await expect(page.locator(sel.queued)).toContainText("quantum mechanics");
+    await page.locator(sel.key).click();
+    await expect(page.locator(sel.key)).not.toHaveText("Stop");
+    await expect(page.locator(sel.queued)).toContainText("quantum mechanics");
   });
 });

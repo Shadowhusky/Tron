@@ -1,128 +1,58 @@
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 
-test.describe("SmartInput", () => {
+test.describe("The box", () => {
   test.beforeEach(async ({ page }) => {
-    await expect(page.locator(sel.smartInput)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(sel.boxText)).toBeVisible();
   });
 
-  test("textarea accepts text input", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
-    await textarea.click();
-    await textarea.fill("test input text");
-    await expect(textarea).toHaveValue("test input text");
+  test("the key says what Enter does with the text", async ({ page }) => {
+    const box = page.locator(sel.boxText);
+    const key = page.locator(sel.key);
+    await box.fill("git status");
+    await expect(key).toHaveText("Run");
+    await box.fill("why does the build take so long?");
+    await expect(key).toHaveText("Ask");
   });
 
-  test("mode button is visible and clickable", async ({ page }) => {
-    const modeButton = page.locator(sel.modeButton);
-    await expect(modeButton).toBeVisible({ timeout: 5_000 });
-
-    // Click should open the mode menu
-    await modeButton.click();
-    await page.waitForTimeout(500);
-
-    const modeMenu = page.locator(sel.modeMenu);
-    await expect(modeMenu).toBeVisible({ timeout: 3_000 });
-  });
-
-  test("mode menu shows all mode options", async ({ page }) => {
-    // Open the mode menu
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-
-    const modeMenu = page.locator(sel.modeMenu);
-    await expect(modeMenu).toBeVisible({ timeout: 3_000 });
-
-    // Verify all four mode options are present
-    const modes = ["auto", "command", "advice", "agent"];
-    for (const mode of modes) {
-      const option = page.locator(sel.modeOption(mode));
-      await expect(option).toBeVisible();
+  test("a choice in the menu holds until Tron decides again", async ({ page }) => {
+    const key = page.locator(sel.key);
+    await page.locator(sel.boxText).fill("list the biggest files");
+    for (const [act, word] of [["run", "Run"], ["ask", "Answer"], ["plan", "Plan"], ["suggest", "Suggest"], ["agent", "Ask"]]) {
+      await page.locator(sel.keyMenu).click();
+      await page.locator(sel.keyOption(act)).click();
+      await expect(key).toHaveText(word);
     }
+    await page.locator(sel.keyMenu).click();
+    await page.locator(sel.keyOption("auto")).click();
+    await page.locator(sel.boxText).fill("ls -la");
+    await expect(key).toHaveText("Run");
   });
 
-  test("can switch to command mode", async ({ page }) => {
-    // Open mode menu and select command
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-
-    await page.locator(sel.modeOption("command")).click();
-    await page.waitForTimeout(500);
-
-    // The mode menu should close after selection
-    const modeMenu = page.locator(sel.modeMenu);
-    await expect(modeMenu).not.toBeVisible({ timeout: 3_000 });
+  test("the menu closes without a choice", async ({ page }) => {
+    await page.locator(sel.keyMenu).click();
+    await expect(page.locator(sel.keyOption("run"))).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(sel.keyOption("run"))).toBeHidden();
   });
 
-  test("can switch to agent mode", async ({ page }) => {
-    // Open mode menu and select agent
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-
-    await page.locator(sel.modeOption("agent")).click();
-    await page.waitForTimeout(500);
-
-    // Menu should close
-    await expect(page.locator(sel.modeMenu)).not.toBeVisible({ timeout: 3_000 });
+  test("Shift and Enter start a new line", async ({ page }) => {
+    const box = page.locator(sel.boxText);
+    await box.click();
+    await box.pressSequentially("line one");
+    await box.press("Shift+Enter");
+    await box.pressSequentially("line two");
+    await expect(box).toHaveValue("line one\nline two");
   });
 
-  test("can switch to advice mode", async ({ page }) => {
-    // Open mode menu and select advice
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-
-    await page.locator(sel.modeOption("advice")).click();
-    await page.waitForTimeout(500);
-
-    await expect(page.locator(sel.modeMenu)).not.toBeVisible({ timeout: 3_000 });
-  });
-
-  test("can switch back to auto mode", async ({ page }) => {
-    // First switch to command mode
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-    await page.locator(sel.modeOption("command")).click();
-    await page.waitForTimeout(500);
-
-    // Now switch back to auto
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-    await page.locator(sel.modeOption("auto")).click();
-    await page.waitForTimeout(500);
-
-    await expect(page.locator(sel.modeMenu)).not.toBeVisible({ timeout: 3_000 });
-  });
-
-  test("Shift+Enter creates a new line in textarea", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
-    await textarea.click();
-
-    // Type first line
-    await textarea.pressSequentially("line one");
-    // Press Shift+Enter for a new line
-    await textarea.press("Shift+Enter");
-    // Type second line
-    await textarea.pressSequentially("line two");
-
-    // The value should contain both lines separated by a newline
-    const value = await textarea.inputValue();
-    expect(value).toContain("line one");
-    expect(value).toContain("line two");
-    expect(value.split("\n").length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("clicking outside mode menu closes it", async ({ page }) => {
-    // Open the mode menu
-    await page.locator(sel.modeButton).click();
-    await page.waitForTimeout(500);
-    await expect(page.locator(sel.modeMenu)).toBeVisible({ timeout: 3_000 });
-
-    // Click over the input. The menu backdrop receives this outside click.
-    const rect = await page.locator(sel.smartInputTextarea).boundingBox();
-    if (!rect) throw new Error("Command field is hidden");
-    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
-
-    // Menu should be closed
-    await expect(page.locator(sel.modeMenu)).not.toBeVisible({ timeout: 3_000 });
+  test("command substitution in the text is never run while typing", async ({ page }) => {
+    const box = page.locator(sel.boxText);
+    await box.fill("echo made");
+    await box.press("Enter");
+    await box.pressSequentially("ls $(touch tron_e2e_marker)", { delay: 30 });
+    await page.waitForTimeout(800);
+    await box.fill("ls tron_e2e_marker || echo never_made");
+    await box.press("Enter");
+    await expect(page.locator(".xterm-rows").first()).toContainText("never_made");
   });
 });

@@ -1,17 +1,17 @@
 import { test as base, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_PORT = Number(process.env.TRON_TEST_PORT) || 3889; // Use different port to avoid conflicts with running Electron app
 
-type WebFixture = {
-  page: Page;
-};
 
 let serverProcess: ChildProcess | null = null;
 let serverReady = false;
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-web-test-"));
 
 /**
  * Start the web server (Express + WebSocket) for browser-based testing.
@@ -27,7 +27,7 @@ async function ensureServer(): Promise<void> {
 
     serverProcess = spawn("node", ["dist-server/index.js"], {
       cwd: path.resolve(__dirname, "../.."),
-      env: { ...process.env, TRON_PORT: String(WEB_PORT) },
+      env: { ...process.env, HOME: home, TRON_HOST: "127.0.0.1", TRON_PORT: String(WEB_PORT) },
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -58,7 +58,15 @@ async function ensureServer(): Promise<void> {
   });
 }
 
-export const test = base.extend<WebFixture>({
+export const test = base.extend<{ page: Page }, { stopServer: void }>({
+  stopServer: [
+    async ({}, use) => {
+      await use();
+      serverProcess?.kill();
+      fs.rmSync(home, { recursive: true, force: true });
+    },
+    { scope: "worker", auto: true },
+  ],
   page: async ({ browser }, use) => {
     await ensureServer();
     const context = await browser.newContext();
@@ -86,11 +94,3 @@ export const test = base.extend<WebFixture>({
 });
 
 export { expect } from "@playwright/test";
-
-// Cleanup server when all tests finish
-process.on("exit", () => {
-  if (serverProcess) {
-    serverProcess.kill();
-    serverProcess = null;
-  }
-});

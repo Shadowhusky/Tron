@@ -26,7 +26,7 @@ test.describe("Shortcuts", () => {
 
   test("new keys are taken, and all of them can be put back", async ({ page }) => {
     const keys = page.locator(sel.hotkeyButton("clearTerminal"));
-    const before = await keys.innerText();
+    const before = (await keys.textContent()) ?? "";
     await keys.click();
     await page.keyboard.press("Control+Shift+L");
     await expect(page.getByText("Press the new keys")).toHaveCount(0);

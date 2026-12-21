@@ -23,7 +23,7 @@ interface Situation {
   searching: boolean;
   /** A command is being looked up for a description. */
   looking: boolean;
-  /** Enter would reach this box. */
+  /** Enter would reach this box, and the box can send. */
   here: boolean;
 }
 

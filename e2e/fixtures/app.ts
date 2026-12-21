@@ -42,10 +42,9 @@ async function dismissOnboarding(page: Page): Promise<void> {
 export const test = base.extend<AppFixture>({
   electronApp: async ({ }, use) => {
     // Isolate test data from the user's real application data
-    const profilePath = path.join(__dirname, `../.test-profile-${Date.now()}`);
+    const profilePath = fs.mkdtempSync(path.join(__dirname, "../.test-profile-"));
 
     // Keep desktop tests local, including the first launch before page setup.
-    fs.mkdirSync(profilePath, { recursive: true });
     const { TEST_PROVIDER: provider, TEST_MODEL: model, TEST_BASE_URL: baseUrl, TEST_API_KEY: apiKey } = process.env;
     const aiConfig = provider && model ? { provider, model, baseUrl, apiKey, contextWindow: 4000, maxAgentSteps: 100 } : undefined;
     fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({

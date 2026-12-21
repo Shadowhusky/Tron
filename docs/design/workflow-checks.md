@@ -7,10 +7,10 @@ The test suite uses isolated terminal profiles. Run the commands from the projec
 ```sh
 npm test
 npm run build
-node_modules/.bin/playwright test --config e2e/playwright.config.ts \
-  03-terminal 04-smart-input 05-settings 06-onboarding 07-context-bar \
-  09-theme 15-workspace 17-agent-approval --reporter=list
+node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=list
 ```
+
+The desktop windows stay hidden and never take the focus. Set `SHOW_UI=true` to watch them.
 
 The approval check uses a scripted model response with a real shell. It checks that an idle terminal requests approval for `pwd`, waits, then reports the actual result. The provider stream tests exercise partial UTF-8, missing stop markers, invalid tool arguments, authentication failures, rate limits and cancellation.
 
@@ -38,12 +38,13 @@ To use a specific Chromium binary, set `TRON_TEST_CHROMIUM` to its full executab
 
 - With output delayed by 700 ms, the local preview displays the command before any corresponding PTY echo. The shell receives one command.
 - Pressing Enter offline keeps the draft local. Reconnection does not submit it.
-- Closing a stalled handshake leaves no extra tab. A subsequent connection opens a usable PTY.
-- A rejected API key produces a visible error. A corrected endpoint can be tested, saved and restored after reload.
-- The wizard action stays anchored through navigation and an invalid provider at a 390 × 800 viewport.
+- Cancelling a stalled connection leaves no extra session. A subsequent connection opens a usable PTY.
+- A refused API key says so and is not saved. An address that answers can be tested, used and is still there after a reload.
+- The button of the setup stays in one place from step to step at a 390 × 800 viewport.
 
 ## Manual checks
 
-- Use an installed model in [Settings](prototypes/settings.webp). Discover it, verify it, then repeat from Guided Setup. Reload and inspect the selected model. In Ask mode, request a command, review it and use **Insert in input**.
+- Use an installed model in Settings, under Models. Send it a test message, then repeat from **Set up a model** in the palette. Reload and look at the chosen model.
+- Choose **Suggest a command** on the key, describe one, and check that it waits in the box for you to run.
 - Check a full-screen program and an input prompt with echo disabled. Neither should receive speculative terminal output. Use a disposable test account and dummy text.
-- In a production browser build, record cold startup, navigation between settings sections, returning to a terminal, and the setup steps. Inspect layout shifts, long tasks and frame intervals separately. Frame intervals vary with hardware and workload.
+- In a production browser build, record cold startup, moving between sessions and sections of the settings, and opening the overview. Inspect layout shifts, long tasks and frame intervals separately. Frame intervals vary with hardware and workload.

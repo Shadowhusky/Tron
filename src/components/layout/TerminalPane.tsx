@@ -251,6 +251,24 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     offerMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const trouble = session?.disconnected && !serverDisconnected ? (
+    <DisconnectedBanner
+      state={session.disconnected}
+      label={machine.name}
+      disconnectedCount={[...sessions.values()].filter((s) => s.disconnected).length}
+      onReconnect={() => void layoutState.reconnectSession(sessionId)}
+      onReconnectAll={layoutState.reconnectAll}
+    />
+  ) : session?.exited != null && !serverDisconnected ? (
+    <PaneState action={{ label: "Start it again", run: () => void layoutState.restartShell(sessionId) }}>
+      The shell has ended{session.exited ? ` with code ${session.exited}` : ""}.
+    </PaneState>
+  ) : !online ? (
+    <PaneState busy action={{ label: "Try now", run: () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow()) }}>
+      Reconnecting. Your text is kept.
+    </PaneState>
+  ) : null;
+
   return (
     <div
       ref={root}
@@ -283,23 +301,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         </PaneHead>
 
         <motion.section ref={terminalSheet} className="sheet" data-sheet="terminal" aria-label="Terminal" inert={single && open} style={{ x: single ? terminalX : 0 }}>
-          {session?.disconnected && !serverDisconnected ? (
-            <DisconnectedBanner
-              state={session.disconnected}
-              label={machine.name}
-              disconnectedCount={[...sessions.values()].filter((s) => s.disconnected).length}
-              onReconnect={() => void layoutState.reconnectSession(sessionId)}
-              onReconnectAll={layoutState.reconnectAll}
-            />
-          ) : session?.exited != null && !serverDisconnected ? (
-            <PaneState action={{ label: "Start it again", run: () => void layoutState.restartShell(sessionId) }}>
-              The shell has ended{session.exited ? ` with code ${session.exited}` : ""}. Its output stays here.
-            </PaneState>
-          ) : !online ? (
-            <PaneState busy action={{ label: "Try now", run: () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow()) }}>
-              Reconnecting. What you type in the box is kept.
-            </PaneState>
-          ) : null}
+          {hidden && trouble}
           <div className="terminal-area" onPointerDown={(e) => { agent.setFocusTarget("terminal"); press(e); }}>
             <Terminal
               sessionId={sessionId}
@@ -356,7 +358,8 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         draft={agent.draftInput}
         working={working}
         replying={runner.awaitingAnswer}
-        online={online}
+        online={online && session?.exited == null}
+        trouble={trouble}
         sees={modelCapabilities === null || modelCapabilities.includes("vision")}
         thinks={!!modelCapabilities?.includes("thinking")}
         approval={approval}

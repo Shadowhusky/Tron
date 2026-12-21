@@ -58,13 +58,14 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   delay = 0;
   connected = false;
   await peer?.close();
-  await expect(page.locator(".offline-label")).toBeVisible();
-  const cmd = page.getByTestId("smart-input-textarea").first();
+  const lost = page.locator(sel.box).getByText("Reconnecting. Your text is kept.");
+  await expect(lost).toBeVisible();
+  const cmd = page.locator(sel.boxText).first();
   await cmd.fill("echo KEEP_DRAFT");
   await cmd.press("Enter");
   await expect(cmd).toHaveValue("echo KEEP_DRAFT");
   connected = true;
-  await expect(page.locator(".offline-label")).toBeHidden();
+  await expect(lost).toBeHidden();
   await expect(cmd).toHaveValue("echo KEEP_DRAFT");
   expect(writes.join("")).not.toContain("KEEP_DRAFT");
 });
@@ -151,7 +152,7 @@ test("a refused key is not saved, an accepted server is and answers", async ({
 test("setup keeps its steps in place at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(url);
-  await expect(page.locator(sel.smartInput).first()).toBeVisible();
+  await expect(page.locator(sel.box).first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("tron:setup")));
   const looks = page.getByRole("heading", { name: /How it looks/ });
   const before = await looks.boundingBox();

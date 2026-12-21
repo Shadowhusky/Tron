@@ -535,7 +535,7 @@ if (isDev) {
   app.use("/assets", (_req,res) => {res.setHeader("Cache-Control","no-store");res.sendStatus(404)});
   app.get("/index.html",(_req,res)=>{
     res.setHeader("Cache-Control","private, no-cache");
-    res.sendFile(path.join(staticPath,"index.html"));
+    res.sendFile("index.html", { root: staticPath });
   });
   // Other static files (favicons, icons) — cache for 1 day
   app.use(express.static(staticPath, {
@@ -546,7 +546,7 @@ if (isDev) {
   // SPA fallback — no cache for index.html so updates take effect immediately
   app.get("/{*path}", (_req, res) => {
     res.setHeader("Cache-Control", "private, no-cache");
-    res.sendFile(path.join(staticPath, "index.html"));
+    res.sendFile("index.html", { root: staticPath });
   });
 }
 

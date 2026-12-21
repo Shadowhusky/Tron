@@ -17,16 +17,9 @@ test.describe("App Launch", () => {
     expect(isVisible).toBe(process.env.SHOW_UI === "true");
   });
 
-  test("tab bar is visible with at least one tab", async ({ page }) => {
-    const tabBar = page.locator(sel.tabBar);
-    await expect(tabBar).toBeVisible({ timeout: 10_000 });
-
-    // There should be at least one tab in the tab bar
-    const tabs = tabBar.locator('[data-testid^="tab-"]').filter({
-      hasNot: page.locator('[data-testid="tab-create"], [data-testid="tab-settings"]'),
-    });
-    const tabCount = await tabs.count();
-    expect(tabCount).toBeGreaterThanOrEqual(1);
+  test("starts with one session in the sidebar", async ({ page }) => {
+    await expect(page.locator(sel.tabBar)).toBeVisible();
+    await expect(page.locator(sel.session)).toHaveCount(1);
   });
 
   test("terminal renders with xterm-screen present", async ({ page }) => {
@@ -35,11 +28,11 @@ test.describe("App Launch", () => {
     await expect(xtermScreen).toBeVisible({ timeout: 15_000 });
   });
 
-  test("SmartInput is visible and contains a textarea", async ({ page }) => {
-    const smartInput = page.locator(sel.smartInput);
-    await expect(smartInput).toBeVisible({ timeout: 10_000 });
+  test("the box is there and takes text", async ({ page }) => {
+    const box = page.locator(sel.box);
+    await expect(box).toBeVisible({ timeout: 10_000 });
 
-    const textarea = page.locator(sel.smartInputTextarea);
+    const textarea = page.locator(sel.boxText);
     await expect(textarea).toBeVisible();
     // Textarea should be editable
     await expect(textarea).toBeEnabled();

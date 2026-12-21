@@ -20,24 +20,6 @@ export async function waitForTerminalOutput(
 }
 
 /**
- * Wait for the agent overlay status to contain the given text.
- */
-export async function waitForAgentStatus(
-  page: Page,
-  status: string,
-  timeout = 30_000,
-): Promise<void> {
-  await page.waitForFunction(
-    (s) => {
-      const el = document.querySelector('[data-testid="agent-status"]');
-      return el?.textContent?.toLowerCase().includes(s.toLowerCase()) ?? false;
-    },
-    status,
-    { timeout },
-  );
-}
-
-/**
  * Set localStorage value before page load or in a running page.
  */
 export async function setLocalStorage(

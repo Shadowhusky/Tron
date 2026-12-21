@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { memo, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { motion, type MotionValue } from "framer-motion";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useHistory } from "../../contexts/HistoryContext";
@@ -79,6 +79,8 @@ interface BoxProps {
   /** The agent asked something and waits for the answer. */
   replying: boolean;
   online: boolean;
+  /** What happened to the connection or the shell, with what to do about it. */
+  trouble: ReactNode;
   /** What the model can do besides text. */
   sees: boolean;
   thinks: boolean;
@@ -101,7 +103,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, sees, thinks, approval, queue } = props;
+  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, trouble, sees, thinks, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash } = props;
   const { hotkeys } = useConfig();
   const { sessions, openSettingsTab } = useLayout();
@@ -364,12 +366,11 @@ export const Box = memo(function Box(props: BoxProps) {
     return () => clearTimeout(timer);
   }, [active, approval, terminalFocused]);
 
-  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here: active && !terminalFocused });
+  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here: active && !terminalFocused && online });
   const keys = touch && (terminalFocused || fullScreen);
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
-    !online ? <BoxNote>Offline. What you type is kept.</BoxNote>
-    : lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>
+    lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>
     : problem ? <BoxNote action={problem === NO_MODEL ? { label: "Add a model", run: () => openSettingsTab("ai") } : undefined}>{problem}</BoxNote>
     : found?.about ? <BoxNote>{found.about}</BoxNote>
     : null;
@@ -397,6 +398,7 @@ export const Box = memo(function Box(props: BoxProps) {
       }}
     >
       <div ref={inner} className="box-inner">
+        {trouble}
         {approval && <Decision approval={approval} machine={machine} decision={decision} />}
         {!approval && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
         {!approval && lines.open && !chips.length && (

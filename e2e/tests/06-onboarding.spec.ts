@@ -10,7 +10,7 @@ async function startAfresh(page: Page) {
     localStorage.removeItem("tron_tutorial_completed");
   });
   await page.reload();
-  await expect(page.locator(sel.smartInput).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(sel.box).first()).toBeVisible({ timeout: 15_000 });
 }
 
 async function openSetup(page: Page) {

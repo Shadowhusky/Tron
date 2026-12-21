@@ -38,6 +38,8 @@ if (process.env.TRON_TEST_PROFILE) {
     fs.mkdirSync(process.env.TRON_TEST_PROFILE, { recursive: true });
   }
   app.setPath("userData", process.env.TRON_TEST_PROFILE);
+  // A hidden test run must not take the focus from whoever is at the computer.
+  if (process.platform === "darwin" && process.argv.includes("--hidden")) app.setActivationPolicy("accessory");
 }
 
 // Note: do NOT use disable-gpu / disable-software-rasterizer — they force

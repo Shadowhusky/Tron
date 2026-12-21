@@ -4,13 +4,13 @@ import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Terminal", () => {
   test.beforeEach(async ({ page }) => {
-    // Wait for the terminal and SmartInput to be ready
+    // Wait for the terminal and the box to be ready
     await expect(page.locator(".xterm-screen")).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(sel.smartInputTextarea)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(sel.boxText)).toBeVisible({ timeout: 10_000 });
   });
 
   test("can type a command and see output in terminal", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
+    const textarea = page.locator(sel.boxText);
 
     // Type an echo command
     await textarea.click();
@@ -28,7 +28,7 @@ test.describe("Terminal", () => {
   });
 
   test("can run multiple commands sequentially", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
+    const textarea = page.locator(sel.boxText);
 
     // Run first command
     await textarea.click();
@@ -48,8 +48,8 @@ test.describe("Terminal", () => {
     expect(xtermContent).toContain("second_cmd_output");
   });
 
-  test("SmartInput clears after command submission", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
+  test("the box empties after command submission", async ({ page }) => {
+    const textarea = page.locator(sel.boxText);
 
     await textarea.click();
     await textarea.fill("echo clear_test");
@@ -71,7 +71,7 @@ test.describe("Terminal", () => {
   });
 
   test("clear terminal command works", async ({ page }) => {
-    const textarea = page.locator(sel.smartInputTextarea);
+    const textarea = page.locator(sel.boxText);
 
     // First, put some content in the terminal
     await textarea.click();
