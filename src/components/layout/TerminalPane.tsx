@@ -176,12 +176,12 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
       say(`The log could not be saved: ${(e as Error).message}`);
     }
   };
+  const clearScreen = () => window.dispatchEvent(new CustomEvent("tron:clearTerminal", { detail: { sessionId } }));
   const slash = useHandler((command: "clear" | "log") => {
     if (command === "log") return void saveLog();
     forget();
     clearScreen();
   });
-  const clearScreen = () => window.dispatchEvent(new CustomEvent("tron:clearTerminal", { detail: { sessionId } }));
 
   const show = useHandler((next: boolean) => {
     setOpen(next);
