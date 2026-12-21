@@ -28,7 +28,7 @@ import { AgentContext } from "./AgentContext";
 import { runningProgram } from "../services/running";
 import { savedSessions } from "../services/savedSessions";
 import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
-import { savedLayout } from "../utils/savedLayout";
+import { readLayout, savedLayout } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { isElectronApp } from "../utils/platform";
@@ -403,19 +403,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         // File-backed layout is a FALLBACK only — localStorage is the primary
         // source because it's written synchronously and survives app crashes.
-        // Only use the file when localStorage is empty (private mode, storage
-        // cleared, first launch after migration, etc.).
-        if (!localStorage.getItem(STORAGE_KEYS.LAYOUT) && sessionsData && (sessionsData as any)._layout) {
+        // Only use the file when localStorage is empty or damaged (private mode,
+        // storage cleared, first launch after migration, etc.).
+        if (!readLayout(localStorage.getItem(STORAGE_KEYS.LAYOUT)) && sessionsData && (sessionsData as any)._layout) {
           fileLayout = JSON.stringify((sessionsData as any)._layout, withoutKeys);
           setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, fileLayout);
         }
       } catch { /* ignore — continue with normal hydration */ }
 
-      const saved = localStorage.getItem(STORAGE_KEYS.LAYOUT) ?? fileLayout;
-      if (saved) {
+      const parsed = readLayout(fileLayout ?? localStorage.getItem(STORAGE_KEYS.LAYOUT));
+      if (parsed) {
+        const activeOf = (tabs: Tab[]) => (tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0]).id;
         try {
-          const parsed = JSON.parse(saved);
-          const savedTabs: Tab[] = parsed.tabs;
+          const savedTabs = parsed.tabs;
           const savedCwds: Record<string, string> = parsed.sessionCwds || {};
 
           console.log("Hydrating layout...", savedTabs);
@@ -538,8 +538,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
             // A web server keeps the conversations of every browser that uses it
             if (isElectronApp()) agents?.keepOnly(regeneratedTabs.flatMap((t) => leaves(t.root)).map((leaf) => leaf.sessionId));
             const liveIds = new Set(regeneratedTabs.map((t) => t.id));
-            tabHistoryRef.current = (Array.isArray(parsed.tabHistory) ? parsed.tabHistory : []).filter((id: string) => liveIds.has(id));
-            setActiveTabId(parsed.activeTabId || regeneratedTabs[0].id);
+            tabHistoryRef.current = parsed.tabHistory.filter((id) => liveIds.has(id));
+            setActiveTabId(activeOf(regeneratedTabs));
             return;
           }
           // All tabs failed to reconnect — try offline restore (keep tab structure without PTYs)
@@ -549,8 +549,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               setSessions(offlineTabs.sessions);
               setTabs(offlineTabs.tabs);
               const offlineIds = new Set(offlineTabs.tabs.map((t) => t.id));
-              tabHistoryRef.current = (Array.isArray(parsed.tabHistory) ? parsed.tabHistory : []).filter((id: string) => offlineIds.has(id));
-              setActiveTabId(parsed.activeTabId || offlineTabs.tabs[0].id);
+              tabHistoryRef.current = parsed.tabHistory.filter((id) => offlineIds.has(id));
+              setActiveTabId(activeOf(offlineTabs.tabs));
               setServerDisconnected(true);
               return;
             }
@@ -559,19 +559,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           console.error("Failed to hydrate state:", e);
           // If the error is a server connection issue, restore tabs offline
           if (e?.message?.includes("unreachable") || e?.message?.includes("timeout") || e?.message?.includes("WebSocket")) {
-            const saved2 = localStorage.getItem(STORAGE_KEYS.LAYOUT);
-            if (saved2) {
-              try {
-                const parsed2 = JSON.parse(saved2);
-                const offlineTabs = restoreTabsOffline(parsed2.tabs || [], parsed2.sessionCwds || {}, parsed2);
-                if (offlineTabs) {
-                  setSessions(offlineTabs.sessions);
-                  setTabs(offlineTabs.tabs);
-                  setActiveTabId(parsed2.activeTabId || offlineTabs.tabs[0].id);
-                  setServerDisconnected(true);
-                  return;
-                }
-              } catch { /* fall through */ }
+            const offlineTabs = restoreTabsOffline(parsed.tabs, parsed.sessionCwds || {}, parsed);
+            if (offlineTabs) {
+              setSessions(offlineTabs.sessions);
+              setTabs(offlineTabs.tabs);
+              setActiveTabId(activeOf(offlineTabs.tabs));
+              setServerDisconnected(true);
+              return;
             }
           }
           localStorage.removeItem(STORAGE_KEYS.LAYOUT);
