@@ -8,8 +8,8 @@
 @import "./styles/fields.css";
 @import "./styles/providers.css";
 @import "./styles/settings.css";
+@import "./styles/setup.css";
 @import "./workspace.css";
-@import "./setup.css";
 
 html {
   /* Prevent the browser from scrolling the viewport when focusing inputs

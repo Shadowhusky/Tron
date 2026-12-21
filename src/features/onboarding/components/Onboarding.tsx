@@ -1,13 +1,9 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useConfig } from "../../../contexts/ConfigContext";
-import { useLayout } from "../../../contexts/LayoutContext";
-import { useInvalidateModels } from "../../../hooks/useModels";
-import { aiService } from "../../../services/ai";
 import { isSshOnly } from "../../../services/mode";
-import type { AIConfig } from "../../../types";
 import { fadeIn } from "../../../utils/motion";
-import OnboardingWizard from "./OnboardingWizard";
+import { Setup } from "./Setup";
 import TutorialOverlay from "./TutorialOverlay";
 
 interface OnboardingProps {
@@ -18,9 +14,7 @@ interface OnboardingProps {
 
 /** First-run setup and the guided tour. Reopened with `tron:setup` and `tron:tutorial`. */
 export function Onboarding({ open, onOpenChange }: OnboardingProps) {
-  const { config, updateConfig } = useConfig();
-  const { activeSessionId, sessions, updateSessionConfig } = useLayout();
-  const invalidateModels = useInvalidateModels();
+  const { updateConfig } = useConfig();
   const [touring, setTouring] = useState(false);
 
   useEffect(() => {
@@ -40,20 +34,9 @@ export function Onboarding({ open, onOpenChange }: OnboardingProps) {
     };
   }, [onOpenChange]);
 
-  const finishSetup = (ai?: AIConfig) => {
+  const finishSetup = () => {
     onOpenChange(false);
-    if (!ai) return updateConfig({ tutorialCompleted: true, configured: true });
-    const { provider, apiKey, baseUrl, model, cliMode } = ai;
-    aiService.saveConfig(ai);
-    updateConfig({
-      tutorialCompleted: true,
-      configured: true,
-      ai,
-      providerConfigs: { ...config.providerConfigs, [provider]: { apiKey, baseUrl, model, cliMode } },
-    });
-    // Other sessions keep the model that was chosen for them.
-    if (activeSessionId && sessions.has(activeSessionId)) updateSessionConfig(activeSessionId, ai);
-    invalidateModels();
+    updateConfig({ tutorialCompleted: true, configured: true });
   };
 
   const finishTour = () => {
@@ -73,9 +56,18 @@ export function Onboarding({ open, onOpenChange }: OnboardingProps) {
   return (
     <AnimatePresence>
       {open && (
-        <motion.div key="setup" variants={fadeIn} initial="hidden" animate="visible" exit="exit">
-          <OnboardingWizard onComplete={finishSetup} onDismiss={() => onOpenChange(false)} />
-        </motion.div>
+        <Setup
+          key="setup"
+          onDone={finishSetup}
+          onTour={() => {
+            finishSetup();
+            setTouring(true);
+          }}
+          onTry={(prompt) => {
+            finishSetup();
+            tryIt(prompt);
+          }}
+        />
       )}
       {touring && (
         <motion.div key="tour" variants={fadeIn} initial="hidden" animate="visible" exit="exit">

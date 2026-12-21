@@ -61,13 +61,13 @@ export function useProviderTest(config: AIConfig) {
   };
   useEffect(() => giveUp, [asked]);
 
-  /** Resolves to whether a reply came. */
-  const start = async (): Promise<boolean> => {
+  /** Resolves to how many seconds the reply took, or to null when none came. */
+  const start = async (): Promise<number | null> => {
     giveUp();
     const issue = providerIssue(config);
     if (issue) {
       setResult({ state: "failed", message: issue });
-      return false;
+      return null;
     }
     const controller = (running.current = new AbortController());
     const { signal } = controller;
@@ -82,11 +82,13 @@ export function useProviderTest(config: AIConfig) {
       );
       const text = await Promise.race([ask(config, signal), gaveUp]);
       if (!text.trim()) throw new Error();
-      if (running.current === controller) setResult({ state: "replied", seconds: elapsed() });
-      return true;
+      if (running.current !== controller) return null;
+      const seconds = elapsed();
+      setResult({ state: "replied", seconds });
+      return seconds;
     } catch (error) {
       if (running.current === controller) setResult({ state: "failed", message: explain(config, signal.reason ?? error) });
-      return false;
+      return null;
     } finally {
       clearTimeout(patience);
       clearInterval(clock);
