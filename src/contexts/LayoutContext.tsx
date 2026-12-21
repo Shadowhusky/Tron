@@ -84,8 +84,8 @@ interface LayoutContextType {
   createTabOnMachineOf: (sessionId: string) => Promise<void>;
   /** Takes sessions off the screen, and asks first only if something would be lost for good. */
   closeTabs: (tabIds: string[]) => Promise<void>;
-  /** The same for one pane. */
-  closePane: (sessionId: string) => Promise<void>;
+  /** The same for one pane. `now` ends it at once without asking, for a folder that is going away. */
+  closePane: (sessionId: string, now?: boolean) => Promise<void>;
   /** Closed a moment ago. Their shells still run. */
   closed: Closed[];
   /** Puts back what was closed last, or this one. */
@@ -124,6 +124,8 @@ interface LayoutContextType {
   /** Toggle maximize for a pane (defaults to the active pane) in the active tab. */
   toggleMaximizePane: (sessionId?: string) => void;
   renameTab: (sessionId: string, title: string, opts?: { force?: boolean }) => void;
+  /** A new session in a folder on the machine of another, in a tab right after its own. A title is kept for good. */
+  openFolder: (besideId: string, cwd: string, title?: string) => Promise<string>;
   /** Check whether the tab containing sessionId has its title locked (user-renamed or auto-named). */
   isTabTitleLocked: (sessionId: string) => boolean;
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
@@ -1024,7 +1026,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     return !question || (confirmHandlerRef.current ?? window.confirm)(...question);
   };
 
-  const removeTabs = (tabIds: string[]) => {
+  const removeTabs = (tabIds: string[], now = false) => {
     const before = tabsRef.current;
     const gone = before.flatMap((tab, index) => (tabIds.includes(tab.id) ? [{ tab, index }] : []));
     if (!gone.length) return;
@@ -1042,7 +1044,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setTabs((prev) => prev.filter((tab) => !tabIds.includes(tab.id)));
     const sessions = gone.filter(({ tab }) => isSession(tab));
-    if (sessions.length) setAside({ tabs: sessions });
+    if (now) sessions.flatMap(({ tab }) => leaves(tab.root)).forEach((leaf) => endSession(leaf.sessionId));
+    else if (sessions.length) setAside({ tabs: sessions });
     if (!left.length) void createTab();
   };
 
@@ -1253,12 +1256,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
-  const closePane = async (sessionId: string) => {
-    if (!(await mayClose(1, [sessionId]))) return;
+  const closePane = async (sessionId: string, now = false) => {
+    if (!now && !(await mayClose(1, [sessionId]))) return;
     const tab = tabsRef.current.find((t) => subtreeContainsSession(t.root, sessionId));
     if (!tab) return;
     const after = removePaneFromTree(tab.root, sessionId);
-    if (!after) return removeTabs([tab.id]);
+    if (!after) return removeTabs([tab.id], now);
 
     const panes = leaves(tab.root);
     const at = panes.findIndex((l) => l.sessionId === sessionId);
@@ -1275,7 +1278,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           : t,
       ),
     );
-    setAside({ tabs: [], pane: { tabId: tab.id, leaf: panes[at], before: tab.root, after } });
+    if (now) endSession(sessionId);
+    else setAside({ tabs: [], pane: { tabId: tab.id, leaf: panes[at], before: tab.root, after } });
   };
 
   /** The same values again change nothing, so nothing is drawn or saved again. */
@@ -1407,6 +1411,22 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       ),
     );
     setTimeout(() => window.dispatchEvent(new Event("tron:splitDragEnd")), 280);
+  };
+
+  const openFolder = async (besideId: string, cwd: string, title?: string) => {
+    const source = sessions.get(besideId);
+    const connection = source?.remoteUrl ? getRemoteConnectionId(besideId) : null;
+    if (source?.remoteUrl && !connection) throw new Error("This machine cannot be reached now.");
+    const sessionId = connection ? (await createRemotePTY(connection, 80, 30, cwd)).sessionId : await createPTY(cwd);
+    const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
+    setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...(connection && { remoteUrl: source!.remoteUrl }) }));
+    const tab: Tab = { id: uuid(), ...named, root: { type: "leaf", sessionId }, activeSessionId: sessionId };
+    setTabs((prev) => {
+      const at = prev.findIndex((t) => subtreeContainsSession(t.root, besideId));
+      return at < 0 ? [...prev, tab] : [...prev.slice(0, at + 1), tab, ...prev.slice(at + 1)];
+    });
+    setActiveTabId(tab.id);
+    return sessionId;
   };
 
   /** Update tab title for the tab containing a given session */
@@ -2048,6 +2068,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         maximizedSessionId,
         toggleMaximizePane,
         renameTab,
+        openFolder,
         isTabTitleLocked,
         lockTabTitle,
         duplicateTab,

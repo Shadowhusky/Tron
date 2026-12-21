@@ -1,0 +1,172 @@
+import { useSyncExternalStore } from "react";
+import type changes from "../../../shared/changes.cjs";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useSessionNames } from "../../contexts/MachineContext";
+import { useDisplayCwd } from "../../hooks/useDisplayCwd";
+import { runningProgram } from "../../services/running";
+import { leaves, machineKey } from "../../utils/machines";
+import { ask, ChangesError } from "./ask";
+import { useSummary } from "./look";
+import { sayFiles, sayLeft, sayNames } from "./madeText";
+import { lookAgain, newId } from "./requests";
+
+type Why = changes.LeftAlone["why"];
+
+/** What bringing changes back did. Until it is dismissed, what was brought can be taken back from here. */
+export interface CopyNotice {
+  id: string;
+  sessionId: string;
+  name: string;
+  text: string;
+  kind: "brought" | "blocked";
+  /** Sessions whose numbers change with it. */
+  around: string[];
+}
+
+let notices: CopyNotice[] = [];
+const listeners = new Set<() => void>();
+const show = (next: CopyNotice[]) => {
+  notices = next;
+  listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+export const useCopyNotices = () => useSyncExternalStore(subscribe, () => notices);
+export const dropCopyNotice = (id: string) => show(notices.filter((notice) => notice.id !== id));
+
+const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
+
+const SAID: Partial<Record<changes.Why, string>> = {
+  missing: "Git is not installed where this session runs.",
+  empty: "This repository has no commits yet, so there is nothing to copy.",
+  partial: "This repository shows only some of its files, so it cannot be copied.",
+};
+const fail = (error: unknown, otherwise: string) => toast((error instanceof ChangesError && SAID[error.why]) || otherwise);
+
+const IN_THE_WAY: Record<Why, [one: string, more: string]> = {
+  changed: ["was changed in both places", "were changed in both places"],
+  large: ["is too large to bring back", "are too large to bring back"],
+  edited: ["changed while it was brought back", "changed while they were brought back"],
+  shared: ["changed while it was brought back", "changed while they were brought back"],
+  repository: ["is a repository of its own", "are repositories of their own"],
+  unknown: ["could not be read", "could not be read"],
+  failed: ["could not be written", "could not be written"],
+};
+
+/** One sentence for every reason why nothing could be brought back. */
+export function sayInTheWay(names: { name: string; why?: Why }[]): string {
+  const by = new Map<Why, string[]>();
+  for (const { name, why = "failed" } of names) by.set(why, [...(by.get(why) ?? []), name]);
+  return [...by].map(([why, list]) => `${sayNames(list)} ${IN_THE_WAY[why][list.length > 1 ? 1 : 0]}.`).join(" ");
+}
+
+export async function undoBringing(id: string) {
+  const notice = notices.find((one) => one.id === id);
+  if (!notice) return;
+  dropCopyNotice(id);
+  try {
+    const made = await ask(notice.sessionId, "undo", { id });
+    toast([made.back && `${sayFiles(made.back)} taken back.`, sayLeft(made.left, "since")].filter(Boolean).join(" ") || "Nothing was taken back.");
+  } catch {
+    show([...notices, notice]);
+    toast("The changes could not be taken back.");
+  }
+  notice.around.forEach(lookAgain);
+}
+
+const inside = (cwd: string | undefined, folder: string) => !!cwd && (cwd === folder || cwd.startsWith(`${folder}/`) || cwd.startsWith(`${folder}\\`));
+
+/** "Copy of ~/projects/checkout" while a session is in a copy, with the folder it is in there. */
+export function useCopyPlace(sessionId: string): string | null {
+  const { sessions } = useLayout();
+  const session = sessions.get(sessionId);
+  const summary = useSummary(sessionId);
+  const copy = summary?.copy;
+  const below = copy && inside(session?.cwd, summary.top) ? session!.cwd!.slice(summary.top.length) : "";
+  const origin = useDisplayCwd(copy && session && { ...session, cwd: copy.origin + below });
+  return copy ? `Copy of ${origin}` : null;
+}
+
+const making = new Set<string>();
+
+/** Making a copy, going to one or to its original, bringing its changes back and throwing it away. */
+export function useCopies(sessionId: string) {
+  const { tabs, sessions, openFolder, revealSession, closePane } = useLayout();
+  const name = useSessionNames().get(sessionId) ?? "Session";
+  const machine = machineKey(sessions.get(sessionId));
+
+  /** Sessions on screen in this folder, on the machine of this one. */
+  const sessionsIn = (folder: string) => {
+    const shown = new Set(tabs.flatMap((tab) => leaves(tab.root).map((leaf) => leaf.sessionId)));
+    return [...sessions.values()].filter((other) => shown.has(other.id) && machineKey(other) === machine && inside(other.cwd, folder)).map((other) => other.id);
+  };
+
+  const goTo = async (folder: string, title?: string) => {
+    const there = sessionsIn(folder)[0];
+    if (there) return revealSession(there);
+    await openFolder(sessionId, folder, title).catch(() => toast("Tron could not open a session there."));
+  };
+
+  const make = async () => {
+    if (making.has(sessionId)) return;
+    making.add(sessionId);
+    const slow = setTimeout(() => toast("Making the copy…"), 600);
+    try {
+      const copy = await ask(sessionId, "makeCopy", { name: `${name} copy` });
+      await goTo(copy.path, copy.name);
+      if (copy.missing.length) toast(`${sayNames(copy.missing)} ${copy.missing.length > 1 ? "were" : "was"} too large to take along.`);
+    } catch (error) {
+      fail(error, "The copy could not be made.");
+    } finally {
+      clearTimeout(slow);
+      making.delete(sessionId);
+    }
+  };
+
+  const bringBack = async (origin: string) => {
+    const id = newId();
+    const around = [sessionId, ...sessionsIn(origin)];
+    try {
+      const { state, names } = await ask(sessionId, "bringBack", { id });
+      if (state === "nothing") return toast("There is nothing new to bring back.");
+      const said = state === "done" ? { kind: "brought" as const, text: `${sayFiles(names.length)} brought back` } : { kind: "blocked" as const, text: `Nothing was brought back. ${sayInTheWay(names)}` };
+      show([...notices.filter((one) => one.sessionId !== sessionId || one.kind !== "blocked"), { id, sessionId, name, around, ...said }]);
+    } catch (error) {
+      fail(error, "The changes could not be brought back.");
+    } finally {
+      around.forEach(lookAgain);
+    }
+  };
+
+  /** In words, what would be lost with the copy. Nothing when nothing would. */
+  const loss = async (top: string) => {
+    const [{ files, commits }, running] = await Promise.all([ask(sessionId, "onlyThere"), Promise.all(sessionsIn(top).map(runningProgram))]);
+    const programs = running.filter((program) => program !== null);
+    return [
+      files.length > 0 && `${sayNames(files)} ${files.length > 1 ? "are" : "is"} only in this copy.`,
+      commits > 0 && `${commits === 1 ? "One commit is" : `${commits} commits are`} only on its branch.`,
+      programs.length > 0 && `${programs.length > 1 ? `${programs[0]} and ${programs.length - 1} more are` : `${programs[0]} is`} still running there.`,
+    ].filter(Boolean).join(" ");
+  };
+
+  /** The sessions in the copy end first, since on Windows a folder cannot go while a shell stands in it. */
+  const throwAway = async ({ top, origin }: { top: string; origin: string }) => {
+    try {
+      let route = sessionsIn(origin)[0];
+      if (route) revealSession(route);
+      else route = await openFolder(sessionId, origin);
+      for (const id of new Set([sessionId, ...sessionsIn(top)])) await closePane(id, true);
+      await ask(route, "throwAway", { path: top });
+      // What was brought from it can still be taken back, through a session that is still there.
+      show(notices.flatMap((one) => (one.sessionId !== sessionId ? [one] : one.kind === "brought" ? [{ ...one, sessionId: route }] : [])));
+      toast(`${name} was thrown away.`);
+    } catch (error) {
+      fail(error, "The copy could not be thrown away.");
+    }
+  };
+
+  return { goTo, make, bringBack, loss, throwAway };
+}
