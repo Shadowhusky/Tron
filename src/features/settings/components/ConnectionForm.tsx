@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { TextField } from "../../../components/ui/TextField";
+import { NO_KEYCHAIN, useKeychain } from "../../../hooks/useKeychain";
 import { checkProvider } from "../../../services/ai/providerCheck";
 import { firstModel, localAddresses, normalizeProvider, providerIssue } from "../../../services/ai/providerSetup";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
@@ -26,6 +27,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
   const kind = kindOf(provider);
   const name = PROVIDER_NAMES[provider];
   const client = useQueryClient();
+  const keychain = useKeychain();
   const kept = unsaved.get(provider);
   const [address, setAddress] = useState(kept?.address ?? draft.baseUrl ?? "");
   const [key, setKey] = useState(kept?.key ?? "");
@@ -96,6 +98,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
   };
 
   const keyPage = KEY_PAGES[provider];
+  const unsealed = keychain?.seals === false && (keyPage || key || keptKey) ? NO_KEYCHAIN : "";
   const note =
     silent ? "Saved, but nothing answers there yet."
     : draft.apiKey && !sameAddress && !key ? "The saved key stays with the old address."
@@ -149,14 +152,14 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
         )}
       </div>
       <p className="provider-note" role="status" data-failed={!!problem || undefined}>
-        {problem || note || (keyPage && (
+        {problem || note || (keyPage ? (
           <>
-            Tron sends it only to {name}.{" "}
+            Tron sends it only to {name}. {unsealed}{" "}
             <a className="text-link" href={keyPage} target="_blank" rel="noreferrer">
               Get a key
             </a>
           </>
-        ))}
+        ) : unsealed)}
       </p>
     </div>
   );

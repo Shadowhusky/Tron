@@ -25,10 +25,12 @@ fs.writeFileSync(
 );
 
 const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
+// Windows finds its own folders through USERPROFILE and does not start without them.
+const own = process.platform === "win32" ? {} : { HOME: home, CFFIXED_USER_HOME: home };
 const app = await _electron.launch({
   executablePath,
   args: ["--hidden", "--headless", "--mute-audio", "--use-mock-keychain", ...(process.platform === "linux" ? ["--no-sandbox"] : [])],
-  env: { ...env, HOME: home, USERPROFILE: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: home },
+  env: { ...env, ...own, NODE_ENV: "test", TRON_TEST_PROFILE: home },
   timeout: 60_000,
 });
 
@@ -43,6 +45,17 @@ const within = async (what, look, ms = 30_000) => {
 try {
   const page = await app.firstWindow();
   await page.waitForSelector(".xterm-screen", { timeout: 60_000 });
+
+  const errors = [];
+  page.on("console", (message) => {
+    const { url } = message.location();
+    // Tron looks for a model server on this computer. Most have none.
+    if (message.type() === "error" && !url.startsWith("tron:")) errors.push(`${message.text()} ${url}`);
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.reload();
+  await page.waitForSelector(".xterm-screen", { timeout: 60_000 });
+  if (errors.length) throw new Error(`The page reports:\n${errors.join("\n")}`);
   console.log(`ok  window: Tron ${await app.evaluate(({ app }) => app.getVersion())}, Electron ${await app.evaluate(() => process.versions.electron)}`);
 
   const history = () =>

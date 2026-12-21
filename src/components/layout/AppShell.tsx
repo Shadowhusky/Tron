@@ -74,7 +74,7 @@ export function AppShell() {
   const { config, updateConfig, isLoaded } = useConfig();
   const { groups, machineOf } = useMachines();
   const names = useSessionNames();
-  const { setActiveSessionForNotifications, getSessionPersistable, restoreAgentSession } = useAgentContext();
+  const { setActiveSessionForNotifications } = useAgentContext();
   useAppHeight();
 
   const { confirm, dialog: confirmDialog } = useConfirm();
@@ -151,11 +151,11 @@ export function AppShell() {
     (tabId: string) => {
       const tab = tabs.find((t) => t.id === tabId);
       if (!tab) return;
-      saveTab(tabId, names.get(leaves(tab.root)[0].sessionId) ?? tab.title, getSessionPersistable)
+      saveTab(tabId, names.get(leaves(tab.root)[0].sessionId) ?? tab.title)
         .then(() => send("tron:toast", { message: "Saved. Find it under Saved sessions." }))
         .catch((e: Error) => send("tron:toast", { message: e.message }));
     },
-    [tabs, names, saveTab, getSessionPersistable],
+    [tabs, names, saveTab],
   );
   const actions = usePaletteActions({
     open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, focusPane,
@@ -167,7 +167,7 @@ export function AppShell() {
     if (loading.current) return;
     loading.current = true;
     try {
-      await loadSavedTab(tab, restoreAgentSession);
+      await loadSavedTab(tab);
       setSaved(false);
     } finally {
       loading.current = false;
@@ -204,7 +204,7 @@ export function AppShell() {
   useWindowColour(desk, ready ? resolvedTheme : "", colour);
   if (!ready) return null;
 
-  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onSave, confirm };
+  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onSave };
   return (
     <div
       ref={desk}

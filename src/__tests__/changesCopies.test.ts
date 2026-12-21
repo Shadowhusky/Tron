@@ -1,0 +1,223 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { everything, makeHostile, project } from "./fixtures/projects";
+
+const made: ReturnType<typeof project>[] = [];
+const start = (options?: Parameters<typeof project>[0]) => {
+  const one = project(options);
+  made.push(one);
+  return one;
+};
+afterEach(() => {
+  for (const one of made.splice(0)) {
+    void one.changes.close();
+    one.clean();
+  }
+});
+
+const read = (...parts: string[]) => fs.readFileSync(path.join(...parts), "utf8");
+const bring = (p: ReturnType<typeof project>, copy: { path: string }) => p.changes.bringBack(copy.path, randomUUID());
+
+describe("work in a copy", () => {
+  it("makes a second folder on a branch of its own and takes along what git does not have", async () => {
+    const p = start({ files: { "a.txt": "one\n", "web/b.txt": "b\n", ".gitignore": ".env*\nlocal/\nbig/\n", ".worktreeinclude": "local/\n", "run.sh": "#!/bin/sh\n" } });
+    fs.chmodSync(p.at("run.sh"), 0o755);
+    fs.symlinkSync("a.txt", p.at("link"));
+    p.git("add", "-A");
+    p.git("commit", "-qm", "more");
+    p.write(".env", "KEY=1\n");
+    p.write("web/.env.local", "KEY=2\n");
+    p.write("local/cert.pem", "x\n");
+    p.write("big/data.bin", "x\n");
+    p.write("a.txt", "not committed\n");
+    const copy = await p.changes.makeCopy(p.top, "shop copy");
+    expect(copy).toMatchObject({ branch: "main-copy", name: "shop copy", missing: [] });
+    expect(path.basename(copy.path)).toBe("shop-copy");
+    expect(Object.keys(everything(copy.path)).filter((name) => name !== ".git").sort()).toEqual(
+      [".env", ".gitignore", ".worktreeinclude", "a.txt", "link", "local/", "local/cert.pem", "run.sh", "web/", "web/.env.local", "web/b.txt"].sort(),
+    );
+    expect(read(copy.path, "a.txt")).toBe("one\n");
+    expect(fs.lstatSync(path.join(copy.path, "run.sh")).mode & 0o111).not.toBe(0);
+    expect(p.git("-C", copy.path, "status", "--porcelain")).toBe("");
+    expect(await p.changes.summary(copy.path)).toMatchObject({ branch: "main-copy", files: 0, copy: { name: "shop copy", origin: p.top } });
+    expect(await p.changes.copiesOf(p.top)).toMatchObject([{ path: copy.path, branch: "main-copy", name: "shop copy", files: 0 }]);
+    expect((await p.changes.makeCopy(p.top, "another")).branch).toBe("main-copy-2");
+  });
+
+  it("brings changes back into the folder, committed or not, and again after more work", async () => {
+    const p = start({ files: { "a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n9\n", "b.txt": "b\n", "gone.txt": "g\n", "mine.txt": "m\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    const inCopy = (name: string, text: string) => fs.writeFileSync(path.join(copy.path, name), text);
+    inCopy("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\nnine\n");
+    inCopy("new.txt", "n\n");
+    fs.rmSync(path.join(copy.path, "gone.txt"));
+    p.git("-C", copy.path, "add", "-A");
+    p.git("-C", copy.path, "commit", "-qm", "work");
+    inCopy("b.txt", "b2\n");
+    p.write("a.txt", "one\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    p.write("mine.txt", "mine only\n");
+    const head = p.git("rev-parse", "HEAD");
+    const back = await bring(p, copy);
+    expect(back).toMatchObject({ state: "done", row: { files: 4 } });
+    expect(read(p.top, "a.txt")).toBe("one\n2\n3\n4\n5\n6\n7\n8\nnine\n");
+    expect([read(p.top, "b.txt"), read(p.top, "new.txt"), read(p.top, "mine.txt"), fs.existsSync(p.at("gone.txt"))]).toEqual(["b2\n", "n\n", "mine only\n", false]);
+    expect(p.git("rev-parse", "HEAD")).toBe(head);
+    expect(await bring(p, copy)).toMatchObject({ state: "nothing" });
+
+    inCopy("new.txt", "n2\n");
+    inCopy("a.txt", "1\n2\n3\n4\nfive\n6\n7\n8\nnine\n");
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    expect(read(p.top, "a.txt")).toBe("one\n2\n3\n4\nfive\n6\n7\n8\nnine\n");
+    expect(read(p.top, "new.txt")).toBe("n2\n");
+
+    fs.rmSync(path.join(copy.path, "new.txt"));
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    expect(fs.existsSync(p.at("new.txt"))).toBe(false);
+  });
+
+  it("can take back what a copy brought, and bring it once more", async () => {
+    const p = start({ files: { "a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n9\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    fs.writeFileSync(path.join(copy.path, "a.txt"), "1\n2\n3\n4\n5\n6\n7\n8\nnine\n");
+    p.write("a.txt", "one\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    const { row } = await bring(p, copy);
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [], commits: 0 });
+    expect(await p.changes.undo(row.id)).toMatchObject({ state: "undone", left: [] });
+    expect(read(p.top, "a.txt")).toBe("one\n2\n3\n4\n5\n6\n7\n8\n9\n");
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: ["a.txt"], commits: 0 });
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    expect(read(p.top, "a.txt")).toBe("one\n2\n3\n4\n5\n6\n7\n8\nnine\n");
+  });
+
+  it("changes nothing when one file is in the way, and says which", async () => {
+    const p = start({ files: { "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    for (const name of ["a.txt", "b.txt", "new.txt"]) fs.writeFileSync(path.join(copy.path, name), "copy\n");
+    p.write("b.txt", "here\n");
+    p.write("new.txt", "also here\n");
+    const before = everything(p.top, { times: true });
+    const back = await bring(p, copy);
+    expect(back.state).toBe("blocked");
+    expect(back.names.map((file: { name: string }) => file.name).sort()).toEqual(["b.txt", "new.txt"]);
+    expect(everything(p.top, { times: true })).toEqual(before);
+  });
+
+  it("puts everything back when it cannot write one of the files", async () => {
+    const p = start({ files: { "a.txt": "a\n", "locked/b.txt": "b\n", "z.txt": "z\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    for (const name of ["a.txt", "locked/b.txt", "z.txt", "deep/new.txt"]) {
+      fs.mkdirSync(path.dirname(path.join(copy.path, name)), { recursive: true });
+      fs.writeFileSync(path.join(copy.path, name), "copy\n");
+    }
+    fs.chmodSync(p.at("locked"), 0o500);
+    const before = everything(p.top);
+    expect(await bring(p, copy)).toMatchObject({ state: "blocked", names: [{ name: "locked/b.txt" }] });
+    expect(everything(p.top)).toEqual(before);
+    fs.chmodSync(p.at("locked"), 0o700);
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+  });
+
+  it("knows what would be lost with a copy, and removes it with its branch", async () => {
+    const p = start({ files: { "a.txt": "a\n", ".gitignore": ".env\n" } });
+    p.write(".env", "KEY=1\n");
+    const before = everything(p.at(".git"));
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [], commits: 0 });
+    fs.writeFileSync(path.join(copy.path, "a.txt"), "work\n");
+    fs.writeFileSync(path.join(copy.path, ".env"), "KEY=2\n");
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [".env", "a.txt"], commits: 0 });
+    await bring(p, copy);
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [".env"], commits: 0 });
+    p.write("a.txt", "work, and more here\n");
+    p.git("-C", copy.path, "commit", "-qam", "only here");
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [".env"], commits: 1 });
+    await p.changes.throwAway(copy.path);
+    expect(fs.existsSync(copy.path)).toBe(false);
+    expect(p.git("branch", "--list").trim()).toBe("* main");
+    expect(await p.changes.copiesOf(p.top)).toEqual([]);
+    const after = everything(p.at(".git"));
+    for (const [name, value] of Object.entries(before)) expect([name, after[name]]).toEqual([name, value]);
+  });
+
+  it("starts nothing a repository brings along", async () => {
+    const p = start({ files: { "a.txt": "one\n", "b.txt": "two\n" } });
+    const ran = makeHostile(p);
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    fs.writeFileSync(path.join(copy.path, "a.txt"), "three\n");
+    await p.changes.summary(copy.path);
+    p.write("a.txt", "one\nmore\n");
+    await bring(p, copy);
+    p.write("a.txt", "one\n");
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    await p.changes.onlyThere(copy.path);
+    await p.changes.throwAway(copy.path);
+    expect(ran()).toEqual([]);
+  });
+
+  it("copies files that go through a filter in full, and does not call them changed", async () => {
+    const p = start({ files: { "a.txt": "a\n", ".gitattributes": "*.psd filter=lfs diff=lfs merge=lfs -text\n" } });
+    p.git("config", "filter.lfs.clean", "sh -c 'cat >/dev/null; echo pointer'");
+    p.git("config", "filter.lfs.smudge", "cat");
+    p.write("image.psd", "a large picture\n");
+    p.git("add", "-A");
+    p.git("commit", "-qm", "picture");
+    expect(p.git("show", "HEAD:image.psd")).toBe("pointer\n");
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    expect(read(copy.path, "image.psd")).toBe("a large picture\n");
+    expect(await p.changes.summary(copy.path)).toMatchObject({ files: 0 });
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [], commits: 0 });
+    fs.writeFileSync(path.join(copy.path, "image.psd"), "a better picture\n");
+    expect(await p.changes.summary(copy.path)).toMatchObject({ files: 1 });
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    expect(read(p.top, "image.psd")).toBe("a better picture\n");
+  });
+
+  it("finishes nothing it could not finish when the app was closed half way", async () => {
+    const p = start({ files: { "a.txt": "a\n", "b.txt": "b\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    for (const name of ["a.txt", "b.txt", "deep/new.txt"]) {
+      fs.mkdirSync(path.dirname(path.join(copy.path, name)), { recursive: true });
+      fs.writeFileSync(path.join(copy.path, name), "copy\n");
+    }
+    const before = everything(p.top, { times: false });
+    const { row } = await bring(p, copy);
+    await p.changes.close();
+    // As if it had stopped after writing two of the three files.
+    const file = path.join(p.base, "data/requests", `${row.id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(read(file)), state: "bringing" }));
+    p.write("b.txt", "b\n");
+    const next = p.engine();
+    expect(await next.request(row.id)).toBeNull();
+    expect(everything(p.top)).toEqual(before);
+    await next.close();
+  });
+
+  it("removes a copy with submodules, and never anything outside of its own folder", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const inner = start({ files: { "b.txt": "b\n" } });
+    p.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", inner.top, "inner");
+    p.git("commit", "-qm", "with a submodule");
+    expect(await p.changes.summary(p.top)).toMatchObject({ files: 0 });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    p.git("-C", copy.path, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init");
+    expect(fs.existsSync(path.join(copy.path, "inner/b.txt"))).toBe(true);
+    await p.changes.throwAway(copy.path);
+    expect(fs.existsSync(copy.path)).toBe(false);
+    expect(p.git("worktree", "list").trim().split("\n")).toHaveLength(1);
+
+    const list = path.join(p.base, "data/copies.json");
+    const outside = path.join(p.base, "outside");
+    p.git("worktree", "add", "-q", outside);
+    fs.writeFileSync(list, JSON.stringify([{ path: outside, origin: p.top, branch: "outside", brought: {}, placed: {}, along: {} }]));
+    await expect(p.changes.throwAway(outside)).rejects.toThrow();
+    expect(fs.existsSync(path.join(outside, "a.txt"))).toBe(true);
+  });
+
+  it("says why it cannot make one", async () => {
+    const p = start({ files: {} });
+    p.git("update-ref", "-d", "HEAD");
+    await expect(p.changes.makeCopy(p.top, "copy")).rejects.toMatchObject({ why: "empty" });
+  });
+});

@@ -5,6 +5,7 @@ export const hasCommandKey = /Mac|iPhone|iPad|iPod/.test(globalThis.navigator?.p
 const MAC: HotkeyMap = {
   newTab: "meta+t",
   closeTab: "meta+w",
+  bringBack: "meta+shift+t",
   splitHorizontal: "meta+d",
   splitVertical: "meta+shift+d",
   splitWith: "meta+shift+s",
@@ -45,6 +46,7 @@ const MAC: HotkeyMap = {
 const ELSEWHERE: HotkeyMap = {
   newTab: "ctrl+shift+t",
   closeTab: "ctrl+shift+w",
+  bringBack: "ctrl+shift+z",
   splitHorizontal: "ctrl+shift+d",
   splitVertical: "ctrl+shift+e",
   splitWith: "ctrl+shift+s",

@@ -11,6 +11,7 @@ import type { TronConfig, HotkeyMap, AIBehavior } from "../types";
 import { DEFAULT_HOTKEYS, withDefaults } from "../constants/hotkeys";
 import { STORAGE_KEYS } from "../constants/storage";
 import { aiService } from "../services/ai";
+import { forgetStoredKeys, withStoredKeys } from "../services/ai/storedKeys";
 
 export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   ghostText: true,
@@ -19,6 +20,9 @@ export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   aiTabTitles: true,
   inputHints: true,
 };
+
+/** How long to wait before asking a host again that did not answer. */
+const ASK_AGAIN = 3000;
 
 const DEFAULT_CONFIG: TronConfig = {
   hotkeys: { ...DEFAULT_HOTKEYS },
@@ -44,8 +48,6 @@ function migrateFromLocalStorage(): TronConfig {
   try {
     const aiRaw = localStorage.getItem(STORAGE_KEYS.AI_CONFIG);
     if (aiRaw) config.ai = JSON.parse(aiRaw);
-    const provRaw = localStorage.getItem(STORAGE_KEYS.PROVIDER_CONFIGS);
-    if (provRaw) config.providerConfigs = JSON.parse(provRaw);
     const theme = localStorage.getItem(STORAGE_KEYS.THEME);
     if (theme) config.theme = theme;
     const configured = localStorage.getItem(STORAGE_KEYS.CONFIGURED);
@@ -66,68 +68,76 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
   const writeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [saveFailed, setSaveFailed] = useState(false);
-  const pending = useRef(Promise.resolve());
+  const pending = useRef<Promise<unknown>>(Promise.resolve());
   const revision = useRef(0);
+  // Nothing is written over a file that has not been read. What is changed before that goes on top of it.
+  const loaded = useRef(false);
+  const fallback = useRef(DEFAULT_CONFIG);
+  const early = useRef<Partial<TronConfig>>({});
+
+  const save = useCallback((cfg: TronConfig) => {
+    const id = ++revision.current;
+    const turn = pending.current.then(async () => {
+      if (id !== revision.current) return false;
+      let ok: boolean | undefined;
+      try {
+        ok = await window.electron?.ipcRenderer?.writeConfig?.(cfg as Record<string, unknown>);
+      } catch {
+        ok = false;
+      }
+      if (id === revision.current) setSaveFailed(ok !== true);
+      return ok === true;
+    });
+    pending.current = turn;
+    return turn;
+  }, []);
+
   const persistConfig = useCallback((cfg: TronConfig, immediate = false) => {
     if (writeTimerRef.current) clearTimeout(writeTimerRef.current);
-    const id = ++revision.current;
-    const write = () => {
-      pending.current = pending.current.then(async () => {
-        if (id !== revision.current) return;
-        try {
-          const ok = await window.electron?.ipcRenderer?.writeConfig?.(
-            cfg as Record<string, unknown>,
-          );
-          if (id === revision.current) setSaveFailed(ok !== true);
-        } catch {
-          if (id === revision.current) setSaveFailed(true);
-        }
-      });
-    };
-    if (immediate) write();
-    else writeTimerRef.current = setTimeout(write, 300);
-  }, []);
+    if (!loaded.current) {
+      const known = Object.entries(fallback.current);
+      early.current = Object.fromEntries(Object.entries(cfg).filter(([name, value]) => !known.some((own) => own[0] === name && own[1] === value)));
+      return;
+    }
+    if (immediate) void save(cfg);
+    else writeTimerRef.current = setTimeout(() => void save(cfg), 300);
+  }, [save]);
 
   // Load config from file on mount
   useEffect(() => {
+    let again: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const fileConfig = await window.electron?.ipcRenderer?.readConfig?.();
-        if (fileConfig) {
-          // Ensure hotkeys have all defaults filled in
-          const merged: TronConfig = {
-            ...fileConfig,
-            hotkeys: withDefaults(fileConfig.hotkeys as Partial<HotkeyMap> | undefined),
-          };
-          if (merged.ai) aiService.saveConfig(merged.ai);
-          if (merged.providerConfigs) {
-            try {
-              localStorage.setItem(
-                STORAGE_KEYS.PROVIDER_CONFIGS,
-                JSON.stringify(merged.providerConfigs),
-              );
-            } catch {
-              /* private mode */
-            }
-          }
-          setConfig(merged);
-        } else {
-          // No config file — migrate from localStorage and write
-          const migrated = migrateFromLocalStorage();
-          setConfig(migrated);
-          persistConfig(migrated, true);
-        }
+        const file = await window.electron?.ipcRenderer?.readConfig?.();
+        const changes = early.current;
+        const own: TronConfig = file
+          ? // Ensure hotkeys have all defaults filled in
+            { ...file, hotkeys: withDefaults(file.hotkeys as Partial<HotkeyMap> | undefined), ...changes }
+          : { ...migrateFromLocalStorage(), ...changes };
+        const next = withStoredKeys(own);
+        loaded.current = true;
+        if (next.ai) aiService.saveConfig(next.ai);
+        aiService.saveProviders(next.providerConfigs);
+        setConfig(next);
+        const kept = file && next === own && !Object.keys(changes).length;
+        if (kept || (await save(next))) forgetStoredKeys();
       } catch {
-        // Fallback: try localStorage migration (web mode, no Electron)
-        setConfig(migrateFromLocalStorage());
+        // The host is away. Until it answers, what the page remembers has to do.
+        if (fallback.current === DEFAULT_CONFIG) {
+          fallback.current = migrateFromLocalStorage();
+          setConfig(fallback.current);
+        }
+        again = setTimeout(load, ASK_AGAIN);
       }
       setIsLoaded(true);
     };
-    load();
-  }, []);
+    void load();
+    return () => clearTimeout(again);
+  }, [save]);
 
   const updateConfig = useCallback(
     (partial: Partial<TronConfig>) => {
+      if (partial.providerConfigs) aiService.saveProviders(partial.providerConfigs);
       setConfig((prev) => {
         const next = { ...prev, ...partial };
         // A user can immediately reload after choosing a theme or a provider.
@@ -137,16 +147,6 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
             partial.configured !== undefined ||
             partial.theme !== undefined,
         );
-        if (partial.providerConfigs) {
-          try {
-            localStorage.setItem(
-              STORAGE_KEYS.PROVIDER_CONFIGS,
-              JSON.stringify(partial.providerConfigs),
-            );
-          } catch {
-            /* private mode */
-          }
-        }
         // Mirror critical flags to localStorage as fallback for web mode reconnects
         if (partial.configured !== undefined) {
           try {

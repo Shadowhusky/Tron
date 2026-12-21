@@ -5,6 +5,8 @@ import net from "net";
 import os from "os";
 import fs from "fs";
 import { promisify } from "util";
+import channel from "../../shared/channel.cjs";
+import { lendKeychain } from "../storage";
 import { answers } from "./sshForward";
 
 const run = promisify(execFile);
@@ -178,10 +180,12 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
         TRON_PORT: String(claimed),
         TRON_HOST: host,
         TRON_DEV: isDev ? "true" : "false",
+        TRON_DESKTOP: "1",
       },
       stdio: ["pipe", "pipe", "pipe", "ipc"],
     });
     serverProcess = child;
+    channel.connect(child, lendKeychain);
 
     let ready = false;
     let trouble = "";

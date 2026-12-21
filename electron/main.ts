@@ -26,6 +26,7 @@ import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
 import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
+import { registerChangesHandlers } from "./ipc/changes";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require("electron-squirrel-startup")) {
@@ -122,6 +123,13 @@ const createMenu = (win: BrowserWindow) => {
           accelerator: isMac ? "Cmd+W" : "Ctrl+Shift+W",
           click: () => {
             win.webContents.send("menu.closeTab");
+          },
+        },
+        {
+          label: "Bring Back Last Closed",
+          accelerator: isMac ? "Cmd+Shift+T" : "Ctrl+Shift+Z",
+          click: () => {
+            win.webContents.send("menu.bringBack");
           },
         },
         { type: "separator" },
@@ -301,6 +309,7 @@ registerWebHandlers();
 registerSkillsHandlers();
 registerAgentSessionHandlers();
 registerCliAgentHandlers();
+registerChangesHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
 // --- Window close response from renderer ---

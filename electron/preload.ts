@@ -5,6 +5,7 @@ import { contextBridge, ipcRenderer } from "electron";
 const ALLOWED_INVOKE_CHANNELS = [
   "terminal.create",
   "terminal.sessionExists",
+  "terminal.foreground",
   "terminal.checkCommand",
   "terminal.exec",
   "terminal.execInTerminal",
@@ -23,6 +24,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   "config.getSystemPaths",
   "sessions.read",
   "sessions.write",
+  "storage.keychain",
+  "storage.broken",
   "file.saveTempImage",
   "file.writeFile",
   "file.readFile",
@@ -76,6 +79,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "changes",
 ] as const;
 
 const ALLOWED_SEND_CHANNELS = [
@@ -94,6 +98,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "terminal.exit",
   "menu.createTab",
   "menu.closeTab",
+  "menu.bringBack",
   "window.confirmClose",
   "ssh.statusChange",
   "ssh.forwardsChanged",

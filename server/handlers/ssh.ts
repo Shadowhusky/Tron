@@ -16,6 +16,7 @@ import {
   type ForwardRecord,
   type ForwardSpec,
 } from "./sshForward.js";
+import { keptFile } from "../storage.js";
 
 // --- Types ---
 
@@ -404,40 +405,16 @@ export function updateClientForwardPushers(clientId: string, pushEvent: EventPus
 
 // --- SSH Profile Persistence ---
 
-function getProfilesPath(): string {
-  const homeDir = os.homedir();
-  const tronDir = path.join(homeDir, ".tron");
-  if (!fs.existsSync(tronDir)) {
-    fs.mkdirSync(tronDir, { recursive: true });
-  }
-  return path.join(tronDir, "ssh-profiles.json");
-}
+const savedProfiles = keptFile<SSHProfile[]>("ssh-profiles.json");
 
-export function readProfiles(): SSHProfile[] {
-  try {
-    const filePath = getProfilesPath();
-    if (!fs.existsSync(filePath)) return [];
-    const data = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(data);
-  } catch {
-    return [];
-  }
-}
+/** Without their passwords, which only the page asks for. */
+const readProfiles = () => savedProfiles.peek() ?? [];
+
+export const readClientProfiles = async () => (await savedProfiles.read()) ?? [];
 
 /** Profile saves from a client — keeps remembered forwards the client didn't send. */
-export function writeClientProfiles(profiles: SSHProfile[]): boolean {
-  return writeProfiles(preserveProfileForwards(readProfiles(), profiles));
-}
-
-export function writeProfiles(profiles: SSHProfile[]): boolean {
-  try {
-    const filePath = getProfilesPath();
-    fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const writeClientProfiles = (profiles: SSHProfile[]) =>
+  savedProfiles.update((existing = []) => preserveProfileForwards(existing, profiles));
 
 /**
  * Run a profile's remembered forwards on one of the owning client's live
@@ -462,11 +439,8 @@ function applyRememberedForwards(profileId: string, clientId: string, ownerMap?:
 function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec[]) => ForwardSpec[]): void {
   const profileId = sshSessionProfiles.get(sessionId);
   if (!profileId) return;
-  const profiles = readProfiles();
-  const profile = profiles.find((p) => p.id === profileId);
-  if (!profile) return;
-  profile.forwards = update(profile.forwards || []);
-  writeProfiles(profiles);
+  void savedProfiles.update((profiles = []) =>
+    profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
 export async function addForward(
@@ -570,9 +544,6 @@ export async function createSSHSession(
   });
 
   // Save profile if requested
-  const profiles = readProfiles();
-  const existingIdx = profiles.findIndex((p) => p.id === config.id);
-  const savedForwards = existingIdx >= 0 ? profiles[existingIdx].forwards : undefined;
   if (config.saveCredentials || config.name) {
     const profile: SSHProfile = {
       id: config.id,
@@ -587,14 +558,11 @@ export async function createSSHSession(
       savedPassphrase: config.saveCredentials ? config.passphrase : undefined,
       fingerprint: config.fingerprint,
       lastConnected: Date.now(),
-      forwards: savedForwards,
     };
-    if (existingIdx >= 0) {
-      profiles[existingIdx] = profile;
-    } else {
-      profiles.push(profile);
-    }
-    writeProfiles(profiles);
+    void savedProfiles.update((profiles = []) => {
+      const [kept] = preserveProfileForwards(profiles, [profile]);
+      return profiles.some((p) => p.id === kept.id) ? profiles.map((p) => (p.id === kept.id ? kept : p)) : [...profiles, kept];
+    });
   }
 
   pushEvent("ssh.statusChange", { sessionId, status: "connected" });

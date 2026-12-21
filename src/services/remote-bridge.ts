@@ -627,6 +627,7 @@ function installVisibilityHandler(): void {
 const SESSION_AS_DATA_CHANNELS = new Set([
   "ssh.forward.list",
   "terminal.sessionExists",
+  "terminal.foreground",
   "terminal.getHistory",
   "terminal.getCwd",
   "terminal.clearHistory",
@@ -636,6 +637,7 @@ const SESSION_AS_DATA_CHANNELS = new Set([
 
 /** Channels where data is an object with a sessionId field. */
 const SESSION_IN_OBJECT_CHANNELS = new Set([
+  "changes",
   "ssh.forward.add",
   "ssh.forward.remove",
   "terminal.create",

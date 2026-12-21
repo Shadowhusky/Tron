@@ -66,7 +66,7 @@ export const test = base.extend<{ page: Page }, { stopServer: void }>({
       const gone = serverProcess?.exitCode === null ? once(serverProcess, "exit") : null;
       serverProcess?.kill();
       await gone; // it still writes down what the terminals printed
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
     { scope: "worker", auto: true },
   ],

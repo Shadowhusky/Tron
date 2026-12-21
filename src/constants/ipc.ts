@@ -5,6 +5,7 @@ export const IPC = {
   // Terminal — invoke (request/response)
   TERMINAL_CREATE: "terminal.create",
   TERMINAL_SESSION_EXISTS: "terminal.sessionExists",
+  TERMINAL_FOREGROUND: "terminal.foreground",
   TERMINAL_CHECK_COMMAND: "terminal.checkCommand",
   TERMINAL_EXEC: "terminal.exec",
   TERMINAL_GET_CWD: "terminal.getCwd",
@@ -54,6 +55,9 @@ export const IPC = {
   // CLI agent — main→renderer events
   CLI_AGENT_EVENT: "cliAgent.event",
 
+  // What an agent changed in a folder: every call is in shared/changes.d.cts
+  CHANGES: "changes",
+
   // Connections — invoke
   CONNECTIONS_DISCOVER: "connections.discover",
   CONNECTIONS_REACH: "connections.reach",
@@ -79,11 +83,14 @@ export const IPC = {
   // Menu — main→renderer events
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
+  MENU_BRING_BACK: "menu.bringBack",
 
   // Config — invoke
   CONFIG_READ: "config.read",
   CONFIG_WRITE: "config.write",
   CONFIG_GET_SYSTEM_PATHS: "config.getSystemPaths",
+  STORAGE_KEYCHAIN: "storage.keychain",
+  STORAGE_BROKEN: "storage.broken",
 
   // Sync Tabs — invoke
   SYNC_TABS_READ: "savedTabs.read",

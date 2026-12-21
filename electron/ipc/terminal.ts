@@ -288,6 +288,16 @@ function typeInto(sessionId: string, data: string) {
   sessions.get(sessionId)?.write(data);
 }
 
+export async function getCwd(sessionId: string): Promise<string | null> {
+  // SSH session: get remote CWD
+  if (sshSessionIds.has(sessionId)) {
+    const sshSession = sshSessions.get(sessionId);
+    if (sshSession) return sshSession.getCwd();
+    return null;
+  }
+  return folders.get(sessionId)?.get() ?? null;
+}
+
 export function getSessions() {
   return sessions;
 }
@@ -437,6 +447,10 @@ export function registerTerminalHandlers(
     }
     return sessions.has(sessionId);
   });
+
+  // The program that has the terminal, or null when nobody can tell
+  ipcMain.handle("terminal.foreground", (_event, sessionId: string) =>
+    sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null);
 
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
@@ -663,16 +677,7 @@ export function registerTerminalHandlers(
     },
   );
 
-  // Get CWD
-  ipcMain.handle("terminal.getCwd", async (_event, sessionId: string) => {
-    // SSH session: get remote CWD
-    if (sshSessionIds.has(sessionId)) {
-      const sshSession = sshSessions.get(sessionId);
-      if (sshSession) return sshSession.getCwd();
-      return null;
-    }
-    return folders.get(sessionId)?.get() ?? null;
-  });
+  ipcMain.handle("terminal.getCwd", (_event, sessionId: string) => getCwd(sessionId));
 
   // Get system info (OS, shell, arch) for agent environment context
   ipcMain.handle("terminal.getSystemInfo", async (_event, sessionId?: string) => {

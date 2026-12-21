@@ -5,6 +5,7 @@ import type {
   AIProvider,
   AgentResult as BaseAgentResult,
   AttachedImage,
+  TronConfig,
 } from "../../types";
 import { STORAGE_KEYS } from "../../constants/storage";
 import {
@@ -31,6 +32,7 @@ import { smartQuotePaths } from "../../utils/commandClassifier";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
+import { withoutKeys } from "./storedKeys";
 import { parseAction } from "./agent/parse";
 import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, seedFromContinuation } from "./agent/derive";
@@ -401,39 +403,6 @@ class AIService {
     if (!providerUsesBaseUrl(this.config.provider)) {
       this.config.baseUrl = undefined;
     }
-
-    // If current provider isn't properly configured, auto-switch to first usable one
-    if (!isProviderUsable(this.config.provider, this.config)) {
-      let providerConfigs: Record<
-        string,
-        { model?: string; apiKey?: string; baseUrl?: string }
-      > = {};
-      try {
-        const raw = localStorage.getItem(STORAGE_KEYS.PROVIDER_CONFIGS);
-        if (raw) providerConfigs = JSON.parse(raw);
-      } catch { }
-
-      let found = false;
-      for (const [id, cfg] of Object.entries(providerConfigs)) {
-        if (isProviderUsable(id, cfg) && cfg.model) {
-          this.config.provider = id as AIProvider;
-          this.config.model = cfg.model;
-          this.config.apiKey = cfg.apiKey;
-          this.config.baseUrl = providerUsesBaseUrl(id)
-            ? cfg.baseUrl
-            : undefined;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        this.config.provider = "ollama";
-        this.config.model = "";
-        this.config.baseUrl = "http://localhost:11434";
-        this.config.apiKey = undefined;
-      }
-      localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config));
-    }
   }
 
   saveConfig(config: Partial<AIConfig>) {
@@ -441,8 +410,24 @@ class AIService {
       ("baseUrl" in config && this.config.baseUrl!==config.baseUrl);
     this.config = { ...this.config, ...(changed?{apiKey:undefined,baseUrl:undefined,cliMode:undefined}:{}), ...config };
     // Cache access may be unavailable in a private browsing context.
-    try { localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config)); } catch { /* file-backed config remains authoritative */ }
+    try { localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config, withoutKeys)); } catch { /* file-backed config remains authoritative */ }
     // File-based persistence handled by the caller via ConfigContext.updateConfig()
+  }
+
+  /** What the settings hold for every provider. */
+  private providers: NonNullable<TronConfig["providerConfigs"]> = {};
+  saveProviders(providers: TronConfig["providerConfigs"] = {}) {
+    this.providers = providers;
+  }
+
+  /** A session says which model it asks. The key is the provider's, and never goes to another address. */
+  private configOf(session?: AIConfig): AIConfig {
+    if (!session) return this.config;
+    if (session.apiKey) return session;
+    const { provider, baseUrl } = session;
+    const sources = [this.config.provider === provider ? this.config : undefined, this.providers[provider]];
+    const own = sources.find((known) => known?.apiKey && (!providerUsesBaseUrl(provider) || (known.baseUrl ?? "") === (baseUrl ?? "")));
+    return own ? { ...session, apiKey: own.apiKey } : session;
   }
 
   /** Mark a model as having thinking capability (detected at runtime via thinking tags). */
@@ -840,17 +825,7 @@ class AIService {
   async getAllConfiguredModels(
     externalProviderConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string }>,
   ): Promise<AIModel[]> {
-    let providerConfigs: Record<
-      string,
-      { model?: string; apiKey?: string; baseUrl?: string }
-    > = externalProviderConfigs ?? {};
-    if (!externalProviderConfigs) {
-      // Fallback to localStorage cache if no external configs provided
-      try {
-        const raw = localStorage.getItem(STORAGE_KEYS.PROVIDER_CONFIGS);
-        if (raw) providerConfigs = JSON.parse(raw);
-      } catch { }
-    }
+    const providerConfigs = externalProviderConfigs ?? this.providers;
 
     // Only include providers that are properly configured
     const activeProvider = this.config.provider;
@@ -991,7 +966,7 @@ class AIService {
     sessionConfig?: AIConfig,
     signal?: AbortSignal,
   ): Promise<{ stuck: boolean; suggestion: string }> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const { provider, model, apiKey } = cfg;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     if (!provider || !model) {
@@ -1472,7 +1447,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     signal?: AbortSignal,
     options?: { thinking?: boolean; onThinking?: (text: string) => void },
   ): Promise<string> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const { provider, model, apiKey, baseUrl } = cfg;
 
     const contextLines = [
@@ -1632,7 +1607,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     signal?: AbortSignal,
     onToken?: (text: string) => void,
   ): Promise<string> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
     const apiKey = cfg.apiKey;
@@ -1781,7 +1756,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     prompt: string,
     sessionConfig?: AIConfig,
   ): Promise<string> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
     const apiKey = cfg.apiKey;
@@ -1916,7 +1891,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     context: string,
     sessionConfig?: AIConfig,
   ): Promise<string> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
     const apiKey = cfg.apiKey;
@@ -2010,7 +1985,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     conversationHistory?: { role: "user" | "assistant"; content: string }[],
     instructions?: string,
   ): Promise<string> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
     const apiKey = cfg.apiKey;
@@ -2135,11 +2110,9 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     options?: { isSSH?: boolean; sessionId?: string; rawUserTask?: string; isAlternateBuffer?: () => boolean; conversation?: Array<{ role: string; content: string }> },
     checkFilePermission?: (description: string) => Promise<void>,
   ): Promise<AgentResult> {
-    const cfg = sessionConfig || this.config;
+    const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
-    // Fall back to global apiKey if session config doesn't have one (e.g.
-    // model selected via ContextBar before settings propagated).
     const apiKey = cfg.apiKey;
     // Only send baseUrl for providers that use it — prevents Ollama localhost leak.
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
