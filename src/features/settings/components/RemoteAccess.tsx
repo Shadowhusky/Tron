@@ -105,11 +105,11 @@ export function RemoteAccess() {
       <Modal
         show={!!taken}
         onClose={leaveIt}
-        title={`Port ${taken?.port} is in use`}
-        description="Another program is using it. Tron can stop that program and take the port. What it was doing is lost."
+        title={`Port ${taken?.next.port} is in use`}
+        description={`${taken?.by ?? "Another program"} is using it. Tron can stop it and take the port, and what it was doing is lost. Or pick another port.`}
         buttons={[
           { label: "Cancel", type: "ghost", onClick: leaveIt },
-          { label: "Stop it and start", type: "danger", testId: "kill-port", onClick: () => taken && void apply(taken, true) },
+          { label: "Stop it and start", type: "danger", testId: "kill-port", onClick: () => taken && void apply(taken.next, true) },
         ]}
       />
     </>

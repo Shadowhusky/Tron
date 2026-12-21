@@ -82,6 +82,7 @@ const ALLOWED_SEND_CHANNELS = [
   "terminal.write",
   "terminal.resize",
   "terminal.close",
+  "window.closeHeard",
   "window.closeConfirmed",
   "window.closeCancelled",
   "window.themeChanged",
@@ -93,7 +94,6 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "menu.createTab",
   "menu.closeTab",
   "window.confirmClose",
-  "window.forceClose",
   "ssh.statusChange",
   "ssh.forwardsChanged",
   "updater.status",
@@ -255,7 +255,7 @@ const electronAPI = {
     getWebServerStatus: () =>
       ipcRenderer.invoke("webServer.status") as Promise<{ running: boolean; port: number | null; expose: boolean; localIPs: string[]; error: string | null }>,
     checkPort: (port: number) =>
-      ipcRenderer.invoke("webServer.checkPort", port) as Promise<{ available: boolean }>,
+      ipcRenderer.invoke("webServer.checkPort", port) as Promise<{ available: boolean; by?: string }>,
     killPort: (port: number) =>
       ipcRenderer.invoke("webServer.killPort", port) as Promise<{ success: boolean }>,
     // Updater

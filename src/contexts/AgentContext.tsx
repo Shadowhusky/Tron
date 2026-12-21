@@ -255,6 +255,8 @@ class AgentStore {
     }
   }
 
+  isWorking = () => [...this.states.values()].some((state) => state.isAgentRunning);
+
   resetSession = (sessionId: string) => {
     const nextStates = new Map(this.states);
     nextStates.delete(sessionId);
@@ -447,27 +449,21 @@ export const AgentProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [store, flushSave]);
 
   useEffect(() => {
-    const handleBeforeUnload = () => {
+    // The person may still decide to stay, so agents stop only once the page goes.
+    // The IPC message is sent synchronously and reaches the main process in time.
+    const leave = () => {
       store.stopAllAgents();
-      // Flush save immediately — the IPC message is sent synchronously,
-      // only the response is async, so it reaches the main process before unload.
       flushSave();
     };
-    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("beforeunload", flushSave);
+    window.addEventListener("pagehide", leave);
 
-    let cleanupIpc: (() => void) | undefined;
-    if (window.electron?.ipcRenderer?.on) {
-      cleanupIpc = window.electron.ipcRenderer.on(
-        IPC.WINDOW_CONFIRM_CLOSE,
-        () => {
-          store.stopAllAgents();
-          flushSave();
-        },
-      );
-    }
+    // Only a question so far: the answer may be to stay, and the agents go on.
+    const cleanupIpc = window.electron?.ipcRenderer?.on?.(IPC.WINDOW_CONFIRM_CLOSE, flushSave);
 
     return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("beforeunload", flushSave);
+      window.removeEventListener("pagehide", leave);
       cleanupIpc?.();
     };
   }, [store, flushSave]);

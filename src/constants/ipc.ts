@@ -108,6 +108,7 @@ export const IPC = {
   // Window — main→renderer events
   WINDOW_CONFIRM_CLOSE: "window.confirmClose",
   // Window — renderer→main (send)
+  WINDOW_CLOSE_HEARD: "window.closeHeard",
   WINDOW_CLOSE_CONFIRMED: "window.closeConfirmed",
   WINDOW_CLOSE_CANCELLED: "window.closeCancelled",
 } as const;

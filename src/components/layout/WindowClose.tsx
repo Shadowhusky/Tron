@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { IPC } from "../../constants/ipc";
+import { AgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { unsavedChanges } from "../../services/drafts";
 import type { TerminalSession } from "../../types";
+import { isElectronApp } from "../../utils/platform";
 import Modal from "../ui/Modal";
 
 const NOT_A_SHELL = /^(settings|browser-|editor-|ssh-connect)/;
@@ -13,6 +15,7 @@ const hasWork = (sessions: Map<string, TerminalSession>) =>
 /** Asks before the window closes or reloads over sessions that were used. */
 export function WindowClose() {
   const { sessions, discardPersistedLayout } = useLayout();
+  const agents = useContext(AgentContext);
   const [asking, setAsking] = useState(false);
   const closing = useRef(false);
   const open = useRef(sessions);
@@ -22,28 +25,25 @@ export function WindowClose() {
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (closing.current || !hasWork(open.current)) return;
+      // In the app a reload keeps the shells, but not an agent's work or text that is not saved.
+      const atStake = agents?.isWorking() || (isElectronApp() ? unsavedChanges() : hasWork(open.current));
+      if (closing.current || !atStake) return;
       e.preventDefault();
       e.returnValue = "Sessions are still running.";
     };
     window.addEventListener("beforeunload", onUnload);
     const ipc = window.electron?.ipcRenderer;
-    const stops = [
-      ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, () => {
-        if (hasWork(open.current)) return setAsking(true);
-        closing.current = true;
-        ipc.send(IPC.WINDOW_CLOSE_CONFIRMED, {});
-      }),
-      // Quitting from the Dock or with ⌘Q closes without asking.
-      ipc?.on?.("window.forceClose", () => {
-        closing.current = true;
-      }),
-    ];
+    const stop = ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, () => {
+      ipc.send(IPC.WINDOW_CLOSE_HEARD, {});
+      if (hasWork(open.current)) return setAsking(true);
+      closing.current = true;
+      ipc.send(IPC.WINDOW_CLOSE_CONFIRMED, {});
+    });
     return () => {
       window.removeEventListener("beforeunload", onUnload);
-      stops.forEach((stop) => stop?.());
+      stop?.();
     };
-  }, []);
+  }, [agents]);
 
   const cancel = () => {
     setAsking(false);

@@ -1,9 +1,13 @@
 import { ipcMain, app } from "electron";
-import { fork, ChildProcess } from "child_process";
+import { execFile, fork, ChildProcess } from "child_process";
 import path from "path";
 import net from "net";
 import os from "os";
 import fs from "fs";
+import { promisify } from "util";
+import { answers } from "./sshForward";
+
+const run = promisify(execFile);
 
 let serverProcess: ChildProcess | null = null;
 let currentPort: number | null = null;
@@ -15,6 +19,7 @@ const INITIAL_BACKOFF_MS = 1000; // 1s → 2s → 4s → 8s → 16s (capped at 3
 const MAX_BACKOFF_MS = 30_000;
 
 let intentionalStop = false;
+let claiming = false;
 let restartAttempts = 0;
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
 let lastStartPort = 3888;
@@ -49,43 +54,74 @@ function getServerPath(): string {
   return path.join(__dirname, "../../dist-server/index.js");
 }
 
-/** Check if a port is available. */
-function isPortAvailable(port: number, host = "127.0.0.1"): Promise<boolean> {
+interface Holder { pid: number; ppid: number; command: string }
+
+/** The programs that listen on a port, never the ones that are only connected to it. */
+async function holdersOf(port: number): Promise<Holder[]> {
+  try {
+    if (process.platform === "win32") return await windowsHoldersOf(port);
+    const { stdout: pids } = await run("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { timeout: 5000 });
+    const { stdout } = await run("ps", ["-o", "pid=,ppid=,command=", "-p", pids.trim().split(/\s+/).join(",")], { timeout: 5000 });
+    return stdout.split("\n").flatMap((line) => {
+      const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+      return command ? [{ pid: Number(pid), ppid: Number(ppid), command }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function windowsHoldersOf(port: number): Promise<Holder[]> {
+  const { stdout } = await run("netstat", ["-ano", "-p", "TCP"], { timeout: 5000 });
+  // The state column is translated. A socket that listens has no peer.
+  const pids = [...stdout.matchAll(/^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)/gm)].filter((m) => Number(m[1]) === port).map((m) => Number(m[2]));
+  return Promise.all([...new Set(pids)].map(async (pid) => {
+    const { stdout: row } = await run("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 5000 });
+    return { pid, ppid: 0, command: /^"([^"]+)"/m.exec(row)?.[1] ?? "" };
+  }));
+}
+
+/** "/Applications/Foo Bar.app/Contents/MacOS/Foo --x" is Foo Bar, "/usr/bin/python3 -m http.server" is python3. */
+export function programName(command: string): string {
+  return /([^/]+)\.app\//.exec(command)?.[1] ?? command.split(/\s/)[0].split(/[/\\]/).pop()!;
+}
+
+/** Free to listen on. A wildcard address can be shared on macOS, so nothing may answer there either. */
+async function isPortAvailable(port: number, host = "0.0.0.0"): Promise<boolean> {
+  if ((await answers(port, "127.0.0.1")) || (await answers(port, "::1"))) return false;
   return new Promise((resolve) => {
     const server = net.createServer();
     server.once("error", () => resolve(false));
-    server.once("listening", () => {
-      server.close(() => resolve(true));
-    });
+    server.once("listening", () => server.close(() => resolve(true)));
     server.listen(port, host);
   });
 }
 
-/** Force-kill whatever process is currently bound to `port`. Used to recover
- * after restart/update when the previous Tron server child didn't release
- * the port before the new instance tried to claim it. Returns true if we
- * believe the kill actually happened (port is free afterwards). */
-async function forceKillPort(port: number, host: string): Promise<boolean> {
-  try {
-    const { execSync } = require("child_process");
-    if (process.platform === "win32") {
-      execSync(
-        `for /f "tokens=5" %a in ('netstat -ano ^| findstr :${port} ^| findstr LISTENING') do taskkill /PID %a /F`,
-        { timeout: 5000, stdio: "ignore" },
-      );
-    } else {
-      execSync(`lsof -ti:${port} | xargs kill -9`, { timeout: 5000, stdio: "ignore" });
-    }
-  } catch {
-    // No process on port, or lsof/taskkill failed — fall through to the
-    // availability check; the caller will decide what to do.
-  }
-  // Some OSes hold the port in TIME_WAIT briefly after kill; poll up to ~1.5s.
-  for (let i = 0; i < 6; i++) {
+async function becomesFree(port: number, host: string, ms: number): Promise<boolean> {
+  for (const until = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 150))) {
     if (await isPortAvailable(port, host)) return true;
-    await new Promise((r) => setTimeout(r, 250));
+    if (Date.now() > until) return false;
   }
-  return false;
+}
+
+const PACKAGED_SERVER = path.join("app.asar.unpacked", "dist-server", "index.js");
+
+/**
+ * The first port from `port` on that this server can have. Another program
+ * keeps its port. Only a server that an older Tron left behind is stopped, and
+ * one that is just closing gets a moment.
+ */
+async function claimPort(port: number, host: string): Promise<number | null> {
+  if (await isPortAvailable(port, host)) return port;
+  const ours = (await holdersOf(port)).filter((h) => h.command.includes(PACKAGED_SERVER));
+  for (const { pid } of ours.filter((h) => h.ppid === 1)) {
+    try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  }
+  if (ours.length && (await becomesFree(port, host, 1500))) return port;
+  for (let next = port + 1; next <= port + 4; next++) {
+    if (await isPortAvailable(next, host)) return next;
+  }
+  return null;
 }
 
 /** Schedule an auto-restart with exponential backoff. */
@@ -100,251 +136,119 @@ function scheduleRestart() {
   console.log(`[Tron] Scheduling web server restart in ${backoff}ms (attempt ${restartAttempts}/${MAX_RESTART_ATTEMPTS})...`);
   restartTimer = setTimeout(async () => {
     restartTimer = null;
-    // If the previous failure was EADDRINUSE, the offending process is
-    // almost always a stale Tron server child from before the update/restart.
-    // Force-kill it here (not just inside startWebServer) so we attack the
-    // problem head-on instead of waiting for startWebServer's own ladder.
-    const portInUse =
-      typeof lastError === "string" &&
-      /EADDRINUSE|already in use/i.test(lastError);
-    if (portInUse) {
-      const host = lastStartExpose ? "0.0.0.0" : "127.0.0.1";
-      console.warn(`[Tron] Previous start failed with port-in-use; force-killing port ${lastStartPort} before retry…`);
-      await forceKillPort(lastStartPort, host);
-    }
     const result = await startWebServer(lastStartPort, lastStartExpose);
-    if (!result.success) {
-      console.error(`[Tron] Web server restart failed: ${result.error}`);
-      scheduleRestart();
-    }
+    if (!result.success) scheduleRestart();
   }, backoff);
+}
+
+function cancelRestart() {
+  if (restartTimer) clearTimeout(restartTimer);
+  restartTimer = null;
+  restartAttempts = 0;
 }
 
 /** Start the web server as a forked child process. */
 export async function startWebServer(port: number, expose = true): Promise<{ success: boolean; port?: number; error?: string }> {
-  if (serverProcess) {
-    return { success: false, error: "Server is already running" };
-  }
+  if (serverProcess || claiming) return { success: false, error: "Server is already running" };
 
-  lastStartPort = port;
+  const fail = (error: string) => {
+    console.error(`[Tron] Web server did not start: ${error}`);
+    lastError = error;
+    return { success: false, error };
+  };
   lastStartExpose = expose;
   lastError = null;
 
   const serverPath = getServerPath();
-  if (!fs.existsSync(serverPath)) {
-    lastError = `Server not found at ${serverPath}`;
-    return { success: false, error: lastError };
-  }
+  if (!fs.existsSync(serverPath)) return fail(`Server not found at ${serverPath}`);
 
   const host = expose ? "0.0.0.0" : "127.0.0.1";
-
-  // Port-in-use recovery: a previous Tron server (from before update/restart)
-  // can hold the port if it didn't exit cleanly. Walk a small ladder:
-  //   1. requested port
-  //   2. requested port after force-killing the holder
-  //   3. fallback ports (port+1 ... port+4)
-  // This means the user's browser bookmark to e.g. :3888 may end up on :3889
-  // until next restart, but the server actually comes up — far better than
-  // permanently stuck.
-  let effectivePort = port;
-  if (!(await isPortAvailable(port, host))) {
-    console.warn(`[Tron] Port ${port} is in use; attempting force-kill of holder…`);
-    const freed = await forceKillPort(port, host);
-    if (!freed) {
-      // Try alternate ports
-      let found = false;
-      for (let alt = port + 1; alt <= port + 4; alt++) {
-        if (await isPortAvailable(alt, host)) {
-          console.warn(`[Tron] Falling back to port ${alt}`);
-          effectivePort = alt;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        lastError = `Port ${port} is already in use and nearby ports are also taken`;
-        return { success: false, error: lastError };
-      }
-    }
-  }
-  // Make sure we record what we're actually starting on, so retries reuse it.
-  lastStartPort = effectivePort;
+  claiming = true;
+  const claimed = await claimPort(port, host).finally(() => (claiming = false));
+  if (intentionalStop) return fail("It was stopped");
+  if (claimed === null) return fail(`Port ${port} is already in use and nearby ports are also taken`);
+  lastStartPort = claimed;
 
   return new Promise((resolve) => {
     const isDev = !app.isPackaged;
-
     const child = fork(serverPath, isDev ? ["--dev"] : [], {
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: "1",
-        TRON_PORT: String(effectivePort),
+        TRON_PORT: String(claimed),
         TRON_HOST: host,
         TRON_DEV: isDev ? "true" : "false",
       },
       stdio: ["pipe", "pipe", "pipe", "ipc"],
     });
+    serverProcess = child;
 
-    // Collect stderr for error reporting
-    let stderrBuf = "";
-    let startupErrorReported = false;
-
+    let ready = false;
+    let trouble = "";
     const timeout = setTimeout(() => {
-      child.kill("SIGTERM");
-      serverProcess = null;
-      currentPort = null;
-      lastError = stderrBuf.trim() || "Server startup timed out (10s)";
-      resolve({ success: false, error: lastError });
+      trouble ||= "Server startup timed out (10s)";
+      child.kill("SIGKILL");
     }, 10_000);
 
-    child.on("message", (msg: any) => {
-      if (msg?.type === "ready") {
-        clearTimeout(timeout);
-        serverProcess = child;
-        currentPort = msg.port || effectivePort;
-        lastError = null;
-        restartAttempts = 0; // Reset backoff on successful start
-
-        // Monitor for unexpected crashes after successful startup
-        child.on("exit", (crashCode) => {
-          if (!intentionalStop && serverProcess === child) {
-            console.error(`[Tron] Web server crashed unexpectedly (code ${crashCode}). Scheduling restart...`);
-            serverProcess = null;
-            currentPort = null;
-            scheduleRestart();
-          }
-        });
-
-        console.log(`[Tron] Web server started on port ${currentPort}`);
-        resolve({ success: true, port: currentPort! });
-      } else if (msg?.type === "startup_error") {
-        // Server failed to bind (typically EADDRINUSE racing with a stale
-        // child after restart). Capture a precise error so the retry loop
-        // surfaces it instead of the generic "exited with code 1".
-        startupErrorReported = true;
-        lastError = `${msg.code || "Server error"}: ${msg.message || "startup failed"}`;
-      }
-    });
-
-    child.on("error", (err) => {
+    const ended = (reason: string) => {
       clearTimeout(timeout);
-      serverProcess = null;
-      currentPort = null;
-      lastError = err.message;
-      resolve({ success: false, error: lastError });
-    });
-
-    child.on("exit", (code) => {
-      clearTimeout(timeout);
-      if (serverProcess === child) {
-        console.log(`[Tron] Web server exited with code ${code}`);
+      const current = serverProcess === child;
+      if (current) {
         serverProcess = null;
         currentPort = null;
       }
-      // Always resolve — if the child exits before sending "ready",
-      // this ensures the IPC handler doesn't hang ("reply was never sent").
-      // If "ready" already resolved the Promise, this second call is a no-op.
-      // Prefer the structured startup_error message (e.g. "EADDRINUSE: ...")
-      // over the generic stderr/exit-code text — the retry loop uses this
-      // to decide whether to force-kill the port.
-      if (!startupErrorReported) {
-        lastError = stderrBuf.trim() || `Server exited with code ${code}`;
+      if (!ready) return resolve(fail(trouble.trim() || reason));
+      if (current && !intentionalStop) {
+        console.error(`[Tron] Web server ended unexpectedly (${reason})`);
+        scheduleRestart();
       }
-      resolve({ success: false, error: lastError || undefined });
-    });
+    };
 
-    // Forward server stdout/stderr to Electron's console
-    child.stdout?.on("data", (data: Buffer) => {
-      process.stdout.write(`[WebServer] ${data}`);
+    child.on("message", (msg: { type?: string; port?: number; code?: string; message?: string }) => {
+      if (msg?.type === "ready") {
+        clearTimeout(timeout);
+        ready = true;
+        currentPort = msg.port || claimed;
+        restartAttempts = 0;
+        console.log(`[Tron] Web server started on port ${currentPort}`);
+        resolve({ success: true, port: currentPort });
+      } else if (msg?.type === "startup_error") {
+        trouble = msg.message || msg.code || "Server error";
+      }
     });
+    child.on("error", (err) => ended(err.message));
+    child.on("exit", (code) => ended(`Server exited with code ${code}`));
+
+    child.stdout?.on("data", (data: Buffer) => process.stdout.write(`[WebServer] ${data}`));
     child.stderr?.on("data", (data: Buffer) => {
-      stderrBuf += data.toString();
+      if (!ready) trouble = (trouble + data).slice(-2000);
       process.stderr.write(`[WebServer] ${data}`);
     });
   });
 }
 
-/** Synchronous shutdown used from `before-quit` / `window-all-closed`. The
- * async `stopWebServer` may not complete before Electron tears down the
- * event loop on quit, which can leave the server child orphaned and
- * holding the port — the next app instance then can't bind. This variant
- * SIGKILLs the child and synchronously force-frees the port so the post-
- * quit/restart bring-up succeeds. Safe to call multiple times. */
+/** For quitting, where nothing can be awaited. The server ends by itself once this process is gone. */
 export function stopWebServerSync(): void {
   intentionalStop = true;
-  if (restartTimer) {
-    clearTimeout(restartTimer);
-    restartTimer = null;
-  }
-  restartAttempts = 0;
+  cancelRestart();
   const child = serverProcess;
-  const stoppedPort = currentPort ?? lastStartPort;
   serverProcess = null;
   currentPort = null;
-  if (child) {
-    try { child.kill("SIGKILL"); } catch { /* already gone */ }
-  }
-  // Synchronous best-effort port reap. execSync may throw if nothing is on
-  // the port; that's the success case for us — swallow it.
-  try {
-    const { execSync } = require("child_process");
-    if (process.platform === "win32") {
-      execSync(
-        `for /f "tokens=5" %a in ('netstat -ano ^| findstr :${stoppedPort} ^| findstr LISTENING') do taskkill /PID %a /F`,
-        { timeout: 2000, stdio: "ignore" },
-      );
-    } else {
-      execSync(`lsof -ti:${stoppedPort} | xargs kill -9 2>/dev/null || true`, {
-        timeout: 2000,
-        stdio: "ignore",
-      });
-    }
-  } catch { /* nothing to kill */ }
+  child?.kill("SIGTERM");
 }
 
 /** Stop the web server process. */
 export async function stopWebServer(): Promise<void> {
-  intentionalStop = true;
-  if (restartTimer) {
-    clearTimeout(restartTimer);
-    restartTimer = null;
-  }
-  restartAttempts = 0;
-
-  if (!serverProcess) return;
-
   const child = serverProcess;
-  const stoppedPort = currentPort ?? lastStartPort;
-  const stoppedHost = lastStartExpose ? "0.0.0.0" : "127.0.0.1";
-  serverProcess = null;
-  currentPort = null;
-
+  stopWebServerSync();
+  if (!child || child.exitCode !== null) return;
   await new Promise<void>((resolve) => {
-    const forceTimeout = setTimeout(() => {
-      try { child.kill("SIGKILL"); } catch { /* already dead */ }
-      resolve();
-    }, 3000);
-
+    const force = setTimeout(() => child.kill("SIGKILL"), 3000);
     child.once("exit", () => {
-      clearTimeout(forceTimeout);
+      clearTimeout(force);
       resolve();
     });
-
-    try {
-      child.kill("SIGTERM");
-    } catch {
-      clearTimeout(forceTimeout);
-      resolve();
-    }
   });
-
-  // Defence: if the OS hasn't released the port (e.g. child crashed mid-shutdown
-  // leaving an orphaned listening socket, or another stray process is still on
-  // it), reap it now so the next launch doesn't hit EADDRINUSE. This is the
-  // counterpart to the start-time force-kill — together they survive the
-  // update/restart cycle where one app instance immediately replaces another.
-  if (stoppedPort && !(await isPortAvailable(stoppedPort, stoppedHost))) {
-    await forceKillPort(stoppedPort, stoppedHost);
-  }
 }
 
 /** Get non-internal IPv4 addresses for this machine. */
@@ -381,7 +285,7 @@ export async function startWebServerManaged(port: number, expose = true) {
 /** Get current server status. */
 export function getWebServerStatus(): { running: boolean; port: number | null; expose: boolean; localIPs: string[]; error: string | null; restarting: boolean; restartAttempts: number } {
   return {
-    running: serverProcess !== null && !serverProcess.killed,
+    running: currentPort !== null,
     port: currentPort,
     expose: lastStartExpose,
     localIPs: getLocalIPs(),
@@ -397,8 +301,7 @@ export function registerWebServerHandlers() {
     // Manual start from Settings should reset the restart counter so a stuck
     // server (max attempts hit) can be unwedged without restarting the app.
     intentionalStop = false;
-    restartAttempts = 0;
-    if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+    cancelRestart();
     return startWebServer(port || 3888, expose ?? true);
   });
 
@@ -407,26 +310,22 @@ export function registerWebServerHandlers() {
     return { success: true };
   });
 
-  ipcMain.handle("webServer.status", async () => {
-    return getWebServerStatus();
-  });
+  ipcMain.handle("webServer.status", () => getWebServerStatus());
 
   ipcMain.handle("webServer.checkPort", async (_event, port: number) => {
-    const available = await isPortAvailable(port);
-    return { available };
+    if (await isPortAvailable(port)) return { available: true };
+    const [holder] = await holdersOf(port);
+    return { available: false, by: holder && programName(holder.command) };
   });
 
+  // Only after someone has said yes to stopping the program that holds the port.
   ipcMain.handle("webServer.killPort", async (_event, port: number) => {
-    try {
-      const { execSync } = require("child_process");
-      if (process.platform === "win32") {
-        execSync(`for /f "tokens=5" %a in ('netstat -ano ^| findstr :${port} ^| findstr LISTENING') do taskkill /PID %a /F`, { timeout: 5000, stdio: "ignore" });
-      } else {
-        execSync(`lsof -ti:${port} | xargs kill -9`, { timeout: 5000, stdio: "ignore" });
+    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+      for (const { pid } of await holdersOf(port)) {
+        try { process.kill(pid, signal); } catch { /* gone, or not ours to stop */ }
       }
-      return { success: true };
-    } catch {
-      return { success: false };
+      if (await becomesFree(port, "0.0.0.0", 2000)) return { success: true };
     }
+    return { success: false };
   });
 }

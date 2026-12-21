@@ -9,6 +9,8 @@ import {
 } from "electron";
 import fs from "fs";
 import path from "path";
+import { keepAlive } from "./keepAlive";
+import { watchForTrouble } from "./trouble";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
 import { registerAIHandlers } from "./ipc/ai";
@@ -42,6 +44,11 @@ if (process.env.TRON_TEST_PROFILE) {
   if (process.platform === "darwin" && process.argv.includes("--hidden")) app.setActivationPolicy("accessory");
 }
 
+// Two copies on the same data would overwrite each other's sessions.
+const firstCopy = app.requestSingleInstanceLock();
+if (!firstCopy) app.quit();
+watchForTrouble(() => !!mainWindow);
+
 // Note: do NOT use disable-gpu / disable-software-rasterizer — they force
 // Chromium into a very slow CPU-only rendering path. The macOS
 // SharedImageManager console warnings are harmless.
@@ -50,8 +57,28 @@ if (process.env.TRON_TEST_PROFILE) {
 let mainWindow: BrowserWindow | null = null;
 let forceQuit = false;
 let quitPending = false; // true when Cmd+Q / dock quit is waiting for user confirmation
-let closeAttempts = 0;
-let closeTimeout: ReturnType<typeof setTimeout> | null = null;
+let unheard: ReturnType<typeof setTimeout> | undefined;
+
+/** The page asks the person, for as long as they need. Only a page that does not even hear the question is closed over its head. */
+function askToClose(win: BrowserWindow) {
+  if (win.webContents.isCrashed()) return leave();
+  win.webContents.send("window.confirmClose");
+  clearTimeout(unheard);
+  unheard = setTimeout(leave, 5000);
+}
+
+function leave() {
+  clearTimeout(unheard);
+  // The latest output, in case closing is cut short.
+  persistAllHistory();
+  forceQuit = true;
+  if (quitPending) {
+    quitPending = false;
+    app.quit();
+  } else if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.close();
+  }
+}
 
 // --- Menu Helper ---
 const createMenu = (win: BrowserWindow) => {
@@ -163,6 +190,8 @@ const createWindow = () => {
   const look = savedLook();
 
   const shouldHide = process.argv.includes("--hidden");
+  forceQuit = false;
+  quitPending = false;
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -213,24 +242,11 @@ const createWindow = () => {
     });
   }
 
-  // Intercept close to show confirmation in renderer
+  keepAlive(mainWindow, () => forceQuit);
   mainWindow.on("close", (e) => {
-    if (!forceQuit && mainWindow && !mainWindow.isDestroyed()) {
-      closeAttempts++;
-      // 3rd close attempt → force close (renderer is likely frozen/unresponsive)
-      if (closeAttempts >= 3) {
-        forceQuit = true;
-        return; // let the close proceed
-      }
-      e.preventDefault();
-      mainWindow.webContents.send("window.confirmClose");
-      // Safety timeout — if renderer doesn't respond within 5s, force close
-      if (closeTimeout) clearTimeout(closeTimeout);
-      closeTimeout = setTimeout(() => {
-        forceQuit = true;
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
-      }, 5000);
-    }
+    if (forceQuit || !mainWindow) return;
+    e.preventDefault();
+    askToClose(mainWindow);
   });
 
   mainWindow.on("closed", () => {
@@ -308,26 +324,10 @@ registerCliAgentHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
 // --- Window close response from renderer ---
-ipcMain.on("window.closeConfirmed", () => {
-  if (closeTimeout) { clearTimeout(closeTimeout); closeTimeout = null; }
-  closeAttempts = 0;
-  // Flush all terminal history to disk immediately before closing.
-  // This ensures the latest PTY output is persisted even if the window
-  // close + cleanup sequence has timing issues.
-  persistAllHistory();
-  forceQuit = true;
-  if (quitPending) {
-    // Cmd+Q / dock quit — quit the entire app (not just close the window)
-    quitPending = false;
-    app.quit();
-  } else if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.close();
-  }
-});
-
+ipcMain.on("window.closeHeard", () => clearTimeout(unheard));
+ipcMain.on("window.closeConfirmed", leave);
 ipcMain.on("window.closeCancelled", () => {
-  if (closeTimeout) { clearTimeout(closeTimeout); closeTimeout = null; }
-  closeAttempts = 0;
+  clearTimeout(unheard);
   quitPending = false;
 });
 
@@ -339,11 +339,20 @@ ipcMain.on("window.themeChanged", (_, { colour, light }: { colour: string; light
 });
 
 // --- App lifecycle ---
+const showWindow = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
 app.whenReady().then(async () => {
+  if (!firstCopy) return;
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+  app.on("second-instance", showWindow);
 
   // Auto-start integrated web server (auto-restarts on crash with backoff)
   const wsConfig = readWebServerConfig();
@@ -369,43 +378,20 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  cleanupAllCliAgentRuns();
-  cleanupAllSessions();
-  // Synchronous shutdown — async stopWebServer can be aborted by Electron's
-  // quit sequence, orphaning the child and leaving the port bound for the
-  // next launch. The sync variant SIGKILLs and reaps the port immediately.
-  stopWebServerSync();
+  // On a Mac the app stays, and so does remote access.
   if (process.platform !== "darwin") app.quit();
 });
 
 app.on("before-quit", (e) => {
-  if (forceQuit) {
-    // Already confirmed or force-closing — proceed with cleanup
-    cleanupAllCliAgentRuns();
-    cleanupAllSSHSessions();
-    cleanupAllSessions();
-    // See note above — sync variant survives Electron tearing down before
-    // an async kill resolves. Critical on auto-update where the new app
-    // instance starts within seconds of the old one quitting.
-    stopWebServerSync();
-    return;
-  }
-
-  // Intercept Cmd+Q / dock quit to show the close confirm modal,
-  // same as clicking the window close button.
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  // ⌘Q and the Dock ask the same question as the window's close button.
+  if (!forceQuit && mainWindow && !mainWindow.isDestroyed()) {
     e.preventDefault();
     quitPending = true;
-    // Trigger the same close interception flow as the window close button.
-    // The renderer will show the confirm modal and respond with
-    // window.closeConfirmed or window.closeCancelled.
-    mainWindow.webContents.send("window.confirmClose");
-    // Safety timeout — if renderer doesn't respond within 5s, force quit
-    if (closeTimeout) clearTimeout(closeTimeout);
-    closeTimeout = setTimeout(() => {
-      forceQuit = true;
-      quitPending = false;
-      app.quit();
-    }, 5000);
+    askToClose(mainWindow);
+    return;
   }
+  cleanupAllCliAgentRuns();
+  cleanupAllSSHSessions();
+  cleanupAllSessions();
+  stopWebServerSync();
 });

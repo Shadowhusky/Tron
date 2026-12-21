@@ -1025,6 +1025,8 @@ const shutdownHandler = () => {
 };
 process.on("SIGINT", shutdownHandler);
 process.on("SIGTERM", shutdownHandler);
+// Started by the desktop app: never outlive it, whichever way it ends.
+process.on("disconnect", shutdownHandler);
 
 // Prevent server crashes from unhandled stream/network errors — log and continue.
 // Fatal startup errors (e.g. EADDRINUSE) should still crash.

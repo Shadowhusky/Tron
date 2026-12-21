@@ -165,7 +165,7 @@ function tryListen(server: net.Server, port: number): Promise<number | null> {
 }
 
 /** Whether something already answers on host:port. */
-function answers(port: number, host: string): Promise<boolean> {
+export function answers(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const sock = net.connect({ port, host });
     const done = (v: boolean) => {

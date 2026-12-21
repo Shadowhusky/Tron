@@ -5,9 +5,9 @@ import type { WebServerConfig } from "../../types";
 type Status = Awaited<ReturnType<typeof window.electron.ipcRenderer.getWebServerStatus>>;
 
 const POLL_MS = 3000;
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-export const portIsFree = async (port: number) => (await window.electron.ipcRenderer.checkPort(port)).available;
+const askPort = (port: number) => window.electron.ipcRenderer.checkPort(port);
+export const portIsFree = async (port: number) => (await askPort(port)).available;
 
 /** The web server inside the desktop app, and what it was told to do. */
 export function useWebServer() {
@@ -17,7 +17,7 @@ export function useWebServer() {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   /** Settings that wait for a yes, because another program holds the port. */
-  const [taken, setTaken] = useState<WebServerConfig | null>(null);
+  const [taken, setTaken] = useState<{ next: WebServerConfig; by?: string } | null>(null);
   const work = useRef(Promise.resolve());
 
   const look = () => ipc.getWebServerStatus().then(setStatus, () => {});
@@ -33,10 +33,10 @@ export function useWebServer() {
     try {
       const now = await ipc.getWebServerStatus();
       const ours = now.running && now.port === next.port;
-      if (next.enabled && !ours && !(await portIsFree(next.port))) {
-        if (!stopOther) return setTaken(next);
-        await ipc.invoke("webServer.killPort", next.port);
-        for (let i = 0; i < 8 && !(await portIsFree(next.port)); i++) await wait(250);
+      if (next.enabled && !ours) {
+        const { available, by } = await askPort(next.port);
+        if (!available && !stopOther) return setTaken({ next, by });
+        if (!available) await ipc.invoke("webServer.killPort", next.port);
       }
       updateConfig({ webServer: next });
       if (now.running) await ipc.stopWebServer();

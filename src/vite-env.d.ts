@@ -71,7 +71,7 @@ interface Window {
       startWebServer: (port: number, expose?: boolean) => Promise<{ success: boolean; port?: number; error?: string }>;
       stopWebServer: () => Promise<{ success: boolean }>;
       getWebServerStatus: () => Promise<{ running: boolean; port: number | null; expose: boolean; localIPs: string[]; error: string | null }>;
-      checkPort: (port: number) => Promise<{ available: boolean }>;
+      checkPort: (port: number) => Promise<{ available: boolean; by?: string }>;
       // Updater
       checkForUpdates: () => Promise<void>;
       downloadUpdate: () => Promise<void>;
