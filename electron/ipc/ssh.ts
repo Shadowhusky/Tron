@@ -2,7 +2,8 @@ import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
-import { loadPersistedHistory, openOutput } from "./terminal";
+import type { HistoryStore } from "./sessionHistory";
+import { openOutput } from "./terminal";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -395,7 +396,7 @@ function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec
 export function registerSSHHandlers(
   getMainWindow: () => BrowserWindow | null,
   getSessions: () => Map<string, any>,
-  getSessionHistory: () => Map<string, string>,
+  getSessionHistory: () => HistoryStore,
 ) {
   emitForwards = (sessionId, forwards) => {
     const win = getMainWindow();
@@ -434,10 +435,9 @@ export function registerSSHHandlers(
     sshSessionProfiles.set(sessionId, config.id);
 
     const sessions = getSessions();
-    const history = getSessionHistory();
     sessions.set(sessionId, session);
     // Same-id reconnect keeps the pane's earlier output
-    history.set(sessionId, history.get(sessionId) ?? loadPersistedHistory(sessionId));
+    getSessionHistory().open(sessionId);
 
     const mainWindow = getMainWindow();
 

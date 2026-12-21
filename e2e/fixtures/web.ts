@@ -1,5 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "path";
@@ -62,8 +63,10 @@ export const test = base.extend<{ page: Page }, { stopServer: void }>({
   stopServer: [
     async ({}, use) => {
       await use();
+      const gone = serverProcess?.exitCode === null ? once(serverProcess, "exit") : null;
       serverProcess?.kill();
-      fs.rmSync(home, { recursive: true, force: true });
+      await gone; // it still writes down what the terminals printed
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
     { scope: "worker", auto: true },
   ],
