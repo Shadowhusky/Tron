@@ -1,217 +1,103 @@
-import { useState } from "react";
-import { ArrowRight, ArrowLeft, Sparkles, Rocket } from "lucide-react";
-import { useTheme } from "../../../contexts/ThemeContext";
-import SpotlightOverlay from "../../../components/ui/SpotlightOverlay";
+import { useEffect, useEffectEvent, useState, type KeyboardEvent } from "react";
+import { SpotlightOverlay } from "../../../components/ui/SpotlightOverlay";
+import { isTouchDevice } from "../../../utils/platform";
 
-interface TutorialStep {
-  id: string;
-  target?: string; // data-tutorial="<target>" selector, undefined = centered
+interface TourStep {
+  /** The first of these that is on screen. */
+  targets: string[];
+  side: "top" | "bottom" | "right";
   title: string;
-  description: string;
-  position?: "top" | "bottom" | "left" | "right";
+  text: string;
 }
 
-const STEPS: TutorialStep[] = [
+const STEPS: TourStep[] = [
   {
-    id: "welcome",
-    title: "Welcome to Tron",
-    description:
-      "Your AI-powered terminal. Let's take a quick tour of the key features.",
+    targets: ["[data-tutorial='tab-bar']:not([data-cover])"],
+    side: "right",
+    title: "Your sessions",
+    text: "They are listed under the machine they run on. A machine keeps its colour everywhere in Tron.",
   },
   {
-    id: "smart-input",
-    target: "smart-input",
-    title: "Smart Input",
-    description:
-      "Type commands or natural language — Tron auto-detects the mode. Press Enter to execute.",
-    position: "top",
+    targets: [".pane-menu"],
+    side: "bottom",
+    title: "Your sessions are in here",
+    text: "They are listed under the machine they run on. A machine keeps its colour everywhere in Tron.",
   },
   {
-    id: "mode-switcher",
-    target: "mode-switcher",
-    title: "Input Modes",
-    description:
-      "Click to switch between Command, Advice, and Agent modes. Or press Ctrl+Shift+M to cycle through them.",
-    position: "top",
+    targets: ["[data-tutorial='smart-input']"],
+    side: "top",
+    title: "Type here",
+    text: "A command runs in the terminal. Anything else goes to your model as a request.",
   },
   {
-    id: "context-bar",
-    target: "context-bar",
-    title: "Context Bar",
-    description:
-      "Shows your working directory, context usage ring, and model switcher. Click to explore.",
-    position: "top",
-  },
-  {
-    id: "tab-bar",
-    target: "tab-bar",
-    title: "Tabs",
-    description:
-      "Manage multiple terminal sessions. Press ⌘T to open a new tab, ⌘W to close.",
-    position: "bottom",
-  },
-  {
-    id: "test-run",
-    title: "Try It Out!",
-    description:
-      "Let's run your first agent task. We'll ask the AI to \"list files in this directory\" so you can see the full flow.",
+    targets: ["[data-tutorial='key']"],
+    side: "top",
+    title: "What Enter does",
+    text: "This key says it before you press it. The small arrow beside it changes it.",
   },
 ];
 
-interface TutorialOverlayProps {
-  onComplete: () => void;
-  onSkip: () => void;
-  onTestRun: (prompt: string) => void;
-}
+const onScreen = (el: HTMLElement) => {
+  const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
+  return width > 0 && height > 0 && left < innerWidth && right > 0 && top < innerHeight && bottom > 0 && el.checkVisibility({ visibilityProperty: true });
+};
+const find = ({ targets }: TourStep) =>
+  targets.flatMap((selector) => [...document.querySelectorAll<HTMLElement>(selector)]).find(onScreen);
 
-const TutorialOverlay: React.FC<TutorialOverlayProps> = ({
-  onComplete,
-  onSkip,
-  onTestRun,
-}) => {
-  const { resolvedTheme } = useTheme();
-  const isLight = resolvedTheme === "light";
-  const [currentStep, setCurrentStep] = useState(0);
-  const [testRunStarted, setTestRunStarted] = useState(false);
+/** Points at the few things that matter, one after the other. What is not on screen is left out. */
+export function TutorialOverlay({ onDone }: { onDone: () => void }) {
+  const [stops] = useState(() =>
+    STEPS.flatMap((step) => {
+      const target = find(step);
+      return target ? [{ ...step, target }] : [];
+    }),
+  );
+  const [at, setAt] = useState(0);
+  const last = at === stops.length - 1;
 
-  const step = STEPS[currentStep];
-  const isFirst = currentStep === 0;
-  const isLast = currentStep === STEPS.length - 1;
+  const leaveEmpty = useEffectEvent(() => {
+    if (stops.length) return;
+    window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Open a session first, then ask to be shown around." } }));
+    onDone();
+  });
+  useEffect(() => leaveEmpty(), []);
+  if (!stops.length) return null;
 
-  const handleNext = () => {
-    if (isLast) {
-      if (!testRunStarted) {
-        setTestRunStarted(true);
-        onTestRun("list files in this directory");
-        // Auto-complete after a brief delay to let user see the agent panel
-        setTimeout(() => onComplete(), 500);
-      }
-      return;
-    }
-    setCurrentStep((s) => s + 1);
+  const done = () => {
+    onDone();
+    if (!isTouchDevice()) stops.find((s) => s.title === "Type here")?.target.querySelector("textarea")?.focus({ preventScroll: true });
+  };
+  const next = () => (last ? done() : setAt(at + 1));
+  const back = () => setAt(Math.max(0, at - 1));
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    if (e.key === "ArrowLeft") back();
+    else if (!last) next();
   };
 
-  const handleBack = () => {
-    if (!isFirst) setCurrentStep((s) => s - 1);
-  };
-
+  const { target, side, title, text } = stops[at];
   return (
-    <SpotlightOverlay
-      targetSelector={
-        step.target ? `[data-tutorial="${step.target}"]` : undefined
-      }
-      tooltipPosition={step.position || "bottom"}
-      maskId="tutorial-mask"
-      tooltipWidth="w-80"
-      spotlightPad={2}
-      spotlightRadius={12}
-      backdropOpacity={0.65}
-    >
-      {/* Step icon */}
-      <div className="mb-3 flex items-center gap-2">
-        <div
-          className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-            isLast
-              ? "bg-linear-to-br from-blue-500 to-cyan-500"
-              : isFirst
-                ? "bg-linear-to-br from-blue-500 to-cyan-500"
-                : "bg-blue-500/20"
-          }`}
-        >
-          {isLast ? (
-            <Rocket className="h-4 w-4 text-white" />
-          ) : isFirst ? (
-            <Sparkles className="h-4 w-4 text-white" />
-          ) : (
-            <span className="text-sm font-bold text-blue-400">
-              {currentStep}
-            </span>
-          )}
+    <SpotlightOverlay target={target} side={side} label={title} onDismiss={done}>
+      <div data-testid="tour" onKeyDown={onKeyDown}>
+        <div aria-live="polite">
+          <h2>{title}</h2>
+          <p>{text}</p>
         </div>
-        <div>
-          <h3 className="text-sm font-bold">{step.title}</h3>
-          <span
-            className={`text-[10px] ${isLight ? "text-gray-400" : "text-gray-500"}`}
-          >
-            {currentStep + 1} of {STEPS.length}
+        <footer>
+          <span>
+            {at + 1} of {stops.length}
           </span>
-        </div>
-      </div>
-
-      {/* Description */}
-      <p
-        className={`mb-4 text-xs leading-relaxed ${isLight ? "text-gray-600" : "text-gray-300"}`}
-      >
-        {step.description}
-      </p>
-
-      {/* Navigation */}
-      <div className="flex items-center justify-between">
-        {/* Step dots + skip */}
-        <div className="flex items-center gap-3">
-          <div className="flex gap-1">
-            {STEPS.map((_, i) => (
-              <div
-                key={i}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  i === currentStep
-                    ? "w-4 bg-blue-400"
-                    : i < currentStep
-                      ? "w-1.5 bg-blue-400/40"
-                      : isLight
-                        ? "w-1.5 bg-gray-300"
-                        : "w-1.5 bg-white/15"
-                }`}
-              />
-            ))}
-          </div>
-          <button
-            onClick={onSkip}
-            className={`text-[11px] font-medium transition-colors ${
-              isLight
-                ? "text-gray-400 hover:text-gray-600"
-                : "text-gray-500 hover:text-gray-300"
-            }`}
-          >
-            Skip
-          </button>
-        </div>
-
-        {/* Buttons */}
-        <div className="flex gap-2">
-          {!isFirst && (
-            <button
-              onClick={handleBack}
-              className={`ml-3 flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                isLight
-                  ? "text-gray-500 hover:bg-gray-100"
-                  : "text-gray-400 hover:bg-white/10"
-              }`}
-            >
-              <ArrowLeft className="h-3 w-3" />
+          {at > 0 && (
+            <button type="button" className="button" data-kind="ghost" data-testid="tour-back" onClick={back}>
               Back
             </button>
           )}
-          <button
-            onClick={handleNext}
-            className="flex items-center gap-1 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-black/20 transition-colors hover:bg-blue-500"
-          >
-            {isLast ? (
-              <>
-                <Rocket className="h-3 w-3" />
-                Run Agent
-              </>
-            ) : (
-              <>
-                Next
-                <ArrowRight className="h-3 w-3" />
-              </>
-            )}
+          <button type="button" className="button" data-kind="primary" data-testid="tour-next" onClick={next}>
+            {last ? "Done" : "Next"}
           </button>
-        </div>
+        </footer>
       </div>
     </SpotlightOverlay>
   );
-};
-
-export default TutorialOverlay;
+}

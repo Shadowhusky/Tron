@@ -7,6 +7,7 @@ export interface ModalButton {
   label: string;
   type?: "primary" | "default" | "ghost" | "danger";
   onClick: () => void;
+  disabled?: boolean;
   testId?: string;
 }
 
@@ -81,6 +82,7 @@ function Dialog({ onClose, title, description, buttons, children, maxWidth = "ma
               data-kind={b.type ?? "default"}
               data-primary={b.type === "primary" || b.type === "danger" || undefined}
               data-testid={b.testId}
+              disabled={b.disabled}
               onClick={b.onClick}
             >
               {b.label}

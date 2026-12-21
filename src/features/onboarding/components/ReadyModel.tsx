@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { Check } from "lucide-react";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIConfig } from "../../../types";
-import { kindOf, PROVIDER_NAMES } from "../../settings/providers";
+import { kindOf } from "../../settings/providers";
 import type { Provider } from "../../settings/useStanding";
 import { useProviderTest } from "../../settings/useProviderTest";
 

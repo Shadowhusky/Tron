@@ -1,14 +1,12 @@
 import { providerUsesBaseUrl } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import type { CliDetection } from "../../services/ai/cliAgent/runner";
-import type { ProviderCheck } from "../../services/ai/providerCheck";
 import { PROVIDER_NAMES } from "../../services/ai/providerNames";
+import type { ProviderCheck } from "../../services/ai/providerCheck";
 import { firstModel, localAddresses } from "../../services/ai/providerSetup";
 import { getHostName, isSshOnly } from "../../services/mode";
 import type { AIConfig, AIProvider } from "../../types";
 import { isMacOS, isWindows } from "../../utils/platform";
-
-export { PROVIDER_NAMES };
 
 /** Where each one hands out its keys. */
 export const KEY_PAGES: Partial<Record<AIProvider, string>> = {

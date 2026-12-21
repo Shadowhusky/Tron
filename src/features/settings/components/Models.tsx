@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { Reveal } from "../../../components/ui/Reveal";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIProvider } from "../../../types";
 import { arrowFocus } from "../../../utils/arrowFocus";
-import { allProviders, COMMON, kindOf, PROVIDER_NAMES } from "../providers";
+import { allProviders, COMMON, kindOf } from "../providers";
 import { useModelConfig, type ModelConfig } from "../useModelConfig";
 import { useSettingsTab } from "../useSettingsTab";
 import { ModelRoom } from "./ModelRoom";
