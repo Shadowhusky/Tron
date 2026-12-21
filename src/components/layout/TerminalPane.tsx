@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
 import { ArrowDown, PanelBottom, PanelRight } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
@@ -30,15 +30,18 @@ import { reconnectNow } from "../../services/ws-bridge";
 import { smartQuotePaths } from "../../utils/commandClassifier";
 import { LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
+import { onDemand } from "../../utils/onDemand";
 import { isTouchDevice } from "../../utils/platform";
-import { ConnectPage } from "../../features/connect/ConnectPage";
 import { Divider } from "../ui/Divider";
 import type { MenuPoint } from "../ui/Menu";
 import { DisconnectedBanner } from "./DisconnectedBanner";
+
 import { PaneHead } from "./PaneHead";
 import { PaneMenu } from "./PaneMenu";
 import { PaneLinks, PanePlace } from "./PanePlace";
 import { PaneState } from "./PaneState";
+
+const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 
 const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
 /** The box at rest, with two rows and with one. */
@@ -58,7 +61,9 @@ function ConnectPane({ sessionId }: { sessionId: string }) {
   const { createSSHTab, createRemoteTab, focusSession } = useLayout();
   return (
     <div className="pane" onPointerDown={() => focusSession(sessionId)}>
-      <ConnectPage onSsh={createSSHTab} onRemote={createRemoteTab} />
+      <Suspense fallback={null}>
+        <ConnectPage onSsh={createSSHTab} onRemote={createRemoteTab} />
+      </Suspense>
     </div>
   );
 }

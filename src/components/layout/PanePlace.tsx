@@ -8,8 +8,10 @@ import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
-import FolderPickerModal from "../ui/FolderPickerModal";
+import { onDemand, Once } from "../../utils/onDemand";
 import ConnectionDetails from "./ConnectionDetails";
+
+const FolderPickerModal = onDemand(() => import("../ui/FolderPickerModal"));
 
 /** Lets the Enter that closed a dialog pass before the shell gets a line. */
 const SETTLE = 200;
@@ -49,14 +51,16 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
         <bdi>{shown}</bdi>
       </button>
       {branch && <span title={`Branch ${branch}`}>{branch}</span>}
-      <FolderPickerModal
-        show={picking}
-        initialPath={cwd}
-        mode="directory"
-        sessionId={sessionId}
-        onSelect={go}
-        onClose={() => setPicking(false)}
-      />
+      <Once when={picking}>
+        <FolderPickerModal
+          show={picking}
+          initialPath={cwd}
+          mode="directory"
+          sessionId={sessionId}
+          onSelect={go}
+          onClose={() => setPicking(false)}
+        />
+      </Once>
     </>
   );
 });
