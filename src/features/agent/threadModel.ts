@@ -242,6 +242,8 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         add(live ? stepRow(at, key(), step, "running", thought) : stepRow(at, key(), step, "quiet", thought, "stopped"));
         return;
       }
+      case "following":
+        return add(stepRow(at, key(), step, "quiet", thought));
       case "read_terminal": {
         const checking = !!now?.running && last && payload?._nextCheckMs > 0;
         again(step);
@@ -352,7 +354,7 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
       images: before?.prompt === prompt && before.images.length === images.length ? before.images : images,
       running,
       items,
-      steps: items.filter((item) => item.kind === "step").length,
+      steps: items.filter((item) => item.kind === "step" && item.source?.step !== "following").length,
       source,
       cwd,
       request: head?.payload?.request,

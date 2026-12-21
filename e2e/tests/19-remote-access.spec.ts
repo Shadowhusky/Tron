@@ -73,6 +73,6 @@ test("remote access waits until it is turned on, then stays on", async () => {
     await expect.poll(async () => (await status(page)).port, { timeout: 15_000 }).toBe(port);
   } finally {
     await quit();
-    fs.rmSync(profile, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });

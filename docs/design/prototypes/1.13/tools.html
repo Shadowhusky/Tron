@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tools</title>
+<body></body>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+const server = ({ name, runs, note = '', on = false, mark = '', list }) => `<li>
+  <div class="tool"><span class="tool-state" ${mark === 'failed' ? 'data-state="failed"' : ''}>${mark === 'busy' ? '<i class="spinner"></i>' : ''}</span>
+    <button type="button" class="tool-open" ${list ? 'aria-expanded="true"' : ''}><span class="machine-name"><b>${name}</b><small class="font-mono">${runs}</small></span><small>${note}</small></button>
+    <button type="button" class="switch-button" role="switch" aria-checked="${on}" aria-label="${name}"><span class="switch"></span></button></div>
+  ${list ? `<ul class="tool-list">${list.map(([n, what]) => `<li><code>${n}</code><span>${what}</span></li>`).join('')}</ul>` : ''}</li>`
+const group = (title, where, servers) => `<section class="settings-group"><h2>${title} <small>${where}</small></h2><ul>${servers.map(server).join('')}</ul></section>`
+draw(settings('Tools', 'What the agent can use besides the terminal, like your issue tracker or a database.', state === 'empty' ? `
+  <p class="settings-empty">Nothing yet. Tools you have set up for Claude Code, Codex or Cursor show up here by themselves.</p><button type="button" class="button">Add a tool</button>` : `
+  ${group('From Claude Code', '', [
+    { name: 'linear', runs: 'mcp.linear.app', note: '3 tools', on: true, list: [['list_issues', 'Find issues by text, team or person'], ['create_issue', 'Make a new issue in a team'], ['update_issue', 'Change the state, person or text of an issue']] },
+    { name: 'postgres', runs: 'npx -y @modelcontextprotocol/server-postgres', note: 'Starting', on: true, mark: 'busy' },
+  ])}
+  ${group('From Cursor', '', [{ name: 'figma', runs: 'mcp.figma.com', note: 'Needs a sign-in' }])}
+  ${group('From this project', 'checkout', [{ name: 'playwright', runs: 'npx @playwright/mcp@latest' }])}
+  ${group('Added here', '', [{ name: 'weather', runs: 'uvx weather-mcp', note: 'It stopped', on: true, mark: 'failed' }])}
+  <button type="button" class="button" style="margin-top:22px">Add a tool</button>
+  <p class="settings-foot">Tron reads what you set up for other programs and never changes it. Nothing starts before you switch it on. Tools run on this computer, also in a session on another machine.</p>`))
+const dialogs = {
+  ask: ['Start playwright?', 'This project wants to run a program on your computer. Tron asks again when the command changes.', '<pre class="decision-code" style="margin:12px 22px 0">npx @playwright/mcp@latest</pre>', '<button type="button" class="button" data-kind="ghost">Cancel</button><button type="button" class="button" data-kind="primary">Start</button>'],
+  add: ['Add a tool', 'Paste what its page tells you to use: a command, an address or a piece of JSON.', '<label class="field" style="margin:14px 22px 0"><input class="font-mono" value="uvx weather-mcp --units metric"></label><p class="settings-foot" style="margin:10px 22px 0">Runs a program on this computer and calls it “weather”.</p>', '<button type="button" class="button" data-kind="ghost">Cancel</button><button type="button" class="button" data-kind="primary">Add</button>'],
+}
+if (dialogs[state]) {
+  const [title, lead, body, foot] = dialogs[state]
+  document.body.insertAdjacentHTML('beforeend', `<div class="dialog-scrim" style="z-index:9"><div class="dialog" role="dialog" style="max-width:480px"><header class="dialog-head"><h3>${title}</h3><p>${lead}</p></header>${body}<footer class="dialog-foot">${foot}</footer></div></div>`)
+}
+</script>
+</html>

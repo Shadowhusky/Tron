@@ -58,7 +58,7 @@ function useSize(ref: RefObject<HTMLElement | null>) {
 }
 
 export function Panes({ tab }: { tab: Tab }) {
-  const { updateSplitSizes } = useLayout();
+  const { updateSplitSizes, closed } = useLayout();
   const frame = useRef<HTMLDivElement>(null);
   const size = useSize(frame);
   const [live, setLive] = useState<Pick<PlacedDivider, "path" | "sizes"> | null>(null);
@@ -69,8 +69,14 @@ export function Panes({ tab }: { tab: Tab }) {
     () => layoutPanes(live ? replaceSizes(tab.root, live.path, live.sizes) : tab.root, GAP),
     [tab.root, live],
   );
+  /** Closed a moment ago: out of sight, but in the same place and at the same size, so that it can come back. */
+  const aside = useMemo(
+    () => closed.flatMap(({ pane }) =>
+      pane?.tabId === tab.id ? layoutPanes(pane.before, GAP).panes.filter(({ leaf }) => leaf.sessionId === pane.leaf.sessionId) : []),
+    [closed, tab.id],
+  );
   // Moving a terminal in the document redraws it, so the order never depends on the layout.
-  const stable = useMemo(() => [...panes].sort((a, b) => (a.leaf.sessionId < b.leaf.sessionId ? -1 : 1)), [panes]);
+  const stable = useMemo(() => [...panes, ...aside].sort((a, b) => (a.leaf.sessionId < b.leaf.sessionId ? -1 : 1)), [panes, aside]);
   const full = tab.maximizedSessionId ?? null;
 
   const drag = (divider: PlacedDivider, delta: number) => {
@@ -88,10 +94,11 @@ export function Panes({ tab }: { tab: Tab }) {
 
   return (
     <div ref={frame} className="panes" data-split={panes.length > 1 || undefined}>
-      {stable.map(({ leaf, area, corner }) => {
+      {stable.map((placed) => {
+        const { leaf, area, corner } = placed;
         const id = leaf.sessionId;
         const at = full === id ? WHOLE : area;
-        const covered = !!full && full !== id;
+        const covered = (!!full && full !== id) || aside.includes(placed);
         const height = toPixels(at.height, size.height);
         return (
           <div

@@ -93,7 +93,7 @@ function applyTolerantEdit(content: string, search: string, replace: string): { 
   return { content: updated, replacements: matches.length, mode: "normalized" };
 }
 
-import { ipcMain, BrowserWindow, app } from "electron";
+import { ipcMain, BrowserWindow, app, type WebContents } from "electron";
 import * as pty from "node-pty";
 import os from "os";
 import fs from "fs";
@@ -102,7 +102,9 @@ import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
 import { applyShellIntegrationEnv } from "./shellIntegration";
-import { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels } from "./execOutput";
+import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "./execOutput";
+import type { Pausable } from "./outputBrake";
+import { SessionOutput } from "./sessionOutput";
 import { completionCommand } from "./completions";
 
 /** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
@@ -142,10 +144,9 @@ function detectShell(): { shell: string; args: string[] } {
 
 const sessions = new Map<string, pty.IPty>();
 const sessionHistory = new Map<string, string>();
+const outputs = new Map<string, SessionOutput>();
 const occupiedSessions = new Set<string>(); // Sessions with a stalled process still running
 const activeChildProcesses = new Set<ChildProcess>();
-// Sessions being cleaned up during shutdown — onExit should preserve history files
-let isShuttingDown = false;
 
 // ---------------------------------------------------------------------------
 // Terminal history persistence — survives app restarts
@@ -264,63 +265,55 @@ export function clearAllPersistedHistory(): { deletedCount: number } {
   return { deletedCount };
 }
 
-// Per-session display buffering — active during execInTerminal to strip sentinels cleanly
-interface DisplayBuffer { data: string; timer: ReturnType<typeof setTimeout> | null; send: (cleaned: string) => void; holdbacks: number }
-const displayBuffers = new Map<string, DisplayBuffer>();
-const execActiveSessions = new Set<string>(); // Sessions currently running execInTerminal
-
-/**
- * If the session is currently running execInTerminal, buffer data and strip sentinels.
- * Returns true if data was buffered (caller should NOT send it directly).
- */
-export function bufferIfExecActive(
+/** Everything a shell prints, here or over SSH, is kept for later and sent to the page. */
+export function openOutput(
   sessionId: string,
-  data: string,
-  send: (cleaned: string) => void,
-): boolean {
-  if (!execActiveSessions.has(sessionId)) return false;
-  let buf = displayBuffers.get(sessionId);
-  if (!buf) {
-    buf = { data: "", timer: null, send, holdbacks: 0 };
-    displayBuffers.set(sessionId, buf);
-  }
-  buf.data += data;
-  if (buf.timer) clearTimeout(buf.timer);
-
-  const flush = () => {
-    // If buffer tail looks like a partial sentinel, hold back for more data (max 3 times)
-    if (buf!.holdbacks < 3 && endsInsideSentinel(buf!.data)) {
-      buf!.holdbacks++;
-      buf!.timer = setTimeout(flush, 25);
-      return;
-    }
-    const cleaned = stripSentinels(buf!.data);
-    buf!.data = "";
-    buf!.timer = null;
-    buf!.holdbacks = 0;
-    if (cleaned) buf!.send(cleaned);
-  };
-
-  buf.timer = setTimeout(flush, 8);
-  return true;
+  shell: Pausable & { onData(listener: (data: string) => void): unknown },
+  send: (data: string, at: number) => void,
+): SessionOutput {
+  closeOutput(sessionId);
+  const output = new SessionOutput(shell, send);
+  outputs.set(sessionId, output);
+  shell.onData((data) => {
+    if (outputs.get(sessionId) !== output) return;
+    const history = sessionHistory.get(sessionId) ?? "";
+    sessionHistory.set(sessionId, (history.length < 100000 ? history : history.slice(-80000)) + data);
+    markHistoryDirty(sessionId);
+    output.push(data);
+  });
+  return output;
 }
 
-/** Flush remaining display buffer data for a session. */
-function flushDisplayBuffer(sessionId: string) {
-  const buf = displayBuffers.get(sessionId);
-  if (buf) {
-    if (buf.timer) clearTimeout(buf.timer);
-    // Give a tiny delay so the last chunk arrives
-    setTimeout(() => {
-      const remaining = buf.data;
-      buf.data = "";
-      if (remaining) {
-        const cleaned = stripSentinels(remaining);
-        if (cleaned) buf.send(cleaned);
-      }
-      displayBuffers.delete(sessionId);
-    }, 15);
+function closeOutput(sessionId: string) {
+  outputs.get(sessionId)?.end();
+  outputs.delete(sessionId);
+}
+
+/** A screen has drawn the output of a session up to `at`, or with `null` does not show it any more. */
+export function confirmOutput(screen: string, sessionId: string, at: number | null) {
+  const brake = outputs.get(sessionId)?.brake;
+  if (at === null) brake?.forget(screen);
+  else brake?.confirm(screen, at);
+}
+
+/** No shell waits for this screen any more. */
+export function forgetScreen(screen: string) {
+  for (const { brake } of outputs.values()) brake.forget(screen);
+}
+
+const knownPages = new WeakSet<WebContents>();
+
+/** A page that crashed, closed or was loaded again never confirms what the one before it was sent. */
+function screenOf(page: WebContents): string {
+  const screen = `page-${page.id}`;
+  if (!knownPages.has(page)) {
+    knownPages.add(page);
+    const forget = () => forgetScreen(screen);
+    page.on("did-navigate", forget);
+    page.on("render-process-gone", forget);
+    page.once("destroyed", forget);
   }
+  return screen;
 }
 
 /** Spawn a child process and track it for cleanup. */
@@ -439,7 +432,6 @@ export function getSessionHistory() {
 
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */
 export function cleanupAllSessions() {
-  isShuttingDown = true;
   persistAllHistory();
 
   for (const child of activeChildProcesses) {
@@ -449,7 +441,8 @@ export function cleanupAllSessions() {
   }
   activeChildProcesses.clear();
 
-  for (const [, session] of sessions) {
+  for (const [id, session] of sessions) {
+    closeOutput(id);
     try {
       session.kill();
     } catch { }
@@ -575,12 +568,14 @@ export function registerTerminalHandlers(
     return sessions.has(sessionId);
   });
 
+  // The program that has the terminal, or null when nobody can tell
+  ipcMain.handle("terminal.foreground", (_event, sessionId: string) =>
+    sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null);
+
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
     (_event, { cols, rows, cwd, reconnectId }) => {
-      // On a Mac the app outlives its window, and a new one can follow.
-      isShuttingDown = false;
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.
@@ -640,57 +635,34 @@ export function registerTerminalHandlers(
           sessionHistory.set(sessionId, "");
         }
 
-        const sendToRenderer = (cleaned: string) => {
+        const output = openOutput(sessionId, ptyProcess, (data, at) => {
           const mainWindow = getMainWindow();
-          if (mainWindow && !mainWindow.isDestroyed() && cleaned) {
-            mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data: cleaned });
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
           }
-        };
-
-        ptyProcess.onData((data) => {
-          // Raw data to history (needed for sentinel detection in execInTerminal)
-          const currentHistory = sessionHistory.get(sessionId) || "";
-          if (currentHistory.length < 100000) {
-            sessionHistory.set(sessionId, currentHistory + data);
-          } else {
-            sessionHistory.set(sessionId, currentHistory.slice(-80000) + data);
-          }
-          markHistoryDirty(sessionId);
-
-          // During execInTerminal: buffer display data and strip sentinels
-          if (bufferIfExecActive(sessionId, data, sendToRenderer)) return;
-
-          // Normal path (no exec active): pass through immediately
-          sendToRenderer(data);
         });
 
         const createdAt = Date.now();
         ptyProcess.onExit(({ exitCode }) => {
+          // If the shell exited within 3 seconds, it likely failed to start.
+          // Push a visible error so the user doesn't see a blank screen.
+          // Mid-session death (crash, kill, memory pressure): print the exit
+          // code into the pane so it never dies silently.
+          output.push(Date.now() - createdAt < 3000 && exitCode !== 0
+            ? `\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`
+            : `\r\n\x1b[31m[Process exited with code ${exitCode}]\x1b[0m\r\n`);
+          output.end();
           const mainWindow = getMainWindow();
           if (mainWindow && !mainWindow.isDestroyed()) {
-            // If the shell exited within 3 seconds, it likely failed to start.
-            // Push a visible error so the user doesn't see a blank screen.
-            if (Date.now() - createdAt < 3000 && exitCode !== 0) {
-              const msg = `\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`;
-              mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data: msg });
-            } else {
-              // Mid-session death (crash, kill, memory pressure): print the exit
-              // code into the pane so it never dies silently.
-              const msg = `\r\n\x1b[31m[Process exited with code ${exitCode}]\x1b[0m\r\n`;
-              mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data: msg });
-            }
-            mainWindow.webContents.send("terminal.exit", {
-              id: sessionId,
-              exitCode,
-            });
+            mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode });
           }
+          // Closed by us, and its place may be taken by a new shell already. When
+          // Tron quits, the history file stays for the next launch.
+          if (sessions.get(sessionId) !== ptyProcess) return;
           sessions.delete(sessionId);
+          outputs.delete(sessionId);
           sessionHistory.delete(sessionId);
-          // Only delete history file on normal exit (user closed terminal).
-          // During shutdown, preserve files so sessions restore on next launch.
-          if (!isShuttingDown) {
-            removePersistedHistory(sessionId);
-          }
+          removePersistedHistory(sessionId);
         });
 
         sessions.set(sessionId, ptyProcess);
@@ -713,8 +685,13 @@ export function registerTerminalHandlers(
     if (session) session.resize(cols, rows);
   });
 
+  ipcMain.on("terminal.drawn", (event, { id, at }: { id: string; at: number | null }) => {
+    confirmOutput(screenOf(event.sender), id, at);
+  });
+
   ipcMain.on("terminal.close", (_event, id) => {
     const session = sessions.get(id);
+    closeOutput(id);
     if (session) {
       session.kill();
       sessions.delete(id);
@@ -898,6 +875,8 @@ export function registerTerminalHandlers(
   );
 
   ipcMain.handle("terminal.getHistory", (_event, sessionId: string) => {
+    // The page draws the history first: what is in it must not arrive again afterwards.
+    outputs.get(sessionId)?.flush();
     // A restored pane whose SSH host is unreachable has no live session yet —
     // show its output from the previous run.
     const raw = sessionHistory.get(sessionId) ?? loadPersistedHistory(sessionId);
@@ -1014,13 +993,8 @@ export function registerTerminalHandlers(
         ? `${command}; Write-Host "${sentinel}$LASTEXITCODE"`
         : `${command}; printf '\\n${sentinel}%d\\n' $?`;
 
-      // Mark session as exec-active so display data gets buffered for sentinel stripping
-      execActiveSessions.add(sessionId);
-
-      const finishExec = () => {
-        execActiveSessions.delete(sessionId);
-        flushDisplayBuffer(sessionId);
-      };
+      outputs.get(sessionId)?.hideMarkers(true);
+      const finishExec = () => outputs.get(sessionId)?.hideMarkers(false);
 
       // Clear any text the user (or a prior agent strategy like q\r) may
       // have left in the terminal's input buffer. Ctrl+U on bash/zsh,
@@ -1035,7 +1009,7 @@ export function registerTerminalHandlers(
       await new Promise((r) => setTimeout(r, 30));
 
       return new Promise<{ stdout: string; exitCode: number }>((resolve) => {
-        let output = "";
+        const capture = new ExecCapture(sentinel);
         let resolved = false;
         let stallTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1047,14 +1021,14 @@ export function registerTerminalHandlers(
         const resetStallTimer = () => {
           if (stallTimer) clearTimeout(stallTimer);
           stallTimer = setTimeout(() => {
-            if (!resolved && output.length > 0) {
+            if (!resolved && capture.text) {
               resolved = true;
               disposable.dispose();
               clearTimeout(hardTimer);
               occupiedSessions.add(sessionId); // Let agent interact
               finishExec();
               resolve({
-                stdout: cleanOutput(output, sentinel),
+                stdout: cleanOutput(capture.text, sentinel),
                 exitCode: 124,
               });
             }
@@ -1062,21 +1036,17 @@ export function registerTerminalHandlers(
         };
 
         const disposable = session.onData((data: string) => {
-          output += data;
+          const exitCode = capture.add(data);
           resetStallTimer();
 
-          // Look for completion sentinel
-          const sentinelEscaped = sentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const match = output.match(new RegExp(`${sentinelEscaped}(\\d+)`));
-          if (match) {
+          if (exitCode !== null) {
             resolved = true;
             disposable.dispose();
             clearTimeout(hardTimer);
             if (stallTimer) clearTimeout(stallTimer);
             occupiedSessions.delete(sessionId); // Command completed normally
 
-            const exitCode = parseInt(match[1], 10);
-            const captured = cleanOutput(output, sentinel);
+            const captured = cleanOutput(capture.text, sentinel);
             finishExec();
             resolve({ stdout: captured, exitCode });
           }
@@ -1095,7 +1065,7 @@ export function registerTerminalHandlers(
             occupiedSessions.add(sessionId); // Let agent interact or clean up later
             finishExec();
             resolve({
-              stdout: cleanOutput(output, sentinel),
+              stdout: cleanOutput(capture.text, sentinel),
               exitCode: 124,
             });
           }

@@ -165,6 +165,9 @@
 .update-progress progress::-webkit-progress-bar { background: none; }
 .update-progress progress::-webkit-progress-value { background: var(--line); transition: inline-size .3s ease-out; }
 .update-progress progress:indeterminate { background: linear-gradient(90deg, transparent, var(--line), transparent) 0 0 / 40% 100% no-repeat var(--hair); animation: sweep 1.4s ease-in-out infinite; }
+/* Most machines answer before anyone needs to know. */
+[data-soon] { opacity: 0; animation: appear .18s .4s forwards; }
+
 @keyframes sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 
 /* Back to the newest line. Floats over the end of a sheet that was scrolled up. */

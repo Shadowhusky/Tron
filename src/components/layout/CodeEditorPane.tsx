@@ -6,8 +6,6 @@ import { FileEditor } from "../../features/files/FileEditor";
 import { fileHome } from "../../features/files/fileHome";
 import { useFile } from "../../features/files/useFile";
 import { usePageColour } from "../../features/pages/usePageColour";
-import { useConfirm } from "../../hooks/useConfirm";
-import { unsavedChanges } from "../../services/drafts";
 import { leaves } from "../../utils/machines";
 import { abbreviateHome, extractFilename, isElectronApp, isMacOS } from "../../utils/platform";
 import { PaneHead } from "./PaneHead";
@@ -29,7 +27,6 @@ const NOTES = {
 
 export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }: CodeEditorPaneProps) {
   const { tabs, sessions, closePane, focusSession } = useLayout();
-  const { confirm, dialog } = useConfirm();
   const colour = usePageColour(sessionId);
   const machine = tabs.flatMap((t) => leaves(t.root)).find((p) => p.sessionId === sessionId)?.machine;
   const home = useMemo(() => fileHome(machine, sourceSessionId, sessions), [machine, sourceSessionId, sessions]);
@@ -38,11 +35,6 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
   const name = extractFilename(filePath);
   const folder = abbreviateHome(filePath.slice(0, -name.length - 1) || "/");
   const keys = isMacOS() ? "⌘S" : "Ctrl+S";
-
-  const close = async () => {
-    const lost = unsavedChanges([sessionId]);
-    if (!lost || (await confirm("Close without saving?", lost))) closePane(sessionId);
-  };
 
   // Before the editor's own keys, and before the browser offers to save the whole page.
   const onKeyDownCapture = (e: KeyboardEvent) => {
@@ -63,7 +55,7 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
       onKeyDownCapture={onKeyDownCapture}
       onMouseDownCapture={() => focusSession(sessionId)}
     >
-      <PaneHead sessionId={sessionId} title={name} detail={<span className="file-folder" title={filePath}><bdi>{folder}</bdi></span>} onClose={() => void close()}>
+      <PaneHead sessionId={sessionId} title={name} detail={<span className="file-folder" title={filePath}><bdi>{folder}</bdi></span>} onClose={() => void closePane(sessionId)}>
         {text !== null && (
           <button
             type="button"
@@ -123,7 +115,6 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
           </div>
         )}
       </div>
-      {dialog}
     </section>
   );
 }

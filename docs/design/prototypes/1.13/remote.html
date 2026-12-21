@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Remote access</title>
+<body></body>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+const here = state === 'here'
+const devices = state === 'none' ? [] : [
+  ['smartphone', 'iPhone', 'Here now'],
+  ['laptop', 'Safari on a Mac', 'Yesterday'],
+  ['square-terminal', 'Tron on workshop-pc', '3 days ago'],
+]
+const row = ([kind, name, when]) => `<li class="device">${icon(kind)}<span class="machine-name"><b>${name}</b><small>${when}</small></span><button type="button" class="button" data-kind="ghost">Remove</button></li>`
+draw(settings('Remote access', 'Use this Tron from a browser on your phone or another computer.', `
+  ${switchRow('Open Tron in a browser', 'Your terminals on this Mac, on every device you let in.', true)}
+  <div class="setting"><span class="setting-text"><b>Who can reach it</b><small>${here ? 'Only a browser on this computer.' : 'Every device on your network finds the page. Only devices you let in can use it.'}</small></span>${select(here ? 'Only this computer' : 'Every device on your network')}</div>
+  <div class="setting"><span class="setting-text"><b>Port</b><small>The last part of the address.</small></span><label class="field port-field"><input class="font-mono" value="3888"></label></div>
+  <section class="settings-group"><h2>Devices</h2>
+    ${devices.length ? `<ul class="devices">${devices.map(row).join('')}</ul>` : '<p class="settings-empty">No device can use this computer yet.</p>'}
+    <div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="button">Add a device</button><button type="button" class="button" data-kind="ghost">Open on this computer</button></div>
+    <p class="settings-foot">On your own network the connection is not encrypted. From outside, use Tailscale or a reverse proxy with HTTPS.</p>
+  </section>`))
+const value = (what, code) => `<div class="pair-value"><code ${code ? 'data-code' : ''}>${what}</code>${iconButton('copy', 'Copy')}</div>`
+const picture = `<div class="pair-picture"><svg viewBox="0 0 ${QR.size} ${QR.size}" fill="currentColor"><path d="${QR.d}"/></svg></div>`
+const dialogs = {
+  add: ['Add a device', `<div class="pair">${picture}<div class="pair-ways">
+      <p>Scan this with the camera of a phone or tablet. Tron opens and is signed in.</p>
+      <div><p>On a computer, open this address</p>${value('http://192.168.1.20:3888')}</div>
+      <div><p>and type this code</p>${value('K7QM 3XRP', true)}</div>
+    </div></div>`, '<small>Works once, for another 9:41</small><button type="button" class="button">Done</button>'],
+  added: ['iPhone can use this computer now', `<div class="pair"><div class="pair-picture" data-done>${icon('check')}</div><div class="pair-ways">
+      <p>It stays signed in. To stop that, remove it from the list of devices.</p>
+    </div></div>`, '<button type="button" class="button" data-kind="ghost">Add another</button><button type="button" class="button">Done</button>'],
+  here: ['Other devices can’t reach this computer yet', '', '<button type="button" class="button" data-kind="ghost">Cancel</button><button type="button" class="button" data-kind="primary">Let them reach it</button>', 'Right now only a browser on this computer finds Tron. Every device on your network can find the page after this, and only those you let in can use it.'],
+}
+if (dialogs[state]) {
+  const [title, body, foot, lead] = dialogs[state]
+  document.body.insertAdjacentHTML('beforeend', `<div class="dialog-scrim" style="z-index:9"><div class="dialog" role="dialog" style="max-width:${body ? 560 : 440}px"><header class="dialog-head"><h3>${title}</h3>${lead ? `<p>${lead}</p>` : ''}</header>${body}<footer class="dialog-foot">${foot}</footer></div></div>`)
+}
+</script>
+</html>

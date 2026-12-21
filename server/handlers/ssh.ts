@@ -1,10 +1,11 @@
 import connections from "../../shared/connections.cjs";
+import project from "../../shared/project.cjs";
 import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import fs from "fs";
 import path from "path";
 import os from "os";
 import { completionCommand } from "./completions.js";
-import { EventPusher, pushSessionData } from "./terminal.js";
+import { EventPusher, openOutput } from "./terminal.js";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -15,6 +16,7 @@ import {
   type ForwardRecord,
   type ForwardSpec,
 } from "./sshForward.js";
+import { keptFile } from "../storage.js";
 
 // --- Types ---
 
@@ -61,6 +63,8 @@ export interface PtyLike {
   onExit(cb: (info: { exitCode: number }) => void): Disposable;
   write(data: string): void;
   resize(cols: number, rows: number): void;
+  pause(): void;
+  resume(): void;
   kill(): void;
   pid: number;
 }
@@ -181,9 +185,12 @@ export class SSHSession implements PtyLike {
             this._connected = true;
             this.channel = stream;
 
-            stream.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            // A character can be split between two packets.
+            stream.setEncoding("utf-8");
+            stream.on("data", (data: string) => this.receive(data));
 
-            stream.stderr?.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            stream.stderr?.setEncoding("utf-8");
+            stream.stderr?.on("data", (data: string) => this.receive(data));
 
             stream.on("close", () => {
               this.client.end();
@@ -208,9 +215,8 @@ export class SSHSession implements PtyLike {
         clearTimeout(timeout);
         reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
         this._connected = false;
-        for (const listener of this.exitListeners) {
-          listener({ exitCode: 0 });
-        }
+        // The shell closes after it, once everything that arrived has been read.
+        this.resume();
       });
 
       try { this.client.connect(connectConfig); }
@@ -260,6 +266,9 @@ export class SSHSession implements PtyLike {
     }
   }
 
+  pause(): void { this.channel?.pause(); }
+  resume(): void { this.channel?.resume(); }
+
   kill(): void {
     if (this.channel) {
       try { this.channel.close(); } catch { /* ignore */ }
@@ -301,11 +310,10 @@ export class SSHSession implements PtyLike {
     });
   }
 
-  /** Get remote CWD by running pwd in the interactive shell and capturing output. */
   async getCwd(): Promise<string | null> {
     try {
-      const result = await this.exec("pwd", 5000);
-      const cwd = result.stdout.trim();
+      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
+      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
       if (cwd) {
         this.cachedCwd = cwd;
         return cwd;
@@ -396,40 +404,16 @@ export function updateClientForwardPushers(clientId: string, pushEvent: EventPus
 
 // --- SSH Profile Persistence ---
 
-function getProfilesPath(): string {
-  const homeDir = os.homedir();
-  const tronDir = path.join(homeDir, ".tron");
-  if (!fs.existsSync(tronDir)) {
-    fs.mkdirSync(tronDir, { recursive: true });
-  }
-  return path.join(tronDir, "ssh-profiles.json");
-}
+const savedProfiles = keptFile<SSHProfile[]>("ssh-profiles.json");
 
-export function readProfiles(): SSHProfile[] {
-  try {
-    const filePath = getProfilesPath();
-    if (!fs.existsSync(filePath)) return [];
-    const data = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(data);
-  } catch {
-    return [];
-  }
-}
+/** Without their passwords, which only the page asks for. */
+const readProfiles = () => savedProfiles.peek() ?? [];
+
+export const readClientProfiles = async () => (await savedProfiles.read()) ?? [];
 
 /** Profile saves from a client — keeps remembered forwards the client didn't send. */
-export function writeClientProfiles(profiles: SSHProfile[]): boolean {
-  return writeProfiles(preserveProfileForwards(readProfiles(), profiles));
-}
-
-export function writeProfiles(profiles: SSHProfile[]): boolean {
-  try {
-    const filePath = getProfilesPath();
-    fs.writeFileSync(filePath, JSON.stringify(profiles, null, 2), { encoding: "utf-8", mode: 0o600 });
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const writeClientProfiles = (profiles: SSHProfile[]) =>
+  savedProfiles.update((existing = []) => preserveProfileForwards(existing, profiles));
 
 /**
  * Run a profile's remembered forwards on one of the owning client's live
@@ -454,11 +438,8 @@ function applyRememberedForwards(profileId: string, clientId: string, ownerMap?:
 function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec[]) => ForwardSpec[]): void {
   const profileId = sshSessionProfiles.get(sessionId);
   if (!profileId) return;
-  const profiles = readProfiles();
-  const profile = profiles.find((p) => p.id === profileId);
-  if (!profile) return;
-  profile.forwards = update(profile.forwards || []);
-  writeProfiles(profiles);
+  void savedProfiles.update((profiles = []) =>
+    profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
 export async function addForward(
@@ -541,20 +522,12 @@ export async function createSSHSession(
   historyMap.set(sessionId, historyMap.get(sessionId) ?? "");
   if (ownerMap) ownerMap.set(sessionId, clientId);
 
-  // Wire up data/exit events — route through display buffer for sentinel stripping
-  session.onData((data) => {
-    if (sshSessions.get(sessionId) !== session) return;
-    const currentHistory = historyMap.get(sessionId) || "";
-    if (currentHistory.length < 100000) {
-      historyMap.set(sessionId, currentHistory + data);
-    } else {
-      historyMap.set(sessionId, currentHistory.slice(-80000) + data);
-    }
-    pushSessionData(sessionId, data, forwardPushers.get(sessionId) || pushEvent);
-  });
+  const output = openOutput(sessionId, session, (data, at) =>
+    (forwardPushers.get(sessionId) || pushEvent)("terminal.incomingData", { id: sessionId, data, at }));
 
   session.onExit(() => {
     if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
+    output.end();
     const current = forwardPushers.get(sessionId) || pushEvent;
     current("terminal.exit", { id: sessionId, exitCode: 0 });
     current("ssh.statusChange", { sessionId, status: "disconnected" });
@@ -570,9 +543,6 @@ export async function createSSHSession(
   });
 
   // Save profile if requested
-  const profiles = readProfiles();
-  const existingIdx = profiles.findIndex((p) => p.id === config.id);
-  const savedForwards = existingIdx >= 0 ? profiles[existingIdx].forwards : undefined;
   if (config.saveCredentials || config.name) {
     const profile: SSHProfile = {
       id: config.id,
@@ -587,14 +557,11 @@ export async function createSSHSession(
       savedPassphrase: config.saveCredentials ? config.passphrase : undefined,
       fingerprint: config.fingerprint,
       lastConnected: Date.now(),
-      forwards: savedForwards,
     };
-    if (existingIdx >= 0) {
-      profiles[existingIdx] = profile;
-    } else {
-      profiles.push(profile);
-    }
-    writeProfiles(profiles);
+    void savedProfiles.update((profiles = []) => {
+      const [kept] = preserveProfileForwards(profiles, [profile]);
+      return profiles.some((p) => p.id === kept.id) ? profiles.map((p) => (p.id === kept.id ? kept : p)) : [...profiles, kept];
+    });
   }
 
   pushEvent("ssh.statusChange", { sessionId, status: "connected" });

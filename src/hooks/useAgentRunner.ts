@@ -584,7 +584,7 @@ export function useAgentRunner(
           ]);
 
           sessionHistory = cleanContextForAI(rawHistory);
-          cwd = fetchedCwd || "";
+          cwd = fetchedCwd || session?.cwd || "";
 
           if (dirListing?.stdout) {
             projectFiles = dirListing.stdout.trim();
@@ -925,6 +925,9 @@ ${prompt}
               return prev;
             });
             setIsThinking(false);
+          } else if (step === "following") {
+            // Said once, and again only when the files changed since.
+            setAgentThread((prev) => prev.filter((s) => s.step === step).at(-1)?.output === output ? prev : [...prev, { step, output }]);
           } else if (step === "clear_streaming") {
             // Remove leftover streaming entries (e.g. from guard-rejected responses)
             setAgentThread((prev) => {
@@ -993,6 +996,7 @@ ${prompt}
           sessionId,
           rawUserTask: prompt,
           isAlternateBuffer: () => isAlternateBuffer(sessionId),
+          lastFolder: () => sessionRef.current?.cwd,
           // Full, untruncated thread so read_history can recall anything the
           // budget-limited context block above had to leave out.
           conversation: (session?.interactions || [])

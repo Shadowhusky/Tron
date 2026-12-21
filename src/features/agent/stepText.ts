@@ -102,6 +102,7 @@ const HEADS: [RegExp, Reader][] = [
   [/^Read (\d+) recent blocks?$/, ([n]) => said(+n === 1 ? "Read the last command" : `Read the last ${n} commands`)],
   [/^Recalled (\d+) earlier turns?/, ([n]) => said(`Read ${plural(+n, "earlier message")}`)],
   [/^No earlier (?:conversation|turns)/, () => said("Found no earlier messages")],
+  [/^Following (.+)$/, ([files]) => said(`Following ${files}`)],
   [/^Loaded skill: (.+)$/, ([name]) => said(`Loaded the ${name} skill`)],
 
   [/^Blocked: ([\s\S]+)$/, ([detail]) => said("Skipped a command", { outcome: "skipped", detail })],
