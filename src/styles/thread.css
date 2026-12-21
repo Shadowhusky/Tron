@@ -94,8 +94,8 @@ button.step-line:active { transform: none; background: var(--press); }
 .step-label > span { flex: 0 0 auto; }
 .step-label > :is(.step-folder, .step-name) { overflow: hidden; text-overflow: ellipsis; }
 .step-label > .step-name { flex: 0 1 auto; }
-/* The folder makes room before the file name does. */
-.step-label > .step-folder { flex: 0 1000 auto; min-width: 2ch; }
+/* The folder makes room before the file name does, and keeps the part next to the name. */
+.step-label > .step-folder { flex: 0 100000 auto; min-width: 2ch; direction: rtl; }
 .step-result { flex-shrink: 0; margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .step-line:has(> .step-said) { align-items: flex-start; }
 .step-line:has(> .step-said) > .step-mark { margin-block: 8px; }
@@ -187,8 +187,8 @@ button.step-line:active { transform: none; background: var(--press); }
 .swap > :nth-child(2), .swap[data-on] > :nth-child(1) { opacity: 0; }
 .swap[data-on] > :nth-child(2) { opacity: 1; }
 
-.plan { padding-bottom: 14px; }
-.plan-pop .plan { padding: 0; }
+.thread-plan { padding-bottom: 14px; }
+:is(.step, .thread-message) + .thread-plan { padding-top: 10px; }
 .plan li { display: flex; gap: 10px; min-height: 30px; padding: 5px 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 .plan li > .step-mark { height: 20px; }
 .plan li > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }

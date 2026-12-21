@@ -74,6 +74,12 @@ function labelInput(input: Input): Input {
   return out;
 }
 
+/** Both sides of a small edit, so the conversation can show what changed. */
+function smallEdit({ old_string: search, new_string: replace }: Input): Input {
+  if (typeof search !== "string" || typeof replace !== "string") return {};
+  return search.length + replace.length <= MAX_TOOL_OUTPUT ? { search, replace } : {};
+}
+
 function truncate(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT) return text;
   return `${text.slice(0, MAX_TOOL_OUTPUT)}\n… (${text.length - MAX_TOOL_OUTPUT} more chars truncated)`;
@@ -155,6 +161,7 @@ export function applyCliEvent(thread: AgentStep[], ev: CliAgentEvent): AgentStep
             ...(filePath(ev.input) ? { path: filePath(ev.input) } : {}),
             ...(str(ev.input.query) ? { query: str(ev.input.query) } : {}),
             ...(str(ev.input.url) ? { url: str(ev.input.url) } : {}),
+            ...smallEdit(ev.input),
           },
         },
       ];

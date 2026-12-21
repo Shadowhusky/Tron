@@ -149,7 +149,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
       case "answer":
         return <ThreadAnswer key={item.key} item={item} cwd={cwd} />;
       case "plan":
-        return <div key={item.key} ref={planBox}><PlanRows todos={item.todos} /></div>;
+        return <div key={item.key} ref={planBox} className="thread-plan"><PlanRows todos={item.todos} /></div>;
       case "ending":
         return <Ending key={item.key} item={item} prompt={prompt} last={last && !running} />;
       default:
