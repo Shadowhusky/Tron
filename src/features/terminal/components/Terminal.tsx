@@ -33,6 +33,8 @@ import {
 import { createConfirmer, writeNow } from "../output";
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
+import { placesOf } from "../../../utils/droppedFiles";
+import { typedPaths } from "../../../utils/shellPaths";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
 import { applyCtrl } from "../ctrlKey";
 import { registerReaders } from "../readers";
@@ -597,61 +599,18 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     // Guard against double image paste (capture listener + xterm internal handler)
     let lastImagePasteTime = 0;
-
-    // Save a file blob to temp via IPC and write the path to the terminal PTY.
-    const saveFileAndType = async (blob: Blob, filename?: string) => {
+    const pastedTwice = () => {
       const now = Date.now();
-      if (now - lastImagePasteTime < 1000) return; // dedupe within 1s
+      if (now - lastImagePasteTime < 1000) return true;
       lastImagePasteTime = now;
-      const buf = await blob.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      const base64 = btoa(binary);
-      // Derive extension from filename or MIME type
-      const ext = filename
-        ? (filename.split(".").pop() || "bin")
-        : (blob.type.split("/")[1]?.replace("jpeg", "jpg") || "bin");
-      const filePath = await window.electron?.ipcRenderer?.invoke(
-        "file.saveTempImage",
-        { base64, ext },
-      );
-      if (filePath && window.electron) {
-        window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-          id: sessionId,
-          data: filePath,
-        });
-      }
+      return false;
     };
 
-    // Save multiple files — processes all without dedupe between them,
-    // writes space-separated paths to PTY.
-    const saveFilesAndType = async (files: (Blob | File)[]) => {
-      const now = Date.now();
-      if (now - lastImagePasteTime < 1000) return; // dedupe vs previous paste event
-      lastImagePasteTime = now;
-      const paths: string[] = [];
-      for (const blob of files) {
-        const buf = await blob.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-        const base64 = btoa(binary);
-        const ext = (blob instanceof File && blob.name)
-          ? (blob.name.split(".").pop() || "bin")
-          : (blob.type.split("/")[1]?.replace("jpeg", "jpg") || "bin");
-        const filePath = await window.electron?.ipcRenderer?.invoke(
-          "file.saveTempImage",
-          { base64, ext },
-        );
-        if (filePath) paths.push(filePath);
-      }
-      if (paths.length > 0 && window.electron) {
-        window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-          id: sessionId,
-          data: paths.join(" "),
-        });
-      }
+    const typeFiles = async (files: (Blob | File)[]) => {
+      const { paths, tooLarge } = await placesOf(files);
+      if (tooLarge) window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Files over 25 MB are left out." } }));
+      const text = typedPaths(paths);
+      if (text) window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
     };
 
     // Custom key handling — intercept configurable hotkeys before xterm
@@ -727,7 +686,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         e.preventDefault();
         e.stopPropagation();
         const files = imageItems.map((i) => i.getAsFile()).filter(Boolean) as File[];
-        saveFilesAndType(files);
+        if (!pastedTwice()) void typeFiles(files);
         return;
       }
       // No images — if has text, let xterm handle natively
@@ -743,11 +702,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         try {
           const paths = await window.electron?.ipcRenderer?.readClipboardFilePaths?.();
           if (paths && paths.length > 0) {
-            const quoted = paths.map((p: string) => /\s/.test(p) ? `"${p}"` : p).join(" ");
-            window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, {
-              id: sessionId,
-              data: quoted,
-            });
+            window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: typedPaths(paths) });
             return;
           }
         } catch { /* IPC not available */ }
@@ -774,7 +729,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
             if (base64) {
               const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
               const blob = new Blob([bytes], { type: "image/png" });
-              await saveFileAndType(blob, `paste-${Date.now()}.png`);
+              if (!pastedTwice()) await typeFiles([blob]);
             }
           }
         } catch {}
@@ -1353,7 +1308,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     el.addEventListener("touchstart", onTouchStart, { passive: true });
     el.addEventListener("touchmove", onTouchMove, { passive: true });
 
-    // Drag-and-drop any file onto terminal — saves to temp and pastes path
+    // A dropped file is typed as its path. Only what has no place on this computer is copied.
     const onDragOver = (e: DragEvent) => {
       if (e.dataTransfer?.types.includes("Files")) {
         e.preventDefault();
@@ -1365,8 +1320,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (!files || files.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
-      // Save all dropped files and write paths to PTY
-      saveFilesAndType(Array.from(files));
+      void typeFiles(Array.from(files));
     };
     el.addEventListener("dragover", onDragOver);
     el.addEventListener("drop", onDrop);
