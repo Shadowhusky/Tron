@@ -30,6 +30,12 @@ jobs:
         run: npx electron-builder --${{ matrix.target }} --x64 --publish never --config.npmRebuild=false
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Start the package on Linux
+        if: matrix.target == 'linux'
+        run: xvfb-run -a node scripts/check-package.mjs release/linux-unpacked/tron
+      - name: Start the package on Windows
+        if: matrix.target == 'win'
+        run: node scripts/check-package.mjs release/win-unpacked/Tron.exe
       - uses: actions/upload-artifact@v4
         with:
           name: tron-${{ matrix.target }}
