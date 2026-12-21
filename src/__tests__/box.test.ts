@@ -28,9 +28,9 @@ describe("readAs", () => {
   it("tells commands from requests", () => {
     expect(readAs("git status")).toBe("run");
     expect(readAs("why is the build slow?")).toBe("agent");
-    expect(readAs("frobnicate everything")).toBeNull();
+    expect(readAs("frobnicate main")).toBeNull();
     rememberProgram("frobnicate", true);
-    expect(readAs("frobnicate everything")).toBe("run");
+    expect(readAs("frobnicate main")).toBe("run");
   });
 });
 
