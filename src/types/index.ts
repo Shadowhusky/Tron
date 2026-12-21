@@ -132,7 +132,6 @@ export interface TronConfig {
   aiBehavior?: AIBehavior;
   webServer?: WebServerConfig;
   autoUpdate?: boolean;
-  showAgentStatusBar?: boolean;
   /** OS notifications while the window is unfocused (default on). */
   desktopNotifications?: boolean;
   /** Line colour per machine, keyed by `machineKey`. */

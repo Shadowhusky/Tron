@@ -8,7 +8,8 @@ import { pauseHotkeys } from "../../../hooks/useHotkey";
 import { fadeIn } from "../../../utils/motion";
 import { Looks } from "../../settings/components/Looks";
 import { LOOKS } from "../../settings/looks";
-import { PROVIDER_NAMES } from "../../settings/providers";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
+
 import { useModelConfig } from "../../settings/useModelConfig";
 import { ModelStep } from "./ModelStep";
 import { TryStep } from "./TryStep";

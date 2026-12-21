@@ -13,7 +13,6 @@ export interface CliMode {
 
 export interface CliAgentProviderInfo {
   kind: CliKind;
-  label: string;
   shortLabel: string;
   /** "default" = whatever the CLI is configured to use (no --model flag). */
   models: string[];
@@ -23,14 +22,11 @@ export interface CliAgentProviderInfo {
   site: string;
   /** What to type to sign in. */
   signIn: string;
-  installHint: string;
-  loginHint: string;
 }
 
 export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo> = {
   "claude-code": {
     kind: "claude",
-    label: "Claude Code · Pro/Max plan",
     shortLabel: "Claude Code",
     models: ["default", "sonnet", "opus", "haiku"],
     modes: [
@@ -43,12 +39,9 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
     defaultMode: "default",
     site: "claude.com/claude-code",
     signIn: "claude",
-    installHint: "Install Claude Code (claude.com/claude-code), then run `claude` once to sign in.",
-    loginHint: "Run `claude` in a terminal and sign in with your Claude account.",
   },
   "codex-cli": {
     kind: "codex",
-    label: "Codex · ChatGPT plan",
     shortLabel: "Codex",
     models: ["default"],
     modes: [
@@ -59,8 +52,6 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
     defaultMode: "workspace-write",
     site: "github.com/openai/codex",
     signIn: "codex login",
-    installHint: "Install the Codex CLI (github.com/openai/codex), then run `codex login`.",
-    loginHint: "Run `codex login` in a terminal and sign in with ChatGPT.",
   },
 };
 

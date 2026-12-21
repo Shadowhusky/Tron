@@ -3,9 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { TextField } from "../../../components/ui/TextField";
 import { checkProvider } from "../../../services/ai/providerCheck";
 import { firstModel, localAddresses, normalizeProvider, providerIssue } from "../../../services/ai/providerSetup";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIConfig, AIProvider } from "../../../types";
 import { isTouchDevice } from "../../../utils/platform";
-import { KEY_PAGES, kindOf, PROVIDER_NAMES } from "../providers";
+import { KEY_PAGES, kindOf } from "../providers";
 import { checkKey } from "../useStanding";
 import type { Connection } from "../useModelConfig";
 

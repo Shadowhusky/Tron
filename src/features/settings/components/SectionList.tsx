@@ -5,7 +5,8 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { arrowFocus } from "../../../utils/arrowFocus";
 import { showSection, useCurrentSection } from "../currentSection";
 import { LOOKS } from "../looks";
-import { PROVIDER_NAMES } from "../providers";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
+
 import { SECTIONS, type SectionId } from "../sections";
 import { useModelConfig } from "../useModelConfig";
 

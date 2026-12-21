@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { isCliAgentProvider } from "../../../services/ai/cliAgent/providers";
+import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIProvider } from "../../../types";
 import { ConnectionForm } from "../../settings/components/ConnectionForm";
 import { PlanHelp } from "../../settings/components/PlanHelp";
-import { allProviders, hereName, kindOf, PROVIDER_NAMES, startingModel } from "../../settings/providers";
+import { allProviders, hereName, kindOf, startingModel } from "../../settings/providers";
 import { useModelConfig } from "../../settings/useModelConfig";
 import { useStandings } from "../../settings/useStanding";
 import { ReadyModel } from "./ReadyModel";
