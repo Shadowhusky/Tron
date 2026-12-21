@@ -47,7 +47,7 @@ The key at the end of the box tells you what Enter will do before you press it. 
 
 ## Getting Started
 
-[Download the latest desktop release](https://github.com/Shadowhusky/Tron/releases/latest) or [try the interactive demo](https://tronai.dev/#demo). The demo uses a sample project and scripted responses.
+[Download the latest desktop release](https://github.com/Shadowhusky/Tron/releases/latest) for macOS 13 or later, Windows 10 or later, or Linux.
 
 To build from source, use Node.js 22 with npm. A model is optional.
 
@@ -85,8 +85,8 @@ Tron opens in your shell. **Set up a model** in the command palette (`⌘P`, or 
 |------|-----|----------|
 | **Desktop** | `npm run dev` | Local Electron app |
 | **Remote access** | Settings > Remote access | Use the desktop app from any browser on your network |
-| **Standalone web** | `npm run start:web` | Headless server deployment |
-| **Gateway** | `TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
+| **Standalone web** | `npm run build:web && npm run start:web` | Headless server deployment |
+| **Gateway** | `npm run build:web && TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
 
 **Remote access** is the easiest way to use Tron from another device. Turn it on in Settings, which shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
 
@@ -97,6 +97,8 @@ Tron opens in your shell. **Set up a model** in the command palette (`⌘P`, or 
 3. Open the host’s private address in the other device’s browser. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
 
 Restrict access to your own devices. Anyone who can reach the server may have access to the terminal. Keep this port off the public internet.
+
+Web sites from the internet cannot connect, even in a browser on the same computer. If a proxy changes the name Tron is opened with, list that address in `TRON_ORIGINS`, for example `TRON_ORIGINS=https://tron.example.com`.
 
 ### Docker
 

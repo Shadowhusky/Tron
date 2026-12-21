@@ -567,6 +567,8 @@ export function registerTerminalHandlers(
   ipcMain.handle(
     "terminal.create",
     (_event, { cols, rows, cwd, reconnectId }) => {
+      // On a Mac the app outlives its window, and a new one can follow.
+      isShuttingDown = false;
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.

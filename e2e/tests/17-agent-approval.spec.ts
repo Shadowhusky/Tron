@@ -1,18 +1,20 @@
 import { test, expect } from "../fixtures/app";
-import { isAgentRequest, reply, submit } from "../helpers/agent";
+import { submit } from "../helpers/agent";
+import { isAgentRequest, startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
+
+let model: Awaited<ReturnType<typeof startModel>>;
+test.afterEach(() => model.stop());
 
 // Exercise the actual PTY and approval UI with a deterministic local provider.
 test("the agent waits for a yes and runs exactly one command in an idle shell", async ({ page }) => {
   let turns = 0;
-  const address = "http://127.0.0.1:17991";
-  await page.route(address + "/v1/**", (route) => {
-    if (route.request().url().endsWith("/models")) return route.fulfill({ json: { data: [{ id: "approval-test" }] } });
-    if (!isAgentRequest(route)) return reply(route, "Directory");
-    return reply(route, JSON.stringify(++turns === 1 ? { tool: "execute_command", command: "pwd" } : { tool: "final_answer", content: "Verified the directory." }));
+  model = await startModel(["approval-test"], (asked) => {
+    if (!isAgentRequest(asked)) return "Directory";
+    return JSON.stringify(++turns === 1 ? { tool: "execute_command", command: "pwd" } : { tool: "final_answer", content: "Verified the directory." });
   });
-  await useServer(page, address, "approval-test");
+  await useServer(page, model.address, "approval-test");
   const conversation = await submit(page, "Check my working directory and report the result.");
   const approval = page.locator(sel.approval);
   await expect(approval.getByText("pwd", { exact: true })).toBeVisible();

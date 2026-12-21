@@ -113,6 +113,7 @@ const receiveSet = new Set<string>(ALLOWED_RECEIVE_CHANNELS);
 // contextBridge freezes the property (non-writable, non-configurable), which prevents
 // IPC routing for remote server connections from within the Electron app.
 const electronAPI = {
+  modelProxy: process.argv.find((arg) => arg.startsWith("--model-proxy="))?.slice("--model-proxy=".length),
   ipcRenderer: {
     invoke: (channel: InvokeChannel, data?: any) => {
       if (!invokeSet.has(channel)) {

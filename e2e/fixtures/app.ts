@@ -45,9 +45,13 @@ export function launchTron(profilePath: string): Promise<ElectronApplication> {
   // its main process modules (app, ipcMain, etc.).
   const { ELECTRON_RUN_AS_NODE: _, ...cleanEnv } = process.env;
   const main = path.resolve(__dirname, "../../dist-electron/main.js");
+  // Saved sessions, shell files and the keychain belong to whoever runs the tests.
+  const home = path.join(profilePath, "home");
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
-    args: process.env.SHOW_UI === "true" ? [main] : [main, "--hidden", "--headless"],
-    env: { ...cleanEnv, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
+    args: ["--mute-audio", "--use-mock-keychain", main, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
+    env: { ...cleanEnv, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
   });
 }
 
@@ -89,7 +93,8 @@ export const test = base.extend<AppFixture>({
     page.on("console", (msg) => console.log(`[Browser Console]: ${msg.text()}`));
     page.on("pageerror", (err) => console.log(`[Browser Error]: ${err.message}`));
 
-    await page.waitForLoadState("domcontentloaded");
+    // The window's empty first document is loaded too.
+    await page.waitForSelector("#root", { state: "attached" });
 
     // Dismiss onboarding wizard if it appears on first launch
     await dismissOnboarding(page);

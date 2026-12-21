@@ -42,6 +42,10 @@ src/
 
 electron/
   main.ts             # Window creation, app lifecycle, close interception
+  keepAlive.ts        # Reloads a crashed page, offers a way out of one that hangs
+  trouble.ts          # logs/trouble.log and uncaught errors of the main process
+  modelProxy.ts       # The page's only way to model providers (tron://<key>/), streams and stops with it
+  webPages.ts         # What a site shown in a pane may ask for (almost nothing)
   ipc/
     terminal.ts       # PTY session management, exec, execInTerminal (sentinel-based), completions, history, /log handler, session file persistence
     ssh.ts            # SSH session adapter (PtyLike interface over ssh2), profile persistence, IPC handlers
@@ -53,6 +57,7 @@ electron/
 
 server/               # Web mode (Express + WebSocket, no Electron)
   index.ts            # HTTP server + WS bridge + mode routing (local/gateway)
+  origin.ts           # Which sites may open the WebSocket
   handlers/
     terminal.ts       # Terminal session handlers (mirrors electron/ipc/terminal.ts)
     ssh.ts            # SSH session adapter for web mode (same PtyLike interface)
@@ -77,7 +82,11 @@ e2e/                  # Playwright E2E test suite
 - **Preload safety**: `electron/preload.ts` enforces channel allowlists — only whitelisted channels can be invoked/sent/received.
 - **Provider config caching**: Settings stores per-provider configs (model, apiKey) in localStorage. Switching providers preserves previously entered credentials and auto-saves provider switch.
 - **Provider helpers**: `providerUsesBaseUrl()`, `isAnthropicProtocol()`, `isProviderUsable()` in `ai/index.ts`.
-- **Window close**: Electron intercepts close, sends `window.confirmClose` to renderer. "Exit Without Saving" uses `discardPersistedLayout()` with file-based flag. `before-quit` (Cmd+Q) bypasses.
+- **Window close**: Electron intercepts close and ⌘Q and sends `window.confirmClose`; `WindowClose` answers `window.closeHeard` at once and then waits for the person as long as it takes. Only a page that does not even hear the question is closed after 5 s. "Exit Without Saving" uses `discardPersistedLayout()` with a file-based flag. On macOS the app, its remote access and its shells' history outlive the window.
+- **A crashed page** is loaded again by `keepAlive.ts`; the shells live in the main process and are still there. The reload must not run inside `render-process-gone` (Electron aborts the whole app), hence the short delay.
+- **Web security is on.** The window shows other people's sites in an iframe, so it must never get `webSecurity: false` again: with it, any page in a pane could read local files. The page reaches model providers only through `proxyFetch` → `tron://` (`electron/modelProxy.ts`), whose address is known to the main frame alone. The built `index.html` carries a content policy (`contentPolicy` in `vite.config.ts`): no foreign scripts, pictures or connections.
+- **Ports and processes**: the app only ever stops programs it started. If the port of remote access is taken it uses the next free one and Settings names the program that holds it (`webServerPort.test.ts` runs real processes).
+- **Who may open the WebSocket**: `server/origin.ts`. The browser says which site asks; sites from the internet are refused, `TRON_ORIGINS` adds exceptions.
 - **Session persistence**: Agent state (thread, draft, thinking toggle) is saved to a file via IPC (`readSessions`/`writeSessions`), not localStorage.
 - **SSH transparency**: SSH sessions implement the `PtyLike` interface (same as node-pty). Terminal handlers check `sshSessionIds.has(sessionId)` to branch between local PTY and SSH-specific logic. Renderer code works identically for both.
 - **SSH agent file ops**: For SSH sessions, `write_file`/`read_file`/`edit_file`/`list_dir`/`search_dir` tools fallback to shell commands executed over SSH instead of direct file IPC.
@@ -307,7 +316,8 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 ## E2E Testing
 
 - Playwright with Electron launch fixture (`e2e/fixtures/app.ts`)
-- Test isolation via unique `TRON_TEST_PROFILE` directories
+- Test isolation via unique `TRON_TEST_PROFILE` directories, each with its own home folder. Tests must never see the real one: saved sessions live in `~/.tron`
+- A fake model is a real server (`e2e/helpers/model.ts`). `page.route` does not see model requests, they leave through the main process
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
@@ -316,6 +326,8 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 
 - After finishing a feature or batch of fixes, commit and push **without** Claude as co-author
 - Update `CLAUDE.md` periodically to reflect new architecture, patterns, and conventions
+- `dist-electron`, `dist-react` and `dist-server` are build output and not in git
+- Electron decides the oldest macOS (`LSMinimumSystemVersion` in its Info.plist, 13 for Electron 45). Say so in `latest-mac.yml` too, as a Darwin version (`minimumSystemVersion: 22.0.0`), or older Macs download an update that cannot start
 - To release: bump version with `npm version patch/minor`, commit, tag, push. **Before building packages**, run the full test suite: `npm run lint && npm run build:react && npm run test:e2e` (E2E tests run against the production build). Only after all tests pass, run `source .env && GH_TOKEN=$(gh auth token) npm run release:mac` (macOS needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` from `.env` for notarization), then notarize the disk image too, which `electron-builder` does not do: `xcrun notarytool submit … --wait`, `xcrun stapler staple`, renew its `sha512` and `size` in `latest-mac.yml`, and upload both with `--clobber`. Then push `main` and build Windows and Linux on their own systems: `gh workflow run desktop-artifacts.yml --ref main`, `gh run download <id>`, and `gh release upload vX.Y.Z` with those files and `latest.yml`/`latest-linux.yml`. Packages for them made on a Mac contain a macOS `node-pty`, and the `.deb` is empty. Then `gh release edit vX.Y.Z --draft=false --latest` to publish.
 - Update website after release: edit `tron-website/src/release.json` (version + asset URLs) and `tron-website/index.html` (`softwareVersion` in JSON-LD), commit, push. Cloudflare Pages auto-deploys. The `fetch-release.mjs` script can auto-fetch from GitHub API but only works after the release is published (not draft).
 - To re-release same version (e.g. hotfix): delete the GitHub release (`gh release delete vX.Y.Z --yes`), delete and re-create the tag (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z && git tag vX.Y.Z && git push origin vX.Y.Z`), then run the release commands again.

@@ -72,7 +72,11 @@ export function pause(ms: number, signal?: AbortSignal) {
 
 /** Bound time to first byte even for slow or dead compatible endpoints.
  * Body reads have a separate idle deadline that resets as data arrives. */
-export async function fetchModel(url: string, init?: RequestInit) {
+export async function fetchModel(
+  url: string,
+  init?: RequestInit,
+  send: (url: string, init?: RequestInit) => Promise<Response> = fetch,
+) {
   const controller = new AbortController();
   const timer = setTimeout(
     () =>
@@ -80,7 +84,7 @@ export async function fetchModel(url: string, init?: RequestInit) {
     90000,
   );
   try {
-    return await fetch(url, {
+    return await send(url, {
       ...init,
       signal: init?.signal
         ? AbortSignal.any([init.signal, controller.signal])

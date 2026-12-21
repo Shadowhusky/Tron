@@ -95,7 +95,7 @@ export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps)
             data-loading={page.loading || undefined}
             onLoad={page.onLoad}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-            allow="clipboard-read; clipboard-write"
+            allow="clipboard-write"
           />
         )}
         {page.slow && (

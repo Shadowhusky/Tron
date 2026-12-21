@@ -18,6 +18,7 @@ import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
+import { mayConnect } from "./origin.js";
 
 /** The name people gave this computer, or else the one it has on the network. */
 function computerName(): string {
@@ -395,17 +396,6 @@ async function webFetchImpl(url: string): Promise<{ content: string; error?: str
   }
 }
 
-// HTTP endpoints (kept for backward compatibility / direct HTTP access)
-app.get("/api/web-search", async (req, res) => {
-  res.set("Access-Control-Allow-Origin", "*");
-  res.json(await webSearchImpl(req.query.q as string));
-});
-
-app.get("/api/web-fetch", async (req, res) => {
-  res.set("Access-Control-Allow-Origin", "*");
-  res.json(await webFetchImpl(req.query.url as string));
-});
-
 // ---------------------------------------------------------------------------
 // AI provider HTTP proxy — routes browser requests to AI providers through
 // the server, avoiding CORS issues (cloud providers like Anthropic block
@@ -551,7 +541,20 @@ if (isDev) {
 }
 
 // WebSocket server
-const wss = new WebSocketServer({ server, path: "/ws" });
+const refused = new Set<string>();
+const wss = new WebSocketServer({
+  server,
+  path: "/ws",
+  verifyClient: ({ origin, req }: { origin?: string; req: http.IncomingMessage }) => {
+    const forwardedHost = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim();
+    if (mayConnect({ origin, host: req.headers.host, forwardedHost, allowed: process.env.TRON_ORIGINS })) return true;
+    if (origin && refused.size < 20 && !refused.has(origin)) {
+      refused.add(origin);
+      console.warn(`[Tron Web] Refused a connection from ${origin}. To allow it, set TRON_ORIGINS=${origin}`);
+    }
+    return false;
+  },
+});
 
 // Delayed cleanup map — cancel if client reconnects within grace period
 const pendingCleanups = new Map<string, ReturnType<typeof setTimeout>>();

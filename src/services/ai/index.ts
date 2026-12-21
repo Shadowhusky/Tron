@@ -326,12 +326,20 @@ function messagesToResponsesInput(messages: any[]): { instructions: string; inpu
   return { instructions: systemParts.join("\n\n"), input };
 }
 
+/** The main process cannot see that a request was given up before its first byte, so it is told. */
+const throughApp = (door: string): typeof fetchModel => (url, init) => {
+  const address = `${door}?id=${crypto.randomUUID()}&to=${encodeURIComponent(url)}`;
+  init?.signal?.addEventListener("abort", () => void fetch(`${address}&stop`).catch(() => {}), { once: true });
+  return fetch(address, init);
+};
+
 /**
- * In web mode (WS bridge), route ALL AI fetch requests through the server's
- * HTTP proxy to avoid CORS issues (cloud providers like Anthropic block
- * browser-origin requests). Electron mode uses native fetch directly.
+ * Providers refuse requests that come from a web page. The app sends them through
+ * its main process (electron/modelProxy.ts), web mode through the server.
  */
 export function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
+  const door = window._electronBridge?.modelProxy;
+  if (door) return fetchModel(url, init, throughApp(door));
   // Only proxy in web mode (WS bridge exposes fetchModels, Electron preload does not)
   const isWebMode = !!(window as any).electron?.ipcRenderer?.fetchModels;
   if (!isWebMode) return fetchModel(url, init);
@@ -363,7 +371,7 @@ function getAnthropicChatUrl(provider: string, baseUrl?: string): string {
 class AIService {
   private config: AIConfig = {
     provider: "ollama",
-    model: "llama3",
+    model: "",
     baseUrl: "http://localhost:11434",
   };
 

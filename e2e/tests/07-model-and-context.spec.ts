@@ -1,13 +1,15 @@
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
+import { startModel } from "../helpers/model";
 import { useServer } from "../helpers/settings";
 
 test.describe("Place, model and context", () => {
+  let model: Awaited<ReturnType<typeof startModel>>;
   test.beforeEach(async ({ page }) => {
-    const address = "http://127.0.0.1:17994";
-    await page.route(address + "/v1/**", (route) => route.fulfill({ json: { data: [{ id: "first-model" }, { id: "second-model" }] } }));
-    await useServer(page, address, "first-model");
+    model = await startModel(["first-model", "second-model"]);
+    await useServer(page, model.address, "first-model");
   });
+  test.afterEach(() => model.stop());
 
   test("the pane says where it is", async ({ page }) => {
     await expect(page.locator(sel.cwdDisplay)).toHaveText(/\S/);

@@ -3,14 +3,18 @@ import {
   BrowserWindow,
   Menu,
   MenuItemConstructorOptions,
+  clipboard,
   ipcMain,
   nativeTheme,
   shell,
 } from "electron";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
+import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
 import { watchForTrouble } from "./trouble";
+import { limitWebPages } from "./webPages";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
 import { registerAIHandlers } from "./ipc/ai";
@@ -200,10 +204,7 @@ const createWindow = () => {
       preload: preloadPath,
       nodeIntegration: false,
       contextIsolation: true,
-      // Disable CORS enforcement so renderer can call external APIs directly
-      // (Anthropic, LM Studio, Ollama, etc.). Safe for desktop apps with
-      // controlled content — contextIsolation + preload allowlist remain active.
-      webSecurity: false,
+      additionalArguments: [`--model-proxy=${MODEL_PROXY}`],
     },
     backgroundColor: DESK[look],
     ...(isMacOS
@@ -242,6 +243,9 @@ const createWindow = () => {
     });
   }
 
+  mainWindow.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) stopModelRequests();
+  });
   keepAlive(mainWindow, () => forceQuit);
   mainWindow.on("close", (e) => {
     if (forceQuit || !mainWindow) return;
@@ -250,6 +254,7 @@ const createWindow = () => {
   });
 
   mainWindow.on("closed", () => {
+    stopModelRequests();
     cleanupAllCliAgentRuns();
     cleanupAllSSHSessions();
     cleanupAllSessions();
@@ -267,47 +272,22 @@ const createWindow = () => {
 };
 
 // --- Clipboard readers ---
+
+async function fromClipboard(type: string): Promise<Blob | null> {
+  const item = (await clipboard.read()).find(({ types }) => types.includes(type));
+  return item ? (item.getType(type) as Promise<Blob>) : null;
+}
+
 ipcMain.handle("clipboard.readImage", async () => {
-  const { clipboard } = await import("electron");
-  const image = clipboard.readImage();
-  if (image.isEmpty()) return null;
-  const png = image.toPNG();
-  return png.toString("base64");
+  const image = await fromClipboard("image/png");
+  return image && Buffer.from(await image.arrayBuffer()).toString("base64");
 });
 
-// Read file paths from system clipboard (e.g. files copied in Finder/Explorer)
+// Files copied in Finder or Explorer
 ipcMain.handle("clipboard.readFilePaths", async () => {
-  const { clipboard } = await import("electron");
-  if (process.platform === "darwin") {
-    // macOS: NSFilenamesPboardType is exposed as a property list (XML plist)
-    // containing an array of file path strings.
-    try {
-      const raw = clipboard.read("NSFilenamesPboardType");
-      if (raw) {
-        // Parse plist XML — extract <string> values
-        const paths = Array.from(raw.matchAll(/<string>([^<]+)<\/string>/g), m => m[1]);
-        if (paths.length > 0) return paths;
-      }
-    } catch { /* not available */ }
-    // Fallback: public.file-url
-    try {
-      const fileUrl = clipboard.read("public.file-url");
-      if (fileUrl) {
-        const decoded = decodeURIComponent(fileUrl.replace(/^file:\/\//, ""));
-        if (decoded) return [decoded];
-      }
-    } catch { /* not available */ }
-  } else if (process.platform === "win32") {
-    // Windows: CF_HDROP exposed via FileNameW
-    try {
-      const buf = clipboard.readBuffer("FileNameW");
-      if (buf && buf.length > 0) {
-        const decoded = buf.toString("ucs2").replace(/\0+$/, "");
-        if (decoded) return [decoded];
-      }
-    } catch { /* not available */ }
-  }
-  return null;
+  const list = await (await fromClipboard("text/uri-list"))?.text();
+  const paths = list?.split(/\r?\n/).filter((line) => line.startsWith("file:")).map((url) => fileURLToPath(url));
+  return paths?.length ? paths : null;
 });
 
 // --- Register all IPC handlers ---
@@ -348,6 +328,8 @@ const showWindow = () => {
 
 app.whenReady().then(async () => {
   if (!firstCopy) return;
+  serveModelProxy();
+  limitWebPages();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

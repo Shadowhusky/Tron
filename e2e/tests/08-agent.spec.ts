@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/app";
-import { isAgentRequest, reply, submit } from "../helpers/agent";
+import { submit } from "../helpers/agent";
+import { isAgentRequest, startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 
@@ -31,18 +32,17 @@ test.describe("Agent with a live provider", () => {
 });
 
 test.describe("Agent controls", () => {
+  let model: Awaited<ReturnType<typeof startModel>>;
   test.beforeEach(async ({ page }) => {
-    const address = "http://127.0.0.1:17993";
     let turns = 0;
-    await page.route(address + "/v1/**", async (route) => {
-      if (route.request().url().endsWith("/models")) return route.fulfill({ json: { data: [{ id: "controls-test" }] } });
-      // Leave the request pending until the app cancels it.
-      if ((route.request().postData() ?? "").includes("theory of relativity")) return;
-      if (!isAgentRequest(route)) return reply(route, "Control");
-      return reply(route, JSON.stringify(++turns === 1 ? { tool: "execute_command", command: "echo TRON_DENIED" } : { tool: "final_answer", content: "Understood." }));
+    model = await startModel(["controls-test"], (asked) => {
+      if (asked.includes("theory of relativity")) return undefined;
+      if (!isAgentRequest(asked)) return "Control";
+      return JSON.stringify(++turns === 1 ? { tool: "execute_command", command: "echo TRON_DENIED" } : { tool: "final_answer", content: "Understood." });
     });
-    await useServer(page, address, "controls-test");
+    await useServer(page, model.address, "controls-test");
   });
+  test.afterEach(() => model.stop());
 
   test("a refused command never runs", async ({ page }) => {
     const conversation = await submit(page, "Echo TRON_DENIED in the current shell.");
