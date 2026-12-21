@@ -2,12 +2,16 @@ import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
 import ssh2 from "ssh2";
 import { sel } from "../helpers/selectors";
+import { TestServer } from "../helpers/server";
 import type { AddressInfo } from "node:net";
-const url = process.env.TRON_TEST_URL || "";
-test.skip(
-  !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url),
-  "Requires an isolated loopback Tron server",
-);
+
+let tron: TestServer;
+let url = "";
+test.beforeAll(async () => {
+  tron = await TestServer.start();
+  url = tron.url;
+});
+test.afterAll(() => tron.end());
 
 test("replay only the output missed by a dropped browser socket", async ({
   page,
@@ -25,12 +29,12 @@ test("replay only the output missed by a dropped browser socket", async ({
   );
   let peer: WebSocketRoute | undefined;
   let resume = false;
-  await page.routeWebSocket(/\/ws\?token=/, (ws) => {
+  await page.routeWebSocket(/\/ws\?v=2/, (ws) => {
     peer = ws;
     if (ws.url().includes("resume=")) resume = true;
     ws.connectToServer();
   });
-  await page.goto(url);
+  await page.goto(await tron.invite());
   const screen = page.locator(".xterm-screen").first();
   await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
   await page.getByLabel("Web connection details").first().click();
@@ -44,7 +48,8 @@ test("replay only the output missed by a dropped browser socket", async ({
   await expect(screen).toContainText("before-417");
   await peer!.close();
   await expect(screen).toContainText("after-513");
-  expect(resume).toBe(true);
+  // On a busy computer the second line can arrive before the socket is dropped.
+  await expect.poll(() => resume).toBe(true);
   for (const marker of ["before-417", "after-513"])
     expect((await screen.innerText()).split(marker).length).toBe(2);
 });
@@ -90,7 +95,7 @@ test("verify host identity before authenticating and resume a live SSH shell", a
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   try {
-    await page.goto(url);
+    await page.goto(await tron.invite());
     await expect(page.locator(".xterm-screen").first()).toBeVisible();
     await page.evaluate(() =>
       window.dispatchEvent(new Event("tron:open-ssh-modal")),

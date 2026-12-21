@@ -80,6 +80,11 @@ export class TestServer {
     return { output, code: /#([A-Z0-9]{8})$/m.exec(output)?.[1] ?? "" };
   }
 
+  /** The address a QR code would open: the page, signed in with a new code. */
+  async invite(query = "") {
+    return `${this.url}/${query}#${(await this.pair()).code}`;
+  }
+
   async end() {
     await this.stop();
     fs.rmSync(this.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

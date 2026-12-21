@@ -32,6 +32,7 @@ import { smartQuotePaths } from "../../utils/commandClassifier";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
+import { deviceToken } from "../page";
 import { withoutKeys } from "./storedKeys";
 import { parseAction } from "./agent/parse";
 import { createSessionLog, type SessionLog } from "./agent/events";
@@ -351,6 +352,7 @@ export function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
     const proxyPath = `/api/ai-proxy${parsed.pathname}${parsed.search}`;
     const headers = new Headers(init?.headers as HeadersInit);
     headers.set("X-Target-Base", `${parsed.protocol}//${parsed.host}`);
+    headers.set("X-Tron-Token", deviceToken());
     return fetchModel(proxyPath, { ...init, headers });
   } catch {
     return fetchModel(url, init);

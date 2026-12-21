@@ -13,6 +13,7 @@ import { createProxyMiddleware } from "http-proxy-middleware";
 import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
+import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
@@ -25,15 +26,6 @@ import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
 import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
 import { brokenFiles, keptFile, keychainState } from "./storage.js";
-
-/** The name people gave this computer, or else the one it has on the network. */
-function computerName(): string {
-  try {
-    if (process.platform === "darwin") return execSync("scutil --get ComputerName", { encoding: "utf8" }).trim();
-  } catch { /* not set */ }
-  return os.hostname().replace(/\.(local|lan|home)$/i, "");
-}
-const HOST_NAME = computerName();
 
 const cliAgents = new CliAgentManager();
 
@@ -69,7 +61,7 @@ type Rows = Record<string, unknown>[];
 const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
 
-const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : HOST_NAME };
+const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName() };
 const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
 for (const note of door.gate.notes) console.log(`[Tron Web] ${note}`);
 
@@ -546,6 +538,8 @@ const journals = new Map<string, OutputJournal>();
 const activeConnections = new Map<string, WebSocket>();
 /** Which load of its page a socket belongs to. */
 const visits = new WeakMap<WebSocket, string | undefined>();
+/** Devices that are in, but wait to hear which page is theirs. */
+const arriving = new Map<WebSocket, string>();
 // The page connects again as soon as it can, and gets what it missed from the journal.
 terminal.onSilentClient((clientId) => activeConnections.get(clientId)?.terminate());
 
@@ -588,7 +582,9 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
 
   // The copy of a tab asks for the page of the first one, which goes on using it.
   const holder = activeConnections.get(`${device}.${guest.page}`);
+  arriving.set(ws, device);
   const isCopy = !!holder && visits.get(holder) !== visit && (await answers(holder));
+  arriving.delete(ws);
   if (ws.readyState !== WebSocket.OPEN) return;
   const page = guest.page && !isCopy
     ? guest.page
@@ -706,6 +702,7 @@ function tellDevices(joined?: { id: string; name: string }) {
 async function putOut(device: string) {
   if (!(await door.devices.remove(device))) return false;
   door.hangUp(device);
+  for (const [ws, its] of arriving) if (its === device) door.refuse(ws, { why: "removed" });
   for (const [clientId, ws] of [...activeConnections]) {
     if (partsOf(clientId)[0] !== device) continue;
     activeConnections.delete(clientId);
@@ -966,6 +963,8 @@ async function handleInvoke(
       return keychainState();
     case "storage.broken":
       return brokenFiles;
+    case "devices.self":
+      return sshOnly ? { name: "Tron", kind: "tron" } : computer.introduction();
     case "devices.list":
     case "devices.code":
     case "devices.remove":

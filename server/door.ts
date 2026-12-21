@@ -149,7 +149,7 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
       return null;
     }
 
-    say(ws, { type: "signin", host: greeting.host, needs: gate.needs });
+    say(ws, { type: "signin", host: greeting.host, needs: gate.needs, app: inApp });
     const first = await new Promise<Message | null>((resolve) => {
       ws.once("message", (raw) => resolve(parse(raw)));
       ws.once("close", () => resolve(null));

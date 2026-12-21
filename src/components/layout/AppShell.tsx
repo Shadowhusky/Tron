@@ -68,7 +68,7 @@ export function AppShell() {
   const {
     tabs, activeTabId, activeSessionId, isHydrated,
     selectTab, revealSession, toggleMaximizePane,
-    createSSHTab, resumeSSH, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
+    createSSHTab, resumeSSH, createRemoteTab, resumeRemote, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
   const { resolvedTheme } = useTheme();
   const { config, updateConfig, isLoaded } = useConfig();
@@ -118,7 +118,7 @@ export function AppShell() {
     };
     const stops = [
       on<{ profileId?: string; resume?: boolean }>("tron:open-ssh-modal", ({ profileId, resume }) => setConnect({ ssh: profileId, resume })),
-      on<{ id?: string }>("tron:open-remote-modal", ({ id }) => setConnect({ remote: id })),
+      on<{ id?: string; url?: string; resume?: boolean }>("tron:open-remote-modal", ({ id, url, resume }) => setConnect({ remote: id ?? url, resume })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
       on("tron:toggleSidebar", toggleSidebar),
@@ -239,7 +239,7 @@ export function AppShell() {
                 send("tron:ssh-profiles-changed");
               }}
               onRemote={async (url, signal) => {
-                await createRemoteTab(url, signal);
+                await (connect.resume ? resumeRemote : createRemoteTab)(url, signal);
                 closeConnect();
               }}
               onClose={closeConnect}

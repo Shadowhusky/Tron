@@ -16,6 +16,8 @@
 @import "./styles/files.css";
 @import "./styles/thread.css";
 @import "./styles/setup.css";
+@import "./styles/door.css";
+@import "./styles/devices.css";
 
 html {
   /* Prevent the browser from scrolling the viewport when focusing inputs

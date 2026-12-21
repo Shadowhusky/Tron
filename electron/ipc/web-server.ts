@@ -1,4 +1,4 @@
-import { ipcMain, app } from "electron";
+import { ipcMain, app, BrowserWindow, shell } from "electron";
 import { execFile, fork, ChildProcess } from "child_process";
 import path from "path";
 import net from "net";
@@ -6,6 +6,7 @@ import os from "os";
 import fs from "fs";
 import { promisify } from "util";
 import channel from "../../shared/channel.cjs";
+import computer from "../../shared/computer.cjs";
 import { lendKeychain } from "../storage";
 import { answers } from "./sshForward";
 
@@ -14,6 +15,15 @@ const run = promisify(execFile);
 let serverProcess: ChildProcess | null = null;
 let currentPort: number | null = null;
 let lastError: string | null = null;
+let askServer: channel.Asking | null = null;
+
+/** The server keeps the devices that may use this computer. */
+function askAboutDevices<T>(what: string, data?: unknown) {
+  if (!serverProcess || !askServer) return Promise.reject(new Error("Remote access is off."));
+  return askServer<T>(what, data);
+}
+const tellWindows = (channel: string, data: unknown) =>
+  BrowserWindow.getAllWindows().forEach((win) => !win.isDestroyed() && win.webContents.send(channel, data));
 
 // --- Auto-restart state ---
 const MAX_RESTART_ATTEMPTS = 5;
@@ -185,7 +195,7 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
       stdio: ["pipe", "pipe", "pipe", "ipc"],
     });
     serverProcess = child;
-    channel.connect(child, lendKeychain);
+    askServer = channel.connect(child, { ...lendKeychain, "devices.changed": (data: unknown) => tellWindows("devices.changed", data) });
 
     let ready = false;
     let trouble = "";
@@ -315,6 +325,16 @@ export function registerWebServerHandlers() {
   });
 
   ipcMain.handle("webServer.status", () => getWebServerStatus());
+
+  ipcMain.handle("devices.list", () => askAboutDevices("devices.list"));
+  ipcMain.handle("devices.code", () => askAboutDevices("devices.code"));
+  ipcMain.handle("devices.remove", (_event, id: string) => askAboutDevices("devices.remove", String(id)));
+  ipcMain.handle("devices.self", () => computer.introduction());
+  // The browser here comes in like any other device, so it is in the list and can be removed.
+  ipcMain.handle("devices.open", async () => {
+    const { code } = await askAboutDevices<{ code: string }>("devices.code");
+    await shell.openExternal(`http://127.0.0.1:${currentPort}/#${code}`);
+  });
 
   ipcMain.handle("webServer.checkPort", async (_event, port: number) => {
     if (await isPortAvailable(port)) return { available: true };

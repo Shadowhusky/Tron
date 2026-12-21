@@ -1,13 +1,14 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { sel } from "../helpers/selectors";
+import { TestServer } from "../helpers/server";
 import { openProvider, openSettings } from "../helpers/settings";
 
-// Use a fresh, loopback-only Tron web server with a zsh prompt.
-const url = process.env.TRON_TEST_URL || "";
-test.skip(
-  !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url),
-  "Requires an isolated loopback Tron server",
-);
+// A fresh, loopback-only Tron web server, which each test signs in to as a new device.
+let server: TestServer;
+test.beforeAll(async () => {
+  server = await TestServer.start();
+});
+test.afterAll(() => server.end());
 test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 test("local feedback precedes remote echo, and reconnect never replays a draft", async ({
   page,
@@ -16,7 +17,7 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
     connected = true,
     peer: WebSocketRoute | undefined;
   const writes: string[] = [];
-  await page.routeWebSocket(/\/ws\?token=/, (ws) => {
+  await page.routeWebSocket(/\/ws\?v=2/, (ws) => {
     if (!connected) {
       void ws.close();
       return;
@@ -34,7 +35,7 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
       }, delay);
     });
   });
-  await page.goto(url);
+  await page.goto(await server.invite());
   const screen = page.locator(".xterm-screen").first();
   await expect(screen).toBeVisible();
   await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
@@ -70,13 +71,13 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   expect(writes.join("")).not.toContain("KEEP_DRAFT");
 });
 
-test("cancel a stalled handshake, then connect to a real terminal", async ({
+test("cancel a stalled handshake, then sign in to another Tron and use its terminal", async ({
   page,
 }) => {
   await page.routeWebSocket("ws://127.0.0.1:19888/ws**", () => {
     /* deliberately withhold mode */
   });
-  await page.goto(url);
+  await page.goto(await server.invite());
   const connect = page.locator(sel.connectPage);
   const address = page.locator(sel.remoteAddress);
   await page.locator(sel.connectMachine).click();
@@ -87,8 +88,16 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
   await connect.getByRole("button", { name: "Back", exact: true }).click();
   await expect(connect).toBeHidden();
   await page.locator(sel.connectMachine).click();
-  await address.fill(url);
+  await address.fill(server.url);
   await address.press("Enter");
+  await expect(connect.getByText(/asks for a code\. Run npm run pair there/)).toBeVisible();
+  const code = connect.getByLabel("Code", { exact: true });
+  await expect(code).toBeFocused();
+  const right = (await server.pair()).code;
+  await code.pressSequentially("WRONGCOD");
+  await expect(connect.getByText("That is not the code.")).toBeVisible();
+  await code.fill("");
+  await code.pressSequentially(right.toLowerCase());
   await expect(connect).toBeHidden();
   await expect(page.locator(".workspace-tab")).toHaveCount(2);
   const shell = page.locator(".xterm-screen:visible").last();
@@ -125,7 +134,7 @@ test("a refused key is not saved, an accepted server is and answers", async ({
       body: 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
     });
   });
-  await page.goto(url);
+  await page.goto(await server.invite());
   await openSettings(page);
   const row = await openProvider(page, "openai-compat");
   const address = row.locator(sel.baseUrlInput);
@@ -151,7 +160,7 @@ test("a refused key is not saved, an accepted server is and answers", async ({
 
 test("setup keeps its steps in place at phone width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(url);
+  await page.goto(await server.invite());
   await expect(page.locator(sel.box).first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("tron:setup")));
   const looks = page.getByRole("heading", { name: /How it looks/ });
