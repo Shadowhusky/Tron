@@ -77,10 +77,6 @@ export interface HotkeyMap {
   stopAgent: string;
   clearTerminal: string;
   clearAgent: string;
-  modeCommand: string;
-  modeAdvice: string;
-  modeAgent: string;
-  modeAuto: string;
   cycleMode: string;
   forceAgent: string;
   forceCommand: string;
