@@ -1,4 +1,5 @@
 import connections from "../../shared/connections.cjs";
+import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
@@ -275,8 +276,8 @@ class SSHSession implements PtyLike {
 
   async getCwd(): Promise<string | null> {
     try {
-      const result = await this.exec("pwd", 5000);
-      const cwd = result.stdout.trim();
+      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
+      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
       if (cwd) { this.cachedCwd = cwd; return cwd; }
       return this.cachedCwd;
     } catch { return this.cachedCwd; }

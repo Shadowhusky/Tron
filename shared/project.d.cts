@@ -1,0 +1,17 @@
+interface RuleFile {
+  path: string;
+  /** What to call it: from the root of the project, or from ~/.tron. */
+  name: string;
+  text: string;
+  /** There was more in the file. */
+  cut: boolean;
+  /** From ~/.tron, so written by the person and not by the project. */
+  own?: boolean;
+}
+declare const project: {
+  readRules(from?: { cwd?: string; home?: string }): Promise<RuleFile[]>;
+  readRulesOver(exec: (command: string) => Promise<{ stdout: string }>): Promise<RuleFile[]>;
+  /** Prints the folder the shell of an SSH connection is in. */
+  folderCommand: string;
+};
+export = project;
