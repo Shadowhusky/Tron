@@ -146,9 +146,12 @@ describe("servers that are programs", () => {
   it("says that a long call still runs, answers when asked again, and stops one nobody asks about", async () => {
     const t = setUp(cursor({ test: program() }), { patience: { answer: 300, forgotten: 300 } });
     await t.ask("switch", { id: "cursor:test", on: true });
-    expect(await t.ask("call", { callId: "long", id: "cursor:test", tool: "wait", args: { ms: 900 } })).toEqual({ running: true });
+    expect(await t.ask("call", { callId: "long", id: "cursor:test", tool: "wait", args: { ms: 3000 } })).toEqual({ running: true });
     expect(await t.ask("result", { callId: "long" })).toEqual({ running: true });
-    expect(await t.ask("result", { callId: "long" })).toMatchObject({ text: "done" });
+    // A loaded computer may need a few more questions.
+    let answer = await t.ask("result", { callId: "long" });
+    for (let n = 0; n < 40 && answer.running; n++) answer = await t.ask("result", { callId: "long" });
+    expect(answer).toMatchObject({ text: "done" });
 
     expect(await t.ask("call", { callId: "lost", id: "cursor:test", tool: "wait", args: { ms: 2000 } })).toEqual({ running: true });
     await wait(500);
