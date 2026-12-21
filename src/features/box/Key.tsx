@@ -46,12 +46,11 @@ export function Key({ state, choice, managed, filled, working, onPress, onChoose
   const label = stop ? "Stop" : state.word || "Send";
 
   return (
-    <span className="key" data-strong={state.strong || undefined} data-quiet={state.does === "focus" || undefined}>
+    <span className="key" data-tutorial="key" data-strong={state.strong || undefined} data-quiet={state.does === "focus" || undefined}>
       <button
         type="button"
         className="key-main"
         data-testid="key"
-        data-tutorial="key"
         aria-label={label}
         title={stop ? `Stop (${formatHotkey(hotkeys.stopAgent)})` : undefined}
         onPointerDown={keepFocus}

@@ -7,7 +7,7 @@ import { getRemoteHostName } from "../../services/remote-bridge";
 import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
 import type { Ways } from "./attempt";
-import { draftOf, type Draft } from "./draft";
+import { draftOf, type Draft, tronOrigin } from "./draft";
 import { searchMachines, typedMachine, type Listed, type Source } from "./machineList";
 import { MachineRow } from "./MachineRow";
 import { noteFor } from "./note";
@@ -82,7 +82,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
 
   const connect = useConnect({ onSsh, onRemote }, (key, draft) => {
     // Its own name is only known now, and production has to stand out from the start.
-    const name = draft.name.trim() || getRemoteHostName(draft.url);
+    const name = draft.name.trim() || (draft.via === "tron" ? getRemoteHostName(tronOrigin(draft) ?? "") : draft.host);
     setColour(keyOf(draft), !config.machineColours?.[key] && isProduction(name) ? "red" : colours[key]);
     setText("");
   });
