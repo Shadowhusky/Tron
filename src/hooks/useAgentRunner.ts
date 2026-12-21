@@ -916,6 +916,9 @@ ${prompt}
               return prev;
             });
             setIsThinking(false);
+          } else if (step === "following") {
+            // Said once, and again only when the files changed since.
+            setAgentThread((prev) => prev.filter((s) => s.step === step).at(-1)?.output === output ? prev : [...prev, { step, output }]);
           } else if (step === "clear_streaming") {
             // Remove leftover streaming entries (e.g. from guard-rejected responses)
             setAgentThread((prev) => {

@@ -29,7 +29,9 @@ import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { smartQuotePaths } from "../../utils/commandClassifier";
 import { isAbsolutePath, pathFrom } from "../../utils/platform";
+import { contextCharsFor, conversationBudgetChars } from "../../utils/modelContext";
 import { getRecentCompletedBlocks } from "../blocks";
+import { isRemoteSession } from "../remote-bridge";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
@@ -37,6 +39,7 @@ import { parseAction } from "./agent/parse";
 import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/derive";
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
+import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
 import {
   isTerminalTool,
   buildActionKey,
@@ -2179,8 +2182,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     /** Where the terminal is: asked now, or else what the shell reported last. */
     const sessionFolder = async (): Promise<string | undefined> => {
       if (!options?.sessionId) return undefined;
-      const now = await (window as any).electron?.ipcRenderer
-        ?.invoke("terminal.getCwd", options.sessionId)
+      const now = await globalThis.window?.electron?.ipcRenderer
+        .invoke("terminal.getCwd", options.sessionId)
         .catch(() => undefined);
       return now || getRecentCompletedBlocks(options.sessionId, 1)[0]?.cwd || options.lastFolder?.() || undefined;
     };
@@ -2198,10 +2201,13 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       // description in the system prompt so the agent knows what's
       // available, then expands a skill's body on demand via read_skill.
       let skillsBlock = "";
+      const folder = await sessionFolder();
+      const away = !!options?.isSSH || (!!options?.sessionId && isRemoteSession(options.sessionId));
+      const reading = readRules(folder, options?.sessionId, away);
       try {
         const ipc = (window as any)?.electron?.ipcRenderer;
         if (ipc?.invoke) {
-          const discovered = await ipc.invoke("skills.discover", { cwd: await sessionFolder() });
+          const discovered = await ipc.invoke("skills.discover", { cwd: folder });
           if (Array.isArray(discovered) && discovered.length > 0) {
             const lines = discovered
               .slice(0, 30)
@@ -2216,6 +2222,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       } catch {
         /* skill discovery is best-effort — never block agent startup */
       }
+      const rules = fitRules(await reading, conversationBudgetChars(contextCharsFor(model, cfg.contextWindow || this.config.contextWindow)));
+      if (rules.length) onUpdate("following", rulesStep(rules));
 
       history = [
         {
@@ -2408,7 +2416,7 @@ tag with the failure reason — both must be read carefully.
   stock, weather). web_fetch on human-readable pages only.
 
 ${agentPrompt}
-`,
+${rulesPrompt(rules)}`,
         },
       ];
       // Build first user message — include images if provided

@@ -70,6 +70,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "web.fetch",
   "skills.discover",
   "skills.read",
+  "rules.read",
   "agent.findResumeSession",
   "cliAgent.detect",
   "cliAgent.start",

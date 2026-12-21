@@ -37,6 +37,9 @@ export const IPC = {
   SHELL_OPEN_PATH: "shell.openPath",
   SHELL_SHOW_ITEM: "shell.showItemInFolder",
 
+  // What people wrote down for agents — invoke
+  RULES_READ: "rules.read",
+
   // Log — invoke
   LOG_SAVE_SESSION: "log.saveSessionLog",
 

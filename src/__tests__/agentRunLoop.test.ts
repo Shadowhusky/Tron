@@ -1024,3 +1024,52 @@ describe("asksForWork", () => {
     }
   });
 });
+
+describe("runAgent — instructions from files", () => {
+  const files = [
+    { name: "~/.tron/AGENTS.md", path: "/home/me/.tron/AGENTS.md", text: "Answer briefly.", cut: false, own: true },
+    { name: "AGENTS.md", path: "/work/shop/AGENTS.md", text: "Use pnpm.", cut: false },
+  ];
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function follow(isSSH: boolean) {
+    const asked: unknown[] = [];
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string, data: unknown) => {
+            if (channel === "terminal.getCwd") return "/work/shop";
+            if (channel !== "rules.read") return null;
+            asked.push(data);
+            return isSSH && !(data as { sessionId?: string }).sessionId ? files.slice(0, 1) : files;
+          },
+        },
+      },
+    });
+    const prompts: string[] = [];
+    svc.streamOpenAIChat = async (...a) => {
+      prompts.push(String((a[3] as Msg[])[0].content));
+      return { content: '{"tool":"final_answer","content":"Hello there."}', thinking: "" };
+    };
+    const steps: Array<{ step: string; output: string }> = [];
+    await aiService.runAgent(
+      "hi", async () => "", () => {}, async () => "$ ", (step, output) => steps.push({ step, output }), CFG,
+      undefined, false, undefined, undefined, { rawUserTask: "hi", sessionId: "rules", isSSH },
+    );
+    return { asked, prompt: prompts[0], step: steps.find((s) => s.step === "following")?.output };
+  }
+
+  it("tells the model and the person", async () => {
+    const { asked, prompt, step } = await follow(false);
+    expect(asked).toEqual([{ cwd: "/work/shop" }]);
+    expect(prompt.indexOf("Answer briefly.")).toBeGreaterThan(prompt.indexOf("INSTRUCTIONS FROM FILES"));
+    expect(prompt.indexOf("Use pnpm.")).toBeGreaterThan(prompt.indexOf("Answer briefly."));
+    expect(step).toBe("Following ~/.tron/AGENTS.md, AGENTS.md\n---\n~/.tron/AGENTS.md:\n\nAnswer briefly.\n\nAGENTS.md:\n\nUse pnpm.");
+  });
+
+  it("asks both computers when the shell is on another one", async () => {
+    const { asked, step } = await follow(true);
+    expect(asked).toEqual([{}, { cwd: "/work/shop", sessionId: "rules" }]);
+    expect(step).toMatch(/^Following ~\/\.tron\/AGENTS\.md on this computer, ~\/\.tron\/AGENTS\.md, AGENTS\.md\n/);
+  });
+});
