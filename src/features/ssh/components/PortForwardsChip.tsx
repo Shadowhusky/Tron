@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeftRight, Check, Copy, ExternalLink, X } from "lucide-react";
 import { useMachines } from "../../../contexts/MachineContext";
-import type { ResolvedTheme } from "../../../contexts/ThemeContext";
 import { openUrlExternally, removePortForward } from "../../../services/portForwards";
 import type { PortForward } from "../../../types";
 import { isTouchDevice } from "../../../utils/platform";
@@ -12,7 +11,6 @@ import { PortForwardForm } from "./PortForwardForm";
 
 interface PortForwardsChipProps {
   sessionId: string;
-  resolvedTheme?: ResolvedTheme;
   forwards: PortForward[];
   /** Whether a loopback listener on the backend is reachable from this window. */
   canOpenLocally: boolean;

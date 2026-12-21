@@ -1,7 +1,6 @@
 import { useState } from "react";
 import FolderPickerModal from "../../components/ui/FolderPickerModal";
 import { IPC } from "../../constants/ipc";
-import { useTheme } from "../../contexts/ThemeContext";
 import { isSshOnly } from "../../services/mode";
 import { isElectronApp } from "../../utils/platform";
 import { defaultName, readInto, type Draft } from "./draft";
@@ -17,7 +16,6 @@ export interface FieldsProps {
 const USUAL_KEY = "~/.ssh/id_ed25519";
 
 export function SshFields({ draft, locked, onEdit }: FieldsProps) {
-  const { resolvedTheme } = useTheme();
   const [picking, setPicking] = useState(false);
 
   const choose = async () => {
@@ -77,7 +75,6 @@ export function SshFields({ draft, locked, onEdit }: FieldsProps) {
       )}
       <FolderPickerModal
         show={picking}
-        resolvedTheme={resolvedTheme}
         initialPath="~/.ssh"
         mode="file"
         onSelect={(keyPath) => {

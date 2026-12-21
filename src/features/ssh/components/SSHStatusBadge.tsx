@@ -1,10 +1,8 @@
-import type { ResolvedTheme } from "../../../contexts/ThemeContext";
 import type { SSHConnectionStatus } from "../../../types";
 
 interface SSHStatusBadgeProps {
   status: SSHConnectionStatus;
   label: string;
-  resolvedTheme?: ResolvedTheme;
   onReconnect?: () => void;
 }
 

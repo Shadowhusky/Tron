@@ -9,7 +9,6 @@ import type { SSHConnectionStatus } from "../../types";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
 import FolderPickerModal from "../ui/FolderPickerModal";
-import { useTheme } from "../../contexts/ThemeContext";
 import ConnectionDetails from "./ConnectionDetails";
 
 /** Lets the Enter that closed a dialog pass before the shell gets a line. */
@@ -18,7 +17,6 @@ const SETTLE = 200;
 /** The folder a session is in, which is also how to go to another, and the branch checked out there. */
 export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: string }) {
   const { sessions, refreshCwd } = useLayout();
-  const { resolvedTheme } = useTheme();
   const session = sessions.get(sessionId);
   const shown = useDisplayCwd(session);
   const [branch, setBranch] = useState("");
@@ -53,7 +51,6 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
       {branch && <span title={`Branch ${branch}`}>{branch}</span>}
       <FolderPickerModal
         show={picking}
-        resolvedTheme={resolvedTheme}
         initialPath={cwd}
         mode="directory"
         sessionId={sessionId}

@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import type { ResolvedTheme } from "../../contexts/ThemeContext";
 import type { TerminalSession } from "../../types";
 
 interface DisconnectedBannerProps {
@@ -7,7 +6,6 @@ interface DisconnectedBannerProps {
   label: string;
   /** Lost panes in all sessions. */
   disconnectedCount: number;
-  resolvedTheme?: ResolvedTheme;
   onReconnect: () => void;
   onReconnectAll: () => void;
 }

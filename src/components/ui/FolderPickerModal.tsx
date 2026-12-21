@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowUp, ChevronRight } from "lucide-react";
-import type { ResolvedTheme } from "../../contexts/ThemeContext";
 import { useSlow } from "../../hooks/useSlow";
 import { arrowFocus } from "../../utils/arrowFocus";
 import { folderAbove, inOrder, lastPart, listingIssue, pathInside, type FolderEntry } from "../../utils/folderPath";
@@ -11,7 +10,6 @@ import { TextField } from "./TextField";
 
 interface FolderPickerModalProps {
   show: boolean;
-  resolvedTheme?: ResolvedTheme;
   initialPath?: string;
   mode?: "directory" | "file";
   /** Whose folders to look through. Without it, the ones of the machine Tron runs on. */
