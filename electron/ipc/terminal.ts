@@ -102,11 +102,11 @@ import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
 import { applyShellIntegrationEnv } from "./shellIntegration";
-import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "./execOutput";
-import type { Pausable } from "./outputBrake";
-import { HistoryStore } from "./sessionHistory";
-import { SessionOutput } from "./sessionOutput";
-import { ShellFolder } from "./shellFolder";
+import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import type { Pausable } from "../../shared/outputBrake.cjs";
+import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
 import { completionCommand } from "./completions";
 
 /** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
@@ -226,61 +226,6 @@ function trackedExec(
  *  result for the process lifetime (a command appearing/disappearing mid-session
  *  is rare and the worst case is one stale classification). */
 const commandExistsCache = new Map<string, boolean>();
-
-/** Strip ANSI escape sequences (CSI, OSC, simple escapes) from a string. */
-function stripAnsiCodes(text: string): string {
-  return text
-    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, "")   // CSI sequences (e.g. \x1b[32m)
-    .replace(/\x1B\][^\x07]*\x07/g, "")       // OSC sequences (e.g. \x1b]0;title\x07)
-    .replace(/\x1B\][^\x1B]*\x1B\\/g, "")     // OSC with ST terminator
-    .replace(/\x1B[^[\]]/g, "");               // Other simple escape sequences
-}
-
-/**
- * Parse CWD from shell prompt in terminal history (Windows fallback).
- * PowerShell shows "PS C:\path>" and cmd.exe shows "C:\path>".
- * History contains raw ANSI codes, so we strip them before matching.
- */
-function parseCwdFromHistory(sessionId: string): string | null {
-  const lines = histories.text(sessionId).split("\n").slice(-20);
-  // Scan from bottom up for the most recent prompt
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = stripAnsiCodes(lines[i]).trim();
-    // PowerShell: "PS C:\Users\foo\project> " or "PS C:\Users\foo\project>"
-    const psMatch = line.match(/^PS\s+([A-Z]:\\[^>]*?)>\s*$/i);
-    if (psMatch) return psMatch[1];
-    // cmd.exe: "C:\Users\foo\project>"
-    const cmdMatch = line.match(/^([A-Z]:\\[^>]*?)>\s*$/i);
-    if (cmdMatch) return cmdMatch[1];
-  }
-  return null;
-}
-
-/** Asks the system for the folder of a shell. `ShellFolder` decides when that is needed. */
-async function lookUpFolder(pid: number, sessionId: string): Promise<string | null> {
-  try {
-    if (os.platform() === "darwin") {
-      // Use -Fn for machine-parseable output — handles paths with spaces.
-      // Started from the Dock there is no language set, and lsof would write é as \xc3\xa9.
-      const { stdout } = await trackedExec(
-        `LC_ALL=en_US.UTF-8 lsof -a -d cwd -Fn -p ${pid} 2>/dev/null`,
-      );
-      // Output format: "p<pid>\nfcwd\nn<path>\n"
-      const nLine = stdout.split("\n").find(l => l.startsWith("n"));
-      return nLine ? nLine.slice(1) : null;
-    } else if (os.platform() === "linux") {
-      const { stdout } = await trackedExec(`readlink /proc/${pid}/cwd`);
-      return stdout.trim() || null;
-    } else if (os.platform() === "win32") {
-      // Windows: PowerShell doesn't update the OS-level CWD on cd (Set-Location),
-      // so we parse the prompt from terminal history instead.
-      return parseCwdFromHistory(sessionId);
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 /** All input goes through here: an Enter can change the folder. */
 function typeInto(sessionId: string, data: string) {
@@ -503,7 +448,7 @@ export function registerTerminalHandlers(
         });
 
         histories.open(sessionId);
-        folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, sessionId)));
+        folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
         const output = openOutput(sessionId, ptyProcess, (data, at) => {
           const mainWindow = getMainWindow();
           if (mainWindow && !mainWindow.isDestroyed()) {
@@ -880,7 +825,7 @@ export function registerTerminalHandlers(
               occupiedSessions.add(sessionId); // Let agent interact
               finishExec();
               resolve({
-                stdout: cleanOutput(capture.text, sentinel),
+                stdout: cleanExecCapture(capture.text, sentinel),
                 exitCode: 124,
               });
             }
@@ -898,7 +843,7 @@ export function registerTerminalHandlers(
             if (stallTimer) clearTimeout(stallTimer);
             occupiedSessions.delete(sessionId); // Command completed normally
 
-            const captured = cleanOutput(capture.text, sentinel);
+            const captured = cleanExecCapture(capture.text, sentinel);
             finishExec();
             resolve({ stdout: captured, exitCode });
           }
@@ -917,7 +862,7 @@ export function registerTerminalHandlers(
             occupiedSessions.add(sessionId); // Let agent interact or clean up later
             finishExec();
             resolve({
-              stdout: cleanOutput(capture.text, sentinel),
+              stdout: cleanExecCapture(capture.text, sentinel),
               exitCode: 124,
             });
           }
@@ -1235,6 +1180,3 @@ export function registerTerminalHandlers(
     },
   );
 }
-
-// Helper to clean captured output
-const cleanOutput = cleanExecCapture;

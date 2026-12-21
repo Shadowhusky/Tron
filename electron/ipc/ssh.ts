@@ -2,7 +2,7 @@ import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
-import type { HistoryStore } from "./sessionHistory";
+import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import {

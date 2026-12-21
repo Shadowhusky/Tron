@@ -1,8 +1,11 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ShellFolder } from "../../electron/ipc/shellFolder";
+
+const { folderInPrompt, ShellFolder }: typeof import("../../shared/shellFolder.cjs") =
+  createRequire(import.meta.url)("../../shared/shellFolder.cjs");
 
 const says = (pid: number, folder: string) => `\x1b]1337;TronBlockEnd;${pid};1;0;${encodeURIComponent(folder)}\x07`;
 
@@ -48,9 +51,11 @@ describe("ShellFolder", () => {
     expect(await second).toBe("/new");
   });
 
-  it("is the same in the server", () => {
-    const text = (file: string) => fs.readFileSync(path.resolve(__dirname, "../..", file), "utf-8");
-    expect(text("server/handlers/shellFolder.ts")).toBe(text("electron/ipc/shellFolder.ts"));
+  it("reads the prompt on Windows, where nobody else knows the folder", () => {
+    const old = "PS C:\\Users\\sam> cd work\r\n";
+    expect(folderInPrompt(`${old}\x1b[?25l\x1b[32mPS C:\\Users\\sam\\work>\x1b[0m \x1b[?25h`)).toBe("C:\\Users\\sam\\work");
+    expect(folderInPrompt("C:\\Users\\sam>")).toBe("C:\\Users\\sam");
+    expect(folderInPrompt(old)).toBe(null);
   });
 });
 

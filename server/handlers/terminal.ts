@@ -5,12 +5,12 @@ import { randomUUID } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
-import { ExecCapture, stripOscSequences, stripSentinels } from "./execOutput.js";
-import type { Pausable } from "./outputBrake.js";
-import { HistoryStore } from "./sessionHistory.js";
-import { SessionOutput } from "./sessionOutput.js";
-import { ShellFolder } from "./shellFolder.js";
 import { applyShellIntegrationEnv } from "./shellIntegration.js";
+import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import type { Pausable } from "../../shared/outputBrake.cjs";
+import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
 
 // =============================================================================
 // fileEdit — tolerant search-and-replace
@@ -159,58 +159,6 @@ function trackedExec(
     });
     activeChildProcesses.add(child);
   });
-}
-
-/** Strip ANSI escape sequences (CSI, OSC, simple escapes) from a string. */
-function stripAnsiCodes(text: string): string {
-  return text
-    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, "")   // CSI sequences (e.g. \x1b[32m)
-    .replace(/\x1B\][^\x07]*\x07/g, "")       // OSC sequences (e.g. \x1b]0;title\x07)
-    .replace(/\x1B\][^\x1B]*\x1B\\/g, "")     // OSC with ST terminator
-    .replace(/\x1B[^[\]]/g, "");               // Other simple escape sequences
-}
-
-/**
- * Parse CWD from shell prompt in terminal history (Windows fallback).
- * PowerShell shows "PS C:\path>" and cmd.exe shows "C:\path>".
- * History contains raw ANSI codes, so we strip them before matching.
- */
-function parseCwdFromHistory(sessionId: string): string | null {
-  const lines = histories.text(sessionId).split("\n").slice(-20);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = stripAnsiCodes(lines[i]).trim();
-    const psMatch = line.match(/^PS\s+([A-Z]:\\[^>]*?)>\s*$/i);
-    if (psMatch) return psMatch[1];
-    const cmdMatch = line.match(/^([A-Z]:\\[^>]*?)>\s*$/i);
-    if (cmdMatch) return cmdMatch[1];
-  }
-  return null;
-}
-
-/** Asks the system for the folder of a shell. `ShellFolder` decides when that is needed. */
-async function lookUpFolder(pid: number, sessionId: string): Promise<string | null> {
-  try {
-    if (os.platform() === "darwin") {
-      // Use -Fn for machine-parseable output — handles paths with spaces.
-      // Started from the Dock there is no language set, and lsof would write é as \xc3\xa9.
-      const { stdout } = await trackedExec(
-        `LC_ALL=en_US.UTF-8 lsof -a -d cwd -Fn -p ${pid} 2>/dev/null`,
-      );
-      // Output format: "p<pid>\nfcwd\nn<path>\n"
-      const nLine = stdout.split("\n").find(l => l.startsWith("n"));
-      return nLine ? nLine.slice(1) : null;
-    } else if (os.platform() === "linux") {
-      const { stdout } = await trackedExec(`readlink /proc/${pid}/cwd`);
-      return stdout.trim() || null;
-    } else if (os.platform() === "win32") {
-      // Windows: PowerShell doesn't update the OS-level CWD on cd (Set-Location),
-      // so we parse the prompt from terminal history instead.
-      return parseCwdFromHistory(sessionId);
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export type EventPusher = (channel: string, data: any) => void;
@@ -397,7 +345,7 @@ export function createSession(
   });
 
   histories.open(sessionId);
-  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, sessionId)));
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
   sessionOwners.set(sessionId, clientId);
   sessionPushEvents.set(sessionId, pushEvent);
 
@@ -680,7 +628,7 @@ export async function execInTerminal(
           clearTimeout(hardTimer);
           occupiedSessions.add(sessionId);
           finishExec();
-          resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
+          resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
         }
       }, 8000);
     };
@@ -696,7 +644,7 @@ export async function execInTerminal(
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.delete(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode });
+        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode });
       }
     });
 
@@ -710,20 +658,10 @@ export async function execInTerminal(
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.add(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
+        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
       }
     }, 120000);
   });
-}
-
-function cleanExecOutput(raw: string, sentinel: string): string {
-  // eslint-disable-next-line no-control-regex
-  let clean = stripOscSequences(raw).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
-  clean = clean.replace(/[^\n]*\r(?!\n)/g, "");
-  clean = stripSentinels(clean);
-  // eslint-disable-next-line no-control-regex
-  clean = clean.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-  return clean.trim();
 }
 
 export async function scanCommands(): Promise<string[]> {

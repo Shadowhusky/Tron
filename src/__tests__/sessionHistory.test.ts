@@ -1,8 +1,11 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HistoryStore, MOST, SessionHistory } from "../../electron/ipc/sessionHistory";
+
+const { HistoryStore, MOST, SessionHistory }: typeof import("../../shared/sessionHistory.cjs") =
+  createRequire(import.meta.url)("../../shared/sessionHistory.cjs");
 
 const ESC = "\x1b";
 
@@ -77,26 +80,29 @@ describe("SessionHistory", () => {
 
 describe("HistoryStore", () => {
   let folder: string;
-  let store: HistoryStore;
+  let store: InstanceType<typeof HistoryStore>;
   const read = (id: string) => fs.readFileSync(path.join(folder, `${id}.txt`), "utf-8");
   const pass = async (ms: number) => {
     await vi.advanceTimersByTimeAsync(ms);
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
   };
 
-  /** Writes wait until the returned function is called, which waits for them. */
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** A write waits until the returned function is called. */
   const slowDisk = () => {
-    const write = fs.promises.writeFile;
-    let start = () => {};
-    let done: Promise<void>;
-    vi.spyOn(fs.promises, "writeFile").mockImplementation((...args) => {
-      done = new Promise<void>((resolve) => (start = resolve)).then(() => write(...args));
-      return done;
+    const open = fs.promises.open;
+    let start: (() => void) | undefined;
+    vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      await new Promise<void>((resolve) => (start = resolve));
+      return open(...args);
     });
     return async () => {
-      start();
-      await done;
-      await pass(0);
+      await until(() => !!start);
+      start!();
+      await until(() => fs.readdirSync(folder).some((name) => name.endsWith(".tmp")));
+      await until(() => !fs.readdirSync(folder).some((name) => name.endsWith(".tmp")));
     };
   };
 
@@ -112,22 +118,26 @@ describe("HistoryStore", () => {
   });
 
   it("writes only after a change, at most every two seconds and under 50 KB a second", async () => {
-    const written = vi.spyOn(fs.promises, "writeFile");
+    const sizes: number[] = [];
+    const writeFile = async (text: string) => void sizes.push(Buffer.byteLength(text));
+    vi.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
+    vi.spyOn(fs.promises, "open").mockResolvedValue({ writeFile, sync: async () => {}, close: async () => {} } as never);
+    vi.spyOn(fs, "renameSync").mockReturnValue();
+
     store.add("a", "one");
     await pass(300);
-    expect(read("a")).toBe("one");
     await pass(10_000);
-    expect(written).toHaveBeenCalledTimes(1);
+    expect(sizes).toEqual([3]);
 
     for (const [busy, text] of [[["a"], "x"], [["a", "b"], "好"]] as const) {
-      written.mockClear();
+      sizes.length = 0;
       for (let i = 0; i < 200; i++) {
         for (const id of busy) store.add(id, text.repeat(20_000));
         await pass(500);
       }
-      const bytes = written.mock.calls.reduce((sum, [, saved]) => sum + (saved as Buffer).length, 0);
-      expect(bytes / 100).toBeLessThan(50_000);
-      expect(written.mock.calls.length).toBeLessThanOrEqual(50);
+      expect(sizes.reduce((sum, size) => sum + size) / 100).toBeLessThan(50_000);
+      expect(sizes.length).toBeGreaterThan(10);
+      expect(sizes.length).toBeLessThanOrEqual(50);
     }
   });
 
@@ -177,10 +187,5 @@ describe("HistoryStore", () => {
     store.tidy();
     expect(store.stats()).toEqual({ fileCount: 41, totalBytes: 41 });
     expect(store.clearFiles()).toEqual({ deletedCount: 41 });
-  });
-
-  it("is the same in the server", () => {
-    const text = (file: string) => fs.readFileSync(path.resolve(__dirname, "../..", file), "utf-8");
-    expect(text("server/handlers/sessionHistory.ts")).toBe(text("electron/ipc/sessionHistory.ts"));
   });
 });

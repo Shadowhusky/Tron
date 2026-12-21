@@ -1,9 +1,10 @@
-import fs from "node:fs";
-import path from "node:path";
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExecCapture } from "../../electron/ipc/execOutput";
-import { FAR_BEHIND } from "../../electron/ipc/outputBrake";
-import { SessionOutput } from "../../electron/ipc/sessionOutput";
+
+const require = createRequire(import.meta.url);
+const { ExecCapture }: typeof import("../../shared/execOutput.cjs") = require("../../shared/execOutput.cjs");
+const { FAR_BEHIND }: typeof import("../../shared/outputBrake.cjs") = require("../../shared/outputBrake.cjs");
+const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
 
 const ESC = "\x1b";
 
@@ -122,9 +123,4 @@ describe("ExecCapture", () => {
     expect(capture.text).toContain("last line");
     expect(capture.text.length).toBeLessThan(400_000);
   });
-});
-
-it.each(["sessionOutput.ts", "execOutput.ts"])("the server has the same %s, byte for byte", (file) => {
-  const read = (dir: string) => fs.readFileSync(path.join(__dirname, "../..", dir, file), "utf-8");
-  expect(read("server/handlers")).toBe(read("electron/ipc"));
 });

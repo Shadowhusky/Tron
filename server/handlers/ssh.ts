@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { completionCommand } from "./completions.js";
-import type { HistoryStore } from "./sessionHistory.js";
+import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { EventPusher, openOutput } from "./terminal.js";
 import {
   ForwardManager,
