@@ -60,7 +60,7 @@ export const Key = memo(function Key({ state, choice, managed, filled, working, 
         {state.word && <span key={state.word}>{state.word}</span>}
         {stop ? <Square className="stop-sign" aria-hidden /> : <ReturnSign />}
       </button>
-      <Menu
+      {!state.plain && <Menu
         label="What the key does"
         side="top"
         align="end"
@@ -84,7 +84,7 @@ export const Key = memo(function Key({ state, choice, managed, filled, working, 
             </MenuItem>
           ))
         )}
-      </Menu>
+      </Menu>}
     </span>
   );
 });
