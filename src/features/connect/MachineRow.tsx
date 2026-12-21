@@ -44,7 +44,7 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
     >
       <i className="connect-back" aria-hidden />
       <div className="connect-bar">
-        <span className="connect-state" aria-hidden>
+        <span className="state-slot" aria-hidden>
           {busy ? <i className="spinner" /> : <i className="dot" data-off={off || undefined} />}
         </span>
         <button type="button" className="connect-pick" aria-expanded={open || undefined} onClick={onPick}>

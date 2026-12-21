@@ -51,7 +51,6 @@
   font-size: 13px;
   line-height: 18px;
 }
-.connect-note[data-failed] { color: var(--danger); }
 
 .connect-group + .connect-group { margin-top: 22px; }
 .connect-group h2 {
@@ -74,7 +73,7 @@
   height: 44px;
   padding: 0 14px 0 10px;
 }
-.connect-state {
+.state-slot {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -136,6 +135,24 @@
 .connect-cell > p > button, .connect-choices > button { color: var(--ink-2); }
 .connect-cell > p > button:hover, .connect-choices > button:hover { color: var(--ink); }
 
+/* What went wrong, in plain ink behind a red dot. */
+:is(.connect-note, .connect-end > p, .ports p)[data-failed] { color: var(--ink); }
+:is(.connect-note, .connect-end > p, .ports p, .ports small, .saved-row small)[data-failed]::before, .head-button[data-failed]::after {
+  content: "";
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: .16em;
+}
+.head-button[data-failed]::after { margin: 0; }
+
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check > input { width: 15px; height: 15px; accent-color: var(--ink); }
+
 .field {
   display: flex;
   align-items: center;
@@ -161,6 +178,8 @@
 }
 .field > input::placeholder { color: var(--ink-3); }
 .field > input.font-mono { font-size: 13px; }
+.field > select { appearance: none; flex: 1; align-self: stretch; min-width: 0; padding: 0 32px 0 12px; border-radius: 9px; outline: none !important; text-overflow: ellipsis; }
+.field > select + svg { flex-shrink: 0; width: 15px; height: 15px; margin: 0 11px 0 -26px; stroke-width: 2; color: var(--ink-2); pointer-events: none; }
 .field > button {
   flex-shrink: 0;
   height: 28px;
@@ -182,8 +201,7 @@
   min-height: 46px;
   font-size: 13px;
 }
-.connect-choices > label { display: flex; align-items: center; gap: 8px; margin-right: auto; }
-.connect-choices input { width: 15px; height: 15px; accent-color: var(--ink); }
+.connect-choices > label { margin-right: auto; }
 .connect-choices > button { display: flex; align-items: center; gap: 5px; min-height: 30px; }
 .connect-choices svg { width: 14px; height: 14px; stroke-width: 2; }
 .connect-choices [aria-expanded="true"] svg { rotate: 180deg; }
@@ -192,7 +210,6 @@
 
 .connect-end { display: flex; align-items: center; gap: 8px; min-height: 38px; }
 .connect-end > p { flex: 1; min-width: 0; color: var(--ink-2); font-size: 13px; line-height: 18px; text-wrap: pretty; }
-.connect-end > p[data-failed] { color: var(--danger); }
 .connect-end > .button[data-kind="primary"] { min-width: 104px; }
 .connect-grid + .connect-end { margin-top: 12px; }
 .connect-extras { display: flex; }
@@ -220,6 +237,67 @@
 .connect-quiet button { min-height: 30px; color: var(--ink); font-weight: 500; }
 .connect-foot { margin-top: 28px; color: var(--ink-3); font-size: 13px; }
 
+/* A quiet button with a word or a number, for the right end of a pane header. */
+.head-button {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+button.head-button:hover { color: var(--ink); background: var(--hover); }
+button.head-button:active, .head-button[data-state="open"] { color: var(--ink); background: var(--press); }
+.head-button svg { width: 15px; height: 15px; stroke-width: 1.75; }
+.link-speed { min-width: 46px; text-align: right; }
+
+/* Above the last output of a pane that lost its machine. One line, whatever it says. */
+.offline-bar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  height: 40px;
+  margin: 0 8px 8px;
+  padding: 0 6px 0 calc(var(--inset) - 12px);
+  border-radius: 9px;
+  background: var(--field);
+  font-size: 13.5px;
+  container: offline-bar / inline-size;
+}
+.offline-bar > p { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.offline-bar > .button { min-height: 30px; padding: 4px 10px; color: var(--ink); font-size: 13px; }
+
+.ports { width: 344px; max-width: calc(100vw - 16px); padding: 12px 14px 4px; }
+.ports > b, .ports form > label:first-child { display: block; font-weight: 600; line-height: 20px; }
+.ports > ul { max-height: 38vh; margin: 4px -6px 8px 0; overflow-y: auto; }
+.ports li { display: flex; align-items: center; min-height: 44px; }
+.ports li > span { flex: 1; min-width: 0; padding-right: 8px; }
+.ports li :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ports li b { font-size: 13px; font-weight: 500; line-height: 18px; }
+.ports li small { color: var(--ink-2); font-size: 12px; line-height: 16px; }
+.ports > p { margin-bottom: 8px; color: var(--ink-2); line-height: 18px; }
+.ports form[data-inside] { padding-top: 11px; border-top: 1px solid var(--hair); }
+.ports form > .field { margin-top: 6px; }
+.ports form > p { min-height: 36px; color: var(--ink-2); font-size: 12.5px; line-height: 18px; }
+.ports form > .check { min-height: 38px; }
+.ports-pair { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.ports-pair > .connect-cell { flex: 1; min-width: 0; }
+.ports-pair > .button { height: 38px; }
+
+.link-info { width: 264px; padding: 13px 14px 14px; }
+.link-info > b { font-weight: 600; line-height: 20px; }
+.link-info dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 16px; margin: 8px 0 13px; line-height: 18px; }
+.link-info dt { color: var(--ink-2); }
+.link-info dd { overflow: hidden; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.link-info .button { width: 100%; }
+
 /* The page can also sit in a narrow pane of a wide window. */
 @container connect (max-width: 600px) {
   .connect-end { flex-wrap: wrap; justify-content: flex-end; }
@@ -232,7 +310,23 @@
   .connect-extras > .button { flex: 1; }
 }
 
+@container offline-bar (max-width: 460px) {
+  .offline-bar > .button + .button { display: none; }
+}
+
 @media (pointer: coarse) {
+  .head-button { height: 40px; padding: 0 10px; font-size: 14px; }
+  .head-button svg { width: 18px; height: 18px; }
+  .offline-bar { height: 48px; font-size: 14px; }
+  .offline-bar > .button { min-height: 44px; padding: 4px 12px; font-size: 15px; }
+  .check { min-height: 44px; font-size: 15px; }
+  .check > input { width: 20px; height: 20px; }
+  .field > select { font-size: 16px; }
+  .ports { width: 360px; }
+  .ports li { min-height: 52px; }
+  .ports li b { font-size: 14px; }
+  .ports li small { font-size: 13px; }
+  .ports-pair > .button { height: 46px; }
   /* Scrollbars float here, so they need no room. */
   .connect-scroll { scrollbar-gutter: auto; }
   .connect-note { min-height: 50px; font-size: 14px; line-height: 19px; }
@@ -251,7 +345,6 @@
   .field > button { height: 36px; padding: 0 12px; font-size: 15px; }
   .connect-choices { min-height: 52px; font-size: 15px; }
   .connect-choices > * { min-height: 44px; }
-  .connect-choices input { width: 20px; height: 20px; }
   .connect-end { min-height: 46px; }
   .connect-end > p { font-size: 14px; line-height: 19px; }
   .connect-key { font-size: 15px; }

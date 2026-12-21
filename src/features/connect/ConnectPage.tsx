@@ -17,8 +17,8 @@ import { useLatency } from "./useLatency";
 import { useMachineList } from "./useMachineList";
 
 interface ConnectPageProps extends Ways {
-  /** Open straight on a saved machine. */
-  machine?: { ssh?: string; remote?: string };
+  /** Open straight on a saved machine, to change it or, with `resume`, to sign in to it again. */
+  machine?: { ssh?: string; remote?: string; resume?: boolean };
   /** Leave out when the page is a pane of its own. */
   onClose?: () => void;
 }
@@ -113,7 +113,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   if (wanted && ready) {
     setWanted(undefined);
     const row = all.find(({ saved }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote));
-    if (row) connect.open(row.key, draftFor(row), true);
+    if (row) connect.show(row.key, draftFor(row), !wanted.resume);
   }
 
   const type = (value: string) => {

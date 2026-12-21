@@ -54,8 +54,16 @@ export function forwardOpensLocally(opts: {
   return LOOPBACK_HOSTS.has(opts.locationHostname) && opts.locationHostname !== "0.0.0.0";
 }
 
-export function describeForward(f: PortForward): string {
-  if (f.type === "dynamic") return `SOCKS5 ${LISTEN_HOST}:${f.localPort}`;
-  if (f.type === "remote") return `remote ${f.remoteHost}:${f.remotePort} → ${LISTEN_HOST}:${f.localPort}`;
-  return `${LISTEN_HOST}:${f.localPort} → ${f.remoteHost}:${f.remotePort}`;
+/** What to call a forward, and where it leads. */
+export function describeForward(f: PortForward, machine: string): { name: string; detail: string } {
+  const local = `${LISTEN_HOST}:${f.localPort}`;
+  if (f.type === "dynamic") return { name: local, detail: `SOCKS proxy through ${machine}` };
+  if (f.type === "remote") return { name: `${f.remoteHost}:${f.remotePort} on ${machine}`, detail: `leads to ${local} here` };
+  return { name: local, detail: `leads to ${f.remoteHost}:${f.remotePort} on ${machine}` };
+}
+
+/** "5173" or "db.internal:5432", as seen from the machine. */
+export function readPlace(text: string): { host: string; port: number } | null {
+  const [, host = "localhost", port] = /^(?:(\[[\da-f:.]+\]|[\w.-]+):)?(\d{1,5})$/i.exec(text.trim()) ?? [];
+  return port ? { host: host.replace(/^\[|\]$/g, ""), port: Number(port) } : null;
 }

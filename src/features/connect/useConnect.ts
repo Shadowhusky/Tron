@@ -34,7 +34,8 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
   useEffect(() => () => running.current?.abort(), []);
 
   const busy = active?.attempt?.step === "busy";
-  const show = (next: Attempt | null) => setActive((now) => now && { ...now, attempt: next });
+  const show = (key: string, draft: Draft, more: boolean) => setActive({ key, draft, open: true, more, attempt: null });
+  const report = (next: Attempt) => setActive((now) => now && { ...now, attempt: next });
   const fail = (failure: Failure) =>
     setActive(
       (now) =>
@@ -48,11 +49,11 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
     const problem = problemWith(next.draft);
     setActive({ ...next, attempt: null });
     if (problem) return fail(problem);
-    const say = (text: string) => signal.aborted || show({ step: "busy", goal, text, pin });
+    const say = (text: string) => signal.aborted || report({ step: "busy", goal, text, pin });
     try {
       const result = await attempt({ draft: next.draft, goal, ways, signal, say });
       if (result) {
-        if (!signal.aborted) show(result);
+        if (!signal.aborted) report(result);
         return;
       }
       setActive(null);
@@ -70,10 +71,11 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
   return {
     active,
     busy,
-    /** Shows a machine's form. */
+    /** Shows a machine's form. Safe while rendering. */
+    show,
     open: (key: string, draft: Draft, more: boolean) => {
       running.current?.abort();
-      setActive({ key, draft, open: true, more, attempt: null });
+      show(key, draft, more);
     },
     start: (key: string, draft: Draft) => void run({ key, draft, open: false, more: false }, "connect"),
     submit: (goal: Goal) => active && !busy && void run(active, goal),

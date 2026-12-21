@@ -94,7 +94,7 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
       )}
       <div className="connect-choices">
         {!overTron && (
-          <label>
+          <label className="check">
             <input type="checkbox" checked={draft.keep} disabled={busy} onChange={(e) => onEdit({ keep: e.target.checked })} />
             {draft.useKey ? "Save the passphrase" : "Save the password"}
           </label>

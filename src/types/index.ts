@@ -229,7 +229,15 @@ export interface TerminalSession {
   exited?: number | null;
   /** Restored SSH/remote pane whose backend couldn't be reached. It keeps its last
    *  output and retries in the background; `manualOnly` (e.g. bad credentials) stops auto-retry. */
-  disconnected?: { error?: string; connecting?: boolean; manualOnly?: boolean } | null;
+  disconnected?: {
+    error?: string;
+    connecting?: boolean;
+    manualOnly?: boolean;
+    /** Trying again cannot help: it takes a password, a passphrase or a look at the key. */
+    signIn?: boolean;
+    /** When the next automatic attempt is due. */
+    retryAt?: number;
+  } | null;
   /** Saved terminal history to restore when loading a saved tab. Written to xterm on mount. */
   pendingHistory?: string;
   interactions?: {

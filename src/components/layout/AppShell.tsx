@@ -64,7 +64,7 @@ export function AppShell() {
   const {
     tabs, activeTabId, activeSessionId, isHydrated,
     selectTab, revealSession, toggleMaximizePane, openSettingsTab,
-    createSSHTab, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
+    createSSHTab, resumeSSH, createRemoteTab, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
   const { resolvedTheme } = useTheme();
   const { config, updateConfig, isLoaded } = useConfig();
@@ -78,7 +78,7 @@ export function AppShell() {
 
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [connect, setConnect] = useState<{ ssh?: string; remote?: string } | null>(null);
+  const [connect, setConnect] = useState<{ ssh?: string; remote?: string; resume?: boolean } | null>(null);
   const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false });
 
   const connecting = !!connect && !settingUp;
@@ -113,7 +113,7 @@ export function AppShell() {
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on<{ profileId?: string }>("tron:open-ssh-modal", ({ profileId }) => setConnect({ ssh: profileId })),
+      on<{ profileId?: string; resume?: boolean }>("tron:open-ssh-modal", ({ profileId, resume }) => setConnect({ ssh: profileId, resume })),
       on<{ id?: string }>("tron:open-remote-modal", ({ id }) => setConnect({ remote: id })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
@@ -215,7 +215,8 @@ export function AppShell() {
               key={connect.ssh ?? connect.remote}
               machine={connect}
               onSsh={async (profile, signal) => {
-                await createSSHTab(profile, signal);
+                const again = connect.resume && profile.id === connect.ssh;
+                await (again ? resumeSSH : createSSHTab)(profile, signal);
                 closeConnect();
                 send("tron:ssh-profiles-changed");
               }}
