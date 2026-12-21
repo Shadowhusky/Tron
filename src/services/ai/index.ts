@@ -331,7 +331,7 @@ function messagesToResponsesInput(messages: any[]): { instructions: string; inpu
  * HTTP proxy to avoid CORS issues (cloud providers like Anthropic block
  * browser-origin requests). Electron mode uses native fetch directly.
  */
-function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
+export function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
   // Only proxy in web mode (WS bridge exposes fetchModels, Electron preload does not)
   const isWebMode = !!(window as any).electron?.ipcRenderer?.fetchModels;
   if (!isWebMode) return fetchModel(url, init);
