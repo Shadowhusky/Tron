@@ -1,0 +1,144 @@
+import { MessageChannelMain, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import path from "path";
+import type { Calls } from "../ptyThread";
+import { pageOwner } from "./pageOwner";
+
+export interface ShellSpec {
+  sessionId: string;
+  shell: string;
+  args: string[];
+  cols: number;
+  rows: number;
+  cwd: string;
+  env: Record<string, string>;
+}
+
+export type Order =
+  | { type: "write"; id: string; data: string }
+  | { type: "resize"; id: string; cols: number; rows: number }
+  | { type: "close"; id: string };
+
+type Answer = { resolve(value: unknown): void; reject(error: Error): void };
+type Heard = { type: "answer"; n: number; value?: unknown; error?: string } | { type: "ended"; id: string };
+
+/** A host that ends this soon after its start is started again only after a pause. */
+const SHORT_LIFE_MS = 10_000;
+const PAUSE_MS = 5_000;
+const CLOSING_MS = 3_000;
+
+/**
+ * This computer's shells run in a process of their own. What they print goes from there straight to the pages through
+ * a port, so it never waits for the main process, and a crash there never takes the window down.
+ */
+export class ShellHost {
+  /** Sessions that run in the host. */
+  readonly sessions = new Set<string>();
+  private child: UtilityProcess | null = null;
+  private startedAt = 0;
+  private closing = false;
+  private asked = 0;
+  private answers = new Map<number, Answer>();
+  /** The port of each page, named for the page and the time it was given. */
+  private pages = new Map<string, { page: WebContents; screen: string }>();
+  private given = 0;
+  private folder: () => string;
+  private onEnded: (sessionIds: string[]) => void;
+
+  /** `folder` holds the histories. `onEnded` hears of the sessions that ended with the host. */
+  constructor(folder: () => string, onEnded: (sessionIds: string[]) => void) {
+    this.folder = folder;
+    this.onEnded = onEnded;
+  }
+
+  get running() {
+    return this.child !== null;
+  }
+
+  call<K extends keyof Calls>(method: K, ...args: Parameters<Calls[K]>): Promise<Awaited<ReturnType<Calls[K]>>> {
+    if (this.closing && !this.child) return Promise.reject(new Error("Tron is quitting"));
+    const child = this.start();
+    const n = ++this.asked;
+    return new Promise((resolve, reject) => {
+      this.answers.set(n, { resolve: resolve as (value: unknown) => void, reject });
+      child.postMessage({ type: "call", n, method, args });
+    });
+  }
+
+  tell(order: Order) {
+    this.child?.postMessage(order);
+  }
+
+  /** Gives a page its own port to the shells. A page that asks again, after a reload, gets a new one. */
+  connect(page: WebContents) {
+    const owner = pageOwner(page, this.leave);
+    this.leave(owner);
+    if (!this.closing) this.givePort(owner, page, this.start());
+  }
+
+  /** Ends every shell. Their histories are written before the answer comes. */
+  closeAll(): Promise<void> {
+    this.sessions.clear();
+    return this.child ? this.call("closeAll") : Promise.resolve();
+  }
+
+  /** For the end of the app: waits a moment for the histories, then ends the host. */
+  async quit() {
+    this.closing = true;
+    await Promise.race([this.closeAll().catch(() => {}), new Promise((resolve) => setTimeout(resolve, CLOSING_MS))]);
+    this.child?.kill();
+  }
+
+  private givePort(owner: string, page: WebContents, child: UtilityProcess) {
+    const screen = `${owner}-${++this.given}`;
+    this.pages.set(owner, { page, screen });
+    const { port1, port2 } = new MessageChannelMain();
+    child.postMessage({ type: "screen", screen }, [port1]);
+    page.postMessage("terminal.port", null, [port2]);
+  }
+
+  private leave = (owner: string) => {
+    const known = this.pages.get(owner);
+    if (!known) return;
+    this.pages.delete(owner);
+    this.child?.postMessage({ type: "forget", screen: known.screen });
+  };
+
+  private start(): UtilityProcess {
+    if (this.child) return this.child;
+    const child = utilityProcess.fork(path.join(__dirname, "../ptyHost.js"), [], { serviceName: "Tron shells" });
+    this.child = child;
+    this.startedAt = Date.now();
+    child.postMessage({ type: "start", folder: this.folder() });
+    child.on("message", (heard: Heard) => this.heard(heard));
+    child.once("exit", () => this.ended(child));
+    // Pages that knew an earlier host.
+    for (const [owner, { page }] of [...this.pages]) if (!page.isDestroyed()) this.givePort(owner, page, child);
+    return child;
+  }
+
+  private heard(heard: Heard) {
+    if (heard.type === "ended") {
+      this.sessions.delete(heard.id);
+      return;
+    }
+    const answer = this.answers.get(heard.n);
+    this.answers.delete(heard.n);
+    if (heard.error === undefined) answer?.resolve(heard.value);
+    else answer?.reject(new Error(heard.error));
+  }
+
+  private ended(child: UtilityProcess) {
+    if (this.child !== child) return;
+    this.child = null;
+    for (const { reject } of this.answers.values()) reject(new Error("The shells' process has ended"));
+    this.answers.clear();
+    const ended = [...this.sessions];
+    this.sessions.clear();
+    if (ended.length) this.onEnded(ended);
+    if (this.closing) return;
+    // A new host, ready for new shells.
+    setTimeout(() => {
+      if (!this.child && !this.closing && this.pages.size) this.start();
+    }, Date.now() - this.startedAt < SHORT_LIFE_MS ? PAUSE_MS : 0);
+  }
+}

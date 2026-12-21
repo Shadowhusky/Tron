@@ -122,4 +122,15 @@ class ExecCapture {
   }
 }
 
-module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture };
+/** The last `lines` lines of a terminal's history as plain text, for the agent. */
+function readableHistory(history, lines = 100) {
+  if (!history) return "(No terminal output yet)";
+  const clean = stripSentinels(
+    stripOscSequences(history)
+      .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
+      .replace(/[^\n]*\r(?!\n)/g, ""),
+  ).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+  return clean.split("\n").filter((line) => line.trim() !== "").slice(-lines).join("\n") || "(No output)";
+}
+
+module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, readableHistory };
