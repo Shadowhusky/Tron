@@ -24,6 +24,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
       { id: "focusPaneUp", label: "Go to the pane above" },
       { id: "focusPaneDown", label: "Go to the pane below" },
       { id: "closeTab", label: "Close this pane", desktop: true },
+      { id: "bringBack", label: "Bring back what was closed last", desktop: true },
       ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ id: `switchTab${n}`, label: `Go to session ${n}` })),
       { id: "switchTabLast", label: "Go to the last session" },
     ],

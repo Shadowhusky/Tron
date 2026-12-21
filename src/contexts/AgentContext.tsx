@@ -4,7 +4,6 @@ import React, {
   useState,
   useCallback,
   useEffect,
-  useRef,
   useSyncExternalStore,
   useMemo,
 } from "react";
@@ -12,6 +11,8 @@ import type { AgentStep, ApprovalKind, CliSession } from "../types";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
+import { savedSessions } from "../services/savedSessions";
+import { createSaver } from "../utils/saver";
 
 /** False when the user is in another app — then even visible panes count as unseen. */
 const appFocused = () => typeof document !== "undefined" && document.hasFocus();
@@ -56,13 +57,19 @@ export interface CrossTabNotification {
   message: string;
 }
 
-class AgentStore {
+export class AgentStore {
   private states = new Map<string, AgentState>();
   private listeners = new Set<(sessionId: string | null) => void>();
   private abortControllers = new Map<string, AbortController>();
   public notifications: CrossTabNotification[] = [];
   private notifId = 0;
-  private prevRunning = new Map<string, boolean>();
+  /** What is on disk of each session, and the sessions that may differ from it. */
+  private saved = new Map<string, AgentState>();
+  private touched = new Set<string>();
+  private closed = new Set<string>();
+  /** Sessions with a place on screen. Unknown until the layout is back. */
+  private known?: Set<string>;
+  private silent = new Set<string>();
   public activeSessionIdsForNotifs = new Set<string>();
   private notificationListeners = new Set<() => void>();
 
@@ -102,6 +109,7 @@ class AgentStore {
 
   /** Add a cross-tab toast notification (auto-dismisses). */
   pushNotification = (sessionId: string, kind: NoticeKind, message: string) => {
+    if (this.silent.has(sessionId)) return;
     const id = ++this.notifId;
     this.notifications = [...this.notifications, { id, sessionId, kind, message }];
     this.notifyNotifications();
@@ -111,7 +119,12 @@ class AgentStore {
 
   getSnapshot = () => this.states;
 
-  getListenerCount = () => this.listeners.size;
+  /** Sessions that were closed have nothing more to say. */
+  silence = (sessionIds: string[]) => {
+    this.silent = new Set(sessionIds);
+    this.notifications = this.notifications.filter((n) => !this.silent.has(n.sessionId));
+    this.notifyNotifications();
+  };
 
   getSessionSnapshot = (sessionId: string) => {
     return this.states.get(sessionId) || defaultState;
@@ -134,6 +147,7 @@ class AgentStore {
   }
 
   private notify(sessionId: string | null) {
+    if (sessionId) this.touched.add(sessionId);
     for (const listener of this.listeners) {
       listener(sessionId);
     }
@@ -145,15 +159,59 @@ class AgentStore {
     }
   }
 
+  /** What was on disk. Whatever has happened since then is newer. */
   setInitialStates(states: Map<string, AgentState>) {
-    this.states = states;
-    for (const [id, state] of states.entries()) {
-      this.prevRunning.set(id, state.isAgentRunning);
-    }
+    this.saved = new Map(states);
+    this.states = new Map([...states, ...this.states]);
+    this.dropUnknown([...states.keys()]);
     this.notify(null);
   }
 
+  /** Conversations of sessions that no longer exist go, also those that are read later. */
+  keepOnly = (sessionIds: string[]) => {
+    this.known = new Set(sessionIds);
+    this.dropUnknown([...this.states.keys()]);
+  };
+
+  private dropUnknown(sessionIds: string[]) {
+    for (const id of sessionIds) if (this.known && !this.known.has(id)) this.resetSession(id);
+  }
+
+  /** The sessions whose saved copy is out of date, with their state now. Undefined means the session is gone. */
+  unsaved = () => {
+    const changed = new Map<string, AgentState | undefined>();
+    for (const id of this.touched) {
+      const now = this.states.get(id);
+      const before = this.saved.get(id);
+      if (now !== before && !(now && before && KEPT.every((key) => now[key] === before[key]))) changed.set(id, now);
+      else this.touched.delete(id);
+    }
+    return changed;
+  };
+
+  markSaved = (written: Map<string, AgentState | undefined>) => {
+    for (const [id, state] of written) {
+      if (state) this.saved.set(id, state);
+      else this.saved.delete(id);
+    }
+  };
+
+  /** For good: what still arrives for a closed session is dropped. */
+  forgetSession = (sessionId: string) => {
+    this.closed.add(sessionId);
+    if (this.states.has(sessionId)) this.resetSession(sessionId);
+  };
+
+  /** A machine that could not keep the id of its session gave it another one. */
+  moveSession = (from: string, to: string) => {
+    const state = this.states.get(from);
+    if (state) this.states = new Map(this.states).set(to, state);
+    this.notify(to);
+    this.forgetSession(from);
+  };
+
   updateState = (sessionId: string, updates: Partial<AgentState> | ((prev: AgentState) => Partial<AgentState>)) => {
+    if (this.closed.has(sessionId)) return;
     const current = this.states.get(sessionId) || defaultState;
     const changes = typeof updates === "function" ? updates(current) : updates;
 
@@ -166,17 +224,13 @@ class AgentStore {
     this.states = nextStates;
 
     // Notification logic
-    const wasRunning = this.prevRunning.get(sessionId) ?? false;
-    const isRunning = next.isAgentRunning;
-    if (wasRunning && !isRunning && (!this.activeSessionIdsForNotifs.has(sessionId) || !appFocused())) {
+    if (current.isAgentRunning && !next.isAgentRunning && (!this.activeSessionIdsForNotifs.has(sessionId) || !appFocused())) {
       const last = next.agentThread[next.agentThread.length - 1];
       const said = last?.output.slice(0, 80);
       if (last?.step === "stopped") this.pushNotification(sessionId, "done", "The agent was stopped");
       else if (last?.step === "error") this.pushNotification(sessionId, "failed", said || "The agent ran into an error");
       else this.pushNotification(sessionId, "done", (last?.step === "done" || last?.step === "success") && said ? said : "The agent finished");
     }
-    this.prevRunning.set(sessionId, isRunning);
-
     this.notify(sessionId);
   }
 
@@ -270,25 +324,9 @@ class AgentStore {
     this.notify(sessionId);
   }
 
-  duplicateSession = (fromSessionId: string, toSessionId: string) => {
-    const current = this.states.get(fromSessionId);
-    if (!current) return;
-    const nextStates = new Map(this.states);
-    nextStates.set(toSessionId, {
-      ...current,
-      isAgentRunning: false,
-      isThinking: false,
-      pendingCommand: null,
-      permissionResolve: null,
-    });
-    this.states = nextStates;
-    this.notify(toSessionId);
-  }
-
   /** Extract persistable agent state for saving a tab snapshot. */
   getSessionPersistable = (sessionId: string): {
     agentThread: AgentStep[];
-   
     draftInput?: string;
     thinkingEnabled?: boolean;
     scrollPosition?: number;
@@ -332,15 +370,29 @@ class AgentStore {
 
 const AgentContext = createContext<AgentStore | null>(null);
 
-type PersistedSession = { agentThread: AgentStep[]; overlayHeight?: number; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number; isOverlayVisible?: boolean; cliSession?: CliSession };
+const KEPT = ["agentThread", "draftInput", "thinkingEnabled", "scrollPosition", "isOverlayVisible", "cliSession"] as const;
+type PersistedSession = Partial<Pick<AgentState, (typeof KEPT)[number]>>;
+
+/** Null when there is nothing worth keeping. */
+const persisted = (state: AgentState | undefined): PersistedSession | null =>
+  state && (state.agentThread.length > 0 || state.draftInput)
+    ? {
+        agentThread: state.agentThread.filter((s) => s.step !== "thinking" && s.step !== "streaming"),
+        draftInput: state.draftInput || undefined,
+        thinkingEnabled: state.thinkingEnabled,
+        scrollPosition: state.scrollPosition,
+        isOverlayVisible: state.isOverlayVisible,
+        cliSession: state.cliSession,
+      }
+    : null;
 
 function parsePersistedData(parsed: Record<string, PersistedSession>): Map<string, AgentState> {
   const map = new Map<string, AgentState>();
   const transientSteps = new Set(["thinking", "streaming", "executing"]);
 
   for (const [id, data] of Object.entries(parsed)) {
-    const hasThread = data.agentThread?.length > 0;
-    const hasDraft = !!data.draftInput;
+    const hasThread = !!data?.agentThread?.length;
+    const hasDraft = !!data?.draftInput;
 
     if (hasThread || hasDraft) {
       let wasInterrupted = false;
@@ -374,99 +426,52 @@ function parsePersistedData(parsed: Record<string, PersistedSession>): Map<strin
   return map;
 }
 
-async function loadPersistedAgentState(): Promise<Map<string, AgentState>> {
-  try {
-    const saved = await window.electron?.ipcRenderer?.readSessions?.();
-    if (saved) {
-      // Agent data is namespaced under _agent key
-      const agentData = (saved as any)._agent;
-      if (agentData) return parsePersistedData(agentData as Record<string, PersistedSession>);
-      // Backwards compatibility: try raw session keys (pre-namespace format)
-      return parsePersistedData(saved as Record<string, PersistedSession>);
-    }
-  } catch (e) {
-    console.warn("Failed to load persisted agent state from file:", e);
-  }
-  return new Map();
+async function save(store: AgentStore): Promise<boolean> {
+  const changed = store.unsaved();
+  if (!changed.size) return true;
+  const patch = Object.fromEntries([...changed].map(([id, state]) => [id, persisted(state)]));
+  const written = await window.electron?.ipcRenderer?.writeSessions?.({ _agentPatch: patch });
+  if (written === false) return false;
+  store.markSaved(changed);
+  return true;
 }
 
 export const AgentProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [store] = useState(() => new AgentStore());
+  const [saver] = useState(() => createSaver(() => save(store)));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (window as any).__agentStore = store;
-  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
-    loadPersistedAgentState().then((loaded) => {
-      if (loaded.size > 0) {
-        store.setInitialStates(loaded);
-      }
-      hasLoadedRef.current = true;
+    void savedSessions().then((saved) => {
+      // Before they had a key of their own, conversations were at the top of the file
+      if (saved) store.setInitialStates(parsePersistedData((saved._agent ?? saved) as Record<string, PersistedSession>));
     });
-  }, [store]);
-
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Shared save function — serializes current state to file via IPC
-  const flushSave = useCallback(() => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const serializable: Record<string, PersistedSession> = {};
-    for (const [id, state] of store.getSnapshot()) {
-      const hasThread = state.agentThread.length > 0;
-      const hasDraft = !!state.draftInput;
-
-      if (hasThread || hasDraft) {
-        const persistableThread = state.agentThread.filter(
-          (s) => s.step !== "thinking" && s.step !== "streaming",
-        );
-        serializable[id] = {
-          agentThread: persistableThread,
-          ...(hasDraft ? { draftInput: state.draftInput } : {}),
-          thinkingEnabled: state.thinkingEnabled,
-          ...(typeof state.scrollPosition === "number" ? { scrollPosition: state.scrollPosition } : {}),
-          isOverlayVisible: state.isOverlayVisible,
-          ...(state.cliSession ? { cliSession: state.cliSession } : {}),
-        };
-      }
-    }
-    window.electron?.ipcRenderer?.writeSessions?.({ _agent: serializable })?.catch?.((e: unknown) => {
-      console.warn("Failed to persist agent sessions:", e);
-    });
-  }, [store]);
-
-  // Subscribe to ALL state changes (empty sessionId = wildcard) and debounce-save
-  useEffect(() => {
-    return store.subscribeToSession("")(() => {
-      if (!hasLoadedRef.current) return;
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(flushSave, 500);
-    });
-  }, [store, flushSave]);
+    return store.subscribeToSession("")(saver.soon);
+  }, [store, saver]);
 
   useEffect(() => {
     // The person may still decide to stay, so agents stop only once the page goes.
     // The IPC message is sent synchronously and reaches the main process in time.
     const leave = () => {
       store.stopAllAgents();
-      flushSave();
+      void saver.now();
     };
-    window.addEventListener("beforeunload", flushSave);
+    const ahead = () => void saver.now();
+    window.addEventListener("beforeunload", ahead);
     window.addEventListener("pagehide", leave);
 
     // Only a question so far: the answer may be to stay, and the agents go on.
-    const cleanupIpc = window.electron?.ipcRenderer?.on?.(IPC.WINDOW_CONFIRM_CLOSE, flushSave);
+    const cleanupIpc = window.electron?.ipcRenderer?.on?.(IPC.WINDOW_CONFIRM_CLOSE, ahead);
 
     return () => {
-      window.removeEventListener("beforeunload", flushSave);
+      window.removeEventListener("beforeunload", ahead);
       window.removeEventListener("pagehide", leave);
       cleanupIpc?.();
     };
-  }, [store, flushSave]);
+  }, [store, saver]);
 
   return (
     <AgentContext.Provider value={store}>
@@ -499,9 +504,6 @@ export const useAgentContext = () => {
     crossTabNotifications: notifications,
     dismissNotification,
     setActiveSessionForNotifications,
-    duplicateAgentSession: store.duplicateSession,
-    getSessionPersistable: store.getSessionPersistable,
-    restoreAgentSession: store.restoreSession,
     stopAgentForSession: store.stopAgent,
   };
 };

@@ -1,32 +1,29 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { IPC } from "../../constants/ipc";
 import { AgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { unsavedChanges } from "../../services/drafts";
-import type { TerminalSession } from "../../types";
+import { leaves } from "../../utils/machines";
 import { isElectronApp } from "../../utils/platform";
 import Modal from "../ui/Modal";
 
-const NOT_A_SHELL = /^(settings|browser-|editor-|ssh-connect)/;
-
-const hasWork = (sessions: Map<string, TerminalSession>) =>
-  !!unsavedChanges() || [...sessions].some(([id, session]) => session.dirty && !NOT_A_SHELL.test(id));
-
 /** Asks before the window closes or reloads over sessions that were used. */
 export function WindowClose() {
-  const { sessions, discardPersistedLayout } = useLayout();
+  const { tabs, sessions, discardPersistedLayout } = useLayout();
   const agents = useContext(AgentContext);
   const [asking, setAsking] = useState(false);
   const closing = useRef(false);
-  const open = useRef(sessions);
+  // What was closed a moment ago is not asked about again
+  const open = useMemo(() => tabs.flatMap((tab) => leaves(tab.root)).map((leaf) => leaf.sessionId), [tabs]);
+  const hasWork = useRef((): boolean => false);
   useEffect(() => {
-    open.current = sessions;
-  }, [sessions]);
+    hasWork.current = () => !!unsavedChanges(open) || open.some((id) => !!sessions.get(id)?.dirty);
+  }, [open, sessions]);
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       // In the app a reload keeps the shells, but not an agent's work or text that is not saved.
-      const atStake = agents?.isWorking() || (isElectronApp() ? unsavedChanges() : hasWork(open.current));
+      const atStake = agents?.isWorking() || (isElectronApp() ? unsavedChanges() : hasWork.current());
       if (closing.current || !atStake) return;
       e.preventDefault();
       e.returnValue = "Sessions are still running.";
@@ -35,7 +32,7 @@ export function WindowClose() {
     const ipc = window.electron?.ipcRenderer;
     const stop = ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, () => {
       ipc.send(IPC.WINDOW_CLOSE_HEARD, {});
-      if (hasWork(open.current)) return setAsking(true);
+      if (hasWork.current()) return setAsking(true);
       closing.current = true;
       ipc.send(IPC.WINDOW_CLOSE_CONFIRMED, {});
     });
@@ -61,7 +58,7 @@ export function WindowClose() {
       show={asking}
       onClose={cancel}
       title="Close Tron?"
-      description={[unsavedChanges(), "Keep your sessions and they come back next time."].filter(Boolean).join(" ")}
+      description={[unsavedChanges(open), "Keep your sessions and they come back next time."].filter(Boolean).join(" ")}
       maxWidth="max-w-md"
       testId="close-confirm-modal"
       zIndex="z-[100]"

@@ -52,7 +52,7 @@ export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps)
     >
       <PaneHead
         sessionId={sessionId}
-        onClose={() => closePane(sessionId)}
+        onClose={() => void closePane(sessionId)}
         bar={
           <>
             <span className="page-steps">

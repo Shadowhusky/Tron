@@ -546,6 +546,8 @@ const journals = new Map<string, OutputJournal>();
 const activeConnections = new Map<string, WebSocket>();
 /** Which load of its page a socket belongs to. */
 const visits = new WeakMap<WebSocket, string | undefined>();
+// The page connects again as soon as it can, and gets what it missed from the journal.
+terminal.onSilentClient((clientId) => activeConnections.get(clientId)?.terminate());
 
 /** A client is one tab of one device. */
 const partsOf = (clientId: string) => clientId.split(".") as [device: string, page: string];
@@ -608,6 +610,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   visits.set(ws, visit);
   touch(device, page);
   if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
+  terminal.forgetClient(clientId);
   const journal=journals.get(clientId)??new OutputJournal();
   journals.set(clientId,journal);
   const replay=journal.resume(asked.get("resume"));
@@ -668,6 +671,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
     activeConnections.delete(clientId);
     touch(device, page);
     if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
+    terminal.forgetClient(clientId);
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
@@ -779,6 +783,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.setHistory",
   "terminal.execInTerminal",
   "terminal.sessionExists",
+  "terminal.foreground",
   "terminal.checkCommand",
 ]);
 
@@ -829,6 +834,8 @@ async function handleInvoke(
       return own(terminal.createSession(data || {}, clientId, pushEvent));
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
+    case "terminal.foreground":
+      return terminal.foreground(data);
     case "terminal.checkCommand":
       return terminal.checkCommand(typeof data === "string" ? data : data.command, typeof data === "object" ? data.sessionId : undefined);
     case "terminal.exec":
@@ -1059,6 +1066,9 @@ function handleSend(channel: string, data: any, clientId: string) {
       break;
     case "terminal.resize":
       terminal.resizeSession(data.id, data.cols, data.rows);
+      break;
+    case "terminal.drawn":
+      terminal.confirmOutput(clientId, data.id, data.at);
       break;
     case "terminal.close":
       terminal.closeSession(data);

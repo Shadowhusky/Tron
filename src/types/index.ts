@@ -82,6 +82,7 @@ export interface HotkeyMap {
   forceCommand: string;
   newTab: string;
   closeTab: string;
+  bringBack: string;
   splitHorizontal: string;
   splitVertical: string;
   splitWith: string;

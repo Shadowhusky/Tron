@@ -1,14 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, Reorder, motion } from "framer-motion";
 import { Bookmark, Globe, LayoutGrid, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
-import type { Tab } from "../../types";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
-import { unsavedChanges } from "../../services/drafts";
 import { isSshOnly } from "../../services/mode";
 import { leaves, PAGES } from "../../utils/machines";
 import { isElectronApp, isMacOS } from "../../utils/platform";
@@ -24,7 +22,6 @@ interface SidebarProps {
   onConnect: () => void;
   onOpenSaved: () => void;
   onSave: (tabId: string) => void;
-  confirm: (message: string, description?: string) => Promise<boolean>;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
   /** Takes the place of the sessions, above the same foot. */
@@ -121,31 +118,21 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, confirm, onDone, cover }: SidebarProps) {
-  const { tabs, sessions, createTab, closeTab, revealSession, openBrowserTab } = useLayout();
+export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, onDone, cover }: SidebarProps) {
+  const { tabs, createTab, closeTabs, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
   const { hotkeys } = useConfig();
   const key = (action: string) => formatHotkey(hotkeys[action] ?? "");
 
-  const isBusy = (tab: Tab) => leaves(tab.root).some((p) => sessions.get(p.sessionId)?.dirty);
   const actions: TabActions = {
     onSave,
     onSelect: (sessionId) => {
       revealSession(sessionId);
       onDone?.();
     },
-    onClose: async (tab) => {
-      const unsaved = unsavedChanges(leaves(tab.root).map((p) => p.sessionId));
-      const question = unsaved ? "Close without saving?" : isBusy(tab) && "Close this terminal session?";
-      if (!question || (await confirm(question, unsaved ?? undefined))) closeTab(tab.id);
-    },
-    onCloseOthers: async (tab) => {
-      const others = tabs.filter((t) => t.id !== tab.id);
-      const ask = `Close the other ${others.length === 1 ? "session" : `${others.length} sessions`}?`;
-      const unsaved = unsavedChanges(others.flatMap((t) => leaves(t.root)).map((p) => p.sessionId));
-      if (others.length && (await confirm(ask, unsaved ?? undefined))) others.forEach((t) => closeTab(t.id));
-    },
+    onClose: (tab) => void closeTabs([tab.id]),
+    onCloseOthers: (tab) => void closeTabs(tabs.flatMap((t) => (t.id === tab.id ? [] : [t.id]))),
   };
   const then = (run: () => unknown) => () => {
     onDone?.();

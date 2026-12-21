@@ -66,7 +66,7 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
         <MenuItem icon={ArrowLeftRight} onSelect={() => requestAnimationFrame(() => send("tron:openPortForwards"))}>Forward a port</MenuItem>
       )}
       <MenuRule />
-      <MenuItem icon={X} danger hint={formatHotkey(hotkeys.closeTab)} onSelect={() => closePane(sessionId)}>{split ? "Close this pane" : "Close"}</MenuItem>
+      <MenuItem icon={X} danger hint={formatHotkey(hotkeys.closeTab)} onSelect={() => void closePane(sessionId)}>{split ? "Close this pane" : "Close"}</MenuItem>
     </Menu>
   );
 }

@@ -1,8 +1,7 @@
 /**
  * Pure output-capture cleaning for execInTerminal. No electron/node imports so
  * vitest (src/__tests__/execOutput.test.ts) can cover it directly.
- * server/handlers/terminal.ts mirrors the OSC handling (rootDir isolation
- * prevents a shared import).
+ * server/handlers/execOutput.ts is a byte-identical copy.
  */
 
 /** Remove COMPLETE OSC sequences (ESC ] ... BEL|ST), payload included. */
@@ -93,4 +92,39 @@ export function cleanExecCapture(output: string, sentinel: string): string {
     captured = captured.slice(0, 4000) + "\n...(truncated)...\n" + captured.slice(-4000);
   }
   return captured;
+}
+
+const KEPT = 100_000;
+
+/** What a command prints: its beginning and its end. A model reads 8,000 characters of it, however much there is. */
+export class ExecCapture {
+  private readonly marker: RegExp;
+  private readonly reach: number;
+  private recent = "";
+  private start = "";
+  private end = "";
+  private shortened = false;
+
+  constructor(sentinel: string) {
+    // The character after the code shows that all of its digits have arrived.
+    this.marker = new RegExp(`${sentinel}(\\d+)\\D`);
+    this.reach = sentinel.length + 12;
+  }
+
+  /** Returns the exit code once the marker behind the command has arrived. */
+  add(data: string): number | null {
+    this.recent = this.recent.slice(-this.reach) + data;
+    if (this.start.length < KEPT) this.start += data;
+    else this.end += data;
+    if (this.end.length > 2 * KEPT) {
+      this.end = this.end.slice(-KEPT);
+      this.shortened = true;
+    }
+    const code = this.marker.exec(this.recent)?.[1];
+    return code === undefined ? null : Number(code);
+  }
+
+  get text(): string {
+    return this.start + (this.shortened ? "\n" : "") + this.end;
+  }
 }

@@ -125,15 +125,18 @@ describe("writing a file", () => {
   it("always leaves a whole file behind when it is killed", async () => {
     const script = `
       const files = require(${JSON.stringify(path.join(shared, "files.cjs"))});
-      for (let n = 0; ; n++) files.writeFile(process.argv[1], JSON.stringify({ n, more: "x".repeat(300000) }));`;
+      for (let n = 0; ; n++) {
+        files.writeFile(process.argv[1], JSON.stringify({ n, more: "x".repeat(300000) }));
+        if (!n) require("node:fs").writeSync(1, "started");
+      }`;
     for (let round = 0; round < 6; round++) {
       const child = spawn(process.execPath, ["-e", script, file]);
-      await new Promise((resolve) => setTimeout(resolve, 120 + round * 13));
+      await new Promise((resolve) => child.stdout.once("data", resolve));
+      await new Promise((resolve) => setTimeout(resolve, 20 + round * 13));
       child.kill("SIGKILL");
       await new Promise((resolve) => child.once("exit", resolve));
-      if (fs.existsSync(file)) expect(JSON.parse(onDisk()).more).toHaveLength(300_000);
+      expect(JSON.parse(onDisk()).more).toHaveLength(300_000);
     }
-    expect(fs.existsSync(file)).toBe(true);
   }, 20_000);
 });
 

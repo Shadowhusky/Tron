@@ -1,3 +1,4 @@
+import net from "node:net";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 
@@ -54,4 +55,30 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
     );
   };
   await expect.poll(seen, { timeout: 20_000 }).toContain("still yes");
+});
+
+test("the window opens without waiting for a machine that does not answer", async ({ page }) => {
+  const silent = net.createServer(() => {});
+  await new Promise<void>((ready) => silent.listen(0, "127.0.0.1", ready));
+  try {
+    await page.evaluate(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (port) => (window as any).electron.ipcRenderer.invoke("ssh.profiles.write", [
+        { id: "far", name: "far-away", host: "127.0.0.1", port, username: "dev", authMethod: "password", savedPassword: "x", fingerprint: `SHA256:${"A".repeat(43)}` },
+      ]),
+      (silent.address() as net.AddressInfo).port,
+    );
+    await page.addInitScript(() => {
+      const layout = JSON.parse(localStorage.getItem("tron_layout_v1")!);
+      const id = "ssh-0f0e0d0c-1111-4222-8333-444455556666";
+      layout.tabs.push({ id: "far", title: "far-away", root: { type: "leaf", sessionId: id }, activeSessionId: id });
+      layout.sessionSSHProfileIds = { [id]: "far" };
+      localStorage.setItem("tron_layout_v1", JSON.stringify(layout));
+    });
+    await page.reload();
+    await expect(page.locator(".xterm-screen").locator("visible=true")).toBeVisible({ timeout: 3000 });
+    await expect(page.locator(".session-row", { hasText: "Connecting" })).toBeVisible();
+  } finally {
+    silent.close();
+  }
 });

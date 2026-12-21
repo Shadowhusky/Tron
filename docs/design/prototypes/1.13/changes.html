@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Changes</title>
+<body></body>
+<script type="text/plain" id="diff">
+diff --git a/src/cart.ts b/src/cart.ts
+index 1418521..09494f4 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -1,4 +1,4 @@
+-import { priceOf, type Item } from "./price"
++import { inCents, priceOf, type Item } from "./price"
+ 
+ export interface Cart {
+   items: Item[]
+   discount: number
+ }
+ 
+ export function total(cart: Cart): number {
+-  let sum = 0
+-  for (const item of cart.items) {
+-    sum += priceOf(item) * item.count
+-  }
+-  return sum - sum * cart.discount
++  const cents = cart.items.reduce((sum, item) => sum + inCents(priceOf(item)) * item.count, 0)
++  return Math.round(cents * (1 - cart.discount)) / 100
+ }
+ 
+ export function isEmpty(cart: Cart): boolean {
+diff --git a/src/price.ts b/src/price.ts
+index 65b45ab..41afe2d 100644
+--- a/src/price.ts
++++ b/src/price.ts
+@@ -7,3 +7,8 @@ export interface Item {
+ export function priceOf(item: Item): number {
+   return item.price
+ }
++
++/** Whole cents, so sums never drift. */
++export function inCents(price: number): number {
++  return Math.round(price * 100)
++}
+diff --git a/test/cart.test.ts b/test/cart.test.ts
+index 41426d4..a757f5b 100644
+--- a/test/cart.test.ts
++++ b/test/cart.test.ts
+@@ -5,3 +5,8 @@ test("adds up what is in the cart", () => {
+   const items = [{ name: "Tea", price: 4.5, count: 2 }]
+   expect(total({ items, discount: 0 })).toBe(9)
+ })
++
++test("does not lose a cent", () => {
++  const items = [{ name: "Milk", price: 1.15, count: 3 }]
++  expect(total({ items, discount: 0.1 })).toBe(3.11)
++})
+</script>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+const folder = (path) => { const at = path.lastIndexOf('/') + 1; return `<span class="step-label">${at ? `<span class="step-folder"><bdi>${path.slice(0, at)}</bdi></span>` : ''}<span class="step-name">${path.slice(at)}</span></span>` }
+const count = (plus, minus) => `<span class="change-count">+${plus}${minus ? ` −${minus}` : ''}</span>`
+
+/** Marks the words that differ between two lines that belong together. */
+const words = (line, other) => {
+  let a = 0, b = 0
+  while (a < line.length && line[a] === other[a]) a++
+  while (b < line.length - a && b < other.length - a && line.at(-1 - b) === other.at(-1 - b)) b++
+  return a + b < line.length * .4 ? text(line) : `${text(line.slice(0, a))}${a + b < line.length ? `<mark>${text(line.slice(a, line.length - b))}</mark>` : ''}${b ? text(line.slice(-b)) : ''}`
+}
+const notes = state === 'send' ? { 'src/cart.ts:10': 'Round only once, when the price is shown.', 'test/cart.test.ts:15': 'Add one with three items and no discount.' } : {}
+const marked = state === 'mark' ? ['src/cart.ts:9', 'src/cart.ts:10'] : []
+
+const files = document.querySelector('#diff').textContent.split(/^diff --git .*$/m).slice(1).map((part) => {
+  const path = /^\+\+\+ b\/(.*)$/m.exec(part)[1]
+  let end = 0, plus = 0, minus = 0
+  const body = part.split(/^(?=@@)/m).slice(1).map((hunk) => {
+    let at = +/\+(\d+)/.exec(hunk)[1]
+    const gap = at - end - 1
+    const rows = hunk.split('\n').slice(1).filter((l) => /^[ +-]/.test(l))
+    const pair = (i) => { const j = rows[i][0] === '-' ? i + 1 : i - 1; return rows[j] && rows[j][0] !== rows[i][0] && rows[j][0] !== ' ' && rows.filter((r) => r[0] === '-').length === 1 ? rows[j].slice(1) : '' }
+    const html = rows.map((row, i) => {
+      const sign = row[0], n = sign === '-' ? '' : at++, id = `${path}:${n}`
+      if (sign === '+') plus++
+      if (sign === '-') minus++
+      const other = sign === ' ' ? '' : pair(i)
+      return `<div class="change-line" ${sign === ' ' ? '' : `data-sign="${sign}"`} ${marked.includes(id) ? 'data-marked' : ''}><i>${n}</i><b>${sign === '-' ? '−' : sign}</b><span>${other ? words(row.slice(1), other) : text(row.slice(1))}</span></div>${n && notes[id] ? `<div class="change-note"><p>${notes[id]}</p><button type="button" aria-label="Edit">${icon('pencil')}</button><button type="button" aria-label="Remove">${icon('x')}</button></div>` : ''}`
+    }).join('')
+    end = at - 1
+    return (gap > 0 ? `<button type="button" class="change-gap">${gap} more lines</button>` : '') + html
+  }).join('')
+  return { path, plus, minus, body }
+})
+const plus = files.reduce((n, f) => n + f.plus, 0), minus = files.reduce((n, f) => n + f.minus, 0)
+
+const changes = (scope) => `
+  <section class="changes" aria-label="Changes">
+    <header class="changes-head"><button type="button" class="changes-scope">${scope}${icon('chevron-down')}</button>${count(plus, minus)}${iconButton('x', 'Close')}</header>
+    <div class="changes-scroll" tabindex="0">${files.map((f) => `<section class="change-file"><header><button type="button" class="change-name" aria-expanded="true">${icon('chevron-down')}${folder(f.path)}${count(f.plus, f.minus)}</button></header><div class="change-lines">${f.body}</div></section>`).join('')}</div>
+  </section>`
+
+const step = (verb, path, result = '') => `<div class="step"><div class="step-row"><button type="button" class="step-line"><span class="step-mark">${icon('check')}</span>${path.includes('/') ? folder(path).replace('<span class="step-label">', `<span class="step-label"><span>${verb} </span>`) : `<span class="step-label"><span>${verb} </span><span class="step-name">${path}</span></span>`}<span class="step-result">${result}</span></button></div></div>`
+const made = {
+  undo: `<div class="made"><button type="button" class="quiet-button">3 files changed${count(plus, minus)}</button><button type="button" class="quiet-button">Undo</button></div>`,
+  undone: `<div class="made"><button type="button" class="quiet-button">3 files put back</button><button type="button" class="quiet-button">Redo</button></div>`,
+  kept: `<div class="made"><button type="button" class="quiet-button">2 files put back</button><button type="button" class="quiet-button">Redo</button></div><p class="made-note">cart.ts was edited after this request, so it stays as it is.</p>`,
+}
+const conversation = () => `
+  <section class="thread" data-closes><div class="thread-scroll"><article class="thread-part" data-last>
+    <header class="thread-head"><h3><span>The total in the cart is off by a cent with a discount. Find out why and fix it.</span></h3></header>
+    <div class="thread-body">
+      ${step('Read', 'src/cart.ts')}${step('Read', 'src/price.ts')}${step('Changed', 'src/price.ts', '+5')}${step('Changed', 'src/cart.ts', '+3 −6')}${step('Changed', 'test/cart.test.ts', '+5')}${step('Ran', 'npm test', '4 passed')}
+      <div class="answer"><div class="answer-text"><p>The total drifted because prices were added up as decimals. They are now added up in <strong>whole cents</strong> and turned back at the end.</p><p>I added <code>inCents</code> to <code>src/price.ts</code> and a test with the numbers from your report.</p></div></div>
+      ${made[state]}
+    </div>
+  </article></div><div class="thread-tools">${iconButton('square-pen', 'New conversation')}${iconButton('x', 'Close')}</div></section>`
+
+const copy = state === 'incopy'
+const branch = copy ? 'fix/cart-total-copy' : 'fix/cart-total'
+const bottoms = {
+  mark: box({ chips: [{ label: 'cart.ts 9–10' }], typed: 'Round only once, when the price is shown', does: { word: 'Add', strong: true, more: false } }),
+  send: box({ hint: 'Send 2 comments to qwen3-coder', does: { word: 'Send', strong: true } }),
+}
+draw(workspace({
+  rows: [['checkout', '', !copy], ...(copy ? [['checkout copy', '', true]] : []), ['shop-api'], ['notes']],
+  name: copy ? 'checkout copy' : 'checkout', path: copy ? 'Copy of ~/projects/checkout' : '~/projects/checkout',
+  branch: `<button type="button" class="pane-branch" title="Branch ${branch}">${branch}</button>`,
+  tools: `<button type="button" class="pane-count" aria-pressed="${!made[state]}">+${plus} −${minus}</button>`,
+  terminal: `checkout % npm test\n\n <i style="color:var(--green)">✓</i> adds up what is in the cart\n <i style="color:var(--green)">✓</i> does not lose a cent\n <i style="color:var(--green)">✓</i> is empty without items\n <i style="color:var(--green)">✓</i> keeps the price of an item\n\n Tests  <i style="color:var(--green)">4 passed</i> (4)\n\ncheckout % `,
+  sheet: made[state] ? conversation() : changes(state === 'last' ? 'Last request' : 'Not committed'),
+  bottom: bottoms[state] ?? box({ hint: 'Say what you want, or type a command' }),
+  foot: state === 'mark' ? 147 : 100,
+}))
+addEventListener('load', async () => {
+  if (!['copy', 'incopy'].includes(state)) return
+  await document.fonts.ready
+  const at = document.querySelector('.pane-branch').getBoundingClientRect()
+  const item = (name, label, more = '') => `<button type="button" class="menu-item" ${more}>${icon(name)}<span>${label}</span></button>`
+  document.body.insertAdjacentHTML('beforeend', `<div class="menu" style="position:fixed;left:${at.left - 14}px;top:${at.bottom + 8}px;width:272px">${copy
+    ? `${item('undo-2', 'Bring the changes back')}${item('folder-git-2', 'Go to the original')}<div class="menu-rule"></div>${item('trash-2', 'Throw this copy away', 'data-danger')}`
+    : `${item('folder-git-2', 'Work in a copy')}<p class="menu-note">A second folder on its own branch. An agent can work there while you go on here.</p><div class="menu-rule"></div>${item('folder-git-2', 'checkout copy').replace('</span></button>', '</span><kbd>+31 −4</kbd></button>')}`}</div>`)
+})
+</script>
+</html>

@@ -91,7 +91,7 @@
   box-shadow: var(--lift);
   pointer-events: auto;
 }
-.notice > button:first-child {
+.notice > :first-child {
   display: flex;
   align-items: flex-start;
   gap: 11px;
@@ -106,6 +106,8 @@
 .notice small { color: var(--ink-2); font-size: 13px; }
 .notice .dot { margin-top: 5px; }
 .notice[data-kind="failed"] { --line: var(--danger); }
+.notice[data-kind="closed"] .dot { background: var(--ink-3); }
+.notice > .button[data-kind] { flex-shrink: 0; min-height: 32px; padding: 5px 10px; color: var(--ink); }
 
 .wheel {
   position: fixed;
