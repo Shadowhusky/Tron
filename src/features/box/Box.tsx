@@ -360,7 +360,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (!active || terminalFocused) return;
     const timer = setTimeout(() => {
       const at = document.activeElement;
-      if (at?.closest("[role=dialog], .xterm") || (at?.matches("input, textarea") && at !== field.current)) return;
+      if (at?.closest("[role=dialog], [role=menu], .xterm") || (at?.matches("input, textarea") && at !== field.current)) return;
       focus();
     }, 50);
     return () => clearTimeout(timer);
