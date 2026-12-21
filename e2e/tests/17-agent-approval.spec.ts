@@ -1,6 +1,7 @@
 import { test, expect } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { isAgentRequest, startModel } from "../helpers/model";
+import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 
@@ -19,11 +20,11 @@ test("the agent waits for a yes and runs exactly one command in an idle shell", 
   const approval = page.locator(sel.approval);
   await expect(approval.getByText("pwd", { exact: true })).toBeVisible();
   expect(turns).toBe(1);
-  await expect(page.locator(".xterm-screen").first()).not.toContainText("pwd");
+  expect(await screenText(page.locator(".xterm-screen").first())).not.toContain("pwd");
   // A press right after the question appears was meant for something else.
   await page.waitForTimeout(600);
   await page.locator(sel.approvalAllow).click();
   await expect(conversation).toContainText("Verified the directory.");
-  await expect(page.locator(".xterm-screen").first()).toContainText("pwd");
+  await expectScreen(page.locator(".xterm-screen").first()).toContain("pwd");
   expect(turns).toBe(2);
 });

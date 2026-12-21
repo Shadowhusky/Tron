@@ -94,6 +94,27 @@ const onAlternateChange = (listener: () => void) => {
 export const useAlternateBuffer = (sessionId: string) =>
   useSyncExternalStore(onAlternateChange, () => alternate.has(sessionId));
 
+// --- How far a terminal is scrolled up ---
+
+/** The first row on screen, and the first row of the last screenful: the same when nothing is scrolled up. */
+export type ScrollPosition = { top: number; bottom: number };
+
+const scrollReaders = new Map<string, () => ScrollPosition>();
+
+export function registerScrollReader(sessionId: string, reader: () => ScrollPosition) {
+  scrollReaders.set(sessionId, reader);
+}
+
+export function unregisterScrollReader(sessionId: string) {
+  scrollReaders.delete(sessionId);
+}
+
+// Tests and measurements read terminals here.
+Object.assign(globalThis, {
+  __tronScreen: (sessionId: string) => readViewportText(sessionId),
+  __tronScroll: (sessionId: string) => scrollReaders.get(sessionId)?.() ?? null,
+});
+
 // --- Selection reader (for context menu Copy / Ask Agent / Add to Input) ---
 
 export type SelectionReader = () => string;

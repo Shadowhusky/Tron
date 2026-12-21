@@ -1,4 +1,5 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
+import { countOnScreen, expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { openProvider, openSettings } from "../helpers/settings";
 
@@ -37,7 +38,7 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   await page.goto(url);
   const screen = page.locator(".xterm-screen").first();
   await expect(screen).toBeVisible();
-  await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(screen).toMatch(/\S/);
   await screen.click();
   delay = 700;
   const start = Date.now();
@@ -45,15 +46,11 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   const predicted = screen.locator(".pending-echo");
   await expect(predicted).toHaveText("echo PEER_TEST", { timeout: 450 });
   console.log("Typing including key delays", Date.now() - start, "ms");
-  await expect(screen.locator(".xterm-rows")).not.toContainText("PEER_TEST");
+  expect(await screenText(screen)).not.toContain("PEER_TEST");
   await expect(predicted).toBeHidden();
-  await expect(screen.locator(".xterm-rows")).toContainText("echo PEER_TEST");
+  await expectScreen(screen).toContain("echo PEER_TEST");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(
-      async () => ((await screen.innerText()).match(/PEER_TEST/g) ?? []).length,
-    )
-    .toBe(2);
+  await expect.poll(() => countOnScreen(screen, "PEER_TEST")).toBe(2);
   expect(writes.join("")).toBe("echo PEER_TEST\r");
   delay = 0;
   connected = false;
@@ -92,15 +89,11 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
   await expect(connect).toBeHidden();
   await expect(page.locator(".workspace-tab")).toHaveCount(2);
   const shell = page.locator(".xterm-screen:visible").last();
-  await expect(shell.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(shell).toMatch(/\S/);
   await shell.click();
   await page.keyboard.type("echo CONNECTED");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(
-      async () => ((await shell.innerText()).match(/CONNECTED/g) ?? []).length,
-    )
-    .toBe(2);
+  await expect.poll(() => countOnScreen(shell, "CONNECTED")).toBe(2);
   await expect(page.locator(".workspace-tab")).toHaveCount(2);
 });
 

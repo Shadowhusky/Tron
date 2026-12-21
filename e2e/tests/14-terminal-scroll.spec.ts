@@ -1,52 +1,36 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
-
-/** Get the terminal session ID by walking the React fiber tree */
-async function getSessionId(page: import("@playwright/test").Page): Promise<string> {
-  return page.evaluate(() => {
-    const el = document.querySelector(".xterm")?.parentElement;
-    if (!el) throw new Error("No xterm parent element");
-    const fiberKey = Object.keys(el).find(k => k.startsWith("__reactFiber$"));
-    if (!fiberKey) throw new Error("No React fiber");
-    let fiber = (el as any)[fiberKey];
-    for (let i = 0; i < 30 && fiber; i++) {
-      const p = fiber.memoizedProps || fiber.pendingProps;
-      if (p?.sessionId && typeof p.sessionId === "string" && p.sessionId.length > 10) return p.sessionId;
-      fiber = fiber.return;
-    }
-    throw new Error("sessionId not found in fiber tree");
-  });
-}
+import { expectScreen, firstSession } from "../helpers/screen";
 
 /** Write a command to the PTY and press Enter */
-async function ptyWrite(page: import("@playwright/test").Page, sid: string, cmd: string) {
+async function ptyWrite(page: Page, sid: string, cmd: string) {
   await page.evaluate(({ sid, cmd }) => {
     (window as any).electron.ipcRenderer.send("terminal.write", { id: sid, data: cmd + "\r" });
   }, { sid, cmd });
 }
 
-/** Wait for terminal to contain text */
-async function waitForRows(page: import("@playwright/test").Page, text: string, timeout = 60_000) {
-  await page.waitForFunction(
-    (t) => (document.querySelector(".xterm-rows")?.textContent ?? "").includes(t),
-    text,
-    { timeout },
-  );
-}
+const waitForRows = (page: Page, text: string, timeout = 60_000) =>
+  expectScreen(page.locator(".xterm-screen").first(), timeout).toContain(text);
 
-/** Monitor scrollTop for N ms, return number of times it jumped to 0 */
-async function monitorScrollJumps(page: import("@playwright/test").Page, durationMs: number, minScrollHeight = 100): Promise<number> {
-  return page.evaluate(({ dur, minH }) => {
-    return new Promise<number>((resolve) => {
-      const vp = document.querySelector(".xterm-viewport") as HTMLElement;
-      if (!vp) { resolve(0); return; }
-      let jumps = 0, elapsed = 0;
-      const timer = setInterval(() => {
-        elapsed += 50;
-        if (vp.scrollHeight > vp.clientHeight + minH && vp.scrollTop === 0) jumps++;
-        if (elapsed >= dur) { clearInterval(timer); resolve(jumps); }
-      }, 50);
-    });
-  }, { dur: durationMs, minH: minScrollHeight });
+const linesUp = (page: Page, sid: string) =>
+  page.evaluate((sid) => {
+    const at = window.__tronScroll?.(sid);
+    return at ? at.bottom - at.top : 0;
+  }, sid);
+
+/** How often in `durationMs` the terminal showed the top of its scrollback while it had more than a few lines. */
+async function monitorScrollJumps(page: Page, sid: string, durationMs: number) {
+  return page.evaluate(({ sid, durationMs }) => new Promise<number>((resolve) => {
+    let jumps = 0;
+    const timer = setInterval(() => {
+      const at = window.__tronScroll?.(sid);
+      if (at && at.bottom > 5 && at.top === 0) jumps++;
+    }, 50);
+    setTimeout(() => {
+      clearInterval(timer);
+      resolve(jumps);
+    }, durationMs);
+  }), { sid, durationMs });
 }
 
 test.describe("Terminal scroll stability", () => {
@@ -57,7 +41,7 @@ test.describe("Terminal scroll stability", () => {
   });
 
   test("no scroll-to-top with 10k lines of history + streaming", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     // Fill terminal with 10,000 lines of scrollback
     await ptyWrite(page, sid, "seq 10000");
@@ -68,12 +52,12 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo stream_$i; done");
     await waitForRows(page, "stream_1", 15_000);
 
-    const jumpCount = await monitorScrollJumps(page, 5000);
+    const jumpCount = await monitorScrollJumps(page, sid, 5000);
     expect(jumpCount, `Jumped to top ${jumpCount} times with 10k history`).toBeLessThan(3);
   });
 
   test("no scroll-to-top with 10k lines + slow streaming in small viewport", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     await page.setViewportSize({ width: 400, height: 350 });
     await page.waitForTimeout(500);
@@ -87,12 +71,12 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 1000); do echo sm_$i; sleep 0.01; done");
     await waitForRows(page, "sm_1", 15_000);
 
-    const jumpCount = await monitorScrollJumps(page, 8000, 50);
+    const jumpCount = await monitorScrollJumps(page, sid, 8000);
     expect(jumpCount, `Small viewport: ${jumpCount} jumps with 10k history`).toBeLessThan(3);
   });
 
   test("no scroll-to-top with 10k lines + resize during fast output", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     // Fill 10k lines
     await ptyWrite(page, sid, "seq 10000");
@@ -103,17 +87,8 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo rz_$i; sleep 0.005; done");
     await waitForRows(page, "rz_1", 15_000);
 
-    // Start monitoring
-    await page.evaluate(() => {
-      const vp = document.querySelector(".xterm-viewport") as HTMLElement;
-      (window as any).__sj = 0;
-      if (!vp) return;
-      (window as any).__st = setInterval(() => {
-        if (vp.scrollHeight > vp.clientHeight + 100 && vp.scrollTop === 0) (window as any).__sj++;
-      }, 50);
-    });
-
     // Aggressive resizing while output streams
+    const watching = monitorScrollJumps(page, sid, 4500);
     for (let i = 0; i < 8; i++) {
       await page.setViewportSize({
         width: 500 + (i % 3 === 0 ? 300 : i % 3 === 1 ? -150 : 100),
@@ -121,17 +96,13 @@ test.describe("Terminal scroll stability", () => {
       });
       await page.waitForTimeout(500);
     }
-
-    const jumpCount = await page.evaluate(() => {
-      clearInterval((window as any).__st);
-      return (window as any).__sj || 0;
-    });
+    const jumpCount = await watching;
 
     expect(jumpCount, `Resize + 10k history: ${jumpCount} jumps`).toBeLessThan(3);
   });
 
   test("no scroll-to-top with 50k lines of history + burst output", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     // Fill 50,000 lines — really stress the scrollback
     await ptyWrite(page, sid, "seq 50000");
@@ -146,12 +117,12 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 500); do echo burst_$i; sleep 0.02; done");
     await waitForRows(page, "burst_1", 15_000);
 
-    const jumpCount = await monitorScrollJumps(page, 6000);
+    const jumpCount = await monitorScrollJumps(page, sid, 6000);
     expect(jumpCount, `50k history burst: ${jumpCount} jumps`).toBeLessThan(3);
   });
 
   test("no scroll-to-top when user scrolled up during streaming", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     // Fill 10k lines
     await ptyWrite(page, sid, "seq 10000");
@@ -162,36 +133,18 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo up_$i; sleep 0.01; done");
     await waitForRows(page, "up_1", 15_000);
 
-    // Scroll the viewport UP (simulates user reading history while output streams)
-    await page.evaluate(() => {
-      const vp = document.querySelector(".xterm-viewport") as HTMLElement;
-      if (vp) {
-        // Scroll up by a large amount — halfway through scrollback
-        vp.scrollTop = Math.max(0, vp.scrollHeight / 2 - vp.clientHeight);
-      }
-    });
-    await page.waitForTimeout(200);
+    // The person scrolls up to read while output streams
+    await page.locator(".xterm-screen").first().hover();
+    await page.mouse.wheel(0, -6000);
+    await expect.poll(() => linesUp(page, sid), { message: "the wheel scrolled up" }).toBeGreaterThan(50);
 
-    // Monitor: scrollTop should stay near where the user scrolled, NOT jump to 0
-    const jumpCount = await page.evaluate(() => {
-      return new Promise<number>((resolve) => {
-        const vp = document.querySelector(".xterm-viewport") as HTMLElement;
-        if (!vp) { resolve(0); return; }
-        let jumps = 0, elapsed = 0;
-        const timer = setInterval(() => {
-          elapsed += 50;
-          // User is scrolled up, so scrollTop should be > 0
-          if (vp.scrollHeight > vp.clientHeight + 100 && vp.scrollTop === 0) jumps++;
-          if (elapsed >= 6000) { clearInterval(timer); resolve(jumps); }
-        }, 50);
-      });
-    });
-
+    const jumpCount = await monitorScrollJumps(page, sid, 6000);
     expect(jumpCount, `Scrolled-up: ${jumpCount} jumps to top`).toBeLessThan(3);
+    expect(await linesUp(page, sid), "it stayed where the person was reading").toBeGreaterThan(50);
   });
 
   test("no scroll-to-top in tiny container simulating mobile keyboard", async ({ page }) => {
-    const sid = await getSessionId(page);
+    const sid = await firstSession(page);
 
     // Fill 10k lines at normal size
     await ptyWrite(page, sid, "seq 10000");
@@ -206,7 +159,7 @@ test.describe("Terminal scroll stability", () => {
     await ptyWrite(page, sid, "for i in $(seq 1 1000); do echo tiny_$i; sleep 0.01; done");
     await waitForRows(page, "tiny_1", 15_000);
 
-    const jumpCount = await monitorScrollJumps(page, 6000, 30);
+    const jumpCount = await monitorScrollJumps(page, sid, 6000);
     expect(jumpCount, `Tiny viewport (keyboard): ${jumpCount} jumps`).toBeLessThan(3);
   });
 });

@@ -1,5 +1,6 @@
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
+import { screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Terminal", () => {
@@ -22,9 +23,7 @@ test.describe("Terminal", () => {
     // Wait for the terminal output to contain the echoed string
     await waitForTerminalOutput(page, "hello_tron_test", 15_000);
 
-    // Verify the output is present in the xterm screen
-    const xtermContent = await page.locator(".xterm-screen").textContent();
-    expect(xtermContent).toContain("hello_tron_test");
+    expect(await screenText(page.locator(".xterm-screen"))).toContain("hello_tron_test");
   });
 
   test("can run multiple commands sequentially", async ({ page }) => {
@@ -43,7 +42,7 @@ test.describe("Terminal", () => {
     await waitForTerminalOutput(page, "second_cmd_output", 15_000);
 
     // Both outputs should be in the terminal
-    const xtermContent = await page.locator(".xterm-screen").textContent();
+    const xtermContent = await screenText(page.locator(".xterm-screen"));
     expect(xtermContent).toContain("first_cmd_output");
     expect(xtermContent).toContain("second_cmd_output");
   });
@@ -64,10 +63,8 @@ test.describe("Terminal", () => {
     // Wait a bit for the shell to initialize and print a prompt
     await page.waitForTimeout(3_000);
 
-    const xtermContent = await page.locator(".xterm-screen").textContent();
     // The terminal should not be completely empty after shell init
-    expect(xtermContent).toBeTruthy();
-    expect(xtermContent!.trim().length).toBeGreaterThan(0);
+    expect((await screenText(page.locator(".xterm-screen"))).trim().length).toBeGreaterThan(0);
   });
 
   test("clear terminal command works", async ({ page }) => {
@@ -88,8 +85,6 @@ test.describe("Terminal", () => {
     await page.waitForTimeout(2_000);
 
     // After clear, the unique marker should no longer be visible
-    // (xterm-screen textContent is the accessible text view of current viewport)
-    const xtermContent = await page.locator(".xterm-screen").textContent();
-    expect(xtermContent).not.toContain("unique_marker_12345");
+    expect(await screenText(page.locator(".xterm-screen"))).not.toContain("unique_marker_12345");
   });
 });
