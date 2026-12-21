@@ -153,45 +153,6 @@
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .check > input { width: 15px; height: 15px; accent-color: var(--ink); }
 
-.field {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: 38px;
-  border: 1px solid var(--hair);
-  border-radius: 10px;
-  background: var(--field);
-  font-size: 14px;
-}
-.field:focus-within {
-  border-color: var(--line);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--line) 22%, transparent);
-}
-.field > input {
-  flex: 1;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0 12px;
-  border-radius: 9px;
-  background: none;
-  outline: none !important;
-}
-.field > input::placeholder { color: var(--ink-3); }
-.field > input.font-mono { font-size: 13px; }
-.field > select { appearance: none; flex: 1; align-self: stretch; min-width: 0; padding: 0 32px 0 12px; border-radius: 9px; outline: none !important; text-overflow: ellipsis; }
-.field > select + svg { flex-shrink: 0; width: 15px; height: 15px; margin: 0 11px 0 -26px; stroke-width: 2; color: var(--ink-2); pointer-events: none; }
-.field > button {
-  flex-shrink: 0;
-  height: 28px;
-  margin-right: 5px;
-  padding: 0 9px;
-  border-radius: 7px;
-  color: var(--ink-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-.field > button:hover { color: var(--ink); background: var(--hover); }
-
 .connect-choices {
   display: flex;
   flex-wrap: wrap;
@@ -341,7 +302,6 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .offline-bar > .button { min-height: 44px; padding: 4px 12px; font-size: 15px; }
   .check { min-height: 44px; font-size: 15px; }
   .check > input { width: 20px; height: 20px; }
-  .field > select { font-size: 16px; }
   .ports { width: 360px; }
   .link-info { width: 304px; }
   .ports li { min-height: 52px; }
@@ -364,9 +324,6 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-cancel { min-height: 44px; }
   .connect-cell > p { font-size: 14px; }
   .connect-cell > p > button { margin: -12px 0; padding: 12px 0; }
-  .field { height: 46px; }
-  .field > input, .field > input.font-mono { font-size: 16px; }
-  .field > button { height: 36px; padding: 0 12px; font-size: 15px; }
   .connect-choices { min-height: 52px; font-size: 15px; }
   .connect-choices > * { min-height: 44px; }
   .connect-end { min-height: 46px; }

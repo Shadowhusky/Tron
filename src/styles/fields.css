@@ -26,6 +26,8 @@
 }
 .field > input::placeholder { color: var(--ink-3); }
 .field > input.font-mono { font-size: 13px; }
+.field > select { appearance: none; flex: 1; align-self: stretch; min-width: 0; padding: 0 32px 0 12px; border-radius: 9px; outline: none !important; text-overflow: ellipsis; }
+.field > select + svg { flex-shrink: 0; width: 15px; height: 15px; margin: 0 11px 0 -26px; stroke-width: 2; color: var(--ink-2); pointer-events: none; }
 .field > svg { flex-shrink: 0; width: 16px; height: 16px; margin: 0 -2px 0 12px; stroke-width: 1.75; color: var(--ink-3); }
 .field > button {
   flex-shrink: 0;
@@ -169,7 +171,7 @@ button.setting:disabled :is(b, .switch) { opacity: .5; }
 }
 @media (pointer: coarse) {
   :is(.field, .select) { height: 46px; border-radius: 11px; font-size: 16px; }
-  .field > input.font-mono { font-size: 16px; }
+  .field > :is(select, input, input.font-mono) { font-size: 16px; }
   .field > button { height: 36px; padding-inline: 12px; font-size: 15px; }
   .setting { min-height: 52px; }
   .setting-text > b { font-size: 16px; }

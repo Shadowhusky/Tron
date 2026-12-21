@@ -13,7 +13,7 @@ export const portIsFree = async (port: number) => (await window.electron.ipcRend
 export function useWebServer() {
   const ipc = window.electron.ipcRenderer;
   const { config, updateConfig } = useConfig();
-  const wanted = config.webServer ?? { enabled: true, port: 3888, expose: true };
+  const wanted: WebServerConfig = { enabled: true, port: 3888, expose: true, ...config.webServer };
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   /** Settings that wait for a yes, because another program holds the port. */
