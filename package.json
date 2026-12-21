@@ -22,6 +22,7 @@
     "release:all": "npm run build && sh -c 'if [ -f .env ]; then set -a && . ./.env && set +a; fi && electron-builder --mac --publish always' && electron-builder --win --config.npmRebuild=false --publish always && electron-builder --linux --config.npmRebuild=false --publish always",
     "start:web": "node dist-server/index.js",
     "start:gateway": "TRON_MODE=gateway node dist-server/index.js",
+    "pair": "node dist-server/pair.js",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",

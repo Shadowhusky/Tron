@@ -1133,11 +1133,13 @@ export function searchDir(dirPath: string, query: string): { success: boolean; r
   }
 }
 
-export function getPersistedHistoryStats(): { fileCount: number; totalBytes: number } {
+/** `isOwn` says which sessions the client may count or clear. */
+export function getPersistedHistoryStats(isOwn = (_sessionId: string) => true): { fileCount: number; totalBytes: number } {
   ensureHistoryDir();
   let fileCount = 0, totalBytes = 0;
   try {
     for (const file of fs.readdirSync(historyDir)) {
+      if (!isOwn(path.parse(file).name)) continue;
       const stat = fs.statSync(path.join(historyDir, file));
       fileCount++;
       totalBytes += stat.size;
@@ -1146,11 +1148,12 @@ export function getPersistedHistoryStats(): { fileCount: number; totalBytes: num
   return { fileCount, totalBytes };
 }
 
-export function clearAllPersistedHistory(): { deletedCount: number } {
+export function clearAllPersistedHistory(isOwn = (_sessionId: string) => true): { deletedCount: number } {
   ensureHistoryDir();
   let deletedCount = 0;
   try {
     for (const file of fs.readdirSync(historyDir)) {
+      if (!isOwn(path.parse(file).name)) continue;
       fs.unlinkSync(path.join(historyDir, file));
       deletedCount++;
     }

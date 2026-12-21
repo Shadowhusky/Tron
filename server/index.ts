@@ -7,7 +7,6 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
-import { randomUUID } from "crypto";
 import { pipeline } from "stream";
 import { execSync } from "child_process";
 import { createProxyMiddleware } from "http-proxy-middleware";
@@ -18,8 +17,13 @@ import connections from "../shared/connections.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
+import { addressesOf, invitation } from "./addresses.js";
+import { answerApp, askApp, inApp } from "./desktop.js";
+import type { Device } from "./devices.js";
+import { openDoor } from "./door.js";
 import { mayConnect } from "./origin.js";
-import { ONLY_PAGE, folderOf, pageOf, ready, settingsOf } from "./pages.js";
+import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
+import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
 import { brokenFiles, keptFile, keychainState } from "./storage.js";
 
 /** The name people gave this computer, or else the one it has on the network. */
@@ -65,6 +69,15 @@ type Rows = Record<string, unknown>[];
 const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
 
+const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : HOST_NAME };
+const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
+for (const note of door.gate.notes) console.log(`[Tron Web] ${note}`);
+
+/** Nobody is served before the files of older versions are in their new places. */
+const ready = convert()
+  .then(async () => dropOld(new Set((await door.devices.list()).map(({ id }) => id))))
+  .catch((error: Error) => console.error("[Tron Web] Old files could not be converted:", error.message));
+
 const app = express();
 
 // Gzip compression — dramatically reduces JS/CSS bundle transfer size
@@ -77,6 +90,21 @@ app.use(compression({
 }));
 
 const server = http.createServer(app);
+
+const refused = new Set<string>();
+/** Any web site can send requests here with the browser of somebody who visits it. */
+function isAllowed(req: http.IncomingMessage) {
+  const { origin, host } = req.headers;
+  const forwardedHost = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim();
+  if (mayConnect({ origin, host, forwardedHost, allowed: process.env.TRON_ORIGINS })) return true;
+  if (origin && refused.size < 20 && !refused.has(origin)) {
+    refused.add(origin);
+    console.warn(`[Tron Web] Refused a connection from ${origin}. To allow it, set TRON_ORIGINS=${origin}`);
+  }
+  return false;
+}
+
+app.use("/api", (req, res, next) => void (isAllowed(req) ? next() : res.status(403).json({ error: "This page may not use Tron." })), door.guard);
 
 // ---------------------------------------------------------------------------
 // Web search/fetch helpers — used by both HTTP endpoints and WS invoke handler.
@@ -466,6 +494,8 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
   }
 });
 
+app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found" }));
+
 // Static files or proxy in dev
 if (isDev) {
   // In dev mode, proxy HTTP requests to Vite dev server
@@ -507,31 +537,62 @@ if (isDev) {
 }
 
 // WebSocket server
-const refused = new Set<string>();
-const wss = new WebSocketServer({
-  server,
-  path: "/ws",
-  verifyClient: ({ origin, req }: { origin?: string; req: http.IncomingMessage }) => {
-    const forwardedHost = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim();
-    if (mayConnect({ origin, host: req.headers.host, forwardedHost, allowed: process.env.TRON_ORIGINS })) return true;
-    if (origin && refused.size < 20 && !refused.has(origin)) {
-      refused.add(origin);
-      console.warn(`[Tron Web] Refused a connection from ${origin}. To allow it, set TRON_ORIGINS=${origin}`);
-    }
-    return false;
-  },
-});
+const wss = new WebSocketServer({ server, path: "/ws", verifyClient: ({ req }: { req: http.IncomingMessage }) => isAllowed(req) });
 
 // Delayed cleanup map — cancel if client reconnects within grace period
 const pendingCleanups = new Map<string, ReturnType<typeof setTimeout>>();
 // Track the current active WS per client so stale close events don't start cleanup
 const journals = new Map<string, OutputJournal>();
 const activeConnections = new Map<string, WebSocket>();
+/** Which load of its page a socket belongs to. */
+const visits = new WeakMap<WebSocket, string | undefined>();
 
-wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
-  // Use persistent client token from URL query (survives reconnects) or fall back to random
-  const wsUrl = new URL(req.url || "", `http://${req.headers.host || "localhost"}`);
-  const clientId = wsUrl.searchParams.get("token") || randomUUID();
+/** A client is one tab of one device. */
+const partsOf = (clientId: string) => clientId.split(".") as [device: string, page: string];
+const pagesIn = (clients: Iterable<string>, device: string) =>
+  new Set([...clients].map(partsOf).filter(([its]) => its === device).map(([, page]) => page));
+
+/** Whether somebody is still at the other end. A page that is just closing may still have something to say first. */
+const answers = (ws: WebSocket) =>
+  new Promise<boolean>((resolve) => {
+    ws.once("pong", () => resolve(true));
+    ws.once("close", () => resolve(false));
+    setTimeout(() => resolve(false), 1000);
+    ws.ping();
+  });
+
+const silent = new WeakSet<WebSocket>();
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (silent.has(ws)) {
+      ws.terminate();
+      continue;
+    }
+    silent.add(ws);
+    ws.once("pong", () => silent.delete(ws));
+    ws.ping();
+  }
+}, 30_000).unref();
+
+wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
+  ws.on("error", () => ws.terminate());
+  await ready;
+  const guest = await door.letIn(ws, req).catch((error: Error) => {
+    console.error("[Tron Web] Somebody could not sign in:", error.message);
+    ws.terminate();
+  });
+  if (!guest) return;
+  const { device, visit } = guest;
+
+  // The copy of a tab asks for the page of the first one, which goes on using it.
+  const holder = activeConnections.get(`${device}.${guest.page}`);
+  const isCopy = !!holder && visits.get(holder) !== visit && (await answers(holder));
+  if (ws.readyState !== WebSocket.OPEN) return;
+  const page = guest.page && !isCopy
+    ? guest.page
+    : pageFor(device, pagesIn(activeConnections.keys(), device), pagesIn(terminal.getSessionOwners().values(), device));
+  const clientId = `${device}.${page}`;
+  const asked = new URL(req.url || "", "http://localhost").searchParams;
 
   // Cancel any pending cleanup for this client (reconnected before grace period expired)
   const pendingCleanup = pendingCleanups.get(clientId);
@@ -542,10 +603,14 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   }
 
   // Mark this as the active connection for this client
+  activeConnections.get(clientId)?.terminate();
   activeConnections.set(clientId, ws);
+  visits.set(ws, visit);
+  touch(device, page);
+  if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
   const journal=journals.get(clientId)??new OutputJournal();
   journals.set(clientId,journal);
-  const replay=journal.resume(wsUrl.searchParams.get("resume"));
+  const replay=journal.resume(asked.get("resume"));
   // CLI agent runs are bound to the socket that started them (events go to its
   // pushEvent, the page holds their state). A new connection means that page
   // reloaded or reconnected — on a refresh the old socket's close can arrive
@@ -553,11 +618,8 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   cliAgents.stopAll(clientId);
 
   // Immediately tell client which mode and restrictions we're running with
-  if (ws.readyState === WebSocket.OPEN) {
-    const host = sshOnly ? undefined : HOST_NAME;
-    ws.send(JSON.stringify({ type: "mode", mode: serverMode, sshOnly, host, stream: replay.stream }));
-    for (const frame of replay.frames) ws.send(frame);
-  }
+  ws.send(JSON.stringify({ type: "mode", ...greeting, stream: replay.stream, page, token: guest.token, devices: door.gate.codes }));
+  for (const frame of replay.frames) ws.send(frame);
 
   // Push events to this specific client
   const pushEvent = (channel: string, data: any) => {
@@ -573,6 +635,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   ssh.updateClientForwardPushers(clientId, pushEvent, terminal.getSessionOwners());
 
   ws.on("message", async (raw: Buffer) => {
+    if (activeConnections.get(clientId) !== ws) return;
     let msg: any;
     try {
       msg = JSON.parse(raw.toString());
@@ -593,7 +656,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
         ws.send(JSON.stringify({ type: "invoke-response", id, error: err.message }));
       }
     } else if (type === "send") {
-      handleSend(channel, data);
+      handleSend(channel, data, clientId);
     }
   });
 
@@ -603,12 +666,14 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     if (activeConnections.get(clientId) !== ws) return;
 
     activeConnections.delete(clientId);
+    touch(device, page);
+    if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
 
     // Health probes have no resumable identity or terminal.
-    if (!wsUrl.searchParams.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
+    if (!door.gate.needs && !asked.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
       journals.delete(clientId);
       return;
     }
@@ -618,10 +683,64 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
       terminal.cleanupClientSessions(clientId);
       pendingCleanups.delete(clientId);
       journals.delete(clientId);
+      void putAway(device, page);
       console.log(`[Tron Web] Cleaned up sessions for disconnected client ${clientId.slice(0, 8)}…`);
     }, 86_400_000)); // 24 hour grace period — keeps PTY alive for overnight disconnects
   });
 });
+
+/** Tells every screen that shows the devices to look again, and the app who has just come in. */
+function tellDevices(joined?: { id: string; name: string }) {
+  if (joined) console.log(`[Tron Web] ${joined.name} can use this computer now.`);
+  if (!door.gate.codes) return;
+  if (inApp) askApp("devices.changed", { joined }).catch(() => {});
+  const event = JSON.stringify({ type: "event", channel: "devices.changed", data: { joined } });
+  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
+}
+
+/** Out at once, with everything it had open. */
+async function putOut(device: string) {
+  if (!(await door.devices.remove(device))) return false;
+  door.hangUp(device);
+  for (const [clientId, ws] of [...activeConnections]) {
+    if (partsOf(clientId)[0] !== device) continue;
+    activeConnections.delete(clientId);
+    cliAgents.stopAll(clientId);
+    door.refuse(ws, { why: "removed" });
+  }
+  for (const [sessionId, owner] of [...terminal.getSessionOwners()]) {
+    if (partsOf(owner)[0] === device) terminal.closeSession(sessionId);
+  }
+  for (const [clientId, timer] of [...pendingCleanups]) {
+    if (partsOf(clientId)[0] !== device) continue;
+    clearTimeout(timer);
+    pendingCleanups.delete(clientId);
+  }
+  for (const clientId of [...journals.keys()]) if (partsOf(clientId)[0] === device) journals.delete(clientId);
+  await forget(device);
+  tellDevices();
+  return true;
+}
+
+/** For the settings, in the app and on every device that is signed in. */
+const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown> = {
+  "devices.list": async (_, asking) => {
+    const sessions = [...terminal.getSessionOwners().values()].map((owner) => partsOf(owner)[0]);
+    const list = await door.devices.list();
+    return list.map(({ id, name, kind, seen }: Device) => ({
+      id,
+      name,
+      kind,
+      seen,
+      isHere: pagesIn(activeConnections.keys(), id).size > 0,
+      isAsking: id === asking,
+      sessions: sessions.filter((device) => device === id).length,
+    }));
+  },
+  "devices.code": () => ({ ...door.code.make(), addresses: addressesOf(HOST, PORT) }),
+  "devices.remove": (id) => putOut(String(id)),
+};
+answerApp(deviceChannels);
 
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
@@ -679,7 +798,16 @@ async function handleInvoke(
   clientId: string,
   pushEvent: terminal.EventPusher
 ): Promise<any> {
-  await ready;
+  const [device, page] = partsOf(clientId);
+  if (!areSessionIds(channel, data)) throw new Error("That is not a session.");
+  if (door.gate.needs && !mayReach(device, data)) throw new Error("That belongs to another device.");
+  const own = <T extends { sessionId: string }>(made: T) => {
+    claim(made.sessionId, device);
+    // Connecting takes a while. Whoever asked may have been removed since.
+    if (!activeConnections.has(clientId) && !pendingCleanups.has(clientId)) terminal.closeSession(made.sessionId);
+    return made;
+  };
+
   if (sshOnly) {
     // Block channels that expose the server's local shell / filesystem
     if (SSH_ONLY_BLOCKED_CHANNELS.has(channel)) {
@@ -698,7 +826,7 @@ async function handleInvoke(
 
   switch (channel) {
     case "terminal.create":
-      return terminal.createSession(data || {}, clientId, pushEvent);
+      return own(terminal.createSession(data || {}, clientId, pushEvent));
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
     case "terminal.checkCommand":
@@ -727,14 +855,14 @@ async function handleInvoke(
     case "ssh.inspectHost":
       return connections.inspectHost(data);
     case "ssh.connect":
-      return ssh.createSSHSession(
+      return own(await ssh.createSSHSession(
         data,
         clientId,
         pushEvent,
         terminal.getSessions(),
         terminal.getSessionHistory(),
         terminal.getSessionOwners(),
-      );
+      ));
     case "ssh.testConnection":
       return ssh.testConnection(data);
     case "ssh.disconnect":
@@ -765,9 +893,9 @@ async function handleInvoke(
     case "remote.profiles.write":
       return remoteProfiles.write(data);
     case "terminal.history.getStats":
-      return terminal.getPersistedHistoryStats();
+      return terminal.getPersistedHistoryStats(door.gate.needs ? (id) => isOwn(device, id) : undefined);
     case "terminal.history.clearAll":
-      return terminal.clearAllPersistedHistory();
+      return terminal.clearAllPersistedHistory(door.gate.needs ? (id) => isOwn(device, id) : undefined);
     case "terminal.readHistory":
       return terminal.readHistory(data?.sessionId || data, data?.lines);
     case "terminal.clearHistory":
@@ -787,6 +915,7 @@ async function handleInvoke(
     case "cliAgent.detect":
       return cliAgents.detect(data === true);
     case "cliAgent.start":
+      claim(String(data?.runId), device, false);
       return cliAgents.start(data, (ev) => pushEvent("cliAgent.event", ev), clientId);
     case "cliAgent.respond":
       return cliAgents.respond(data);
@@ -819,17 +948,22 @@ async function handleInvoke(
     case "log.saveSessionLog":
       return terminal.saveSessionLog(data);
     case "sessions.read":
-      return pageOf(folderOf(clientId), ONLY_PAGE).read();
+      return pageOf(device, page).read();
     case "sessions.write":
-      return pageOf(folderOf(clientId), ONLY_PAGE).write(data);
+      return pageOf(device, page).write(data);
     case "config.read":
-      return (await settingsOf(folderOf(clientId)).read()) ?? null;
+      return (await settingsOf(device).read()) ?? null;
     case "config.write":
-      return settingsOf(folderOf(clientId)).write(data);
+      return settingsOf(device).write(data);
     case "storage.keychain":
       return keychainState();
     case "storage.broken":
       return brokenFiles;
+    case "devices.list":
+    case "devices.code":
+    case "devices.remove":
+      if (!door.gate.codes) throw new Error("This server does not keep a list of devices.");
+      return deviceChannels[channel](data, device);
     case "config.getSystemPaths": {
       const home = process.env.HOME || os.homedir();
       return {
@@ -911,7 +1045,8 @@ async function handleInvoke(
   }
 }
 
-function handleSend(channel: string, data: any) {
+function handleSend(channel: string, data: any, clientId: string) {
+  if (door.gate.needs && !mayReach(partsOf(clientId)[0], data)) return;
   // SSH-only mode: only allow send channels for SSH sessions
   if (sshOnly) {
     const sid = data?.id || (typeof data === "string" ? data : undefined);
@@ -927,6 +1062,7 @@ function handleSend(channel: string, data: any) {
       break;
     case "terminal.close":
       terminal.closeSession(data);
+      letGo(data);
       break;
   }
 }
@@ -966,6 +1102,12 @@ server.listen(PORT, HOST, () => {
   console.log(`[Tron Web] Server running on http://${HOST}:${PORT}`);
   if (isDev) {
     console.log(`[Tron Web] Proxying to Vite at http://localhost:${DEV_VITE_PORT}`);
+  }
+  if (!inApp && door.gate.needs === "code") {
+    void door.devices.list().then((list) => {
+      if (list.length) return;
+      console.log(`[Tron Web] No device can use this server yet.\n${invitation(door.code.make().code, addressesOf(HOST, PORT))}\nFor another code: npm run pair`);
+    });
   }
   // Notify parent process (Electron fork) that we're ready
   if (typeof process.send === "function") {
