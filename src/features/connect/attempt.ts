@@ -1,6 +1,8 @@
 import { IPC } from "../../constants/ipc";
 import { probeServer } from "../../services/probeServer";
 import { getRemoteHostName } from "../../services/remote-bridge";
+import { tronToken } from "../../services/savedHosts";
+import { SignInNeeded } from "../../services/signIn";
 import type { SSHConnectionConfig } from "../../types";
 import { defaultName, toProfile, tronName, tronOrigin, type Draft } from "./draft";
 import type { Failure } from "./explain";
@@ -66,12 +68,25 @@ async function overTron({ draft, goal, ways, signal, say }: Run): Promise<Attemp
   if (location.protocol === "https:" && url.startsWith("http:"))
     throw new Error("This page is secure, so it can only reach links that start with https://.");
   say(`Waiting for ${tronName(url)}`);
+  const token = await tronToken(url);
   if (goal === "test") {
-    const { kind, ms } = await probeServer(url, signal);
-    return { step: "passed", text: `${kind} answered in ${ms} ms. No session was opened.` };
+    try {
+      const { kind, ms } = await probeServer(url, signal, { token });
+      return { step: "passed", text: `${kind} answered in ${ms} ms. No session was opened.` };
+    } catch (e) {
+      if (!(e instanceof SignInNeeded) || e.refusal || !draft.code.trim()) throw e;
+      return { step: "passed", text: `${e.host || "Tron"} answered. The ${e.needs} is used when you connect.` };
+    }
+  }
+  let name = draft.name.trim();
+  if (draft.code.trim()) {
+    const signedIn = await probeServer(url, signal, { token, code: draft.code.trim() });
+    name ||= signedIn.host;
+    // A code works once, so what it gave is kept before anything else can go wrong.
+    if (signedIn.token) await saveTron({ id: draft.id, name: name || defaultName(draft), url, deviceToken: signedIn.token });
   }
   await ways.onRemote(url, signal);
-  const name = draft.name.trim() || getRemoteHostName(url) || defaultName(draft);
+  name ||= getRemoteHostName(url) || defaultName(draft);
   await saveTron({ id: draft.id, name, url, lastConnected: Date.now() }).catch(() =>
     window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Connected, but this machine could not be saved." } })),
   );

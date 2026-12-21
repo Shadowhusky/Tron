@@ -8,6 +8,8 @@ import { defaultName, type Draft, type Need } from "./draft";
 import { Field } from "./Field";
 import { MoreSshFields, SshFields } from "./SshFields";
 import type { Active } from "./useConnect";
+import { CODE_LENGTH } from "../../services/signIn";
+import { useCodeInput } from "../signin/useCodeInput";
 
 interface MachineFormProps {
   active: Active;
@@ -23,8 +25,8 @@ interface MachineFormProps {
   onCancel: () => void;
 }
 
-const firstEmpty = ({ via, username, useKey, keyPath }: Draft): Need =>
-  via === "tron" ? "url" : !username ? "username" : !useKey ? "password" : keyPath ? "passphrase" : "key";
+const firstEmpty = ({ via, username, useKey, keyPath, asks, code }: Draft): Need =>
+  via === "tron" ? (asks && !code ? "code" : "url") : !username ? "username" : !useKey ? "password" : keyPath ? "passphrase" : "key";
 
 function hint(draft: Draft, seals?: boolean): string {
   if (draft.via === "tron") return draft.url.startsWith("https:") ? "" : "http is not encrypted, so use it on a network you trust.";
@@ -45,6 +47,14 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
   const failed = attempt?.step === "failed" ? attempt : null;
   const overTron = draft.via === "tron";
   const fields = { draft, locked: busy, onEdit };
+  const code = useCodeInput(draft.code, (typed) => onEdit({ code: typed }));
+  // The last character connects, like on the page that asks for it.
+  const sent = useRef(draft.code);
+  useEffect(() => {
+    if (draft.asks !== "code" || draft.code.length !== CODE_LENGTH || draft.code === sent.current) return;
+    sent.current = draft.code;
+    onSubmit("connect");
+  });
 
   useEffect(() => {
     if (!isTouchDevice()) form.current?.querySelector<HTMLInputElement>(`[data-need="${begin}"]`)?.focus({ preventScroll: true });
@@ -72,13 +82,25 @@ export function MachineForm({ active, saved, eitherWay, onEdit, onMore, onSubmit
           <Field
             label="Link"
             need="url"
-            wide={!more}
+            wide={!more && !draft.asks}
             className="font-mono"
             inputMode="url"
             value={draft.url}
             readOnly={busy}
             onChange={(e) => onEdit({ url: e.target.value })}
           />
+          {draft.asks === "code" && <Field label="Code" need="code" className="font-mono" {...code} enterKeyHint="go" readOnly={busy} />}
+          {draft.asks === "password" && (
+            <Field
+              label="Password"
+              need="code"
+              type="password"
+              autoComplete="current-password"
+              value={draft.code}
+              readOnly={busy}
+              onChange={(e) => onEdit({ code: e.target.value })}
+            />
+          )}
           {more && (
             <Field
               label="Name"

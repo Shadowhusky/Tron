@@ -1,0 +1,19 @@
+/* The front door. Text above, the box below, like everywhere else. */
+.door { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 24px; background: var(--side); color: var(--ink); }
+.door-text { width: 100%; max-width: 440px; }
+.door-text > svg { width: 38px; height: 38px; margin-bottom: 22px; }
+.door-text > h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.016em; text-wrap: balance; overflow-wrap: anywhere; }
+.door-text > p { margin-top: 8px; color: var(--ink-2); font-size: 15px; line-height: 23px; text-wrap: pretty; }
+.door-text code { font-size: 14px; }
+.door > .box { position: relative; inset: auto; width: 100%; max-width: 440px; margin-top: 26px; }
+.door .box-inner { position: static; }
+.door .box-fields { display: flex; align-items: center; gap: 12px; padding-block: 12px; }
+.door .composer { flex: 1; margin: 0; }
+.door .composer input { width: 100%; min-width: 0; background: none; color: var(--ink); caret-color: var(--line); font: inherit; outline: none; }
+.door .composer [data-code] { font: 400 20px/34px var(--font-mono); letter-spacing: .08em; }
+.door .key { margin: 0; }
+.door .key .spinner { width: 15px; height: 15px; }
+@media (max-width: 599px) {
+  .door { justify-content: flex-start; padding: 17dvh 24px 0; background: var(--bg); }
+  .door > .box { position: absolute; right: 12px; bottom: 12px; left: 12px; width: auto; max-width: none; }
+}

@@ -1,13 +1,13 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { ChevronLeft } from "lucide-react";
 import { showSection, useCurrentSection } from "../currentSection";
-import { SECTIONS } from "../sections";
+import { sections } from "../sections";
 import { useSettingsTab } from "../useSettingsTab";
 
 /** Takes the place of the sessions in the sidebar while settings are open. */
 export function SettingsNav() {
   const { leave } = useSettingsTab();
-  const current = useCurrentSection() ?? SECTIONS[0].id;
+  const current = useCurrentSection() ?? sections()[0].id;
   const nav = useRef<HTMLDivElement>(null);
   const focusRow = (id: string) =>
     nav.current?.querySelector<HTMLElement>(`[data-section="${id}"]`)?.focus({ preventScroll: true });
@@ -22,7 +22,8 @@ export function SettingsNav() {
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
-    const next = SECTIONS[SECTIONS.findIndex((s) => s.id === current) + step];
+    const list = sections();
+    const next = list[list.findIndex((s) => s.id === current) + step];
     if (!next) return;
     showSection(next.id);
     focusRow(next.id);
@@ -34,7 +35,7 @@ export function SettingsNav() {
         <ChevronLeft aria-hidden />
         Settings
       </button>
-      {SECTIONS.map(({ id, label }) => (
+      {sections().map(({ id, label }) => (
         <button
           key={id}
           type="button"

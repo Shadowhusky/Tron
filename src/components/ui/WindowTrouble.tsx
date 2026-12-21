@@ -1,10 +1,18 @@
+import { IPC } from "../../constants/ipc";
 import { STORAGE_KEYS } from "../../constants/storage";
+import { startOver } from "../../services/page";
+import { isElectronApp } from "../../utils/platform";
 import { Trouble } from "./Trouble";
 
-/** Opens the next window without the sessions that were open, as "Exit Without Saving" does. Settings stay. */
+/** Ends the open sessions and starts without them. Settings stay. */
 async function startEmpty() {
-  localStorage.removeItem(STORAGE_KEYS.LAYOUT);
-  await window.electron?.ipcRenderer?.writeSessions?.({ _discardLayout: true })?.catch?.(() => {});
+  const ipc = window.electron?.ipcRenderer;
+  const layout = localStorage.getItem(STORAGE_KEYS.LAYOUT) ?? "";
+  for (const [, id] of layout.matchAll(/"sessionId":"([^"]+)"/g)) ipc?.send(IPC.TERMINAL_CLOSE, id);
+  if (isElectronApp()) {
+    localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+    await ipc?.writeSessions?.({ _discardLayout: true })?.catch?.(() => {});
+  } else startOver();
   window.location.reload();
 }
 
