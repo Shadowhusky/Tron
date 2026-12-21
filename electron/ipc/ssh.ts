@@ -1,8 +1,10 @@
 import connections from "../../shared/connections.cjs";
+import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
-import { loadPersistedHistory, openOutput } from "./terminal";
+import type { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import { power } from "../power";
 import {
@@ -297,8 +299,8 @@ class SSHSession implements PtyLike {
 
   async getCwd(): Promise<string | null> {
     try {
-      const result = await this.exec("pwd", 5000);
-      const cwd = result.stdout.trim();
+      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
+      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
       if (cwd) { this.cachedCwd = cwd; return cwd; }
       return this.cachedCwd;
     } catch { return this.cachedCwd; }
@@ -395,7 +397,7 @@ function checkSSHSessions() {
 export function registerSSHHandlers(
   getMainWindow: () => BrowserWindow | null,
   getSessions: () => Map<string, any>,
-  getSessionHistory: () => Map<string, string>,
+  getSessionHistory: () => HistoryStore,
 ) {
   emitForwards = (sessionId, forwards) => {
     const win = getMainWindow();
@@ -435,10 +437,9 @@ export function registerSSHHandlers(
     sshSessionProfiles.set(sessionId, config.id);
 
     const sessions = getSessions();
-    const history = getSessionHistory();
     sessions.set(sessionId, session);
     // Same-id reconnect keeps the pane's earlier output
-    history.set(sessionId, history.get(sessionId) ?? loadPersistedHistory(sessionId));
+    getSessionHistory().open(sessionId);
 
     const mainWindow = getMainWindow();
 

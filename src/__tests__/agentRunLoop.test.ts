@@ -1,9 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { aiService } from "../services/ai/index";
+import { endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
-import { AGENT_TOOLS } from "../services/ai/toolSchemas";
+import { AGENT_TOOLS, OTHER_PROGRAMS_TOOLS } from "../services/ai/toolSchemas";
 
-const AGENT_TOOL_COUNT = AGENT_TOOLS.length;
+/** Without tools of other programs switched on, the two that use them are not declared. */
+const AGENT_TOOL_COUNT = AGENT_TOOLS.filter((t) => !OTHER_PROGRAMS_TOOLS.has(t.function.name)).length;
 
 /**
  * End-to-end harness for `runAgent` with a scripted fake model. Stubs the
@@ -13,13 +15,15 @@ const AGENT_TOOL_COUNT = AGENT_TOOLS.length;
  */
 type Reply = string | Error;
 type Msg = { role: string; content: unknown };
-/** The two private LLM round-trips runAgent makes; stubbed per scenario. */
+/** The LLM round-trips runAgent makes; stubbed per scenario. */
 type OnToken = (token: string, thinking?: string) => void;
 type Stubbable = {
   streamOpenAIChat: (
     provider: string, model: string, apiKey: string, messages: Msg[], onToken?: OnToken,
   ) => Promise<{ content: string; thinking: string }>;
   arbitrateAgentLoop: () => Promise<{ stuck: boolean; suggestion: string }>;
+  asksForWork: (request: string, conversation: Msg[], cfg: AIConfig) => Promise<boolean>;
+  openAIChatSimple: () => Promise<string>;
   markModelAsThinking: (provider: string, model: string) => void;
 };
 const svc = aiService as unknown as Stubbable;
@@ -31,6 +35,11 @@ const CFG: AIConfig = {
   baseUrl: "http://localhost:1234",
   maxAgentSteps: MAX_STEPS,
 };
+
+const judge = svc.asksForWork;
+beforeEach(() => {
+  svc.asksForWork = async () => true;
+});
 
 const TASK = "Create a flappy bird game on desktop and run it";
 const FA_ECHO = '{"tool":"final_answer","content":"(API error)"}';
@@ -215,12 +224,23 @@ describe("runAgent — final_answer / ask_question bounced by guards", () => {
     expect(calls()).toBeLessThanOrEqual(6);
   });
 
-  it("lets a repeatedly-rejected ask_question through after the cap", async () => {
+  it("sends an ask_question back once, and lets it through when the model asks again", async () => {
     const ask = '{"tool":"ask_question","question":"Where should the game live?"}';
     const calls = scriptModel([ask]);
     const { result } = await run();
     expect(result.type).toBe("question");
-    expect(calls()).toBe(4);
+    expect(calls()).toBe(2);
+  });
+
+  it("asks for more than the bare template once, and believes the model after that", async () => {
+    const calls = scriptModel(['{"tool":"final_answer","content":"Created the project shop."}'], false);
+    const result = await aiService.runAgent(
+      "leave it empty", async () => "", () => {}, async () => "$ ", () => {}, CFG, undefined, false,
+      { history: [], executedCommands: ["npm create vite@latest shop"], usedScaffold: true, wroteFiles: false, lastWriteDir: "", terminalBusy: false },
+      undefined, { rawUserTask: "leave it empty" },
+    );
+    expect(result).toMatchObject({ success: true, message: "Created the project shop." });
+    expect(calls()).toBe(2);
   });
 
   it("never runs loop detection (arbiter) for a repeated final_answer", async () => {
@@ -851,5 +871,206 @@ describe("runAgent tool boundaries",()=>{
     const {steps}=await run("Print the current directory",async cmd=>{dispatched.push(cmd);return "/tmp"});
     expect(steps.some(s=>s.output.includes("invalid argument types")),JSON.stringify({steps,dispatched}).slice(0,1200)).toBe(true);
     expect(dispatched).toEqual(["pwd"]);
+  });
+});
+
+describe("runAgent — file tools only get full paths", () => {
+  const READ = '{"tool":"read_file","path":"src/cart.ts"}';
+  const ANSWER = '{"tool":"final_answer","content":"It exports total."}';
+
+  async function readCart(cwd: string | null, options: { sessionId: string; lastFolder?: () => string | undefined }) {
+    const asked: string[] = [];
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string, arg: { filePath?: string }) => {
+            if (channel === "terminal.getCwd") return cwd;
+            if (channel === "file.readFile") {
+              asked.push(arg.filePath ?? "");
+              return { success: true, content: "export const total = 1" };
+            }
+            return null;
+          },
+        },
+      },
+    });
+    const told: string[] = [];
+    let turn = 0;
+    svc.streamOpenAIChat = async (_p, _m, _k, messages) => {
+      told.push(String(messages.at(-1)?.content));
+      return { content: turn++ ? ANSWER : READ, thinking: "" };
+    };
+    await aiService.runAgent(
+      "What does cart export?", async () => "", () => {}, async () => "", () => {}, CFG,
+      undefined, false, undefined, undefined, { rawUserTask: "What does cart export?", ...options },
+    );
+    return { asked, told };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("counts them from the folder of the terminal", async () => {
+    expect((await readCart("/work/shop", { sessionId: "paths-1" })).asked).toEqual(["/work/shop/src/cart.ts"]);
+  });
+
+  it("falls back to the folder the shell reported last, then to the one of the session", async () => {
+    startBlock("paths-2", "1-1", "cd /work/api");
+    endBlock("paths-2", "1-1", 0, "/work/api");
+    expect((await readCart(null, { sessionId: "paths-2", lastFolder: () => "/old" })).asked).toEqual(["/work/api/src/cart.ts"]);
+    expect((await readCart(null, { sessionId: "paths-3", lastFolder: () => "/work/shop" })).asked).toEqual(["/work/shop/src/cart.ts"]);
+  });
+
+  it("asks the model for the full path when no folder is known, and reads nothing", async () => {
+    const { asked, told } = await readCart(null, { sessionId: "paths-4" });
+    expect(asked).toEqual([]);
+    expect(told[1]).toMatch(/Give the full path/);
+  });
+});
+
+describe("runAgent — only looking", () => {
+  const READ = '{"tool":"read_file","path":"/work/shop/src/cart.ts"}';
+  const EXPORTS = "It exports the type `CartItem` and the function `total`.";
+  const answer = (content: string) => JSON.stringify({ tool: "final_answer", content });
+
+  beforeEach(() => {
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string) => {
+            if (channel === "file.readFile") return { success: true, content: "export type CartItem = {}\nexport function total() {}" };
+            if (channel === "file.editFile") return { success: true, replacements: 1 };
+            return null;
+          },
+        },
+      },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    "look at the cart file please and tell me what it exports",
+    "schau dir die Datei cart an und sag mir, was sie exportiert",
+    "看一下购物车文件，告诉我它导出了什么",
+  ])("answers a request that needed no more: %s", async (request) => {
+    const asked: string[] = [];
+    svc.asksForWork = async (text) => { asked.push(text); return false; };
+    const calls = scriptModel([READ, answer(EXPORTS)]);
+    const { result } = await run(request);
+    expect(result).toMatchObject({ success: true, message: EXPORTS });
+    expect(calls()).toBe(2);
+    expect(asked).toEqual([request]);
+  });
+
+  it("does not ask about a request that ends as a question", async () => {
+    svc.asksForWork = async () => { throw new Error("not needed"); };
+    const calls = scriptModel([READ, answer("Es exportiert total.")]);
+    const { result } = await run("Was exportiert die Datei?");
+    expect(result.success).toBe(true);
+    expect(calls()).toBe(2);
+  });
+
+  it("sends a model back that was asked to change something", async () => {
+    const calls = scriptModel([
+      READ,
+      answer("The function total adds up all prices."),
+      '{"tool":"edit_file","path":"/work/shop/src/cart.ts","search":"total","replace":"sum"}',
+      answer("Renamed total to sum."),
+    ]);
+    const { result } = await run("benenne total in der Datei cart in sum um");
+    expect(result).toMatchObject({ success: true, message: "Renamed total to sum." });
+    expect(calls()).toBe(4);
+  });
+
+  it("fails when it never does", async () => {
+    const calls = scriptModel([READ, answer("The function total adds up all prices.")]);
+    const { result } = await run("rename total to sum in the cart file");
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/without doing any work/);
+    expect(calls()).toBe(5);
+  });
+
+  it("asks the model about the request once, and again after somebody added to it", async () => {
+    const asked: string[] = [];
+    svc.asksForWork = async (text) => { asked.push(text); return asked.length > 1; };
+    const session = "only-looking";
+    let turn = 0;
+    svc.streamOpenAIChat = async () => {
+      if (++turn === 1) return { content: READ, thinking: "" };
+      if (turn === 2) {
+        aiService.postSteeringMessage(session, "and rename total to sum");
+        return { content: READ.replace("cart", "tax"), thinking: "" };
+      }
+      return { content: turn < 5 ? answer(EXPORTS) : exec("sed -i s/total/sum/ cart.ts"), thinking: "" };
+    };
+    await aiService.runAgent(
+      "tell me what cart exports", async () => "", () => {}, async () => "$ ", () => {}, { ...CFG, maxAgentSteps: 6 },
+      undefined, false, undefined, undefined, { rawUserTask: "tell me what cart exports", sessionId: session },
+    );
+    expect(asked).toEqual(["tell me what cart exports\n\nand rename total to sum"]);
+  });
+});
+
+describe("asksForWork", () => {
+  it.each([
+    ['{"work": true}', true],
+    ['<think>{"work": true}? No.</think>{"work": false}', false],
+    ["x", false],
+  ])("reads %s", async (reply, expected) => {
+    const chat = svc.openAIChatSimple;
+    svc.openAIChatSimple = async () => reply;
+    try {
+      expect(await judge.call(aiService, "rename total to sum", [], CFG)).toBe(expected);
+    } finally {
+      svc.openAIChatSimple = chat;
+    }
+  });
+});
+
+describe("runAgent — instructions from files", () => {
+  const files = [
+    { name: "~/.tron/AGENTS.md", path: "/home/me/.tron/AGENTS.md", text: "Answer briefly.", cut: false, own: true },
+    { name: "AGENTS.md", path: "/work/shop/AGENTS.md", text: "Use pnpm.", cut: false },
+  ];
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function follow(isSSH: boolean) {
+    const asked: unknown[] = [];
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string, data: unknown) => {
+            if (channel === "terminal.getCwd") return "/work/shop";
+            if (channel !== "rules.read") return null;
+            asked.push(data);
+            return isSSH && !(data as { sessionId?: string }).sessionId ? files.slice(0, 1) : files;
+          },
+        },
+      },
+    });
+    const prompts: string[] = [];
+    svc.streamOpenAIChat = async (...a) => {
+      prompts.push(String((a[3] as Msg[])[0].content));
+      return { content: '{"tool":"final_answer","content":"Hello there."}', thinking: "" };
+    };
+    const steps: Array<{ step: string; output: string }> = [];
+    await aiService.runAgent(
+      "hi", async () => "", () => {}, async () => "$ ", (step, output) => steps.push({ step, output }), CFG,
+      undefined, false, undefined, undefined, { rawUserTask: "hi", sessionId: "rules", isSSH },
+    );
+    return { asked, prompt: prompts[0], step: steps.find((s) => s.step === "following")?.output };
+  }
+
+  it("tells the model and the person", async () => {
+    const { asked, prompt, step } = await follow(false);
+    expect(asked).toEqual([{ cwd: "/work/shop" }]);
+    expect(prompt.indexOf("Answer briefly.")).toBeGreaterThan(prompt.indexOf("INSTRUCTIONS FROM FILES"));
+    expect(prompt.indexOf("Use pnpm.")).toBeGreaterThan(prompt.indexOf("Answer briefly."));
+    expect(step).toBe("Following ~/.tron/AGENTS.md, AGENTS.md\n---\n~/.tron/AGENTS.md:\n\nAnswer briefly.\n\nAGENTS.md:\n\nUse pnpm.");
+  });
+
+  it("asks both computers when the shell is on another one", async () => {
+    const { asked, step } = await follow(true);
+    expect(asked).toEqual([{}, { cwd: "/work/shop", sessionId: "rules" }]);
+    expect(step).toMatch(/^Following ~\/\.tron\/AGENTS\.md on this computer, ~\/\.tron\/AGENTS\.md, AGENTS\.md\n/);
   });
 });

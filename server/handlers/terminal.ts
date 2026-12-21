@@ -5,10 +5,12 @@ import { randomUUID } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
-import { ExecCapture, stripOscSequences, stripSentinels } from "./execOutput.js";
-import type { Pausable } from "./outputBrake.js";
-import { SessionOutput } from "./sessionOutput.js";
 import { applyShellIntegrationEnv } from "./shellIntegration.js";
+import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import type { Pausable } from "../../shared/outputBrake.cjs";
+import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
 
 // =============================================================================
 // fileEdit — tolerant search-and-replace
@@ -129,108 +131,20 @@ function detectShell(): { shell: string; args: string[] } {
 }
 
 const sessions = new Map<string, IPty>();
-const sessionHistory = new Map<string, string>();
+const histories = new HistoryStore(() => path.join(os.homedir(), ".tron", "terminal-history"));
 const outputs = new Map<string, SessionOutput>();
+const folders = new Map<string, ShellFolder>();
 // Track which WS client owns each session
 const sessionOwners = new Map<string, string>();
 // Current pushEvent per session — updated on reconnect so onData uses fresh WS
 const sessionPushEvents = new Map<string, EventPusher>();
 const activeChildProcesses = new Set<ChildProcess>();
-// Sessions being cleaned up by grace-period expiry — onExit should preserve history files
-const cleanedUpSessions = new Set<string>();
 // Creation order for FIFO eviction when max sessions exceeded
 const sessionCreationOrder: string[] = [];
 const MAX_SESSIONS = 20;
 
-// ---------------------------------------------------------------------------
-// Terminal history persistence — survives server restarts
-// ---------------------------------------------------------------------------
-const historyDir = path.join(os.homedir(), ".tron", "terminal-history");
-const historyDirtySet = new Set<string>(); // Sessions with unsaved history changes
-let historyFlushTimer: ReturnType<typeof setTimeout> | null = null;
-
-function ensureHistoryDir() {
-  try { fs.mkdirSync(historyDir, { recursive: true }); } catch { /* exists */ }
-}
-
-/** Remove stale history files to prevent disk bloat from abandoned sessions.
- *  1. Delete files older than 24 hours (dev server sessions are ephemeral)
- *  2. If still over MAX_FILES, delete oldest until under the cap */
-function cleanupStaleHistoryFiles() {
-  ensureHistoryDir();
-  const now = Date.now();
-  const MAX_AGE = 24 * 60 * 60 * 1000; // 24 hours
-  const MAX_FILES = 50;
-  try {
-    const entries: { file: string; mtime: number }[] = [];
-    for (const file of fs.readdirSync(historyDir)) {
-      const filePath = path.join(historyDir, file);
-      const stat = fs.statSync(filePath);
-      if (now - stat.mtimeMs > MAX_AGE) {
-        fs.unlinkSync(filePath);
-      } else {
-        entries.push({ file, mtime: stat.mtimeMs });
-      }
-    }
-    // Cap total file count — remove oldest first
-    if (entries.length > MAX_FILES) {
-      entries.sort((a, b) => a.mtime - b.mtime);
-      const excess = entries.length - MAX_FILES;
-      for (let i = 0; i < excess; i++) {
-        try { fs.unlinkSync(path.join(historyDir, entries[i].file)); } catch { /* ok */ }
-      }
-    }
-  } catch { /* best effort */ }
-}
-
-// Clean up stale history files on startup
-cleanupStaleHistoryFiles();
-
-function persistSessionHistory(sessionId: string) {
-  ensureHistoryDir();
-  const history = sessionHistory.get(sessionId);
-  if (history === undefined) return;
-  try {
-    fs.writeFileSync(path.join(historyDir, `${sessionId}.txt`), history, "utf-8");
-  } catch { /* best effort */ }
-}
-
-function loadPersistedHistory(sessionId: string): string {
-  try {
-    return fs.readFileSync(path.join(historyDir, `${sessionId}.txt`), "utf-8");
-  } catch {
-    return "";
-  }
-}
-
-function removePersistedHistory(sessionId: string) {
-  try { fs.unlinkSync(path.join(historyDir, `${sessionId}.txt`)); } catch { /* ok */ }
-}
-
-/** Mark a session's history as dirty; batched flush runs every 5s. */
-function markHistoryDirty(sessionId: string) {
-  historyDirtySet.add(sessionId);
-  if (!historyFlushTimer) {
-    historyFlushTimer = setTimeout(flushDirtyHistory, 5000);
-  }
-}
-
-function flushDirtyHistory() {
-  historyFlushTimer = null;
-  for (const sid of historyDirtySet) {
-    persistSessionHistory(sid);
-  }
-  historyDirtySet.clear();
-}
-
-/** Persist all session history to disk (called on shutdown). */
-export function persistAllHistory() {
-  if (historyFlushTimer) { clearTimeout(historyFlushTimer); historyFlushTimer = null; }
-  for (const [sid] of sessionHistory) {
-    persistSessionHistory(sid);
-  }
-  historyDirtySet.clear();
-}
+histories.tidy();
+process.on("exit", () => histories.saveAll());
 
 /** Spawn a child process and track it for cleanup. */
 function trackedExec(
@@ -245,61 +159,6 @@ function trackedExec(
     });
     activeChildProcesses.add(child);
   });
-}
-
-/** Strip ANSI escape sequences (CSI, OSC, simple escapes) from a string. */
-function stripAnsiCodes(text: string): string {
-  return text
-    .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, "")   // CSI sequences (e.g. \x1b[32m)
-    .replace(/\x1B\][^\x07]*\x07/g, "")       // OSC sequences (e.g. \x1b]0;title\x07)
-    .replace(/\x1B\][^\x1B]*\x1B\\/g, "")     // OSC with ST terminator
-    .replace(/\x1B[^[\]]/g, "");               // Other simple escape sequences
-}
-
-/**
- * Parse CWD from shell prompt in terminal history (Windows fallback).
- * PowerShell shows "PS C:\path>" and cmd.exe shows "C:\path>".
- * History contains raw ANSI codes, so we strip them before matching.
- */
-function parseCwdFromHistory(sessionId: string): string | null {
-  const history = sessionHistory.get(sessionId);
-  if (!history) return null;
-  const lines = history.split("\n").slice(-20);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = stripAnsiCodes(lines[i]).trim();
-    const psMatch = line.match(/^PS\s+([A-Z]:\\[^>]*?)>\s*$/i);
-    if (psMatch) return psMatch[1];
-    const cmdMatch = line.match(/^([A-Z]:\\[^>]*?)>\s*$/i);
-    if (cmdMatch) return cmdMatch[1];
-  }
-  return null;
-}
-
-/** Get CWD for a PID. Uses trackedExec for proper cleanup. */
-async function getCwdForPid(pid: number, sessionId?: string): Promise<string | null> {
-  try {
-    if (os.platform() === "darwin") {
-      // Use -Fn for machine-parseable output — handles paths with spaces
-      const { stdout } = await trackedExec(
-        `lsof -a -d cwd -Fn -p ${pid} 2>/dev/null`,
-      );
-      // Output format: "p<pid>\nfcwd\nn<path>\n"
-      const nLine = stdout.split("\n").find(l => l.startsWith("n"));
-      return nLine ? nLine.slice(1) : null;
-    } else if (os.platform() === "linux") {
-      const { stdout } = await trackedExec(`readlink /proc/${pid}/cwd`);
-      return stdout.trim() || null;
-    } else if (os.platform() === "win32") {
-      // Windows: PowerShell doesn't update the OS-level CWD on cd (Set-Location),
-      // so we parse the prompt from terminal history instead.
-      if (sessionId) {
-        return parseCwdFromHistory(sessionId);
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export type EventPusher = (channel: string, data: any) => void;
@@ -322,9 +181,8 @@ export function openOutput(
   outputs.set(sessionId, output);
   shell.onData((data) => {
     if (outputs.get(sessionId) !== output) return;
-    const history = sessionHistory.get(sessionId) ?? "";
-    sessionHistory.set(sessionId, (history.length < 100000 ? history : history.slice(-80000)) + data);
-    if (!sshSessionIds.has(sessionId)) markHistoryDirty(sessionId);
+    const complete = histories.add(sessionId, data);
+    folders.get(sessionId)?.printed(complete);
     output.push(data);
   });
   return output;
@@ -358,7 +216,7 @@ export function getSessionOwners() {
 }
 
 export function getSessionHistory() {
-  return sessionHistory;
+  return histories;
 }
 
 /** Update pushEvent for all sessions owned by this client (called on WebSocket reconnect). */
@@ -375,14 +233,12 @@ export function cleanupClientSessions(clientId: string) {
     if (owner === clientId) {
       const session = sessions.get(sessionId);
       if (session) {
-        // Persist history before killing so it survives for potential future reconnect
-        persistSessionHistory(sessionId);
-        // Mark as cleaned-up so onExit preserves the history file we just wrote
-        cleanedUpSessions.add(sessionId);
+        // The file stays, in case the client comes back after all
+        histories.close(sessionId);
         closeOutput(sessionId);
+        folders.delete(sessionId);
         session.kill();
         sessions.delete(sessionId);
-        sessionHistory.delete(sessionId);
         sessionPushEvents.delete(sessionId);
         const idx = sessionCreationOrder.indexOf(sessionId);
         if (idx !== -1) sessionCreationOrder.splice(idx, 1);
@@ -394,8 +250,7 @@ export function cleanupClientSessions(clientId: string) {
 
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */
 export function cleanupAllServerSessions() {
-  // Persist all terminal history so sessions can be restored after restart
-  persistAllHistory();
+  histories.closeAll();
 
   for (const child of activeChildProcesses) {
     try { child.kill(); } catch { }
@@ -407,7 +262,7 @@ export function cleanupAllServerSessions() {
     try { session.kill(); } catch { }
   }
   sessions.clear();
-  sessionHistory.clear();
+  folders.clear();
   sessionOwners.clear();
   sessionPushEvents.clear();
   sessionCreationOrder.length = 0;
@@ -450,25 +305,16 @@ export function createSession(
   // Reuse old session ID when reconnecting after server restart (matches Electron behavior)
   const sessionId = reconnectId || randomUUID();
 
-  // Load persisted history from a previous server run so getHistory/readHistory work
-  if (reconnectId) {
-    const persisted = loadPersistedHistory(reconnectId);
-    if (persisted) {
-      sessionHistory.set(sessionId, persisted);
-    }
-  }
-
   // Evict oldest sessions if at capacity (FIFO — first created, first killed)
   while (sessions.size >= MAX_SESSIONS && sessionCreationOrder.length > 0) {
     const oldest = sessionCreationOrder.shift()!;
     const oldPty = sessions.get(oldest);
     if (oldPty) {
-      persistSessionHistory(oldest);
-      cleanedUpSessions.add(oldest);
+      histories.close(oldest);
       closeOutput(oldest);
+      folders.delete(oldest);
       try { oldPty.kill(); } catch { /* already dead */ }
       sessions.delete(oldest);
-      sessionHistory.delete(oldest);
       sessionOwners.delete(oldest);
       sessionPushEvents.delete(oldest);
     }
@@ -498,10 +344,8 @@ export function createSession(
     env: applyShellIntegrationEnv(baseEnv, shell),
   });
 
-  // Preserve persisted history (loaded above) or start fresh
-  if (!sessionHistory.has(sessionId)) {
-    sessionHistory.set(sessionId, "");
-  }
+  histories.open(sessionId);
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
   sessionOwners.set(sessionId, clientId);
   sessionPushEvents.set(sessionId, pushEvent);
 
@@ -511,6 +355,8 @@ export function createSession(
 
   const createdAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
+    const current = sessions.get(sessionId);
+    if (current && current !== ptyProcess) return; // its client is back and has a new shell
     // If the shell exited within 3 seconds, it likely failed to start.
     // Push a visible error to the terminal so the user doesn't see a blank screen.
     if (Date.now() - createdAt < 3000 && exitCode !== 0) {
@@ -518,19 +364,15 @@ export function createSession(
     }
     output.end();
     push("terminal.exit", { id: sessionId, exitCode });
+    if (!current) return; // ended by us, and the history file stays
     outputs.delete(sessionId);
+    folders.delete(sessionId);
     sessions.delete(sessionId);
-    sessionHistory.delete(sessionId);
     sessionOwners.delete(sessionId);
     sessionPushEvents.delete(sessionId);
     const idx = sessionCreationOrder.indexOf(sessionId);
     if (idx !== -1) sessionCreationOrder.splice(idx, 1);
-    // Only delete history file on normal exit (user/process closed terminal).
-    // When cleanup killed the PTY (grace period expiry), preserve the file for reconnect.
-    if (!cleanedUpSessions.has(sessionId)) {
-      removePersistedHistory(sessionId);
-    }
-    cleanedUpSessions.delete(sessionId);
+    histories.remove(sessionId);
   });
 
   sessions.set(sessionId, ptyProcess);
@@ -538,9 +380,10 @@ export function createSession(
   return { sessionId, reconnected: false };
 }
 
+/** All input goes through here: an Enter can change the folder. */
 export function writeToSession(id: string, data: string) {
-  const session = sessions.get(id);
-  if (session) session.write(data);
+  folders.get(id)?.typed(data);
+  sessions.get(id)?.write(data);
 }
 
 export function resizeSession(id: string, cols: number, rows: number) {
@@ -554,9 +397,10 @@ export function closeSession(id: string) {
     closeOutput(id);
     session.kill();
     sessions.delete(id);
-    sessionHistory.delete(id);
+    folders.delete(id);
     sessionOwners.delete(id);
-    removePersistedHistory(id);
+    sessionPushEvents.delete(id);
+    histories.remove(id);
     const idx = sessionCreationOrder.indexOf(id);
     if (idx !== -1) sessionCreationOrder.splice(idx, 1);
   }
@@ -606,16 +450,6 @@ export async function checkCommand(command: string, sessionId?: string): Promise
   return exists;
 }
 
-async function getSessionCwd(sessionId: string): Promise<string> {
-  const session = sessions.get(sessionId);
-  let cwd = os.homedir() || "/";
-  if (session) {
-    const resolved = await getCwdForPid(session.pid, sessionId);
-    if (resolved) cwd = resolved;
-  }
-  return cwd;
-}
-
 export async function execCommand(sessionId: string, command: string): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut?: boolean }> {
   // SSH session: exec on remote
   if (sshSessionIds.has(sessionId)) {
@@ -628,7 +462,7 @@ export async function execCommand(sessionId: string, command: string): Promise<{
     }
   }
 
-  const cwd = await getSessionCwd(sessionId);
+  const cwd = (await folders.get(sessionId)?.get()) || os.homedir() || "/";
   return new Promise((resolve) => {
     const child = exec(
       command,
@@ -668,9 +502,7 @@ export async function getCwd(sessionId: string): Promise<string | null> {
     if (sshSession) return sshSession.getCwd();
     return null;
   }
-  const session = sessions.get(sessionId);
-  if (!session) return null;
-  return getCwdForPid(session.pid, sessionId);
+  return folders.get(sessionId)?.get() ?? null;
 }
 
 export async function getCompletions({ prefix, cwd, sessionId }: { prefix: string; cwd?: string; sessionId?: string }): Promise<string[]> {
@@ -681,14 +513,7 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
     return [];
   }
 
-  let workDir = cwd || process.env.HOME || "/";
-  if (!cwd && sessionId) {
-    const session = sessions.get(sessionId);
-    if (session) {
-      const resolved = await getCwdForPid(session.pid, sessionId);
-      if (resolved) workDir = resolved;
-    }
-  }
+  const workDir = cwd || (sessionId && await folders.get(sessionId)?.get()) || process.env.HOME || "/";
 
   try {
     const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
@@ -702,12 +527,12 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 export function getHistory(sessionId: string): string {
   // The page draws the history first: what is in it must not arrive again afterwards.
   outputs.get(sessionId)?.flush();
-  return sessionHistory.get(sessionId) || "";
+  return stripSentinels(histories.text(sessionId));
 }
 
 export function setHistory(sessionId: string, history: string): void {
   if (sessions.has(sessionId) || sshSessionIds.has(sessionId)) {
-    sessionHistory.set(sessionId, history);
+    histories.replace(sessionId, history);
   }
 }
 
@@ -732,7 +557,7 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
 
 export function readHistory(sessionId: string, lines: number = 100): string {
   try {
-    const history = sessionHistory.get(sessionId) || "";
+    const history = histories.text(sessionId);
     if (!history) return "(No terminal output yet)";
     // eslint-disable-next-line no-control-regex
     let clean = stripOscSequences(history).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
@@ -748,7 +573,7 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 }
 
 export function clearHistory(sessionId: string): void {
-  sessionHistory.set(sessionId, "");
+  histories.replace(sessionId, "");
 }
 
 const occupiedSessions = new Set<string>();
@@ -765,7 +590,7 @@ export async function execInTerminal(
 
   if (occupiedSessions.has(sessionId)) {
     occupiedSessions.delete(sessionId);
-    session.write("\x03");
+    writeToSession(sessionId, "\x03");
     await new Promise(r => setTimeout(r, 500));
   }
 
@@ -784,9 +609,9 @@ export async function execInTerminal(
   // prompt — observed in log 1fc9961d1f.json producing 'lls -la' from a
   // leaked `l` byte. \x15 = Ctrl+U on bash/zsh; \x1b = Esc on PowerShell.
   const clearChar = isWin ? "\x1b" : "\x15";
-  session.write(clearChar);
+  writeToSession(sessionId, clearChar);
   await new Promise((r) => setTimeout(r, 30));
-  session.write(clearChar);
+  writeToSession(sessionId, clearChar);
   await new Promise((r) => setTimeout(r, 30));
 
   return new Promise<{ stdout: string; exitCode: number }>((resolve) => {
@@ -803,7 +628,7 @@ export async function execInTerminal(
           clearTimeout(hardTimer);
           occupiedSessions.add(sessionId);
           finishExec();
-          resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
+          resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
         }
       }, 8000);
     };
@@ -819,11 +644,11 @@ export async function execInTerminal(
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.delete(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode });
+        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode });
       }
     });
 
-    session.write(wrappedCommand + "\r");
+    writeToSession(sessionId, wrappedCommand + "\r");
     resetStallTimer();
 
     const hardTimer = setTimeout(() => {
@@ -833,20 +658,10 @@ export async function execInTerminal(
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.add(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
+        resolve({ stdout: cleanExecCapture(capture.text, sentinel), exitCode: 124 });
       }
     }, 120000);
   });
-}
-
-function cleanExecOutput(raw: string, sentinel: string): string {
-  // eslint-disable-next-line no-control-regex
-  let clean = stripOscSequences(raw).replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
-  clean = clean.replace(/[^\n]*\r(?!\n)/g, "");
-  clean = stripSentinels(clean);
-  // eslint-disable-next-line no-control-regex
-  clean = clean.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-  return clean.trim();
 }
 
 export async function scanCommands(): Promise<string[]> {
@@ -1076,31 +891,12 @@ export function searchDir(dirPath: string, query: string): { success: boolean; r
 }
 
 /** `isOwn` says which sessions the client may count or clear. */
-export function getPersistedHistoryStats(isOwn = (_sessionId: string) => true): { fileCount: number; totalBytes: number } {
-  ensureHistoryDir();
-  let fileCount = 0, totalBytes = 0;
-  try {
-    for (const file of fs.readdirSync(historyDir)) {
-      if (!isOwn(path.parse(file).name)) continue;
-      const stat = fs.statSync(path.join(historyDir, file));
-      fileCount++;
-      totalBytes += stat.size;
-    }
-  } catch { /* best effort */ }
-  return { fileCount, totalBytes };
+export function getPersistedHistoryStats(isOwn?: (sessionId: string) => boolean) {
+  return histories.stats(isOwn);
 }
 
-export function clearAllPersistedHistory(isOwn = (_sessionId: string) => true): { deletedCount: number } {
-  ensureHistoryDir();
-  let deletedCount = 0;
-  try {
-    for (const file of fs.readdirSync(historyDir)) {
-      if (!isOwn(path.parse(file).name)) continue;
-      fs.unlinkSync(path.join(historyDir, file));
-      deletedCount++;
-    }
-  } catch { /* best effort */ }
-  return { deletedCount };
+export function clearAllPersistedHistory(isOwn?: (sessionId: string) => boolean) {
+  return histories.clearFiles(isOwn);
 }
 
 export function saveSessionLog(data: {

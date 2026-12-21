@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAUGHT_UP, FAR_BEHIND, OutputBrake, ROUNDS, SILENT_MS } from "../../electron/ipc/outputBrake";
+
+const { CAUGHT_UP, FAR_BEHIND, OutputBrake, ROUNDS, SILENT_MS }: typeof import("../../shared/outputBrake.cjs") =
+  createRequire(import.meta.url)("../../shared/outputBrake.cjs");
 
 const shell = (pid = process.pid) => ({ pid, pause: vi.fn(), resume: vi.fn() });
 
@@ -150,9 +151,4 @@ describe("OutputBrake", () => {
     vi.advanceTimersByTime(500);
     expect(brake.waiting).toBe(true);
   });
-});
-
-it("the server has the same brake, byte for byte", () => {
-  const read = (file: string) => fs.readFileSync(path.join(__dirname, "../..", file), "utf-8");
-  expect(read("server/handlers/outputBrake.ts")).toBe(read("electron/ipc/outputBrake.ts"));
 });

@@ -28,6 +28,15 @@ describe("what is saved of the conversations", () => {
     expect(store.unsaved().get("a")?.agentThread).toEqual(said("two"));
   });
 
+  it("leaves out the steps of a damaged file that cannot be read", () => {
+    const store = new AgentStore();
+    const damaged = [{ step: "failed", output: 42 }, null, "done", ...said("fine"), { output: "no step" }];
+    store.restoreSession("a", { agentThread: damaged as never });
+    store.restoreSession("b", { agentThread: "gone" as never });
+    expect(store.getSessionSnapshot("a").agentThread).toEqual(said("fine"));
+    expect(store.getSessionSnapshot("b")).toMatchObject({ agentThread: [], isOverlayVisible: false });
+  });
+
   it("drops sessions that are gone, also when they are read later than the layout", () => {
     const store = new AgentStore();
     store.keepOnly(["a"]);

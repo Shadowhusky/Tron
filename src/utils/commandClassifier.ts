@@ -460,6 +460,9 @@ export function isKnownExecutable(word: string): boolean {
   return UNAMBIGUOUS_COMMANDS.has(word.toLowerCase());
 }
 
+/** The names most people know and, on this computer, the ones the scan found. */
+export const programNames = (scanned: boolean): string[] => [...UNAMBIGUOUS_COMMANDS, ...((scanned && scannedCommands) || [])];
+
 /** Return commands matching a prefix from the static list + scanned cache. */
 export function getCommandCompletions(prefix: string, limit = 10): string[] {
   if (!prefix) return [];

@@ -16,6 +16,7 @@ type Msg = { role: string; content: unknown };
 type Stubbable = {
   streamOpenAIChat: (...a: unknown[]) => Promise<{ content: string; thinking: string }>;
   arbitrateAgentLoop: () => Promise<{ stuck: boolean; suggestion: string }>;
+  asksForWork: () => Promise<boolean>;
 };
 const svc = aiService as unknown as Stubbable;
 
@@ -57,6 +58,7 @@ async function runScripted(
   const pushed: string[] = [];
   let n = 0;
   svc.arbitrateAgentLoop = async () => ({ stuck: false, suggestion: "" });
+  svc.asksForWork = async () => true;
   svc.streamOpenAIChat = async (...a: unknown[]) => {
     for (const m of a[3] as Msg[]) if (m.role === "user") pushed.push(String(m.content));
     const r = replies[Math.min(n, replies.length - 1)];

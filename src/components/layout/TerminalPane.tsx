@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
 import { ArrowDown, PanelBottom, PanelRight } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
@@ -8,6 +8,8 @@ import { useMachines } from "../../contexts/MachineContext";
 import { AgentThread } from "../../features/agent/components/AgentThread";
 import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../features/agent/assistant";
 import { describeApproval } from "../../features/box/approval";
+import { ChangeCount } from "../../features/changes/components/ChangeCount";
+import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import { rescanPrograms } from "../../features/box/programs";
 import Terminal from "../../features/terminal/components/Terminal";
@@ -30,15 +32,21 @@ import { reconnectNow } from "../../services/ws-bridge";
 import { smartQuotePaths } from "../../utils/commandClassifier";
 import { LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
+import { onDemand } from "../../utils/onDemand";
 import { isTouchDevice } from "../../utils/platform";
-import { ConnectPage } from "../../features/connect/ConnectPage";
 import { Divider } from "../ui/Divider";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
+import { Trouble } from "../ui/Trouble";
 import { DisconnectedBanner } from "./DisconnectedBanner";
+
 import { PaneHead } from "./PaneHead";
 import { PaneMenu } from "./PaneMenu";
 import { PaneLinks, PanePlace } from "./PanePlace";
 import { PaneState } from "./PaneState";
+
+const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
+const ChangesSheet = onDemand(() => import("../../features/changes/components/ChangesSheet").then((m) => ({ default: m.ChangesSheet })));
 
 const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
 /** The box at rest, with two rows and with one. */
@@ -58,7 +66,9 @@ function ConnectPane({ sessionId }: { sessionId: string }) {
   const { createSSHTab, createRemoteTab, focusSession } = useLayout();
   return (
     <div className="pane" onPointerDown={() => focusSession(sessionId)}>
-      <ConnectPage onSsh={createSSHTab} onRemote={createRemoteTab} />
+      <Suspense fallback={null}>
+        <ConnectPage onSsh={createSSHTab} onRemote={createRemoteTab} />
+      </Suspense>
     </div>
   );
 }
@@ -171,12 +181,12 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
       say(`The log could not be saved: ${(e as Error).message}`);
     }
   };
+  const clearScreen = () => window.dispatchEvent(new CustomEvent("tron:clearTerminal", { detail: { sessionId } }));
   const slash = useHandler((command: "clear" | "log") => {
     if (command === "log") return void saveLog();
     forget();
     clearScreen();
   });
-  const clearScreen = () => window.dispatchEvent(new CustomEvent("tron:clearTerminal", { detail: { sessionId } }));
 
   const show = useHandler((next: boolean) => {
     setOpen(next);
@@ -185,6 +195,8 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const openThread = useHandler(() => setOpen(true));
   const closeThread = useHandler(() => show(false));
   const onUse = useHandler<Parameters<BoxHandle["use"]>, void>((text, more) => box.current?.use(text, more));
+  const changes = useChangesSheet(sessionId, open, setOpen);
+  const focusBox = useHandler(() => box.current?.focus());
   const onAskAgain = useHandler((prompt: string) => void ask(prompt, { mode: "agent", images: [], attachment: null }));
   const onBoxFocus = useHandler(() => agent.setFocusTarget("input"));
   const onDraft = useHandler((text: string | undefined) => agent.setDraftInput(text));
@@ -284,6 +296,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     >
       <div className="sheets" onPointerDown={swipe} onContextMenu={onContextMenu}>
         <PaneHead sessionId={sessionId} detail={<PanePlace sessionId={sessionId} />}>
+          {!session?.sshProfileId && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
           {(single || !open) && (
             <button
@@ -346,8 +359,37 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         {layout === "beside" && open && (
           <Divider axis="x" label="Resize the conversation" onStart={thread.start} onMove={thread.move} onEnd={thread.end} onReset={thread.reset} />
         )}
-        <motion.section ref={threadSheet} className="sheet" data-sheet="thread" aria-label="Conversation" inert={!open} style={{ x: single ? threadX : 0 }}>
-          <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+        <motion.section
+          ref={threadSheet}
+          className="sheet"
+          data-sheet="thread"
+          data-face={changes.face}
+          aria-label={changes.face === "changes" ? "Changes" : "Conversation"}
+          inert={!open}
+          style={{ x: single ? threadX : 0 }}
+        >
+          <ErrorBoundary
+            name="A conversation"
+            fallback={(retry) => (
+              <Trouble actions={[{ label: "Try again", run: retry }, { label: "New conversation", run: () => { startOver(); retry(); } }]}>
+                The conversation could not be shown.
+              </Trouble>
+            )}
+          >
+            <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+          </ErrorBoundary>
+          {changes.face === "changes" && (
+            <ErrorBoundary
+              name="The changes"
+              fallback={(retry) => (
+                <Trouble actions={[{ label: "Try again", run: retry }, { label: "Close", run: changes.close }]}>The changes could not be shown.</Trouble>
+              )}
+            >
+              <Suspense fallback={null}>
+                <ChangesSheet sessionId={sessionId} live={changes.shown} onClose={changes.close} onMarked={focusBox} onUse={onUse} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
         </motion.section>
       </div>
 

@@ -15,8 +15,11 @@ import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
 import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
+import pasted from "../shared/pasted.cjs";
+import project from "../shared/project.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
+import { createChanges } from "./handlers/changes.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { addressesOf, invitation } from "./addresses.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
@@ -25,7 +28,8 @@ import { openDoor } from "./door.js";
 import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
 import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
-import { brokenFiles, keptFile, keychainState } from "./storage.js";
+import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
+import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
 import files from "../shared/files.cjs";
 
@@ -62,6 +66,7 @@ type Rows = Record<string, unknown>[];
 // Shared with the app, so that every device sees the same.
 const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
+const changes = createChanges(dataDir);
 
 const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName() };
 const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
@@ -621,6 +626,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   // reloaded or reconnected — on a refresh the old socket's close can arrive
   // after this, and its stale-close guard would skip the cleanup below.
   cliAgents.stopAll(clientId);
+  changes.away(clientId);
 
   // Immediately tell client which mode and restrictions we're running with
   ws.send(JSON.stringify({ type: "mode", ...greeting, stream: replay.stream, page, token: guest.token, devices: door.gate.codes }));
@@ -677,6 +683,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
+    changes.away(clientId);
 
     // Health probes have no resumable identity or terminal.
     if (!door.gate.needs && !asked.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
@@ -695,13 +702,17 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   });
 });
 
+function tellAll(channel: string, data: unknown) {
+  const event = JSON.stringify({ type: "event", channel, data });
+  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
+}
+
 /** Tells every screen that shows the devices to look again, and the app who has just come in. */
 function tellDevices(joined?: { id: string; name: string }) {
   if (joined) console.log(`[Tron Web] ${joined.name} can use this computer now.`);
   if (!door.gate.codes) return;
   if (inApp) askApp("devices.changed", { joined }).catch(() => {});
-  const event = JSON.stringify({ type: "event", channel: "devices.changed", data: { joined } });
-  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
+  tellAll("devices.changed", { joined });
 }
 
 /** Out at once, with everything it had open. */
@@ -752,7 +763,7 @@ answerApp({
   "power.wake": () => wake(5000),
   "power.sleep": () => {
     files.flushAll();
-    terminal.persistAllHistory();
+    terminal.getSessionHistory().saveAll();
   },
 });
 
@@ -773,6 +784,7 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "changes",
   // Forward listeners and -R targets would live on the gateway's own loopback,
   // shared by every user of the gateway.
   "ssh.forward.add",
@@ -795,6 +807,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.sessionExists",
   "terminal.foreground",
   "terminal.checkCommand",
+  "rules.read",
 ]);
 
 /** Extract sessionId from invoke data for SSH-only validation. */
@@ -825,7 +838,7 @@ async function handleInvoke(
 
   if (sshOnly) {
     // Block channels that expose the server's local shell / filesystem
-    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel)) {
+    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel) || channel.startsWith("mcp.")) {
       throw new Error(`Not available in SSH-only mode: ${channel}`);
     }
 
@@ -839,6 +852,7 @@ async function handleInvoke(
     }
   }
 
+  if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
     case "terminal.create":
       return own(terminal.createSession(data || {}, clientId, pushEvent));
@@ -940,18 +954,18 @@ async function handleInvoke(
       return cliAgents.stop(data);
     case "cliAgent.complete":
       return cliAgents.complete(data);
+    case "changes":
+      return changes.answer(data, clientId);
     case "skills.discover":
       return discoverSkills(data?.cwd);
+    case "rules.read": {
+      const session = ssh.sshSessions.get(data?.sessionId);
+      return session ? project.readRulesOver((command) => session.exec(command, 5000)) : project.readRules({ cwd: data?.cwd });
+    }
     case "skills.read":
       return readSkill(data?.path || "");
-    case "file.saveTempImage": {
-      const tmpDir = path.join(os.tmpdir(), "tron-images");
-      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const name = `paste-${Date.now()}.${data.ext || "png"}`;
-      const filePath = path.join(tmpDir, name);
-      fs.writeFileSync(filePath, Buffer.from(data.base64, "base64"));
-      return filePath;
-    }
+    case "file.saveTempImage":
+      return pasted.savePasted(data);
     case "file.writeFile":
       return terminal.writeFile(data.filePath, data.content);
     case "file.readFile":
@@ -1138,10 +1152,12 @@ server.listen(PORT, HOST, () => {
 });
 
 // Cleanup on server shutdown
-const shutdownHandler = () => {
+const shutdownHandler = async () => {
+  stopTools();
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   terminal.cleanupAllServerSessions();
+  await changes.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdownHandler);

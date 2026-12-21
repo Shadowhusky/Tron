@@ -140,7 +140,7 @@ export interface TronConfig {
 }
 
 /** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */
-export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool";
+export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool" | "use";
 
 // --- SSH Types ---
 

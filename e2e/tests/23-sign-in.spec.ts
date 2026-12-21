@@ -474,7 +474,7 @@ test.describe("Other ways in", () => {
     expect(await answer(old, "terminal.create", {})).toContain("refused: Not available in SSH-only mode");
 
     const client = connect({ query: "?v=2&token=somebody" });
-    expect(await client.wait((m) => m.type === "signin")).toEqual({ type: "signin", needs: null });
+    expect(await client.wait((m) => m.type === "signin")).toEqual({ type: "signin", needs: null, app: false });
     const mode = await client.signIn({ visit: "1" });
     expect(mode).toMatchObject({ type: "mode", mode: "gateway", devices: false });
     expect(await answer(client, "devices.list")).toContain("refused:");

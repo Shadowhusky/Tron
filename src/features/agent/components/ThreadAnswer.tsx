@@ -4,6 +4,8 @@ import { blockHtml, closeEnds, readAnswer, type Block } from "../answerText";
 import { shellSnippet, snapshot } from "../assistant";
 import { linkifyPaths } from "../linkifyPaths";
 import { followLink } from "../links";
+import { MadeLine } from "../../changes/components/MadeLine";
+import type { Row } from "../../changes/requests";
 import { useThread } from "../threadContext";
 import type { AnswerItem } from "../threadModel";
 import { CopyIcon, CopyText, Field, Mark } from "./ThreadParts";
@@ -72,9 +74,10 @@ function Thought({ text }: { text: string }) {
   );
 }
 
-export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd }: { item: AnswerItem; cwd?: string }) {
+export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd, made }: { item: AnswerItem; cwd?: string; made?: Row | null }) {
   const { sessionId } = useThread();
   const { text, growing, plan, thought } = item;
+  const tools = !growing && <AnswerTools text={text} plan={plan} />;
   const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : linkifyPaths(text)), [text, growing]);
   return (
     <>
@@ -83,7 +86,7 @@ export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd }: { item: An
         <div className="answer-text" onClick={(e) => followLink(e, sessionId, cwd)}>
           {blocks.map((block, i) => <AnswerBlock key={i} block={block} links={links} />)}
         </div>
-        {!growing && <AnswerTools text={text} plan={plan} />}
+        {made && !growing ? <MadeLine sessionId={sessionId} row={made}>{tools}</MadeLine> : tools}
       </div>
     </>
   );

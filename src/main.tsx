@@ -7,6 +7,7 @@ import { loadAgain } from './services/page'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
+import { WindowTrouble } from './components/ui/WindowTrouble'
 import { SignInPage } from './features/signin/SignInPage'
 
 const queryClient = new QueryClient()
@@ -65,7 +66,7 @@ async function boot() {
   void atTheDoor().then(loadAgain)
   root.render(
     <StrictMode>
-      <ErrorBoundary>
+      <ErrorBoundary name="The window" fallback={() => <WindowTrouble />}>
         <QueryClientProvider client={queryClient}>
           <App />
         </QueryClientProvider>

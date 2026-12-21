@@ -56,6 +56,8 @@ export function buildActionKey(action: Record<string, any>): string {
     text: action.text,
     query: action.query,
     url: action.url,
+    name: action.name,
+    arguments: hashContent(typeof action.arguments === "string" ? action.arguments : JSON.stringify(action.arguments)),
     search: hashContent(action.search),
     replace: hashContent(action.replace),
     content: hashContent(action.content),
@@ -64,7 +66,7 @@ export function buildActionKey(action: Record<string, any>): string {
 
 /** The leading argument used for coarse grouping and arbiter context. */
 export function coarseArgsOf(action: Record<string, any>): string {
-  return action.command || action.query || action.path || action.url || "";
+  return action.command || action.query || action.path || action.url || (action.tool === "use_tool" ? `${action.name} ${JSON.stringify(action.arguments ?? {})}` : action.name) || "";
 }
 
 /**

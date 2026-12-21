@@ -1,9 +1,11 @@
 import connections from "../../shared/connections.cjs";
+import project from "../../shared/project.cjs";
 import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import fs from "fs";
 import path from "path";
 import os from "os";
 import { completionCommand } from "./completions.js";
+import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { EventPusher, openOutput } from "./terminal.js";
 import {
   ForwardManager,
@@ -320,11 +322,10 @@ export class SSHSession implements PtyLike {
     });
   }
 
-  /** Get remote CWD by running pwd in the interactive shell and capturing output. */
   async getCwd(): Promise<string | null> {
     try {
-      const result = await this.exec("pwd", 5000);
-      const cwd = result.stdout.trim();
+      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
+      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
       if (cwd) {
         this.cachedCwd = cwd;
         return cwd;
@@ -493,7 +494,7 @@ export async function createSSHSession(
   clientId: string,
   pushEvent: EventPusher,
   sessionMap: Map<string, PtyLike>,
-  historyMap: Map<string, string>,
+  histories: HistoryStore,
   ownerMap?: Map<string, string>,
 ): Promise<{ sessionId: string; reconnected?: boolean }> {
   if (config.sessionId && sessionMap.has(config.sessionId)) {
@@ -530,7 +531,7 @@ export async function createSSHSession(
 
   // Store in same session map as local PTY (PtyLike duck type)
   sessionMap.set(sessionId, session as PtyLike);
-  historyMap.set(sessionId, historyMap.get(sessionId) ?? "");
+  histories.open(sessionId, false);
   if (ownerMap) ownerMap.set(sessionId, clientId);
 
   const output = openOutput(sessionId, session, (data, at) =>
@@ -544,7 +545,7 @@ export async function createSSHSession(
     current("ssh.statusChange", { sessionId, status: "disconnected", lost });
     forwardManager.closeSession(sessionId);
     sessionMap.delete(sessionId);
-    historyMap.delete(sessionId);
+    histories.close(sessionId);
     sshSessionIds.delete(sessionId);
     sshSessions.delete(sessionId);
     sshSessionProfiles.delete(sessionId);

@@ -19,11 +19,13 @@ import { SectionList } from "./SectionList";
 import { SettingsNav } from "./SettingsNav";
 import { Shortcuts } from "./Shortcuts";
 import { Storage } from "./Storage";
+import { Tools } from "./Tools";
 import { Updates } from "./Updates";
 
 const PAGES: Record<SectionId, ComponentType> = {
   models: Models,
   agent: Agent,
+  tools: Tools,
   appearance: Appearance,
   machines: Machines,
   "remote-access": RemoteAccess,

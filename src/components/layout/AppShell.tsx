@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
-import { ConnectPage } from "../../features/connect/ConnectPage";
-import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { SettingsNav } from "../../features/settings/components/SettingsNav";
+import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
@@ -19,20 +18,24 @@ import { useWindowColour } from "../../hooks/useWindowColour";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
+import { loadWhenIdle, onDemand } from "../../utils/onDemand";
 import { isElectronApp, isMacOS, isTouchDevice, isWindows } from "../../utils/platform";
-import CommandPalette from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
+import { Once } from "../ui/Once";
 import { TabWheel, type WheelItem } from "../ui/TabWheel";
 import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { Notices } from "./Notices";
-import { Overview } from "./Overview";
-import SavedTabsModal from "./SavedTabsModal";
 import { Sidebar } from "./Sidebar";
 import { Updates } from "./Updates";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
+
+const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
+const CommandPalette = onDemand(() => import("../ui/CommandPalette"));
+const Overview = onDemand(() => import("./Overview").then((m) => ({ default: m.Overview })));
+const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
 
 /** Longer than the sidebar's transition, so terminals resize once, after it. */
 const SIDEBAR_MS = 280;
@@ -198,6 +201,7 @@ export function AppShell() {
     if (!ready || !loader) return;
     loader.classList.add("fade-out");
     setTimeout(() => loader.remove(), 300);
+    loadWhenIdle();
   }, [ready]);
   const desk = useRef<HTMLDivElement>(null);
   const colour = activeSessionId ? machineOf(activeSessionId).colour : "green";
@@ -229,21 +233,23 @@ export function AppShell() {
         </div>
         {connecting && (
           <div className="connect-cover">
-            <ConnectPage
-              key={connect.ssh ?? connect.remote}
-              machine={connect}
-              onSsh={async (profile, signal) => {
-                const again = connect.resume && profile.id === connect.ssh;
-                await (again ? resumeSSH : createSSHTab)(profile, signal);
-                closeConnect();
-                send("tron:ssh-profiles-changed");
-              }}
-              onRemote={async (url, signal) => {
-                await (connect.resume ? resumeRemote : createRemoteTab)(url, signal);
-                closeConnect();
-              }}
-              onClose={closeConnect}
-            />
+            <Suspense fallback={null}>
+              <ConnectPage
+                key={connect.ssh ?? connect.remote}
+                machine={connect}
+                onSsh={async (profile, signal) => {
+                  const again = connect.resume && profile.id === connect.ssh;
+                  await (again ? resumeSSH : createSSHTab)(profile, signal);
+                  closeConnect();
+                  send("tron:ssh-profiles-changed");
+                }}
+                onRemote={async (url, signal) => {
+                  await (connect.resume ? resumeRemote : createRemoteTab)(url, signal);
+                  closeConnect();
+                }}
+                onClose={closeConnect}
+              />
+            </Suspense>
           </div>
         )}
         <Notices hidden={onScreen} />
@@ -251,22 +257,22 @@ export function AppShell() {
 
       <AnimatePresence>
         {overview && (
-          <Overview
-            key="overview"
-            onClose={closeOverview}
-            onSearch={(query) => setPalette({ open: true, query, sessionsOnly: true })}
-          />
+          <Suspense key="overview" fallback={null}>
+            <Overview onClose={closeOverview} onSearch={(query) => setPalette({ open: true, query, sessionsOnly: true })} />
+          </Suspense>
         )}
       </AnimatePresence>
-      <CommandPalette
-        key={palette.open ? `${palette.sessionsOnly}:${palette.query}` : "closed"}
-        open={palette.open}
-        initialQuery={palette.query}
-        sessionsOnly={palette.sessionsOnly}
-        actions={actions}
-        onAsk={onAsk}
-        onClose={() => setPalette((p) => ({ ...p, open: false }))}
-      />
+      <Once when={palette.open}>
+        <CommandPalette
+          key={palette.open ? `${palette.sessionsOnly}:${palette.query}` : "closed"}
+          open={palette.open}
+          initialQuery={palette.query}
+          sessionsOnly={palette.sessionsOnly}
+          actions={actions}
+          onAsk={onAsk}
+          onClose={() => setPalette((p) => ({ ...p, open: false }))}
+        />
+      </Once>
       {wheel.open && (
         <TabWheel
           items={wheelItems}
@@ -281,8 +287,9 @@ export function AppShell() {
       <LinkMenu />
       <FileMenu />
 
-      <SavedTabsModal show={saved} onLoad={loadSaved} onClose={() => setSaved(false)} />
-
+      <Once when={saved}>
+        <SavedTabsModal show={saved} onLoad={loadSaved} onClose={() => setSaved(false)} />
+      </Once>
       <Onboarding open={settingUp} onOpenChange={setSettingUp} />
       <Updates />
       <WindowClose />
