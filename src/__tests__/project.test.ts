@@ -32,7 +32,7 @@ put("long/AGENTS.md", "你".repeat(20_000));
 fs.symlinkSync("../secret/key", path.join(home, "trap/AGENTS.md"));
 fs.symlinkSync("docs/rules.md", path.join(home, "trap/CLAUDE.md"));
 
-afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
 
 const here = (folder: string) => project.readRules({ cwd: path.join(home, folder), home });
 const short = (files: Awaited<ReturnType<typeof here>>) => files.map((f) => [f.name, f.text.trim()]);
@@ -64,7 +64,7 @@ describe("instructions of a project", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")("over SSH", () => {
+describe.skipIf(process.platform === "win32")("over SSH", { timeout: 30_000 }, () => {
   let shell: pty.IPty;
   let said = "";
   const env = { PATH: process.env.PATH!, HOME: home };
@@ -75,14 +75,19 @@ describe.skipIf(process.platform === "win32")("over SSH", () => {
   const goTo = async (folder: string) => {
     said = "";
     shell.write(`cd "${path.join(home, folder)}" && echo ar"rived"\r`);
-    await expect.poll(() => said).toContain("arrived");
+    await expect.poll(() => said, { timeout: 15_000 }).toContain("arrived");
   };
 
   beforeAll(() => {
     shell = pty.spawn("/bin/sh", ["-i"], { cwd: home, env });
     shell.onData((data) => { said += data; });
   });
-  afterAll(() => shell.kill());
+  // The shell writes its history into the home on the way out, which must not race the removal of the home.
+  afterAll(async () => {
+    const gone = new Promise((resolve) => shell.onExit(resolve));
+    shell.kill();
+    await gone;
+  });
 
   it("finds the folder of the shell, not the one commands start in", async () => {
     await goTo("shop/web");

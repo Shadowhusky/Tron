@@ -26,6 +26,7 @@ export type SessionEvent =
   | { type: "dir/created"; dir: string }
   /** A web search or fetch returned — counts as work for the completion guards. */
   | { type: "web/used" }
+  | { type: "tool/used"; name: string }
   /**
    * The circuit breaker cleared the scaffold guard so a blocked run can move.
    * Deliberately an event: it is a decision, not a consequence, and replaying

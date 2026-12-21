@@ -42,6 +42,21 @@ export const IPC = {
   // What people wrote down for agents — invoke
   RULES_READ: "rules.read",
 
+  // Tools (MCP) — invoke, and an event when what is there changed
+  MCP_LIST: "mcp.list",
+  MCP_SWITCH: "mcp.switch",
+  MCP_ADD: "mcp.add",
+  MCP_REMOVE: "mcp.remove",
+  MCP_RETRY: "mcp.retry",
+  MCP_SIGN_IN: "mcp.signIn",
+  MCP_SIGN_OUT: "mcp.signOut",
+  MCP_TOOLS: "mcp.tools",
+  MCP_DESCRIBE: "mcp.describe",
+  MCP_CALL: "mcp.call",
+  MCP_RESULT: "mcp.result",
+  MCP_CANCEL: "mcp.cancel",
+  MCP_CHANGED: "mcp.changed",
+
   // Log — invoke
   LOG_SAVE_SESSION: "log.saveSessionLog",
 

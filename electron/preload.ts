@@ -85,6 +85,18 @@ const ALLOWED_INVOKE_CHANNELS = [
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "mcp.list",
+  "mcp.switch",
+  "mcp.add",
+  "mcp.remove",
+  "mcp.retry",
+  "mcp.signIn",
+  "mcp.signOut",
+  "mcp.tools",
+  "mcp.describe",
+  "mcp.call",
+  "mcp.result",
+  "mcp.cancel",
   "changes",
 ] as const;
 
@@ -113,6 +125,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "updater.status",
   "updater.downloadProgress",
   "cliAgent.event",
+  "mcp.changed",
 ] as const;
 
 type InvokeChannel = (typeof ALLOWED_INVOKE_CHANNELS)[number];

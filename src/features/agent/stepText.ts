@@ -66,6 +66,8 @@ const HEADS: [RegExp, Reader][] = [
   [/^(?:Fetching:|Fetched) (.+?)(?: \([\d,]+ chars\))?$/, ([url], p) => ({ kind: "page", subject: String(p.url || url) })],
   [/^(?:Fetched|Skipped) (.+?) (?:\(|—).*no usable text\)?$/, ([url], p) => ({ kind: "page", subject: String(p.url || url), result: "No text" })],
   [/^Sub-agent: (.+)$/, ([task]) => ({ kind: "help", subject: task })],
+  [/^Tool (.+ from .+)$/, ([what]) => ({ kind: "use", subject: what })],
+  [/^Description of (.+ from .+)$/, ([what]) => ({ kind: "look", subject: `how to use ${what}` })],
 
   [/^(Write|Read|Edit) file failed: ([\s\S]*)$/, ([verb, detail], p) => ({
     kind: verb.toLowerCase() as "write" | "read" | "edit",
@@ -152,6 +154,7 @@ export function readStep({ output, payload }: AgentStep): Deed {
     const matches = deed.kind === "find" && /^Found (\d+) match/.exec(rest)?.[1];
     if (matches) return { ...deed, result: matches === "0" ? "No matches" : plural(+matches, "match", "matches") };
     if (deed.kind === "list" && rest) return { ...deed, result: plural(rest.trim().split("\n").length, "item") };
+    if (deed.kind === "use" && /^User denied/.test(rest)) return { ...deed, outcome: "declined" };
     return deed;
   }
   if (!payload?.tool || COMMANDS.has(payload.tool)) return readCommand(head, rest);

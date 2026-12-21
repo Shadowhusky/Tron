@@ -26,6 +26,7 @@ import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
 import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
+import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -263,6 +264,7 @@ const createWindow = () => {
 
   mainWindow.on("closed", () => {
     stopModelRequests();
+    stopTools();
     cleanupAllCliAgentRuns();
     cleanupAllSSHSessions();
     cleanupAllSessions();
@@ -309,6 +311,7 @@ registerWebHandlers();
 registerSkillsHandlers();
 registerAgentSessionHandlers();
 registerCliAgentHandlers();
+registerMcpHandlers();
 registerChangesHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
@@ -387,6 +390,7 @@ app.on("before-quit", (e) => {
     askToClose(mainWindow);
     return;
   }
+  stopTools();
   cleanupAllCliAgentRuns();
   cleanupAllSSHSessions();
   cleanupAllSessions();

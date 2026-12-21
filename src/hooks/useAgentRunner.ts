@@ -3,6 +3,7 @@ import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
+import type { ToolUse } from "../services/mcp";
 import { readOnlyInstructions, withContext, type AssistantMode, type Attachment } from "../features/agent/assistant";
 import { useHistory } from "../contexts/HistoryContext";
 import { useAgent } from "../contexts/AgentContext";
@@ -188,6 +189,9 @@ export function useAgentRunner(
   useEffect(() => {
     alwaysAllowRef.current = alwaysAllowSession;
   }, [alwaysAllowSession]);
+  /** Tools of other programs allowed for the rest of the session, one by one. */
+  const toolsAllowed = useRef(new Set<string>());
+  const askedTool = useRef<string | null>(null);
 
   /**
    * Write a command to the terminal.
@@ -753,15 +757,28 @@ ${prompt}
       const requestPermission = async (description: string, kind: ApprovalKind = "command") => {
         const file = kind === "file";
         assertLive();
-        if (file ? alwaysAllowRef.current : !requiresPrompt(description)) return work.before();
+        if (kind !== "use" && (file ? alwaysAllowRef.current : !requiresPrompt(description))) return work.before();
         setPendingCommand(description, kind);
         const allowed = await new Promise<boolean>(resolve => setPermissionResolve(resolve));
         controller.signal.throwIfAborted();
         setPendingCommand(null);
         setPermissionResolve(null);
-        if (!allowed) throw new Error(file ? "User denied file operation." : "User denied command execution.");
+        if (!allowed) throw new Error(file ? "User denied file operation." : kind === "use" ? "User denied the tool." : "User denied command execution.");
         await work.before();
         assertLive();
+      };
+      const checkToolUse = async ({ id, server, tool, args }: ToolUse) => {
+        const key = `${id}\n${tool}`;
+        if (toolsAllowed.current.has(key)) {
+          assertLive();
+          return work.before();
+        }
+        askedTool.current = key;
+        try {
+          await requestPermission(JSON.stringify({ server, tool, args }), "use");
+        } finally {
+          askedTool.current = null;
+        }
       };
       assertLive();
       const finalAnswer = await aiService.runAgent(
@@ -997,6 +1014,7 @@ ${prompt}
           rawUserTask: prompt,
           isAlternateBuffer: () => isAlternateBuffer(sessionId),
           lastFolder: () => sessionRef.current?.cwd,
+          checkToolUse,
           // Full, untruncated thread so read_history can recall anything the
           // budget-limited context block above had to leave out.
           conversation: (session?.interactions || [])
@@ -1092,7 +1110,10 @@ ${prompt}
   const handlePermission = (choice: "allow" | "always" | "deny") => {
     if (!permissionResolve) return;
     if (choice !== "deny") setAgentThread(restartClock);
-    if (choice === "always") {
+    if (choice === "always" && askedTool.current) {
+      toolsAllowed.current.add(askedTool.current);
+      permissionResolve(true);
+    } else if (choice === "always") {
       // Update the ref synchronously: resolving resumes the agent loop on a
       // microtask, BEFORE React re-renders and the effect syncs the ref — the
       // next command would otherwise still see always-allow off and prompt.

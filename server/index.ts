@@ -29,6 +29,7 @@ import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
 import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
+import { handleMcp, stopTools } from "./handlers/mcp.js";
 
 const cliAgents = new CliAgentManager();
 
@@ -695,13 +696,17 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   });
 });
 
+function tellAll(channel: string, data: unknown) {
+  const event = JSON.stringify({ type: "event", channel, data });
+  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
+}
+
 /** Tells every screen that shows the devices to look again, and the app who has just come in. */
 function tellDevices(joined?: { id: string; name: string }) {
   if (joined) console.log(`[Tron Web] ${joined.name} can use this computer now.`);
   if (!door.gate.codes) return;
   if (inApp) askApp("devices.changed", { joined }).catch(() => {});
-  const event = JSON.stringify({ type: "event", channel: "devices.changed", data: { joined } });
-  for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
+  tellAll("devices.changed", { joined });
 }
 
 /** Out at once, with everything it had open. */
@@ -820,7 +825,7 @@ async function handleInvoke(
 
   if (sshOnly) {
     // Block channels that expose the server's local shell / filesystem
-    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel)) {
+    if (SSH_ONLY_BLOCKED_CHANNELS.has(channel) || channel.startsWith("mcp.")) {
       throw new Error(`Not available in SSH-only mode: ${channel}`);
     }
 
@@ -834,6 +839,7 @@ async function handleInvoke(
     }
   }
 
+  if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
     case "terminal.create":
       return own(terminal.createSession(data || {}, clientId, pushEvent));
@@ -1134,6 +1140,7 @@ server.listen(PORT, HOST, () => {
 
 // Cleanup on server shutdown
 const shutdownHandler = async () => {
+  stopTools();
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   terminal.cleanupAllServerSessions();
