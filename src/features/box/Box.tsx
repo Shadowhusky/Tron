@@ -4,6 +4,7 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useHistory } from "../../contexts/HistoryContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines } from "../../contexts/MachineContext";
+import { useHandler } from "../../hooks/useHandler";
 import { matchesHotkey } from "../../hooks/useHotkey";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { aiService } from "../../services/ai";
@@ -246,6 +247,18 @@ export const Box = memo(function Box(props: BoxProps) {
     lines.find(text, text);
     field.current?.focus();
   };
+  // The menus keep their identity while someone types.
+  const onPress = useHandler(press);
+  const onSearch = useHandler(search);
+  const onImages = useHandler(() => picker.current?.click());
+  const onAddText = useHandler((more: Attachment) => setTexts((was) => [...was, more]));
+  const onModel = useHandler(() => setChoosingModel(true));
+  const onChoose = useHandler((next: Act | null) => {
+    setChoice(next);
+    setFound(null);
+    focus();
+  });
+  const onSteerNow = useHandler(() => send(undefined, true));
 
   const takeOffer = () => {
     if (!offer) return;
@@ -457,13 +470,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     </div>
                   ) : (
                     <>
-                      <AddMenu
-                        sessionId={sessionId}
-                        sees={sees}
-                        onImages={() => picker.current?.click()}
-                        onText={(more) => setTexts((was) => [...was, more])}
-                        onHistory={search}
-                      />
+                      <AddMenu sessionId={sessionId} sees={sees} onImages={onImages} onText={onAddText} onHistory={onSearch} />
                       <button
                         type="button"
                         className="box-machine"
@@ -478,16 +485,16 @@ export const Box = memo(function Box(props: BoxProps) {
                   )}
                   <span className="box-end">
                     {working ? <Working onShow={props.onShowThread} /> : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
-                    <ContextRing sessionId={sessionId} hidden={working} onModel={() => setChoosingModel(true)} onNew={props.onNew} />
+                    <ContextRing sessionId={sessionId} hidden={working} onModel={onModel} onNew={props.onNew} />
                     <Key
                       state={state}
                       choice={choice}
                       managed={managed}
                       filled={filled}
                       working={working}
-                      onPress={press}
-                      onChoose={(next) => { setChoice(next); setFound(null); focus(); }}
-                      onSteer={() => send(undefined, true)}
+                      onPress={onPress}
+                      onChoose={onChoose}
+                      onSteer={onSteerNow}
                       onStop={onStop}
                     />
                   </span>

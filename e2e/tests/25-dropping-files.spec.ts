@@ -1,0 +1,59 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Locator } from "@playwright/test";
+import { test, expect } from "../fixtures/app";
+import { expectScreen } from "../helpers/screen";
+
+/** Drops a file made in the page onto the terminal, the way a drag from a browser ends. */
+const dropMadeFile = (terminal: Locator) =>
+  terminal.evaluate((el) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["made in a page"], "note.txt", { type: "text/plain" }));
+    el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }));
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+  });
+
+test.describe("Dropping files", () => {
+  let folder: string;
+  test.beforeEach(() => {
+    folder = fs.mkdtempSync("/tmp/tron-drop-");
+  });
+  test.afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+  test("a file from the disk is typed as its own path, quoted for the shell", async ({ page }) => {
+    fs.mkdirSync(path.join(folder, "it's"));
+    const files = [path.join(folder, "it's", "a b.txt"), path.join(folder, "$HOME (1).txt"), path.join(folder, "plain.txt")];
+    for (const file of files) fs.writeFileSync(file, "x");
+    const terminal = page.locator(".xterm-screen").first();
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
+    await terminal.click();
+    await page.keyboard.type("printf '[%s]\\n' ");
+
+    const input = await page.evaluateHandle(() => {
+      const element = Object.assign(document.createElement("input"), { type: "file", multiple: true });
+      document.body.append(element);
+      return element;
+    });
+    await input.setInputFiles(files);
+    await terminal.evaluate((el, input) => {
+      const data = new DataTransfer();
+      for (const file of input.files ?? []) data.items.add(file);
+      el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }));
+      el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+    }, input);
+    await expectScreen(terminal).toContain("plain.txt ");
+    await page.keyboard.press("Enter");
+    for (const file of files) await expectScreen(terminal).toContain(`[${file}]`);
+  });
+
+  test("something that is no file here is copied, and the copy is typed", async ({ page }) => {
+    const terminal = page.locator(".xterm-screen").first();
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
+    await terminal.click();
+    await page.keyboard.type("cat ");
+    await dropMadeFile(terminal);
+    await expectScreen(terminal).toMatch(/tron-images\/paste-\d+-[0-9a-f]{6}\.txt $/m);
+    await page.keyboard.press("Enter");
+    await expectScreen(terminal).toContain("made in a page");
+  });
+});

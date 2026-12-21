@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 
 // Channel allowlists — only these channels can be used from the renderer
@@ -92,6 +92,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "mcp.call",
   "mcp.result",
   "mcp.cancel",
+  "changes",
 ] as const;
 
 const ALLOWED_SEND_CHANNELS = [
@@ -133,6 +134,8 @@ const receiveSet = new Set<string>(ALLOWED_RECEIVE_CHANNELS);
 // IPC routing for remote server connections from within the Electron app.
 const electronAPI = {
   modelProxy: process.argv.find((arg) => arg.startsWith("--model-proxy="))?.slice("--model-proxy=".length),
+  /** Where a dropped or pasted file is on this computer. Empty for one that is not on the disk. */
+  pathOf: (file: File) => webUtils.getPathForFile(file),
   ipcRenderer: {
     invoke: (channel: InvokeChannel, data?: any) => {
       if (!invokeSet.has(channel)) {

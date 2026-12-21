@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels } from "../../electron/ipc/execOutput";
+import { createRequire } from "node:module";
+
+const { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels }: typeof import("../../shared/execOutput.cjs") =
+  createRequire(import.meta.url)("../../shared/execOutput.cjs");
 
 const SENTINEL = "__TRON_DONE_abc123__";
 const CMD = `cat package.json | python3 -c "import sys,json; json.load(sys.stdin); print('valid JSON')"`;

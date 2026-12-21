@@ -5,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { completionCommand } from "./completions.js";
+import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { EventPusher, openOutput } from "./terminal.js";
 import {
   ForwardManager,
@@ -482,7 +483,7 @@ export async function createSSHSession(
   clientId: string,
   pushEvent: EventPusher,
   sessionMap: Map<string, PtyLike>,
-  historyMap: Map<string, string>,
+  histories: HistoryStore,
   ownerMap?: Map<string, string>,
 ): Promise<{ sessionId: string; reconnected?: boolean }> {
   if (config.sessionId && sessionMap.has(config.sessionId)) {
@@ -519,7 +520,7 @@ export async function createSSHSession(
 
   // Store in same session map as local PTY (PtyLike duck type)
   sessionMap.set(sessionId, session as PtyLike);
-  historyMap.set(sessionId, historyMap.get(sessionId) ?? "");
+  histories.open(sessionId, false);
   if (ownerMap) ownerMap.set(sessionId, clientId);
 
   const output = openOutput(sessionId, session, (data, at) =>
@@ -533,7 +534,7 @@ export async function createSSHSession(
     current("ssh.statusChange", { sessionId, status: "disconnected" });
     forwardManager.closeSession(sessionId);
     sessionMap.delete(sessionId);
-    historyMap.delete(sessionId);
+    histories.close(sessionId);
     sshSessionIds.delete(sessionId);
     sshSessions.delete(sessionId);
     sshSessionProfiles.delete(sessionId);

@@ -15,13 +15,15 @@ import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
 import connections from "../shared/connections.cjs";
+import pasted from "../shared/pasted.cjs";
 import project from "../shared/project.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
+import { createChanges } from "./handlers/changes.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { mayConnect } from "./origin.js";
 import { ONLY_PAGE, folderOf, pageOf, ready, settingsOf } from "./pages.js";
-import { brokenFiles, keptFile, keychainState } from "./storage.js";
+import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 
 /** The name people gave this computer, or else the one it has on the network. */
@@ -66,6 +68,7 @@ type Rows = Record<string, unknown>[];
 // Shared with the app, so that every device sees the same.
 const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
+const changes = createChanges(dataDir);
 
 const app = express();
 
@@ -556,6 +559,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   // reloaded or reconnected — on a refresh the old socket's close can arrive
   // after this, and its stale-close guard would skip the cleanup below.
   cliAgents.stopAll(clientId);
+  changes.away(clientId);
 
   // Immediately tell client which mode and restrictions we're running with
   if (ws.readyState === WebSocket.OPEN) {
@@ -612,6 +616,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
+    changes.away(clientId);
 
     // Health probes have no resumable identity or terminal.
     if (!wsUrl.searchParams.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
@@ -650,6 +655,7 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "changes",
   // Forward listeners and -R targets would live on the gateway's own loopback,
   // shared by every user of the gateway.
   "ssh.forward.add",
@@ -809,6 +815,8 @@ async function handleInvoke(
       return cliAgents.stop(data);
     case "cliAgent.complete":
       return cliAgents.complete(data);
+    case "changes":
+      return changes.answer(data, clientId);
     case "skills.discover":
       return discoverSkills(data?.cwd);
     case "rules.read": {
@@ -817,14 +825,8 @@ async function handleInvoke(
     }
     case "skills.read":
       return readSkill(data?.path || "");
-    case "file.saveTempImage": {
-      const tmpDir = path.join(os.tmpdir(), "tron-images");
-      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const name = `paste-${Date.now()}.${data.ext || "png"}`;
-      const filePath = path.join(tmpDir, name);
-      fs.writeFileSync(filePath, Buffer.from(data.base64, "base64"));
-      return filePath;
-    }
+    case "file.saveTempImage":
+      return pasted.savePasted(data);
     case "file.writeFile":
       return terminal.writeFile(data.filePath, data.content);
     case "file.readFile":
@@ -996,11 +998,12 @@ server.listen(PORT, HOST, () => {
 });
 
 // Cleanup on server shutdown
-const shutdownHandler = () => {
+const shutdownHandler = async () => {
   stopTools();
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   terminal.cleanupAllServerSessions();
+  await changes.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdownHandler);

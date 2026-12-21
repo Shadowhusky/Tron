@@ -1,14 +1,15 @@
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
-import SettingsPane from "../../features/settings/components/SettingsPane";
 import { keyboard } from "../../hooks/useAppHeight";
 import type { Tab } from "../../types";
+import { onDemand } from "../../utils/onDemand";
 import { layoutPanes, moveDivider, placeOf, replaceSizes, sheetLayout, toPixels, WHOLE, type PlacedDivider, type PlacedPane, type SheetLayout } from "../../utils/paneLayout";
 import { Divider } from "../ui/Divider";
 import BrowserPane from "./BrowserPane";
 import TerminalPane from "./TerminalPane";
 
 const CodeEditorPane = lazy(() => import("./CodeEditorPane"));
+const SettingsPane = onDemand(() => import("../../features/settings/components/SettingsPane"));
 
 const GAP = 8;
 /** Below this a pane only has room for a box with one row. */
@@ -33,7 +34,11 @@ const Content = memo(function Content({ leaf, layout, short, tall }: ContentProp
         </Suspense>
       );
     case "settings":
-      return <SettingsPane />;
+      return (
+        <Suspense fallback={<div className="pane" />}>
+          <SettingsPane />
+        </Suspense>
+      );
     default:
       return <TerminalPane sessionId={leaf.sessionId} layout={layout} short={short} tall={tall} />;
   }

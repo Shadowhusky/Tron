@@ -2,7 +2,7 @@
 
 interface Window {
   /** What the preload script gives the page. Only there in the app. */
-  _electronBridge?: { modelProxy?: string };
+  _electronBridge?: { modelProxy?: string; pathOf?: (file: File) => string };
   electron: {
     ipcRenderer: {
       invoke: (channel: string, data?: any) => Promise<any>;

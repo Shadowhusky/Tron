@@ -54,6 +54,8 @@ export interface Section {
   steps: number;
   source: AgentStep[];
   cwd?: string;
+  /** Under this id is known what the request did to the files. */
+  request?: string;
 }
 
 export interface Now {
@@ -368,6 +370,7 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
       steps: items.filter((item) => item.kind === "step" && item.source?.step !== "following").length,
       source,
       cwd,
+      request: head?.payload?.request,
     };
   });
   return sections;
