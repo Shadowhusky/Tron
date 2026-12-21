@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { aiService } from "../services/ai/index";
 import { endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
@@ -14,13 +14,15 @@ const AGENT_TOOL_COUNT = AGENT_TOOLS.length;
  */
 type Reply = string | Error;
 type Msg = { role: string; content: unknown };
-/** The two private LLM round-trips runAgent makes; stubbed per scenario. */
+/** The LLM round-trips runAgent makes; stubbed per scenario. */
 type OnToken = (token: string, thinking?: string) => void;
 type Stubbable = {
   streamOpenAIChat: (
     provider: string, model: string, apiKey: string, messages: Msg[], onToken?: OnToken,
   ) => Promise<{ content: string; thinking: string }>;
   arbitrateAgentLoop: () => Promise<{ stuck: boolean; suggestion: string }>;
+  asksForWork: (request: string, conversation: Msg[], cfg: AIConfig) => Promise<boolean>;
+  openAIChatSimple: () => Promise<string>;
   markModelAsThinking: (provider: string, model: string) => void;
 };
 const svc = aiService as unknown as Stubbable;
@@ -32,6 +34,11 @@ const CFG: AIConfig = {
   baseUrl: "http://localhost:1234",
   maxAgentSteps: MAX_STEPS,
 };
+
+const judge = svc.asksForWork;
+beforeEach(() => {
+  svc.asksForWork = async () => true;
+});
 
 const TASK = "Create a flappy bird game on desktop and run it";
 const FA_ECHO = '{"tool":"final_answer","content":"(API error)"}';
@@ -216,12 +223,23 @@ describe("runAgent — final_answer / ask_question bounced by guards", () => {
     expect(calls()).toBeLessThanOrEqual(6);
   });
 
-  it("lets a repeatedly-rejected ask_question through after the cap", async () => {
+  it("sends an ask_question back once, and lets it through when the model asks again", async () => {
     const ask = '{"tool":"ask_question","question":"Where should the game live?"}';
     const calls = scriptModel([ask]);
     const { result } = await run();
     expect(result.type).toBe("question");
-    expect(calls()).toBe(4);
+    expect(calls()).toBe(2);
+  });
+
+  it("asks for more than the bare template once, and believes the model after that", async () => {
+    const calls = scriptModel(['{"tool":"final_answer","content":"Created the project shop."}'], false);
+    const result = await aiService.runAgent(
+      "leave it empty", async () => "", () => {}, async () => "$ ", () => {}, CFG, undefined, false,
+      { history: [], executedCommands: ["npm create vite@latest shop"], usedScaffold: true, wroteFiles: false, lastWriteDir: "", terminalBusy: false },
+      undefined, { rawUserTask: "leave it empty" },
+    );
+    expect(result).toMatchObject({ success: true, message: "Created the project shop." });
+    expect(calls()).toBe(2);
   });
 
   it("never runs loop detection (arbiter) for a repeated final_answer", async () => {
@@ -905,5 +923,104 @@ describe("runAgent — file tools only get full paths", () => {
     const { asked, told } = await readCart(null, { sessionId: "paths-4" });
     expect(asked).toEqual([]);
     expect(told[1]).toMatch(/Give the full path/);
+  });
+});
+
+describe("runAgent — only looking", () => {
+  const READ = '{"tool":"read_file","path":"/work/shop/src/cart.ts"}';
+  const EXPORTS = "It exports the type `CartItem` and the function `total`.";
+  const answer = (content: string) => JSON.stringify({ tool: "final_answer", content });
+
+  beforeEach(() => {
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string) => {
+            if (channel === "file.readFile") return { success: true, content: "export type CartItem = {}\nexport function total() {}" };
+            if (channel === "file.editFile") return { success: true, replacements: 1 };
+            return null;
+          },
+        },
+      },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    "look at the cart file please and tell me what it exports",
+    "schau dir die Datei cart an und sag mir, was sie exportiert",
+    "看一下购物车文件，告诉我它导出了什么",
+  ])("answers a request that needed no more: %s", async (request) => {
+    const asked: string[] = [];
+    svc.asksForWork = async (text) => { asked.push(text); return false; };
+    const calls = scriptModel([READ, answer(EXPORTS)]);
+    const { result } = await run(request);
+    expect(result).toMatchObject({ success: true, message: EXPORTS });
+    expect(calls()).toBe(2);
+    expect(asked).toEqual([request]);
+  });
+
+  it("does not ask about a request that ends as a question", async () => {
+    svc.asksForWork = async () => { throw new Error("not needed"); };
+    const calls = scriptModel([READ, answer("Es exportiert total.")]);
+    const { result } = await run("Was exportiert die Datei?");
+    expect(result.success).toBe(true);
+    expect(calls()).toBe(2);
+  });
+
+  it("sends a model back that was asked to change something", async () => {
+    const calls = scriptModel([
+      READ,
+      answer("The function total adds up all prices."),
+      '{"tool":"edit_file","path":"/work/shop/src/cart.ts","search":"total","replace":"sum"}',
+      answer("Renamed total to sum."),
+    ]);
+    const { result } = await run("benenne total in der Datei cart in sum um");
+    expect(result).toMatchObject({ success: true, message: "Renamed total to sum." });
+    expect(calls()).toBe(4);
+  });
+
+  it("fails when it never does", async () => {
+    const calls = scriptModel([READ, answer("The function total adds up all prices.")]);
+    const { result } = await run("rename total to sum in the cart file");
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/without doing any work/);
+    expect(calls()).toBe(5);
+  });
+
+  it("asks the model about the request once, and again after somebody added to it", async () => {
+    const asked: string[] = [];
+    svc.asksForWork = async (text) => { asked.push(text); return asked.length > 1; };
+    const session = "only-looking";
+    let turn = 0;
+    svc.streamOpenAIChat = async () => {
+      if (++turn === 1) return { content: READ, thinking: "" };
+      if (turn === 2) {
+        aiService.postSteeringMessage(session, "and rename total to sum");
+        return { content: READ.replace("cart", "tax"), thinking: "" };
+      }
+      return { content: turn < 5 ? answer(EXPORTS) : exec("sed -i s/total/sum/ cart.ts"), thinking: "" };
+    };
+    await aiService.runAgent(
+      "tell me what cart exports", async () => "", () => {}, async () => "$ ", () => {}, { ...CFG, maxAgentSteps: 6 },
+      undefined, false, undefined, undefined, { rawUserTask: "tell me what cart exports", sessionId: session },
+    );
+    expect(asked).toEqual(["tell me what cart exports\n\nand rename total to sum"]);
+  });
+});
+
+describe("asksForWork", () => {
+  it.each([
+    ['{"work": true}', true],
+    ['<think>{"work": true}? No.</think>{"work": false}', false],
+    ["x", false],
+  ])("reads %s", async (reply, expected) => {
+    const chat = svc.openAIChatSimple;
+    svc.openAIChatSimple = async () => reply;
+    try {
+      expect(await judge.call(aiService, "rename total to sum", [], CFG)).toBe(expected);
+    } finally {
+      svc.openAIChatSimple = chat;
+    }
   });
 });
