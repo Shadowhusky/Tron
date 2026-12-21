@@ -27,9 +27,14 @@ export const sel = {
   contextRing: '[data-testid="context-ring"]',
   contextModal: '[data-testid="context-modal"]',
 
-  // SettingsPane
+  // Settings
+  settingsPane: '[data-testid="settings-pane"]',
   settingsNav: (id: string) => `[data-testid="settings-nav-${id}"]`,
-  providerSelect: '[data-testid="provider-select"]',
+  settingsBack: '[data-testid="settings-back"]',
+  provider: (id: string) => `[data-testid="provider-${id}"]`,
+  moreProviders: '[data-testid="more-providers"]',
+  useProvider: (id: string) => `[data-testid="use-${id}"]`,
+  modelSelect: '[data-testid="model-select"]',
   modelItem: (name: string) => `[data-testid="model-item-${name}"]`,
   customModelInput: '[data-testid="custom-model-input"]',
   apiKeyInput: '[data-testid="api-key-input"]',
@@ -38,9 +43,7 @@ export const sel = {
   testConnectionButton: '[data-testid="test-connection-button"]',
   testStatus: '[data-testid="test-status"]',
   themeButton: (id: string) => `[data-testid="theme-${id}"]`,
-  viewModeButton: (id: string) => `[data-testid="view-mode-${id}"]`,
   hotkeyButton: (action: string) => `[data-testid="hotkey-${action}"]`,
-  clearProviderButton: '[data-testid="clear-provider-button"]',
   contextWindowSlider: '[data-testid="context-window-slider"]',
   maxStepsSlider: '[data-testid="max-steps-slider"]',
 
@@ -56,13 +59,16 @@ export const sel = {
   thinkingToggle: '[data-testid="thinking-toggle"]',
   autoexecToggle: '[data-testid="autoexec-toggle"]',
 
-  // OnboardingWizard
+  // Setup and tour
   onboardingWizard: '[data-testid="onboarding-wizard"]',
   onboardingNext: '[data-testid="onboarding-next"]',
-  onboardingPrev: '[data-testid="onboarding-prev"]',
-  onboardingTheme: (id: string) => `[data-testid="onboarding-theme-${id}"]`,
-  onboardingView: (id: string) => `[data-testid="onboarding-view-${id}"]`,
-  onboardingProviderSelect: '[data-testid="onboarding-provider-select"]',
+  onboardingSkip: '[data-testid="onboarding-skip"]',
+  setupStep: (id: "looks" | "model" | "try") => `[data-testid="setup-${id}"]`,
+  setupMore: '[data-testid="setup-more"]',
+  setupOthers: '[data-testid="setup-others"]',
+  setupConnect: (id: string) => `[data-testid="setup-connect-${id}"]`,
+  tour: '[data-testid="tour"]',
+  tourNext: '[data-testid="tour-next"]',
 
   // Close Confirm Modal
   closeConfirmModal: '[data-testid="close-confirm-modal"]',
