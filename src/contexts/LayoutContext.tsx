@@ -2163,17 +2163,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const { hotkeys } = useConfig();
   const isElectron = isElectronApp();
   useEffect(() => {
-    // Tab-switch hotkeys (Cmd/Ctrl+1..9, 0) must yield to text inputs — when
-    // SmartInput is focused the same combos bind to mode switches.
-    const isTextInputFocused = (): boolean => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el) return false;
-      const tag = el.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return true;
-      if (el.isContentEditable) return true;
-      return false;
-    };
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (matchesHotkey(e, hotkeys.newTab || "meta+t")) {
         e.preventDefault();
@@ -2196,31 +2185,27 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
 
-      // Tab-index switch (Cmd+1..9, Cmd+0 → last). Skip when a text input
-      // is focused so SmartInput's mode hotkeys keep working.
-      if (!isTextInputFocused()) {
-        const indexBindings: Array<[string, number]> = [
-          [hotkeys.switchTab1, 1],
-          [hotkeys.switchTab2, 2],
-          [hotkeys.switchTab3, 3],
-          [hotkeys.switchTab4, 4],
-          [hotkeys.switchTab5, 5],
-          [hotkeys.switchTab6, 6],
-          [hotkeys.switchTab7, 7],
-          [hotkeys.switchTab8, 8],
-          [hotkeys.switchTab9, 9],
-          [hotkeys.switchTabLast, 0],
-        ];
-        for (const [combo, digit] of indexBindings) {
-          if (combo && matchesHotkey(e, combo)) {
-            const listed = groupTabs(tabsRef.current, sessionsRef.current).flatMap((g) => g.tabs);
-            const target = selectTabByIndex(listed, digit);
-            if (target) {
-              e.preventDefault();
-              setActiveTabId(target.id);
-            }
-            return;
+      const indexBindings: Array<[string, number]> = [
+        [hotkeys.switchTab1, 1],
+        [hotkeys.switchTab2, 2],
+        [hotkeys.switchTab3, 3],
+        [hotkeys.switchTab4, 4],
+        [hotkeys.switchTab5, 5],
+        [hotkeys.switchTab6, 6],
+        [hotkeys.switchTab7, 7],
+        [hotkeys.switchTab8, 8],
+        [hotkeys.switchTab9, 9],
+        [hotkeys.switchTabLast, 0],
+      ];
+      for (const [combo, digit] of indexBindings) {
+        if (combo && matchesHotkey(e, combo)) {
+          const listed = groupTabs(tabsRef.current, sessionsRef.current).flatMap((g) => g.tabs);
+          const target = selectTabByIndex(listed, digit);
+          if (target) {
+            e.preventDefault();
+            setActiveTabId(target.id);
           }
+          return;
         }
       }
 

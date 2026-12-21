@@ -47,6 +47,8 @@ describe("names", () => {
     const sessions = new Map([session("a"), session("b"), session("c", { cwd: "/Users/sam" })]);
     const names = nameSessions([{ name: "This Mac", tabs: [tab("1", leaf("a")), tab("2", leaf("b")), tab("3", leaf("c"))] }], sessions, () => null);
     expect([...names.values()]).toEqual(["atlas", "atlas 2", "home"]);
+    const far = new Map([session("r", { remoteUrl: "http://10.0.0.5:3888" })]);
+    expect([...nameSessions([{ name: "build-box", tabs: [tab("1", leaf("r"), "10.0.0.5:3888")] }], far, () => null).values()]).toEqual(["atlas"]);
   });
 
   it("leaves looking around out of the name", () => {

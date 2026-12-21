@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { keepFocus, ReturnSign } from "./Key";
 import type { Approval } from "./approval";
 
@@ -45,13 +45,14 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
   const lines = code.split("\n").length;
   const long = code.length > LONG.characters || lines > LONG.lines;
   const [whole, setWhole] = useState(false);
+  const codeId = useId();
   const no = yes === "Run" ? "Don’t run" : yes === "Start" ? "Not yet" : "Don’t allow";
 
   return (
-    <div className="decision" role="alertdialog" aria-label={title} aria-describedby="decision-code" data-testid="approval">
+    <div className="decision" role="alertdialog" aria-label={title} aria-describedby={code ? codeId : undefined} data-testid="approval">
       <h3>{title}</h3>
       {code && (
-        <pre id="decision-code" className="decision-code" data-short={(long && !whole) || undefined}>
+        <pre id={codeId} className="decision-code" data-short={(long && !whole) || undefined}>
           <code>{code}</code>
         </pre>
       )}

@@ -50,6 +50,9 @@ describe("describeApproval", () => {
 
   it("puts file changes and keys into words", () => {
     expect(describeApproval("Edit file: src/a.ts", "file", null)).toMatchObject({ title: "Change this file?", code: "src/a.ts", yes: "Allow" });
+    expect(describeApproval("Write file: /work/atlas/src/a.ts", "file", null, "/work/atlas").code).toBe("src/a.ts");
+    for (const outside of ["/work/atlas/../secret", "/work/atlas-old/a.ts"])
+      expect(describeApproval(`Write file: ${outside}`, "file", null, "/work/atlas").code).toBe(outside);
     expect(describeApproval("[Ctrl+C][Enter]", "keys", null).title).toBe("Press Ctrl+C, Enter in the terminal?");
   });
 });

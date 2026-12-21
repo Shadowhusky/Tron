@@ -17,6 +17,7 @@ export const LINE_COLOURS: LineColour[] = ["green", "blue", "pink", "orange", "t
 // Red is left out on purpose: it is kept for machines that look like production.
 const AUTOMATIC: LineColour[] = ["blue", "pink", "orange", "teal", "sky", "slate"];
 const PRODUCTION = /(^|[^a-z])(prod|production|live)([^a-z]|$)/i;
+export const isProduction = (name: string) => PRODUCTION.test(name);
 
 function origin(url: string): string {
   try {
@@ -42,7 +43,7 @@ export function assignColours(
     if (colours[key]) continue;
     if (kind === "pages") colours[key] = "slate";
     else if (kind === "local") colours[key] = "green";
-    else if (PRODUCTION.test(name)) colours[key] = "red";
+    else if (isProduction(name)) colours[key] = "red";
     else {
       const used = Object.values(colours);
       const count = (c: LineColour) => used.filter((u) => u === c).length;
@@ -106,7 +107,10 @@ export function sessionName(
   if (opts.locked) return tabTitle;
   const agent = opts.agentTitle ? agentNameFromTitle(opts.agentTitle) : null;
   if (agent) return agent;
-  const generic = PLACEHOLDER.test(tabTitle) || tabTitle === opts.machineName;
+  const generic =
+    PLACEHOLDER.test(tabTitle) ||
+    [opts.machineName, session?.remoteUrl && host(session.remoteUrl)].includes(tabTitle) ||
+    (!!opts.machineName && tabTitle.endsWith(`@${opts.machineName}`));
   if (!generic) return tabTitle;
   const cwd = session?.cwd?.replace(/[/\\]+$/, "");
   if (!cwd) return "shell";

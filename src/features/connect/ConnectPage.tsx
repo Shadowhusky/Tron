@@ -3,7 +3,8 @@ import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useMachines } from "../../contexts/MachineContext";
-import { assignColours } from "../../utils/machines";
+import { getRemoteHostName } from "../../services/remote-bridge";
+import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
 import type { Ways } from "./attempt";
 import { draftOf, type Draft } from "./draft";
@@ -80,7 +81,9 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   }, [all, typed, opened, config.machineColours]);
 
   const connect = useConnect({ onSsh, onRemote }, (key, draft) => {
-    setColour(keyOf(draft), colours[key]);
+    // Its own name is only known now, and production has to stand out from the start.
+    const name = draft.name.trim() || getRemoteHostName(draft.url);
+    setColour(keyOf(draft), !config.machineColours?.[key] && isProduction(name) ? "red" : colours[key]);
     setText("");
   });
   const { active, busy } = connect;

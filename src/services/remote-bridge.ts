@@ -42,6 +42,8 @@ class RemoteConnection {
   private _stateListeners = new Set<(state: RemoteConnectionState) => void>();
   private healthCheckWaiters = new Set<HealthCheckWaiter>();
   readonly url: string;
+  /** What the other computer calls itself. */
+  hostName = "";
   /** Persistent token reused across reconnections so the server maps the new WS to the same client. */
   private readonly clientToken: string;
 
@@ -118,6 +120,7 @@ class RemoteConnection {
         if (!modeReceived) {
           clearTimeout(connectTimeout);
           this.cursor.start(msg.stream);
+          if (typeof msg.host === "string") this.hostName = msg.host.trim().slice(0, 60);
           modeReceived = true;
           this.connected = true;
           this.wasEverConnected = true;
@@ -491,6 +494,10 @@ export function getRemoteUrl(sessionId: string): string | null {
   return conn?.url ?? null;
 }
 
+/** The name the computer at this address gives itself, once connected. */
+export const getRemoteHostName = (url: string): string =>
+  [...connections.values()].find((conn) => URL.canParse(url) && new URL(conn.url).origin === new URL(url).origin)?.hostName ?? "";
+
 /** Get the connection ID for a remote session (for creating sibling PTYs). */
 export function getRemoteConnectionId(sessionId: string): string | null {
   return sessionRoutes.get(sessionId) ?? null;
@@ -501,7 +508,6 @@ export function unregisterRemoteSession(sessionId: string): void {
   sessionRoutes.delete(sessionId);
 }
 
-/** Disconnect a remote connection and clean up all its sessions. */
 /** All live remote-server connections (for the command palette: split-with /
  *  disconnect actions). Connections in the registry are live or reconnecting;
  *  fully-disconnected ones are removed by disconnectRemote. */

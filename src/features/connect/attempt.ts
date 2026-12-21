@@ -1,5 +1,6 @@
 import { IPC } from "../../constants/ipc";
 import { probeServer } from "../../services/probeServer";
+import { getRemoteHostName } from "../../services/remote-bridge";
 import type { SSHConnectionConfig } from "../../types";
 import { defaultName, toProfile, tronName, tronOrigin, type Draft } from "./draft";
 import type { Failure } from "./explain";
@@ -70,7 +71,8 @@ async function overTron({ draft, goal, ways, signal, say }: Run): Promise<Attemp
     return { step: "passed", text: `${kind} answered in ${ms} ms. No session was opened.` };
   }
   await ways.onRemote(url, signal);
-  await saveTron({ id: draft.id, name: draft.name.trim() || defaultName(draft), url, lastConnected: Date.now() }).catch(() =>
+  const name = draft.name.trim() || getRemoteHostName(url) || defaultName(draft);
+  await saveTron({ id: draft.id, name, url, lastConnected: Date.now() }).catch(() =>
     window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Connected, but this machine could not be saved." } })),
   );
   return null;

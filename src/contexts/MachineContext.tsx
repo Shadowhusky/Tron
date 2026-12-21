@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { LineColour, Tab } from "../types";
 import { getHostName } from "../services/mode";
+import { getRemoteHostName } from "../services/remote-bridge";
 import { useAgentStatuses, type AgentStatus } from "../hooks/useAgentStatuses";
 import { readAgentTitle } from "../services/terminalBuffer";
 import {
@@ -87,7 +88,7 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const add = (key: string, fallback: string) => {
       if (found.has(key)) return;
       const kind = key === LOCAL_MACHINE ? "local" : key === PAGES ? "pages" : key.startsWith("ssh:") ? "ssh" : "remote";
-      const name = kind === "local" ? localName() : kind === "pages" ? "Pages" : profileNames.get(key) || fallback;
+      const name = kind === "local" ? localName() : kind === "pages" ? "Pages" : profileNames.get(key) || getRemoteHostName(key.replace(/^remote:/, "")) || fallback;
       found.set(key, { key, name, kind });
     };
     for (const tab of tabs) {

@@ -80,8 +80,8 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const single = layout === "single";
 
   const approval = useMemo(
-    () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away) : null),
-    [pendingCommand, agent.pendingKind, away],
+    () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd) : null),
+    [pendingCommand, agent.pendingKind, away, session?.cwd],
   );
   const hidden = !!config.hidePanelInput && !approval;
   const rest = short ? REST.short : REST.full;

@@ -14,17 +14,24 @@ export interface Approval {
   yes: "Run" | "Allow" | "Start";
 }
 
+/** A file inside the folder of the session is named from there. */
+function fromFolder(path: string, cwd = ""): string {
+  const folder = cwd.replace(/[\\/]+$/, "");
+  const inside = folder && path.startsWith(folder) && /^[\\/]/.test(path.slice(folder.length)) && !/(^|[\\/])\.\.([\\/]|$)/.test(path);
+  return inside ? path.slice(folder.length + 1) : path;
+}
+
 const KEYS_ONLY = /^(\[[^\]]+\])+$/;
 
 /** Puts what the agent wants to do into words. `machine` is named when it is not this computer. */
-export function describeApproval(request: string, kind: ApprovalKind, machine: string | null): Approval {
+export function describeApproval(request: string, kind: ApprovalKind, machine: string | null, cwd?: string): Approval {
   const risk = classifyCommand(request);
   const base = { danger: risk?.level === "danger", lasting: risk?.level !== "danger", reason: risk?.reason };
   const where = machine ? ` on ${machine}` : "";
 
   if (kind === "file") {
     const [, verb, path] = /^(Write|Edit) file: ([\s\S]+)$/.exec(request) ?? [];
-    if (path) return { ...base, title: `${verb === "Write" ? "Write" : "Change"} this file${where}?`, code: path, yes: "Allow" };
+    if (path) return { ...base, title: `${verb === "Write" ? "Write" : "Change"} this file${where}?`, code: fromFolder(path, cwd), yes: "Allow" };
   }
   if (kind === "keys") {
     if (KEYS_ONLY.test(request)) {
