@@ -51,8 +51,10 @@ function devices(status) {
   );
 }
 async function tailscale() {
-  const binaries =
-    process.platform === "darwin"
+  // Tests name another program, so that they never see the machines of whoever runs them.
+  const binaries = process.env.TRON_TEST_TAILSCALE
+    ? [process.env.TRON_TEST_TAILSCALE]
+    : process.platform === "darwin"
       ? [
           "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
           "/opt/homebrew/bin/tailscale",

@@ -29,7 +29,7 @@ export class TestServer {
 
   private constructor(port: number, env: NodeJS.ProcessEnv) {
     this.port = port;
-    this.#env = { ...process.env, ...Object.fromEntries(NOT_FOR_TESTS.map((name) => [name, undefined])), HOME: this.home, TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
+    this.#env = { ...process.env, ...Object.fromEntries(NOT_FOR_TESTS.map((name) => [name, undefined])), HOME: this.home, TRON_TEST_TAILSCALE: path.join(this.home, "no-tailscale"), TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
   }
 
   static async start(env: NodeJS.ProcessEnv = {}, port?: number) {
