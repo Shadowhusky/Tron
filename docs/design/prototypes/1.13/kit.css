@@ -1,0 +1,21 @@
+/* Only for these pages: what Tailwind resets in the app, and a terminal made of text. */
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+html {
+  --font-sans: "Tron Sans", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Tron Mono", ui-monospace, Menlo, Consolas, monospace;
+  height: 100%;
+  overflow: hidden;
+}
+body { height: 100%; }
+body[data-scroll] { overflow: auto; background: var(--side); }
+button, input, textarea { background: none; color: inherit; font: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+ul, ol { list-style: none; }
+h1, h2, h3, h4 { font-size: inherit; font-weight: inherit; }
+a { color: inherit; text-decoration: inherit; }
+svg, img { display: block; }
+code, kbd, pre, .font-mono { font-family: var(--font-mono); font-size: 1em; }
+b { font-weight: 600; }
+[hidden] { display: none !important; }
+.term { padding: 0 var(--inset); font: 400 13px/18px var(--font-mono); white-space: pre-wrap; }
+.term i { font-style: normal; }

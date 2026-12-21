@@ -1,16 +1,58 @@
+import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import type { LineColour } from "../../types";
+import { panesOf, type Closed } from "../../utils/closedTabs";
 import { spring } from "../../utils/motion";
 
-/** Tells you when something finished, failed or waits for you in a session you cannot see. */
+interface NoticeProps {
+  name: string;
+  text: string;
+  colour?: LineColour;
+  kind: string;
+  onOpen?: () => void;
+  onDismiss: () => void;
+  children?: ReactNode;
+}
+
+function Notice({ name, text, colour, kind, onOpen, onDismiss, children }: NoticeProps) {
+  const Body = onOpen ? "button" : "div";
+  return (
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0, x: 28 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 28 }}
+      transition={spring}
+      className="notice"
+      data-line={colour}
+      data-kind={kind}
+    >
+      <Body {...(onOpen && { type: "button", onClick: onOpen })}>
+        <i className="dot" aria-hidden />
+        <span>
+          <b>{name}</b>
+          <small>{text}</small>
+        </span>
+      </Body>
+      {children}
+      <button type="button" className="icon-button" aria-label="Dismiss" onClick={onDismiss}>
+        <X />
+      </button>
+    </motion.div>
+  );
+}
+
+/** What finished, failed or waits for you in a session you cannot see, and what you closed a moment ago. */
 export function Notices({ hidden }: { hidden: Set<string> }) {
-  const { revealSession } = useLayout();
+  const { revealSession, closed, bringBack, letGo } = useLayout();
   const { machineOf } = useMachines();
   const { crossTabNotifications, dismissNotification } = useAgentContext();
   const names = useSessionNames();
+  const nameOf = (item: Closed) => (item.tabs.length > 1 ? `${item.tabs.length} sessions` : names.get(panesOf(item)[0].sessionId) || "Session");
 
   return (
     <div className="notices" role="status">
@@ -20,36 +62,25 @@ export function Notices({ hidden }: { hidden: Set<string> }) {
           .map((n) => {
             const machine = machineOf(n.sessionId);
             return (
-              <motion.div
+              <Notice
                 key={n.id}
-                layout="position"
-                initial={{ opacity: 0, x: 28 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 28 }}
-                transition={spring}
-                className="notice"
-                data-line={n.kind === "failed" ? undefined : machine.colour}
-                data-kind={n.kind}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    revealSession(n.sessionId);
-                    dismissNotification(n.id);
-                  }}
-                >
-                  <i className="dot" aria-hidden />
-                  <span>
-                    <b>{names.get(n.sessionId) ?? machine.name}</b>
-                    <small>{n.message}</small>
-                  </span>
-                </button>
-                <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => dismissNotification(n.id)}>
-                  <X />
-                </button>
-              </motion.div>
+                name={names.get(n.sessionId) ?? machine.name}
+                text={n.message}
+                colour={n.kind === "failed" ? undefined : machine.colour}
+                kind={n.kind}
+                onOpen={() => {
+                  revealSession(n.sessionId);
+                  dismissNotification(n.id);
+                }}
+                onDismiss={() => dismissNotification(n.id)}
+              />
             );
           })}
+        {closed.map((item) => (
+          <Notice key={item.id} name={nameOf(item)} text="Closed" kind="closed" onDismiss={() => void letGo(item.id)}>
+            <button type="button" className="button" data-kind="ghost" onClick={() => void bringBack(item.id)}>Bring back</button>
+          </Notice>
+        ))}
       </AnimatePresence>
     </div>
   );

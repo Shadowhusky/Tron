@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The box</title>
+<body></body>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+document.body.dataset.scroll = ''
+const decision = `<div class="box-inner"><div class="decision" role="alertdialog"><h3>Use create_issue from linear?</h3>
+  <dl class="decision-facts"><dt>title</dt><dd>Cart total is off by a cent</dd><dt>team</dt><dd>Checkout</dd><dt>description</dt><dd>Prices were added up as decimals. Fixed in fix/cart-total.</dd></dl>
+  <div class="box-row decision-row"><span class="box-machine" style="padding-left:0"><i class="dot"></i>This Mac</span><span class="box-end"><button type="button" class="button" data-kind="ghost">Don’t allow</button><button type="button" class="button" data-kind="ghost">Always allow here</button>${key({ word: 'Allow', strong: true, more: false })}</span></div></div></div>`
+const cases = [
+  ['A misspelt command failed. The right one is offered at once, without a model.', box({ hint: 'git status', mono: true, tab: true })],
+  ['Another command failed. Tab asks the model, and nothing is sent before that.', box({ hint: 'Have qwen3-coder fix it', tab: true })],
+  ['The answer is a command. It waits in the box, and Enter runs it.', box({ typed: 'npm install --legacy-peer-deps', mono: true, does: { word: 'Run', strong: true } })],
+  ['The agent wants to use a tool. It gets these things and nothing else.', decision],
+  ['Two lines are marked in the changes. What is written now belongs to them.', box({ chips: [{ label: 'cart.ts 9–10' }], hint: 'What should change here?', does: { word: 'Add', more: false } })],
+  ['Comments wait and Claude Code runs in the terminal. They go there.', box({ hint: 'Send 2 comments to Claude Code', model: 'Claude Code', does: { word: 'Send', strong: true } })],
+]
+document.body.innerHTML = `<div data-line="green" style="display:grid;gap:30px;max-width:820px;margin:0 auto;padding:36px ${phone ? 12 : 24}px 60px">${cases.map(([what, html]) => `<section><p style="margin:0 0 10px 3px;color:var(--ink-2);font-size:14px">${what}</p><section class="box" style="position:relative;inset:auto">${html.replace('class="box-inner"', 'class="box-inner" style="position:static"')}</section></section>`).join('')}</div>`
+</script>
+</html>

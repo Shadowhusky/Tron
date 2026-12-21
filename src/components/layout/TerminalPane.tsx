@@ -302,7 +302,11 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
 
         <motion.section ref={terminalSheet} className="sheet" data-sheet="terminal" aria-label="Terminal" inert={single && open} style={{ x: single ? terminalX : 0 }}>
           {hidden && trouble}
-          <div className="terminal-area" onPointerDown={(e) => { agent.setFocusTarget("terminal"); press(e); }}>
+          <div
+            className="terminal-area"
+            onFocus={(e) => e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
+            onPointerDown={(e) => { agent.setFocusTarget("terminal"); press(e); }}
+          >
             <Terminal
               sessionId={sessionId}
               covered={covered}

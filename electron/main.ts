@@ -124,6 +124,13 @@ const createMenu = (win: BrowserWindow) => {
             win.webContents.send("menu.closeTab");
           },
         },
+        {
+          label: "Bring Back Last Closed",
+          accelerator: isMac ? "Cmd+Shift+T" : "Ctrl+Shift+Z",
+          click: () => {
+            win.webContents.send("menu.bringBack");
+          },
+        },
         { type: "separator" },
         isMac ? { role: "close" } : { role: "close", accelerator: "Alt+F4" },
       ],

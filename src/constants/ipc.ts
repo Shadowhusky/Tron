@@ -5,6 +5,7 @@ export const IPC = {
   // Terminal — invoke (request/response)
   TERMINAL_CREATE: "terminal.create",
   TERMINAL_SESSION_EXISTS: "terminal.sessionExists",
+  TERMINAL_FOREGROUND: "terminal.foreground",
   TERMINAL_CHECK_COMMAND: "terminal.checkCommand",
   TERMINAL_EXEC: "terminal.exec",
   TERMINAL_GET_CWD: "terminal.getCwd",
@@ -16,6 +17,7 @@ export const IPC = {
   // Terminal — send (fire-and-forget)
   TERMINAL_WRITE: "terminal.write",
   TERMINAL_RESIZE: "terminal.resize",
+  TERMINAL_DRAWN: "terminal.drawn",
   TERMINAL_CLOSE: "terminal.close",
   TERMINAL_READ_HISTORY: "terminal.readHistory",
   TERMINAL_CLEAR_HISTORY: "terminal.clearHistory",
@@ -81,11 +83,14 @@ export const IPC = {
   // Menu — main→renderer events
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
+  MENU_BRING_BACK: "menu.bringBack",
 
   // Config — invoke
   CONFIG_READ: "config.read",
   CONFIG_WRITE: "config.write",
   CONFIG_GET_SYSTEM_PATHS: "config.getSystemPaths",
+  STORAGE_KEYCHAIN: "storage.keychain",
+  STORAGE_BROKEN: "storage.broken",
 
   // Sync Tabs — invoke
   SYNC_TABS_READ: "savedTabs.read",

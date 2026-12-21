@@ -14,6 +14,7 @@ import {
   tabMachineKey,
   type Machine,
 } from "../utils/machines";
+import { panesOf } from "../utils/closedTabs";
 import { isMacOS, isWindows } from "../utils/platform";
 import { useConfig } from "./ConfigContext";
 import { useLayout } from "./LayoutContext";
@@ -64,12 +65,14 @@ const sameNames = (a: Map<string, string>, b: Map<string, string>) =>
   a.size === b.size && [...a].every(([id, name]) => b.get(id) === name);
 
 const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNode }> = ({ groups, children }) => {
-  const { sessions } = useLayout();
+  const { sessions, closed } = useLayout();
   const statuses = useAgentStatuses();
   const byId = useMemo(() => new Map(statuses.map((s) => [s.sessionId, s])), [statuses]);
   // Agents rename their terminal outside React; every status update is a chance to notice.
   const latest = nameSessions(groups, sessions, readAgentTitle);
   const [names, setNames] = useState(latest);
+  // What was just closed keeps the name it had.
+  for (const { sessionId } of closed.flatMap(panesOf)) latest.set(sessionId, names.get(sessionId) ?? "");
   if (!sameNames(names, latest)) setNames(latest);
   return (
     <NameContext.Provider value={names}>
