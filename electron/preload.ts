@@ -84,6 +84,7 @@ const ALLOWED_INVOKE_CHANNELS = [
 const ALLOWED_SEND_CHANNELS = [
   "terminal.write",
   "terminal.resize",
+  "terminal.drawn",
   "terminal.close",
   "window.closeHeard",
   "window.closeConfirmed",

@@ -2,7 +2,7 @@ import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import { Client, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
-import { bufferIfExecActive, loadPersistedHistory } from "./terminal";
+import { loadPersistedHistory, openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import {
   ForwardManager,
@@ -65,6 +65,8 @@ export interface PtyLike {
   onExit(cb: (info: { exitCode: number }) => void): Disposable;
   write(data: string): void;
   resize(cols: number, rows: number): void;
+  pause(): void;
+  resume(): void;
   kill(): void;
   pid: number;
 }
@@ -180,9 +182,12 @@ class SSHSession implements PtyLike {
             this._connected = true;
             this.channel = stream;
 
-            stream.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            // A character can be split between two packets.
+            stream.setEncoding("utf-8");
+            stream.on("data", (data: string) => this.receive(data));
 
-            stream.stderr?.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            stream.stderr?.setEncoding("utf-8");
+            stream.stderr?.on("data", (data: string) => this.receive(data));
 
             stream.on("close", () => {
               this.client.end();
@@ -205,7 +210,8 @@ class SSHSession implements PtyLike {
         clearTimeout(timeout);
         reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
         this._connected = false;
-        for (const listener of this.exitListeners) listener({ exitCode: 0 });
+        // The shell closes after it, once everything that arrived has been read.
+        this.resume();
       });
 
       try { this.client.connect(connectConfig); }
@@ -250,6 +256,9 @@ class SSHSession implements PtyLike {
   resize(cols: number, rows: number): void {
     if (this.channel) this.channel.setWindow(rows, cols, rows * 16, cols * 8);
   }
+
+  pause(): void { this.channel?.pause(); }
+  resume(): void { this.channel?.resume(); }
 
   kill(): void {
     try { this.channel?.close(); } catch { /* ignore */ }
@@ -415,26 +424,15 @@ export function registerSSHHandlers(
 
     const mainWindow = getMainWindow();
 
-    // Wire data/exit — route through display buffer for sentinel stripping during execInTerminal
-    const sendToRenderer = (cleaned: string) => {
-      if (mainWindow && !mainWindow.isDestroyed() && cleaned) {
-        mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data: cleaned });
+    const output = openOutput(sessionId, session, (data, at) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
       }
-    };
-    session.onData((data) => {
-      const currentHistory = history.get(sessionId) || "";
-      if (currentHistory.length < 100000) {
-        history.set(sessionId, currentHistory + data);
-      } else {
-        history.set(sessionId, currentHistory.slice(-80000) + data);
-      }
-      // During execInTerminal: buffer and strip sentinels
-      if (bufferIfExecActive(sessionId, data, sendToRenderer)) return;
-      sendToRenderer(data);
     });
 
     session.onExit(() => {
       if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
+      output.end();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode: 0 });
         mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected" });
