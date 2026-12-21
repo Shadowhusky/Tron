@@ -38,8 +38,9 @@ export function useGrow(open: boolean, changed: string) {
 
   useEffect(() => {
     if (!open) return;
-    const watch = new ResizeObserver(() => (height.current = row.current!.offsetHeight));
-    watch.observe(row.current!);
+    const li = row.current!;
+    const watch = new ResizeObserver(() => (height.current = li.offsetHeight));
+    watch.observe(li);
     return () => watch.disconnect();
   }, [open]);
 

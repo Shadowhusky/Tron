@@ -120,7 +120,6 @@ export interface TronConfig {
   ai?: AIConfig;
   providerConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string }>;
   theme?: string;
-  viewMode?: string;
   configured?: boolean;
   tutorialCompleted?: boolean;
   hotkeys?: HotkeyMap;
@@ -262,6 +261,7 @@ export interface SyncTab {
   savedAt: number;
   tab: {
     title: string;
+    titleLocked?: boolean;
     root: LayoutNode;
   };
   sessions: Record<string, {
@@ -272,6 +272,7 @@ export interface SyncTab {
     contextSummary?: string;
     contextSummarySourceLength?: number;
     sshProfileId?: string;
+    remoteUrl?: string;
     terminalHistory?: string;
   }>;
   agentState: Record<string, {

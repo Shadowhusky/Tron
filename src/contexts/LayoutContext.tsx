@@ -15,9 +15,10 @@ import { IPC } from "../constants/ipc";
 import { isSshOnly } from "../services/mode";
 import { onServerReconnect } from "../services/ws-bridge";
 import { connectSavedHost } from "../services/savedHosts";
+import { editSavedTabs } from "../services/savedTabs";
 import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
-import { groupTabs } from "../utils/machines";
+import { groupTabs, leaves } from "../utils/machines";
 import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
@@ -112,12 +113,10 @@ interface LayoutContextType {
   resumeSSH: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
-  /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
-  saveTab: (tabId: string, getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null) => Promise<void>;
+  /** Save a tab's complete state under this name (one-shot, no sync tracking). */
+  saveTab: (tabId: string, name: string, getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null) => Promise<void>;
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
   loadSavedTab: (saved: SyncTab, restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void) => Promise<void>;
-  /** Delete a saved tab snapshot from persistent storage. */
-  deleteSavedTab: (savedTabId: string) => Promise<void>;
   isHydrated: boolean;
   /** Server is unreachable — tabs restored from cache, terminal panes show retry overlay. */
   serverDisconnected: boolean;
@@ -1776,29 +1775,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTabId); // Focus the duplicated tab immediately
   };
 
-  /** Save a tab's complete state to remote storage (one-shot, no sync tracking). */
   const saveTab = async (
     tabId: string,
+    name: string,
     getAgentState: (sessionId: string) => { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number } | null,
   ) => {
     const tab = tabsRef.current.find(t => t.id === tabId);
     if (!tab) return;
 
-    // Collect all sessionIds from the layout tree
-    const collectSessionIds = (node: LayoutNode): string[] => {
-      if (node.type === "leaf") return [node.sessionId];
-      return node.children.flatMap(collectSessionIds);
-    };
-    const sessionIds = collectSessionIds(tab.root);
-
     const sessionData: SyncTab["sessions"] = {};
     const agentData: SyncTab["agentState"] = {};
 
     const ipc = window.electron?.ipcRenderer;
-    const readFn = (ipc as any)?.readSyncTabs || (() => ipc?.invoke("savedTabs.read"));
-    const writeFn = (ipc as any)?.writeSyncTabs || ((d: any) => ipc?.invoke("savedTabs.write", d));
-
-    for (const sid of sessionIds) {
+    for (const { sessionId: sid } of leaves(tab.root)) {
       const session = sessions.get(sid);
       if (session) {
         let terminalHistory: string | undefined;
@@ -1814,6 +1803,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           contextSummary: session.contextSummary,
           contextSummarySourceLength: session.contextSummarySourceLength,
           sshProfileId: session.sshProfileId,
+          remoteUrl: session.remoteUrl,
           terminalHistory,
         };
       }
@@ -1821,27 +1811,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       if (agent) agentData[sid] = agent;
     }
 
-    const existing: SyncTab[] = (await readFn()) || [];
-
-    // Deduplicate name: if a saved tab with the same name exists, append (1), (2), etc.
-    let saveName = tab.title;
-    const existingNames = new Set(existing.map(e => e.name));
-    if (existingNames.has(saveName)) {
-      let idx = 1;
-      while (existingNames.has(`${tab.title} (${idx})`)) idx++;
-      saveName = `${tab.title} (${idx})`;
-    }
-
-    const newId = uuid();
     const entry: SyncTab = {
-      id: newId,
-      name: saveName,
+      id: uuid(),
+      name,
       savedAt: Date.now(),
-      tab: { title: tab.title, root: tab.root },
+      tab: { title: tab.title, titleLocked: tab.titleLocked, root: tab.root },
       sessions: sessionData,
       agentState: agentData,
     };
-    await writeFn([...existing, entry]);
+    await editSavedTabs((saved) => {
+      const taken = new Set(saved.map((t) => t.name));
+      for (let n = 2; taken.has(entry.name); n++) entry.name = `${name} ${n}`;
+      return [...saved, entry];
+    });
   };
 
   /** Load a saved tab snapshot, creating fresh PTY sessions with restored state. */
@@ -1849,92 +1831,64 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     saved: SyncTab,
     restoreAgent: (sessionId: string, data: { agentThread: AgentStep[]; draftInput?: string; thinkingEnabled?: boolean; scrollPosition?: number }) => void,
   ) => {
+    const newIds = new Map<string, string>();
+
     const recreateNode = async (node: LayoutNode): Promise<LayoutNode | null> => {
-      if (node.type === "leaf") {
-        if (node.contentType === "settings") return node;
-
-        const oldId = node.sessionId;
-        const sessionInfo = saved.sessions[oldId];
-        const cwd = sessionInfo?.cwd;
-        let newId: string;
-
-        if (sessionInfo?.sshProfileId) {
-          try {
-            const result = await connectSavedHost(sessionInfo.sshProfileId);
-            newId = result.sessionId;
-          } catch (e) {
-            toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
-            return null;
-          }
-        } else if (isSshOnly()) {
-          return null;
-        } else {
-          newId = await createPTY(cwd);
-        }
-
-        // Inject history into the server-side buffer for agent read_terminal
-        if (sessionInfo?.terminalHistory) {
-          try {
-            const ipc = window.electron?.ipcRenderer;
-            await ipc?.invoke?.("terminal.setHistory", { sessionId: newId, history: sessionInfo.terminalHistory });
-          } catch { /* best effort */ }
-        }
-
-        const config = sessionInfo?.aiConfig || aiService.getConfig();
-        setSessions(prev => new Map(prev).set(newId, {
-          id: newId,
-          title: sessionInfo?.title || "Terminal",
-          cwd,
-          aiConfig: config,
-          interactions: sessionInfo?.interactions || [],
-          contextSummary: sessionInfo?.contextSummary,
-          contextSummarySourceLength: sessionInfo?.contextSummarySourceLength,
-          sshProfileId: sessionInfo?.sshProfileId,
-          pendingHistory: sessionInfo?.terminalHistory,
-        }));
-
-        const agentSnapshot = saved.agentState[oldId];
-        if (agentSnapshot) restoreAgent(newId, agentSnapshot);
-
-        return { ...node, sessionId: newId };
-      } else {
-        const newChildren = (await Promise.all(
-          node.children.map(c => recreateNode(c)),
-        )).filter((c): c is LayoutNode => c !== null);
-        if (newChildren.length === 0) return null;
-        return { ...node, children: newChildren };
+      if (node.type === "split") {
+        const children = (await Promise.all(node.children.map(recreateNode))).filter((c) => c !== null);
+        return children.length ? { ...node, children } : null;
       }
+      const { contentType, sessionId: oldId } = node;
+      if (contentType === "settings") return node;
+      if (contentType && contentType !== "terminal") return { ...node, sessionId: `${contentType}-${uuid()}` };
+      const info = saved.sessions[oldId];
+      const elsewhere = !!info?.sshProfileId || !!info?.remoteUrl;
+      if (!elsewhere && isSshOnly()) return null;
+
+      // A pane on another machine opens at once with its old output, then connects like any pane that lost its machine.
+      const newId = info?.sshProfileId ? `ssh-${uuid()}` : elsewhere ? uuid() : await createPTY(info?.cwd);
+      newIds.set(oldId, newId);
+      if (info?.terminalHistory && !elsewhere) {
+        void window.electron.ipcRenderer
+          .invoke("terminal.setHistory", { sessionId: newId, history: info.terminalHistory })
+          .catch(() => {});
+      }
+      setSessions((prev) =>
+        new Map(prev).set(newId, {
+          id: newId,
+          title: info?.title || "Terminal",
+          cwd: info?.cwd,
+          aiConfig: info?.aiConfig || aiService.getConfig(),
+          interactions: info?.interactions || [],
+          contextSummary: info?.contextSummary,
+          contextSummarySourceLength: info?.contextSummarySourceLength,
+          sshProfileId: info?.sshProfileId,
+          remoteUrl: info?.remoteUrl,
+          pendingHistory: info?.terminalHistory,
+          disconnected: elsewhere ? { connecting: true } : undefined,
+        }),
+      );
+      const agent = saved.agentState[oldId];
+      if (agent) restoreAgent(newId, agent);
+      return { ...node, sessionId: newId };
     };
 
-    const newRoot = await recreateNode(saved.tab.root);
-    if (!newRoot) return;
-
-    const findFirstSession = (n: LayoutNode): string => {
-      if (n.type === "leaf") return n.sessionId;
-      return findFirstSession(n.children[0]);
+    // Pages and editors go on belonging to the terminal they were opened from.
+    const relink = (node: LayoutNode): LayoutNode => {
+      if (node.type === "split") return { ...node, children: node.children.map(relink) };
+      const source = newIds.get(node.sourceSessionId ?? "");
+      return source ? { ...node, sourceSessionId: source } : node;
     };
 
-    const newTabId = uuid();
-    const newTab: Tab = {
-      id: newTabId,
-      title: saved.tab.title,
-      root: newRoot,
-      activeSessionId: findFirstSession(newRoot),
-    };
-    setTabs(prev => [...prev, newTab]);
-    setActiveTabId(newTabId);
-  };
-
-  /** Delete a saved tab snapshot from persistent storage. */
-  const deleteSavedTab = async (savedTabId: string) => {
-    const ipc = window.electron?.ipcRenderer;
-    const readFn = (ipc as any)?.readSyncTabs || (() => ipc?.invoke("savedTabs.read"));
-    const writeFn = (ipc as any)?.writeSyncTabs || ((d: any) => ipc?.invoke("savedTabs.write", d));
-    try {
-      const existing: SyncTab[] = (await readFn()) || [];
-      const updated = existing.filter(t => t.id !== savedTabId);
-      await writeFn(updated);
-    } catch { /* best effort */ }
+    const recreated = await recreateNode(saved.tab.root);
+    if (!recreated) throw new Error("Only sessions on an SSH machine can be opened here.");
+    const root = relink(recreated);
+    const id = uuid();
+    setTabs((prev) => [
+      ...prev,
+      { id, title: saved.tab.title, titleLocked: saved.tab.titleLocked, root, activeSessionId: leaves(root)[0].sessionId },
+    ]);
+    setActiveTabId(id);
   };
 
   const activeSessionId = getActiveTab()?.activeSessionId || null;
@@ -2345,7 +2299,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         discardPersistedLayout,
         saveTab,
         loadSavedTab,
-        deleteSavedTab,
         isHydrated,
         serverDisconnected,
         setConfirmHandler,

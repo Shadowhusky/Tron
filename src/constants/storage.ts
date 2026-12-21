@@ -8,7 +8,6 @@ export const STORAGE_KEYS = {
   THEME: "tron_theme",
   GLOBAL_HISTORY: "tron_global_history",
   AGENT_STATE: "tron_agent_state",
-  VIEW_MODE: "tron_view_mode",
   TUTORIAL_COMPLETED: "tron_tutorial_completed",
   SSH_PROFILES: "tron_ssh_profiles",
   DETECTED_THINKING_MODELS: "tron_detected_thinking_models",

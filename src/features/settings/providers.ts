@@ -2,27 +2,13 @@ import { providerUsesBaseUrl } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import type { CliDetection } from "../../services/ai/cliAgent/runner";
 import type { ProviderCheck } from "../../services/ai/providerCheck";
+import { PROVIDER_NAMES } from "../../services/ai/providerNames";
 import { firstModel, localAddresses } from "../../services/ai/providerSetup";
 import { getHostName, isSshOnly } from "../../services/mode";
 import type { AIConfig, AIProvider } from "../../types";
 import { isMacOS, isWindows } from "../../utils/platform";
 
-export const PROVIDER_NAMES: Record<AIProvider, string> = {
-  "claude-code": "Claude Code",
-  "codex-cli": "Codex",
-  ollama: "Ollama",
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  lmstudio: "LM Studio",
-  gemini: "Gemini",
-  deepseek: "DeepSeek",
-  kimi: "Kimi",
-  qwen: "Qwen",
-  glm: "GLM",
-  minimax: "MiniMax",
-  "openai-compat": "OpenAI-compatible server",
-  "anthropic-compat": "Anthropic-compatible server",
-};
+export { PROVIDER_NAMES };
 
 /** Where each one hands out its keys. */
 export const KEY_PAGES: Partial<Record<AIProvider, string>> = {

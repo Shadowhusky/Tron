@@ -4,15 +4,11 @@ import { useConfig } from "./ConfigContext";
 
 type Theme = "dark" | "light" | "system" | "modern";
 export type ResolvedTheme = "dark" | "light" | "modern";
-export type ViewMode = "terminal" | "agent";
 
 interface ThemeContextType {
   theme: Theme;
   resolvedTheme: ResolvedTheme; // The actual visual theme after resolving "system"
-  toggleTheme: () => void;
   setTheme: (theme: Theme) => void;
-  viewMode: ViewMode;
-  setViewMode: (mode: ViewMode) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | null>(null);
@@ -34,19 +30,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     return (stored as Theme) || "dark";
   });
 
-  const [viewMode, setViewModeState] = useState<ViewMode>(() => {
-    const stored = localStorage.getItem(STORAGE_KEYS.VIEW_MODE);
-    return (stored as ViewMode) || "terminal";
-  });
-
   // When file-based config arrives, sync from it (source of truth)
   useLayoutEffect(() => {
     if (!isLoaded) return;
     if (config.theme && config.theme !== theme) {
       setThemeState(config.theme as Theme);
-    }
-    if (config.viewMode && config.viewMode !== viewMode) {
-      setViewModeState(config.viewMode as ViewMode);
     }
     // Only run when config finishes loading
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -57,12 +45,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     // localStorage = fast cache for next load; config = persistent source of truth
     localStorage.setItem(STORAGE_KEYS.THEME, newTheme);
     updateConfig({ theme: newTheme });
-  };
-
-  const setViewMode = (mode: ViewMode) => {
-    setViewModeState(mode);
-    localStorage.setItem(STORAGE_KEYS.VIEW_MODE, mode);
-    updateConfig({ viewMode: mode });
   };
 
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
@@ -120,18 +102,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, [theme]);
 
-  const toggleTheme = () => {
-    // Cycle: dark -> light -> modern -> system -> dark
-    const next: Theme =
-      theme === "dark" ? "light" :
-      theme === "light" ? "modern" :
-      theme === "modern" ? "system" : "dark";
-    setTheme(next);
-  };
-
   return (
     <ThemeContext.Provider
-      value={{ theme, resolvedTheme, toggleTheme, setTheme, viewMode, setViewMode }}
+      value={{ theme, resolvedTheme, setTheme }}
     >
       {children}
     </ThemeContext.Provider>

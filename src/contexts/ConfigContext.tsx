@@ -84,8 +84,6 @@ function migrateFromLocalStorage(): TronConfig {
     if (provRaw) config.providerConfigs = JSON.parse(provRaw);
     const theme = localStorage.getItem(STORAGE_KEYS.THEME);
     if (theme) config.theme = theme;
-    const viewMode = localStorage.getItem(STORAGE_KEYS.VIEW_MODE);
-    if (viewMode) config.viewMode = viewMode;
     const configured = localStorage.getItem(STORAGE_KEYS.CONFIGURED);
     if (configured) config.configured = configured === "true";
     const tutorialDone = localStorage.getItem(STORAGE_KEYS.TUTORIAL_COMPLETED);
@@ -168,13 +166,12 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
     (partial: Partial<TronConfig>) => {
       setConfig((prev) => {
         const next = { ...prev, ...partial };
-        // A user can immediately reload after choosing a theme, view or provider.
+        // A user can immediately reload after choosing a theme or a provider.
         persistConfig(
           next,
           !!partial.providerConfigs ||
             partial.configured !== undefined ||
-            partial.theme !== undefined ||
-            partial.viewMode !== undefined,
+            partial.theme !== undefined,
         );
         if (partial.providerConfigs) {
           try {

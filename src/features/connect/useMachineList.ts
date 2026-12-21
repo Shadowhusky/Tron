@@ -17,19 +17,21 @@ interface State {
   /** Empty until the list is first drawn. */
   shown: Source[];
   known: Source[];
+  /** The saved machines were read again since the page opened. */
+  fresh: boolean;
 }
 
 type Action = { source: Source; rows: Rows } | { source: Source; problem: string } | "settle";
 
 let cached: Rows = {};
 
-const nothing: State = { rows: {}, problems: {}, shown: [], known: [] };
+const nothing: State = { rows: {}, problems: {}, shown: [], known: [], fresh: false };
 const start = (): State => (cached.ssh ? { ...nothing, rows: cached, shown: ORDER, known: ORDER } : nothing);
 
 function reduce(state: State, action: Action): State {
   if (action === "settle") return state.shown.length ? state : { ...state, shown: ORDER.filter((s) => state.known.includes(s)) };
   const { source } = action;
-  const next = { ...state, problems: { ...state.problems }, known: [...new Set([...state.known, source])] };
+  const next = { ...state, problems: { ...state.problems }, known: [...new Set([...state.known, source])], fresh: state.fresh || source === "saved" };
   delete next.problems[source];
   if ("problem" in action) next.problems[source] = action.problem;
   else next.rows = cached = { ...state.rows, ...action.rows };
@@ -81,7 +83,7 @@ export function useMachineList() {
     };
   }, [load]);
 
-  const { rows, shown, known, problems } = state;
+  const { rows, shown, known, problems, fresh } = state;
   const groups = useMemo<MachineGroupOf[]>(() => {
     const found = listMachines({ tailscale: [], openssh: [], ssh: [], tron: [], ...rows });
     return shown.map((source) => ({ source, machines: found[source] })).filter((g) => g.machines.length);
@@ -92,6 +94,7 @@ export function useMachineList() {
     profiles: rows.ssh ?? [],
     /** Drawn at least once: before that there is nothing to say about what is missing. */
     ready: shown.length > 0,
+    fresh,
     looking: shown.length > 0 && known.length < ORDER.length,
     problems,
     lookAgain: (source: Source) => load(source, true),
