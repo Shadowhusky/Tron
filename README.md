@@ -36,7 +36,7 @@ The key at the end of the box tells you what Enter will do before you press it. 
   &nbsp;&nbsp;
   <img alt="Reading what the agent changed on a phone" src="docs/design/app/phone.webp" width="280" />
 </p>
-<p align="center"><em>Turn on remote access to use the same sessions from a phone.</em></p>
+<p align="center"><em>With remote access, the shell on your computer opens in a phone’s browser.</em></p>
 
 ## Why Tron
 
@@ -171,9 +171,9 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 **Tailscale** reads device names, addresses and online status from the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) on demand. Picking a device only fills the form. Online status does not guarantee a running SSH or Tron server. Use refresh to bypass the 30-second host cache. The browser reads the server's network, so that machine needs the CLI. Discovery is disabled in gateway and SSH-only deployments. Set `TRON_DISABLE_DISCOVERY=1` on a standalone server to turn off discovery.
 
 ### Remote access
-- Turn it on in Settings, without a separate server
+- Part of the app, without a separate server. It is on when you install Tron. Turn it off or limit it in Settings
 - Settings shows the addresses and the port, and who can open them
-- Use every session from a phone, a tablet or another computer
+- Use this computer’s shell from a phone, a tablet or another computer. Each browser has its own sessions
 - There is no password. Pair it with [Tailscale](https://tailscale.com) or keep it on a network you trust
 
 ### Reconnecting in a browser
@@ -218,7 +218,7 @@ Tron's agent is designed for **everyday terminal tasks** — running commands, e
 | **Budget cloud** | Kimi, GLM, MiniMax | Great balance of cost and capability. Handle most agent tasks well — command execution, file editing, debugging. Good daily drivers. |
 | **Premium cloud** | Claude, GPT, Gemini | Excellent but overkill for typical terminal agent work. Better suited for direct coding conversations. |
 
-> **Context length matters for local models.** The agent sends terminal history, file contents, and tool results as context. If your model's context window is too small (e.g. 2K–4K tokens), it may fail mid-task — especially when writing or editing files. For local models, use at least **8K context** (16K+ recommended). In Ollama, you can increase context with `OLLAMA_NUM_CTX=16384` or by setting `num_ctx` in a Modelfile. LM Studio has a context length slider in model settings. Cloud models handle this automatically.
+> **Context length matters for local models.** The agent sends terminal history, file contents, and tool results as context. If your model's context window is too small (e.g. 2K–4K tokens), it may fail mid-task — especially when writing or editing files. For local models, use at least **8K context** (16K+ recommended). In Ollama, you can increase context with `OLLAMA_CONTEXT_LENGTH=16384` or by setting `num_ctx` in a Modelfile. LM Studio has a context length slider in model settings. Cloud models handle this automatically.
 
 > **Tip for complex coding:** Rather than using a premium model through Tron's agent, run a dedicated coding agent like [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) or [Codex](https://github.com/openai/codex) directly inside Tron's terminal. Tron's session persistence means you can start a long coding session, close the browser, and come back to it later — the agent keeps running and all output is preserved.
 
