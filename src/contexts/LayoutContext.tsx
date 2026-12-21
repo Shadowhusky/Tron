@@ -87,7 +87,10 @@ interface LayoutContextType {
   markSessionDirty: (sessionId: string) => void;
   updateSplitSizes: (path: number[], sizes: number[]) => void;
   openSettingsTab: (section?: string) => void;
-  openBrowserTab: (url: string, title?: string) => void;
+  /** Leave the address out for an empty page. */
+  openBrowserTab: (url?: string) => void;
+  /** Remembers where a web page pane went, for its name and the next start. */
+  setPaneUrl: (sessionId: string, url: string) => void;
   openEditorTab: (filePath: string, sourceSessionId?: string) => void;
   /** Open the file editor in a split beside the active pane (side-by-side). */
   openEditorSplit: (filePath: string, sourceSessionId?: string) => void;
@@ -985,18 +988,32 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
-  const openBrowserTab = (url: string, title?: string) => {
+  const openBrowserTab = (url = "") => {
     const newTabId = uuid();
     const sessionId = `browser-${newTabId}`;
-    const label = title || new URL(url).hostname || "Browser";
     const newTab: Tab = {
       id: newTabId,
-      title: label,
+      title: "Web page",
       root: { type: "leaf", sessionId, contentType: "browser", url },
       activeSessionId: sessionId,
     };
     insertTabAfterActive(newTab);
   };
+
+  const setPaneUrl = useCallback((sessionId: string, url: string) => {
+    const move = (node: LayoutNode): LayoutNode => {
+      if (node.type === "leaf") return node.sessionId === sessionId && node.url !== url ? { ...node, url } : node;
+      const children = node.children.map(move);
+      return children.some((c, i) => c !== node.children[i]) ? { ...node, children } : node;
+    };
+    setTabs((prev) => {
+      const next = prev.map((tab) => {
+        const root = move(tab.root);
+        return root === tab.root ? tab : { ...tab, root };
+      });
+      return next.some((t, i) => t !== prev[i]) ? next : prev;
+    });
+  }, []);
 
   const createRemoteTab = async (url: string, signal?:AbortSignal) => {
     const connectionId = await connectRemote(url,signal);
@@ -1176,7 +1193,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               direction,
               children: [
                 node,
-                { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url || "https://www.google.com" },
+                { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "" },
               ],
               sizes: [50, 50],
             };
@@ -2282,6 +2299,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSplitSizes,
         openSettingsTab,
         openBrowserTab,
+        setPaneUrl,
         openEditorTab,
         openEditorSplit,
         createRemoteTab,

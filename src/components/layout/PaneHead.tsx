@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Maximize2, Menu, Minimize2 } from "lucide-react";
+import { Maximize2, Menu, Minimize2, X } from "lucide-react";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useSessionNames } from "../../contexts/MachineContext";
@@ -11,7 +11,11 @@ interface PaneHeadProps {
   title?: string;
   /** Where the session is: a path, a branch, an address. */
   detail?: ReactNode;
+  /** Stands in for the name and the detail. */
+  bar?: ReactNode;
   children?: ReactNode;
+  /** For panes that are not a terminal: a session is closed from the sidebar. */
+  onClose?: () => void;
 }
 
 /** Opens the list of sessions. Only shown while that list is not on screen. */
@@ -32,7 +36,7 @@ export function SessionsButton() {
 }
 
 /** The top of every pane: what it is, where it is, and what you can do with it. */
-export function PaneHead({ sessionId, title, detail, children }: PaneHeadProps) {
+export function PaneHead({ sessionId, title, detail, bar, children, onClose }: PaneHeadProps) {
   const { tabs, activeTabId, maximizedSessionId, toggleMaximizePane } = useLayout();
   const { hotkeys } = useConfig();
   const names = useSessionNames();
@@ -42,8 +46,12 @@ export function PaneHead({ sessionId, title, detail, children }: PaneHeadProps) 
   return (
     <header className="pane-head drag-region">
       <SessionsButton />
-      <b className="pane-name" data-testid="pane-name">{title ?? names.get(sessionId)}</b>
-      <span className="pane-detail">{detail}</span>
+      {bar ?? (
+        <>
+          <b className="pane-name" data-testid="pane-name">{title ?? names.get(sessionId)}</b>
+          <span className="pane-detail">{detail}</span>
+        </>
+      )}
       <span className="pane-tools">
         {children}
         {split && (
@@ -56,6 +64,11 @@ export function PaneHead({ sessionId, title, detail, children }: PaneHeadProps) 
             onClick={() => toggleMaximizePane(sessionId)}
           >
             {maximised ? <Minimize2 /> : <Maximize2 />}
+          </button>
+        )}
+        {onClose && (
+          <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={onClose}>
+            <X />
           </button>
         )}
       </span>

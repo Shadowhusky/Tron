@@ -126,7 +126,7 @@ export function nameSessions(
         const locked = i === 0 && tab.titleLocked;
         let name: string;
         if (pane.contentType === "editor" && pane.editorPath) name = extractFilename(pane.editorPath);
-        else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url);
+        else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url) || "Web page";
         else {
           name = sessionName(sessions.get(id), i === 0 ? tab.title : "Terminal", {
             locked,

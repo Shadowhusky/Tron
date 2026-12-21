@@ -51,7 +51,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
 
   const openAnother = async () => {
     if (group.key === PAGES) {
-      openBrowserTab("https://www.google.com", "Web");
+      openBrowserTab();
       onDone?.();
       return;
     }
@@ -172,7 +172,7 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
             </MenuItem>
           )}
           <MenuItem icon={MonitorUp} testId="tab-create-ssh" onSelect={then(onConnect)}>Connect a machine</MenuItem>
-          <MenuItem icon={Globe} testId="tab-create-browser" onSelect={then(() => openBrowserTab("https://www.google.com", "Web"))}>
+          <MenuItem icon={Globe} testId="tab-create-browser" onSelect={then(() => openBrowserTab())}>
             Open a web page
           </MenuItem>
           <MenuRule />
