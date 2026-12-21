@@ -87,15 +87,19 @@ function working(id: string, sessionId: string, name: string, text: string) {
 
 const inside = (cwd: string | undefined, folder: string) => !!cwd && (cwd === folder || cwd.startsWith(`${folder}/`) || cwd.startsWith(`${folder}\\`));
 
+/** Copies made in this window, by their folder, known before that folder has been read. */
+const made = new Map<string, string>();
+
 /** "Copy of ~/projects/checkout" while a session is in a copy, with the folder it is in there. */
 export function useCopyPlace(sessionId: string): string | null {
   const { sessions } = useLayout();
   const session = sessions.get(sessionId);
   const summary = useSummary(sessionId);
-  const copy = summary?.copy;
-  const below = copy && inside(session?.cwd, summary.top) ? session!.cwd!.slice(summary.top.length) : "";
-  const origin = useDisplayCwd(copy && session && { ...session, cwd: copy.origin + below });
-  return copy ? `Copy of ${origin}` : null;
+  const top = summary ? summary.top : [...made.keys()].find((folder) => inside(session?.cwd, folder));
+  const origin = summary ? summary.copy?.origin : top && made.get(top);
+  const below = origin && top && inside(session?.cwd, top) ? session!.cwd!.slice(top.length) : "";
+  const shown = useDisplayCwd(origin && session ? { ...session, cwd: origin + below } : undefined);
+  return origin ? `Copy of ${shown}` : null;
 }
 
 const making = new Set<string>();
@@ -105,6 +109,7 @@ export function useCopies(sessionId: string) {
   const { tabs, sessions, openFolder, revealSession, closePane } = useLayout();
   const name = useSessionNames().get(sessionId) ?? "Session";
   const machine = machineKey(sessions.get(sessionId));
+  const summary = useSummary(sessionId);
 
   /** Sessions on screen in this folder, on the machine of this one. */
   const sessionsIn = (folder: string) => {
@@ -125,8 +130,13 @@ export function useCopies(sessionId: string) {
     const stop = working(id, sessionId, name, "Making a copy…");
     try {
       const copy = await ask(sessionId, "makeCopy", { name: `${name} copy` }).finally(stop);
+      if (summary) made.set(copy.path, summary.top);
       await goTo(copy.path, copy.name);
-      if (copy.missing.length) toast(`${sayNames(copy.missing)} ${copy.missing.length > 1 ? "were" : "was"} too large to take along.`);
+      const left = [
+        !!summary?.files && "Changes not yet committed stayed in the original.",
+        copy.missing.length > 0 && `${sayNames(copy.missing)} ${copy.missing.length > 1 ? "were" : "was"} too large to take along.`,
+      ].filter(Boolean);
+      if (left.length) toast(left.join(" "));
     } catch (error) {
       fail(error, "The copy could not be made.");
     } finally {
@@ -180,6 +190,7 @@ export function useCopies(sessionId: string) {
         stop();
         dropCopyNotice(id);
       });
+      made.delete(top);
       // What was brought from it can still be taken back, through a session that is still there.
       show(notices.flatMap((one) => (one.sessionId !== sessionId ? [one] : one.kind === "brought" ? [{ ...one, sessionId: route }] : [])));
       toast(`${name} was thrown away.`);
