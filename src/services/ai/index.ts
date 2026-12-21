@@ -3050,10 +3050,6 @@ ${rulesPrompt(rules)}`,
       // API-error path retract the half-finished thinking entry (instead of
       // leaving it spinning) without touching an earlier completed thought.
       let sawReasoning = false;
-      const silence = watchSilence(
-        (since, answering) => onUpdate("silent", waitingFor(model, answering, loads), { since }),
-        () => onUpdate("silent", ""),
-      );
       const emitThinking = (text: string) => {
         sawReasoning = true;
         onUpdate("streaming_thinking", text);
@@ -3124,6 +3120,10 @@ ${rulesPrompt(rules)}`,
         onUpdate("streaming_response", contentAcc.value);
       };
 
+      const silence = watchSilence(
+        (since, answering) => onUpdate("silent", waitingFor(model, answering, loads), { since }),
+        () => onUpdate("silent", ""),
+      );
       try {
         if (provider === "ollama") {
           let thinkingAccumulated = "";
