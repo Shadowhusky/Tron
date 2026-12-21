@@ -1,0 +1,131 @@
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useLayout } from "../../contexts/LayoutContext";
+import SettingsPane from "../../features/settings/components/SettingsPane";
+import { keyboard } from "../../hooks/useAppHeight";
+import type { Tab } from "../../types";
+import { layoutPanes, moveDivider, placeOf, replaceSizes, sheetLayout, toPixels, WHOLE, type PlacedDivider, type PlacedPane, type SheetLayout } from "../../utils/paneLayout";
+import { Divider } from "../ui/Divider";
+import BrowserPane from "./BrowserPane";
+import TerminalPane from "./TerminalPane";
+
+const CodeEditorPane = lazy(() => import("./CodeEditorPane"));
+
+const GAP = 8;
+/** Below this a pane only has room for a box with one row. */
+const SHORT = 360;
+
+interface ContentProps {
+  leaf: PlacedPane["leaf"];
+  layout: SheetLayout;
+  short: boolean;
+  /** It reaches from the top of the workspace to the bottom, so it can stay put behind a keyboard. */
+  tall: boolean;
+}
+
+const Content = memo(function Content({ leaf, layout, short, tall }: ContentProps) {
+  switch (leaf.contentType) {
+    case "browser":
+      return <BrowserPane sessionId={leaf.sessionId} initialUrl={leaf.url || "https://www.google.com"} />;
+    case "editor":
+      return (
+        <Suspense fallback={<div className="pane" />}>
+          <CodeEditorPane sessionId={leaf.sessionId} filePath={leaf.editorPath ?? ""} sourceSessionId={leaf.sourceSessionId} />
+        </Suspense>
+      );
+    case "settings":
+      return <SettingsPane />;
+    default:
+      return <TerminalPane sessionId={leaf.sessionId} layout={layout} short={short} tall={tall} />;
+  }
+});
+
+/** The size without a keyboard, so typing never changes the layout. */
+function useSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const measure = () => {
+      const width = el.clientWidth;
+      const height = Math.round(el.clientHeight + keyboard.get());
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref]);
+  return size;
+}
+
+export function Panes({ tab }: { tab: Tab }) {
+  const { updateSplitSizes } = useLayout();
+  const frame = useRef<HTMLDivElement>(null);
+  const size = useSize(frame);
+  const [live, setLive] = useState<Pick<PlacedDivider, "path" | "sizes"> | null>(null);
+  const moved = useRef<typeof live>(null);
+  const held = useRef<PlacedDivider | null>(null);
+
+  const { panes, dividers } = useMemo(
+    () => layoutPanes(live ? replaceSizes(tab.root, live.path, live.sizes) : tab.root, GAP),
+    [tab.root, live],
+  );
+  // Moving a terminal in the document redraws it, so the order never depends on the layout.
+  const stable = useMemo(() => [...panes].sort((a, b) => (a.leaf.sessionId < b.leaf.sessionId ? -1 : 1)), [panes]);
+  const full = tab.maximizedSessionId ?? null;
+
+  const drag = (divider: PlacedDivider, delta: number) => {
+    const { path, index, axis, sizes, span } = held.current ?? divider;
+    const whole = toPixels(span, axis === "x" ? size.width : size.height);
+    if (whole <= 0) return;
+    moved.current = { path, sizes: moveDivider(sizes, index, delta / whole) };
+    setLive(moved.current);
+  };
+  const letGo = () => {
+    if (moved.current) updateSplitSizes(moved.current.path, moved.current.sizes);
+    moved.current = held.current = null;
+    setLive(null);
+  };
+
+  return (
+    <div ref={frame} className="panes" data-split={panes.length > 1 || undefined}>
+      {stable.map(({ leaf, area, corner }) => {
+        const id = leaf.sessionId;
+        const at = full === id ? WHOLE : area;
+        const covered = !!full && full !== id;
+        const height = toPixels(at.height, size.height);
+        return (
+          <div
+            key={id}
+            className="pane-slot"
+            style={placeOf(at)}
+            data-pane-session={id}
+            data-corner={(full ? full === id : corner) || undefined}
+            data-full={full === id || undefined}
+            data-covered={covered || undefined}
+            data-resting={tab.activeSessionId !== id || undefined}
+            inert={covered}
+          >
+            <Content
+              leaf={leaf}
+              layout={sheetLayout(toPixels(at.width, size.width), height)}
+              short={height > 0 && height < SHORT}
+              tall={at.height.pct === 100}
+            />
+          </div>
+        );
+      })}
+      {!full && dividers.map((divider) => (
+        <Divider
+          key={`${divider.path.join(".")}:${divider.index}`}
+          axis={divider.axis}
+          label="Resize panes"
+          style={placeOf(divider.area)}
+          onStart={() => { held.current = divider; }}
+          onMove={(delta) => drag(divider, delta)}
+          onEnd={letGo}
+          onReset={() => updateSplitSizes(divider.path, divider.sizes.map(() => 100 / divider.sizes.length))}
+        />
+      ))}
+    </div>
+  );
+}

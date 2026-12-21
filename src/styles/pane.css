@@ -1,3 +1,58 @@
+.panes { position: relative; width: 100%; height: 100%; }
+.pane-slot {
+  position: absolute;
+  transition: .24s cubic-bezier(.2, .8, .2, 1);
+  transition-property: left, top, width, height, opacity;
+}
+.pane-slot[data-full] { z-index: 2; }
+.pane-slot[data-covered] { visibility: hidden; opacity: 0; transition: opacity .18s, visibility 0s .24s; }
+.app[data-dragging] .pane-slot { transition: none; }
+@media (prefers-reduced-motion: reduce) { .pane-slot { transition-property: opacity; } }
+
+/* Panes you are not working in step back a little. */
+.pane-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--side);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s;
+}
+.pane-slot[data-resting]::after { opacity: .36; }
+
+.divider {
+  position: relative;
+  z-index: 3;
+  outline: none !important;
+  touch-action: none;
+}
+.panes > .divider { position: absolute; }
+.divider[data-divider="x"] { cursor: col-resize; }
+.divider[data-divider="y"] { cursor: row-resize; }
+.divider::before { content: ""; position: absolute; inset: -3px; }
+.divider::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 3px;
+  height: 36px;
+  margin: auto;
+  border-radius: 2px;
+  background: var(--thumb);
+  opacity: 0;
+  transition: opacity .12s;
+}
+.divider[data-divider="y"]::after { width: 36px; height: 3px; }
+.divider:is(:hover, :active, :focus-visible)::after { opacity: 1; }
+.divider:focus-visible::after { background: var(--line); }
+@media (pointer: coarse) {
+  .divider::before { inset: -10px; }
+  .divider::after { opacity: .7; }
+}
+.app[data-dragging] :is(iframe, webview) { pointer-events: none; }
+
 .pane {
   position: relative;
   display: flex;
@@ -23,10 +78,9 @@
 }
 .pane-menu { display: none; margin-left: -8px; margin-right: 4px; }
 .app:is([data-sidebar="hidden"], [data-sidebar="drawer"]) .pane-menu { display: grid; }
-.split-child:not(:first-child) .pane-menu { display: none !important; }
-/* The window buttons sit on the first pane once the sidebar is gone. */
-.app[data-lights][data-sidebar="hidden"] .pane-head { padding-left: 82px; }
-.app[data-lights][data-sidebar="hidden"] .split-child:not(:first-child) .pane-head { padding-left: calc(var(--inset) - 1px); }
+.pane-slot:not([data-corner]) .pane-menu { display: none !important; }
+/* The window buttons sit on the corner pane once the sidebar is gone. */
+.app[data-lights][data-sidebar="hidden"] .pane-slot[data-corner] .pane-head { padding-left: 82px; }
 
 .pane-name {
   flex: 0 1 auto;

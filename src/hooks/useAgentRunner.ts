@@ -1,7 +1,7 @@
 import { pause } from "../services/ai/agent/transport";
 import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
-import type { TerminalSession, AttachedImage, AIConfig } from "../types";
+import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
 import { readOnlyInstructions, withContext, type AssistantMode, type Attachment } from "../features/agent/assistant";
 import { useHistory } from "../contexts/HistoryContext";
@@ -401,7 +401,7 @@ export function useAgentRunner(
         || (req.tool === "Bash" ? requiresPrompt(String(req.input.command ?? "")) : !alwaysAllowRef.current);
       if (!needsPrompt) return true;
       flush();
-      setPendingCommand(describePermission(provider, req));
+      setPendingCommand(describePermission(provider, req), req.tool === "Bash" ? "command" : req.tool === "ExitPlanMode" ? "plan" : "tool");
       const allowed = await new Promise<boolean>((resolve) => {
         setPermissionResolve(resolve);
         // The CLI withdrew the request — take the prompt down.
@@ -835,10 +835,11 @@ ${prompt}
         controller.signal.throwIfAborted();
         if (!canSendInput(sessionId)) throw new Error("Terminal disconnected. Review the session before retrying.");
       };
-      const requestPermission = async (description: string, file = false) => {
+      const requestPermission = async (description: string, kind: ApprovalKind = "command") => {
+        const file = kind === "file";
         assertLive();
         if (file ? alwaysAllowRef.current : !requiresPrompt(description)) return;
-        setPendingCommand(description);
+        setPendingCommand(description, kind);
         const allowed = await new Promise<boolean>(resolve => setPermissionResolve(resolve));
         controller.signal.throwIfAborted();
         setPendingCommand(null);
@@ -902,7 +903,7 @@ ${prompt}
               const visible = cmd.replace(/[\x00-\x1f\x7f]/g,ch =>
                 "[" + (names[ch] || JSON.stringify(ch).slice(1,-1)) + "]"
               );
-              await requestPermission(visible.trim() ? visible : "Send whitespace");
+              await requestPermission(visible.trim() ? visible : "[Space]", "keys");
             }
             assertLive();
             window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail:sessionId}));
@@ -1081,7 +1082,7 @@ ${prompt}
             .filter((i) => typeof i.content === "string")
             .map((i) => ({ role: i.role, content: i.content as string })),
         },
-        (description: string) => requestPermission(description, true),
+        (description: string) => requestPermission(description, "file"),
       );
 
       controller.signal.throwIfAborted();

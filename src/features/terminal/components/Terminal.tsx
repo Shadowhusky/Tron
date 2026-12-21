@@ -1,6 +1,7 @@
 import { installLocalEcho } from "../localEcho";
 import { canSendInput } from "../../../services/terminalLink";
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import type { MotionValue } from "framer-motion";
 import { Terminal as Xterm, type IBufferRange, type ILink, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
@@ -9,12 +10,12 @@ import { SerializeAddon } from "@xterm/addon-serialize";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, registerAlternateBufferReader, unregisterAlternateBufferReader, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
+import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
 import { createBlockCapture, clearBlocks } from "../../../services/blocks";
-import { nextCommandLine } from "../../../utils/commandMarks";
+import { isFailure, nextCommandLine } from "../../../utils/commandMarks";
 import { isElectronApp, isMacOS, isTouchDevice, normalizePath } from "../../../utils/platform";
 import { isRemoteSession } from "../../../services/remote-bridge";
 import { smartUnwrapSelection, joinHardWrappedLink } from "../../../utils/textUnwrap";
@@ -31,15 +32,16 @@ import {
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
+import { applyCtrl } from "../ctrlKey";
+import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
+import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
 
 interface TerminalProps {
-  className?: string;
   sessionId: string;
   onActivity?: () => void;
   /** Called once when the user presses Enter in the terminal for the first time. */
   onFirstCommand?: () => void;
-  onScreenFilled?: () => void;
   isActive?: boolean;
   isAgentRunning?: boolean;
   stopAgent?: () => void;
@@ -53,6 +55,8 @@ interface TerminalProps {
   onScrolledUpChange?: (scrolledUp: boolean) => void;
   /** When true, touch events are handled by the native text overlay instead of scrolling. */
   selectionMode?: boolean;
+  /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
+  covered: MotionValue<number>;
 }
 
 // Sessions that already ran (or skipped) the AI-CLI auto-resume check this
@@ -60,50 +64,8 @@ interface TerminalProps {
 // re-triggering a resume against an already-running CLI.
 const attemptedAgentResume = new Set<string>();
 
-const THEMES: Record<string, Xterm["options"]["theme"]> = {
-  dark: {
-    background: "#091116",
-    foreground: "#e1e8ee",
-    cursor: "#60f3b9",
-    cursorAccent: "#091116",
-    green: "#5cebb4", brightGreen: "#77f7bd", cyan: "#65dcf2", blue: "#83bbff",
-    yellow: "#ffcf88", red: "#ff878f", magenta: "#d69aff", brightBlack: "#83929e",
-    selectionBackground: "#67dfbc48",
-    overviewRulerBorder: "#00000000",
-  },
-  modern: {
-    background: "rgba(9, 13, 24, 0.5)",
-    foreground: "#d4d4e0",
-    cursor: "#60a5fa",
-    selectionBackground: "#3b82f640",
-    overviewRulerBorder: "#00000000",
-  },
-  light: {
-    background: "#f9fafb",
-    foreground: "#1f2937",
-    cursor: "#1f2937",
-    selectionBackground: "#3b82f640",
-    overviewRulerBorder: "#00000000",
-    black: "#1f2937",
-    red: "#dc2626",
-    green: "#16a34a",
-    yellow: "#a16207",
-    blue: "#2563eb",
-    magenta: "#9333ea",
-    cyan: "#0891b2",
-    white: "#d1d5db",
-    brightBlack: "#6b7280",
-    brightRed: "#ef4444",
-    brightGreen: "#22c55e",
-    brightYellow: "#ca8a04",
-    brightBlue: "#3b82f6",
-    brightMagenta: "#a855f7",
-    brightCyan: "#06b6d4",
-    brightWhite: "#f3f4f6",
-  },
-};
 
-const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, onFirstCommand, onScreenFilled, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -112,15 +74,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
   const { resolvedTheme } = useTheme();
   const { hotkeys } = useConfig();
 
-  // Search bar state
-  const [searchVisible, setSearchVisible] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  // The search bar owns the pane's top-right corner while open — TerminalPane
-  // hides its floating controls there.
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent("tron:termSearch", { detail: { sessionId, visible: searchVisible } }));
-  }, [sessionId, searchVisible]);
+  const [finding, setFinding] = useState<string | null>(null);
 
   // Loading overlay — for web mode reconnected/restored sessions to mask
   // flicker from history replay / TUI redraw. Electron restores instantly.
@@ -128,7 +82,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
   const [loading, setLoading] = useState(showLoadingOverlay);
   useEffect(() => {
     if (!showLoadingOverlay) return;
-    const timer = setTimeout(() => setLoading(false), 1500);
+    const timer = setTimeout(() => setLoading(false), 700);
     return () => clearTimeout(timer);
   }, [sessionId]);
 
@@ -204,21 +158,20 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     if (!terminalRef.current) return;
     const el = terminalRef.current;
 
-    const termTheme = THEMES[resolvedTheme] || THEMES.dark;
-
     const reconnecting = !!isReconnected;
 
     const isTouch = isTouchDevice();
 
     const term = new Xterm({
       cursorBlink: true,
-      fontFamily: '"JetBrains Mono", Menlo, Monaco, "Courier New", monospace',
-      fontSize: 14,
-      lineHeight: 1.2,
-      theme: termTheme,
-      // Modern theme uses a translucent background so the app's luminous
-      // backdrop shows through; opaque themes are unaffected.
-      allowTransparency: true,
+      cursorStyle: "bar",
+      cursorWidth: 2,
+      // One caret on screen: it is in the box while you type there.
+      cursorInactiveStyle: "none",
+      fontFamily: '"Tron Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      fontSize: 13,
+      lineHeight: 1.06,
+      ...terminalColours(resolvedTheme),
       allowProposedApi: true,
       smoothScrollDuration: 0,
       // Large scrollback prevents "scroll to top" during fast output: when the
@@ -506,8 +459,9 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // xterm only (updates its mode state so it stops emitting) — nothing is
     // sent to the PTY. Universal: works local, SSH, and web/remote (unlike the
     // shell-integration block markers, which are local-zsh only).
-    const disposableBufferChange = term.buffer.onBufferChange((buf) => {
-      if (buf.type === "normal") term.write(INPUT_REPORT_RESET);
+    const disposableBufferChange = term.buffer.onBufferChange(({ type }) => {
+      setAlternateBuffer(sessionId, type === "alternate");
+      if (type === "normal") term.write(INPUT_REPORT_RESET);
     });
 
     xtermRef.current = term;
@@ -569,14 +523,10 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
             // The foreground command (possibly an agent CLI) is gone.
             clearAgentTitle(sessionId);
             const marker = commandMarks.get(blockId);
-            if (marker && !marker.isDisposed) {
-              term.registerDecoration({
-                marker,
-                overviewRulerOptions: {
-                  color: exitCode === 0 ? "rgba(48, 209, 88, 0.75)" : "rgba(255, 69, 58, 0.9)",
-                  position: "right",
-                },
-              });
+            if (marker && !marker.isDisposed && isFailure(exitCode)) {
+              term
+                .registerDecoration({ marker, width: 1, overviewRulerOptions: { color: FAILURE_TICK, position: "right" } })
+                ?.onRender((mark) => mark.classList.add("failed-mark"));
             }
           }
           // A command just finished and the shell prompt is back — clear any
@@ -642,9 +592,6 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       );
     };
     el.addEventListener("copy", onCopy, true);
-
-    // Register alternate buffer reader for TUI detection
-    registerAlternateBufferReader(sessionId, () => term.buffer.active.type === "alternate");
 
     // Register viewport text reader — returns only the currently visible lines
     registerViewportTextReader(sessionId, () => {
@@ -1128,6 +1075,35 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // trigger ResizeObserver → fit() → ResizeObserver feedback loops.
     let lastContainerW = 0;
     let lastContainerH = 0;
+    let cell = 17;
+    const measureCell = () => {
+      const height = el.querySelector(".xterm-screen")?.clientHeight;
+      if (height) cell = height / term.rows;
+    };
+
+    // Rather than resize when the box grows, move up as far as it takes to keep
+    // the last line in view. Programs never notice.
+    let shift = 0;
+    const slide = () => {
+      const hidden = covered.get();
+      if (!hidden && !shift) return;
+      const buffer = term.buffer.active;
+      let next = 0;
+      if (hidden && buffer.type === "alternate") next = Math.min(hidden, buffer.cursorY * cell);
+      else if (hidden && buffer.viewportY < buffer.baseY) next = Math.min(hidden, buffer.viewportY * cell);
+      else if (hidden) {
+        let last = term.rows - 1;
+        while (last > buffer.cursorY && !buffer.getLine(buffer.baseY + last)?.translateToString(true)) last--;
+        next = Math.min(hidden, Math.max(0, (last + 1) * cell + 20 - (lastContainerH || el.clientHeight) + hidden));
+      }
+      next = Math.round(next);
+      if (next === shift) return;
+      shift = next;
+      el.style.transform = shift ? `translateY(${-shift}px)` : "";
+    };
+    const stopSliding = covered.on("change", slide);
+    const disposableOnRender = term.onRender(slide);
+
     const performResize = () => {
       if (!fitAddonRef.current || !xtermRef.current) return;
       if (!reconnectSettled) return;
@@ -1158,6 +1134,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
         const savedViewportY = buf.viewportY;
 
         fitAddonRef.current.fit();
+        measureCell();
 
         // Restore scroll position after fit() reflow.
         // fit() is synchronous (unlike term.write), so restore immediately.
@@ -1170,6 +1147,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
             lastScrolledUp = true;
           }
         }
+        slide();
         const { cols, rows } = xtermRef.current;
 
         if (
@@ -1497,48 +1475,19 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // translate touch-move deltas into term.scrollLines() calls.
     let touchStartY = 0;
     let touchAccum = 0;
-    const LINE_HEIGHT = term.options.fontSize ? term.options.fontSize * 1.2 : 17;
 
-    // Suppress touch-scroll AND fit()/resize while the virtual keyboard is
-    // opening/closing. The viewport resize generates touch events with large
-    // dy deltas that would otherwise scroll the terminal to the top of history.
-    // Additionally, fit() during keyboard animation causes expensive forced
-    // synchronous layout on every frame, making input feel laggy on mobile.
-    //
-    // Strategy: completely freeze terminal dimensions during keyboard transitions.
-    // The container shrinks/grows naturally (CSS), clipping the xterm canvas.
-    // After the keyboard fully settles, do ONE masked resize: briefly hide xterm
-    // with opacity:0 so the reflow is invisible, then fade back in.
+    // The keyboard's own animation sends touch moves that would scroll to the top,
+    // and panes that do shrink with it should resize once, when it has settled.
     let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
     const vv = isTouch ? window.visualViewport : null;
     const onViewportResize = () => {
       viewportResizing = true;
-      // Reset dimension cache so the settle resize always runs
-      lastContainerW = 0;
-      lastContainerH = 0;
-      // Cancel any pending debounced resize — the settle timeout handles it
       clearTimeout(resizeTimer);
       clearTimeout(viewportResizeTimer);
-      // Wait 800ms after the LAST viewport resize event. iOS keyboard animation
-      // can take 300-500ms and fires many events; 800ms ensures it's truly done.
       viewportResizeTimer = setTimeout(() => {
         viewportResizing = false;
-        // Mask the reflow: hide xterm → resize → show. This prevents the user
-        // from seeing content reflow/jump when row count changes drastically.
-        el.style.opacity = "0";
-        // Resize in next frame so opacity:0 paints first
-        requestAnimationFrame(() => {
-          performResize();
-          // Pin scroll to bottom so cursor stays visible after keyboard close.
-          // Use xterm API (not .xterm-viewport which is not a scroll container in v6).
-          if (xtermRef.current) {
-            lastScrolledUp = false;
-            xtermRef.current.scrollToBottom();
-          }
-          // Reveal after one more frame (resize has painted)
-          requestAnimationFrame(() => { el.style.opacity = "1"; });
-        });
-      }, 800);
+        performResize();
+      }, 500);
     };
     vv?.addEventListener("resize", onViewportResize);
 
@@ -1555,10 +1504,10 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       const dy = touchStartY - touch.clientY;
       touchStartY = touch.clientY;
       touchAccum += dy;
-      const lines = Math.trunc(touchAccum / LINE_HEIGHT);
+      const lines = Math.trunc(touchAccum / cell);
       if (lines !== 0) {
         term.scrollLines(lines);
-        touchAccum -= lines * LINE_HEIGHT;
+        touchAccum -= lines * cell;
       }
     };
 
@@ -1595,16 +1544,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     // Only re-serialize after new output, and never store an alt-buffer (TUI)
     // frame — restore ignores those, so they'd just burn quota.
     let snapshotDirty = true;
-    let filled = false;
-    const disposableSnapshotDirty = term.onWriteParsed(() => {
-      snapshotDirty = true;
-      if (filled || !onScreenFilled) return;
-      const screen = term.buffer.active;
-      if (screen.type === "alternate" || screen.baseY > 0 || screen.cursorY >= Math.max(5, term.rows - 3)) {
-        filled = true;
-        onScreenFilled();
-      }
-    });
+    const disposableSnapshotDirty = term.onWriteParsed(() => { snapshotDirty = true; });
     const saveSnapshot = () => {
       if (!snapshotDirty) return;
       snapshotDirty = false;
@@ -1651,7 +1591,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       if (window.electron) {
         window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
           id: sessionId,
-          data,
+          data: applyCtrl(sessionId, data),
         });
       }
     });
@@ -1679,7 +1619,7 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       unregisterScreenBufferReader(sessionId);
       unregisterSelectionReader(sessionId);
       unregisterViewportTextReader(sessionId);
-      unregisterAlternateBufferReader(sessionId);
+      setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
       term.dispose();
       xtermRef.current = null;
@@ -1695,6 +1635,8 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
       if (xtermTextarea && origTextareaFocus) {
         xtermTextarea.focus = origTextareaFocus;
       }
+      stopSliding();
+      disposableOnRender.dispose();
       disposableOnScroll.dispose();
       disposableOnLineFeed.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
@@ -1726,39 +1668,26 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     return () => window.removeEventListener("tron:clearTerminal", handler);
   }, [sessionId]);
 
-  // ---- Terminal search open/close listeners ----
   useEffect(() => {
-    const openHandler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail?.sessionId === sessionId) {
-        setSearchVisible(true);
-        // Pre-fill with xterm selection if any
-        const sel = xtermRef.current?.getSelection();
-        if (sel) setSearchQuery(sel);
-        setTimeout(() => searchInputRef.current?.focus(), 50);
-      }
+    const on = (name: string, run: () => void) => {
+      const listener = (e: Event) => (e as CustomEvent).detail?.sessionId === sessionId && run();
+      window.addEventListener(name, listener);
+      return () => window.removeEventListener(name, listener);
     };
-    const closeHandler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail?.sessionId === sessionId) {
-        setSearchVisible(false);
+    const stops = [
+      on("tron:terminalSearch", () => setFinding(xtermRef.current?.getSelection() ?? "")),
+      on("tron:terminalSearchClose", () => {
+        setFinding(null);
         searchAddonRef.current?.clearDecorations();
-
-        xtermRef.current?.focus();
-      }
-    };
-    window.addEventListener("tron:terminalSearch", openHandler);
-    window.addEventListener("tron:terminalSearchClose", closeHandler);
-    return () => {
-      window.removeEventListener("tron:terminalSearch", openHandler);
-      window.removeEventListener("tron:terminalSearchClose", closeHandler);
-    };
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, [sessionId]);
 
   // ---- Theme update — lightweight, no terminal recreation ----
   useEffect(() => {
     if (xtermRef.current) {
-      xtermRef.current.options.theme = THEMES[resolvedTheme] || THEMES.dark;
+      Object.assign(xtermRef.current.options, terminalColours(resolvedTheme));
     }
   }, [resolvedTheme]);
 
@@ -1820,139 +1749,26 @@ const Terminal: React.FC<TerminalProps> = ({ className, sessionId, onActivity, o
     };
   }, [isActive]);
 
-  const theme = THEMES[resolvedTheme] || THEMES.dark;
-
-  // Search handlers
-  const doSearch = useCallback((query: string, direction: "next" | "prev" = "next") => {
-    if (!searchAddonRef.current || !query) {
-      searchAddonRef.current?.clearDecorations();
-      return;
-    }
-    const opts = { regex: false, caseSensitive: false, incremental: direction === "next", decorations: { matchOverviewRuler: "#888", activeMatchColorOverviewRuler: "#ffcc00", matchBackground: "#ffffff30", activeMatchBackground: "#ffcc0060" } };
-    if (direction === "prev") {
-      searchAddonRef.current.findPrevious(query, opts);
-    } else {
-      searchAddonRef.current.findNext(query, opts);
-    }
-  }, []);
-
-  const closeSearch = useCallback(() => {
-    setSearchVisible(false);
+  const find = (query: string, back = false) => {
+    const search = searchAddonRef.current;
+    if (!query) return search?.clearDecorations();
+    const options = { regex: false, caseSensitive: false, incremental: !back, decorations: FIND_COLOURS };
+    if (back) search?.findPrevious(query, options);
+    else search?.findNext(query, options);
+  };
+  const closeFind = () => {
+    setFinding(null);
     searchAddonRef.current?.clearDecorations();
     xtermRef.current?.focus();
-  }, []);
+  };
 
   return (
-    <div
-      className={`relative overflow-hidden ${resolvedTheme === "modern" ? "modern-terminal " : ""}${className || ""}`}
-      style={{
-        contain: "strict",
-        // Match terminal theme background so canvas clear during fit() resize
-        // is invisible — no overlay/mask needed. The container background fills
-        // the gap between canvas clear and redraw. Modern uses a translucent
-        // canvas bg — a matching container layer would double the alpha and
-        // block the app backdrop, so it stays transparent there.
-        backgroundColor: resolvedTheme === "modern" ? "transparent" : theme?.background,
-      }}
-    >
-      <div
-        ref={terminalRef}
-        className={`absolute inset-0${loading ? " transition-opacity duration-300 ease-in" : ""}`}
-        style={{ opacity: loading ? 0 : 1 }}
-      />
-      {/* Terminal search bar */}
-      {searchVisible && (
-        <div
-          className="absolute top-1 right-[18px] z-20 flex items-center gap-1 rounded-lg px-2 py-1 shadow-lg border"
-          style={{
-            // Floating over terminal text — must stay near-opaque even when
-            // the modern theme's terminal background is translucent.
-            backgroundColor: resolvedTheme === "modern" ? "rgba(13, 18, 32, 0.97)" : theme?.background || "#0a0a0a",
-            borderColor: "rgba(255,255,255,0.15)",
-          }}
-        >
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              doSearch(e.target.value, "next");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                doSearch(searchQuery, e.shiftKey ? "prev" : "next");
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                closeSearch();
-              }
-            }}
-            placeholder="Find…"
-            className="bg-transparent text-xs outline-none w-36 font-mono"
-            style={{ color: theme?.foreground || "#e5e7eb" }}
-            spellCheck={false}
-            autoFocus
-          />
-          <button
-            onClick={() => doSearch(searchQuery, "prev")}
-            className="p-0.5 rounded hover:bg-white/10 text-xs"
-            style={{ color: theme?.foreground || "#e5e7eb" }}
-            title="Previous (Shift+Enter)"
-          >
-            ▲
-          </button>
-          <button
-            onClick={() => doSearch(searchQuery, "next")}
-            className="p-0.5 rounded hover:bg-white/10 text-xs"
-            style={{ color: theme?.foreground || "#e5e7eb" }}
-            title="Next (Enter)"
-          >
-            ▼
-          </button>
-          <button
-            onClick={closeSearch}
-            className="p-0.5 rounded hover:bg-white/10 text-xs ml-0.5"
-            style={{ color: theme?.foreground || "#e5e7eb" }}
-            title="Close (Esc)"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-      {/* Loading overlay — retro bash-style spinner */}
-      <div
-        className={`absolute inset-0 z-10 flex items-start p-5 transition-opacity duration-300 ease-out ${
-          loading ? "opacity-100" : "opacity-0 pointer-events-none"
-        }`}
-        style={{ backgroundColor: theme?.background }}
-      >
-        <span
-          className="font-mono text-2xl"
-          style={{ color: theme?.cursor, opacity: 0.6 }}
-        >
-          <span className="termSpinner" />
-        </span>
-        <style>{`
-          .termSpinner::after {
-            content: "⠋";
-            animation: termSpin 0.8s steps(1) infinite;
-          }
-          @keyframes termSpin {
-            0%   { content: "⠋"; }
-            12%  { content: "⠙"; }
-            25%  { content: "⠹"; }
-            37%  { content: "⠸"; }
-            50%  { content: "⠼"; }
-            62%  { content: "⠴"; }
-            75%  { content: "⠦"; }
-            87%  { content: "⠧"; }
-          }
-        `}</style>
-      </div>
+    <div className="shell" data-testid="terminal">
+      <div ref={terminalRef} className="shell-screen" data-waiting={loading || undefined} />
+      {loading && <i className="spinner" aria-label="Loading" />}
+      {finding !== null && <TerminalFind key={finding} initial={finding} onFind={find} onClose={closeFind} />}
     </div>
   );
 };
 
-export default React.memo(Terminal);
+export default memo(Terminal);

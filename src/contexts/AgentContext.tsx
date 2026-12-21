@@ -8,7 +8,7 @@ import React, {
   useSyncExternalStore,
   useMemo,
 } from "react";
-import type { AgentStep, CliSession, PanelChromeState } from "../types";
+import type { AgentStep, ApprovalKind, CliSession, PanelChromeState } from "../types";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
@@ -21,6 +21,7 @@ interface AgentState {
   isAgentRunning: boolean;
   isThinking: boolean;
   pendingCommand: string | null;
+  pendingKind?: ApprovalKind;
   permissionResolve: ((allowed: boolean) => void) | null;
   alwaysAllowSession: boolean;
   isOverlayVisible: boolean;
@@ -556,7 +557,7 @@ export const useAgent = (sessionId: string) => {
     setAgentThread: (thread: AgentStep[] | ((prev: AgentStep[]) => AgentStep[])) => store.setAgentThread(sessionId, thread),
     setIsAgentRunning: (isRunning: boolean) => store.updateState(sessionId, { isAgentRunning: isRunning }),
     setIsThinking: (isThinking: boolean) => store.updateState(sessionId, { isThinking }),
-    setPendingCommand: (cmd: string | null) => store.updateState(sessionId, { pendingCommand: cmd }),
+    setPendingCommand: (cmd: string | null, kind?: ApprovalKind) => store.updateState(sessionId, { pendingCommand: cmd, pendingKind: kind }),
     setPermissionResolve: (resolve: ((allowed: boolean) => void) | null) => store.updateState(sessionId, { permissionResolve: resolve }),
     setAlwaysAllowSession: (allow: boolean) => store.updateState(sessionId, { alwaysAllowSession: allow }),
     isOverlayVisible: state.isOverlayVisible,

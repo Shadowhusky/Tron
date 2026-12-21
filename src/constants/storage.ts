@@ -13,4 +13,6 @@ export const STORAGE_KEYS = {
   SSH_PROFILES: "tron_ssh_profiles",
   DETECTED_THINKING_MODELS: "tron_detected_thinking_models",
   NATIVE_TOOL_MODELS: "tron_native_tool_models",
+  SCANNED_COMMANDS: "tron.scannedCommands",
+  SCANNED_COMMANDS_AT: "tron.scannedCommandsTs",
 } as const;

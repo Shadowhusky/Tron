@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { keepFocus, ReturnSign } from "./Key";
+import type { Approval } from "./approval";
+
+export type Answer = "allow" | "always" | "deny";
+
+/** Nobody reads a question in less. Keys pressed sooner were meant for something else. */
+const READING = 500;
+
+/** One answer per question. Risky ones are asked twice, and a key pressed while typing never counts. */
+export function useDecision(approval: Approval | null, onAnswer: (answer: Answer) => void) {
+  const [sure, setSure] = useState(false);
+  const quietSince = useRef(0);
+  const stir = useCallback(() => {
+    quietSince.current = performance.now();
+  }, []);
+
+  useEffect(() => {
+    setSure(false);
+    stir();
+  }, [approval, stir]);
+
+  const yes = () => {
+    if (!approval || performance.now() - quietSince.current < READING) return stir();
+    if (approval.danger && !sure) {
+      setSure(true);
+      return stir();
+    }
+    onAnswer("allow");
+  };
+  return { sure, stir, yes, no: () => onAnswer("deny"), always: () => onAnswer("always") };
+}
+
+interface DecisionProps {
+  approval: Approval;
+  machine: { name: string; colour: string };
+  decision: ReturnType<typeof useDecision>;
+}
+
+const LONG = { characters: 300, lines: 8 };
+
+/** The question the box turns into when the agent needs a yes. */
+export function Decision({ approval, machine, decision }: DecisionProps) {
+  const { title, code = "", reason, lasting, yes } = approval;
+  const lines = code.split("\n").length;
+  const long = code.length > LONG.characters || lines > LONG.lines;
+  const [whole, setWhole] = useState(false);
+  const no = yes === "Run" ? "Don’t run" : yes === "Start" ? "Not yet" : "Don’t allow";
+
+  return (
+    <div className="decision" role="alertdialog" aria-label={title} aria-describedby="decision-code" data-testid="approval">
+      <h3>{title}</h3>
+      {code && (
+        <pre id="decision-code" className="decision-code" data-short={(long && !whole) || undefined}>
+          <code>{code}</code>
+        </pre>
+      )}
+      {long && (
+        <button type="button" className="text-button" onPointerDown={keepFocus} onClick={() => setWhole(!whole)}>
+          {whole ? "Show less" : `Show all ${lines > LONG.lines ? `${lines} lines` : "of it"}`}
+        </button>
+      )}
+      {reason && <p className="decision-reason">{reason}.</p>}
+      <div className="box-row decision-row">
+        <span className="box-machine"><i className="dot" />{machine.name}</span>
+        <span className="box-end">
+          <button type="button" className="button" data-kind="ghost" data-testid="approval-deny" onPointerDown={keepFocus} onClick={decision.no}>{no}</button>
+          {lasting && (
+            <button
+              type="button"
+              className="button"
+              data-kind="ghost"
+              data-testid="approval-always"
+              title="Until this session ends. Risky commands still ask."
+              onPointerDown={keepFocus}
+              onClick={decision.always}
+            >
+              Always allow here
+            </button>
+          )}
+          <span className="key" data-strong data-danger={approval.danger || undefined}>
+            <button type="button" className="key-main" data-testid="approval-allow" onPointerDown={keepFocus} onClick={decision.yes}>
+              <span key={String(decision.sure)}>{decision.sure ? `Yes, ${yes.toLowerCase()}` : yes}</span>
+              <ReturnSign />
+            </button>
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -7,6 +7,7 @@
  *
  * Terminal.tsx registers a reader on mount; useAgentRunner reads from it.
  */
+import { useSyncExternalStore } from "react";
 import { isAgentTitle } from "../utils/agentStatusDisplay";
 
 export type ScreenBufferReader = (lines: number) => string;
@@ -56,28 +57,27 @@ export function readViewportText(sessionId: string): string {
   return reader();
 }
 
-// --- Alternate buffer state (for TUI detection) ---
+// --- Full-screen programs (vim, htop, less) use the alternate buffer ---
 
-export type AlternateBufferReader = () => boolean;
+const alternate = new Set<string>();
+const alternateListeners = new Set<() => void>();
 
-const alternateBufferReaders = new Map<string, AlternateBufferReader>();
-
-export function registerAlternateBufferReader(
-  sessionId: string,
-  reader: AlternateBufferReader,
-) {
-  alternateBufferReaders.set(sessionId, reader);
+export function setAlternateBuffer(sessionId: string, on: boolean) {
+  if (alternate.has(sessionId) === on) return;
+  if (on) alternate.add(sessionId);
+  else alternate.delete(sessionId);
+  alternateListeners.forEach((listener) => listener());
 }
 
-export function unregisterAlternateBufferReader(sessionId: string) {
-  alternateBufferReaders.delete(sessionId);
-}
+export const isAlternateBuffer = (sessionId: string) => alternate.has(sessionId);
 
-/** Returns true if the terminal is in alternate screen buffer (TUI app running) */
-export function isAlternateBuffer(sessionId: string): boolean {
-  const reader = alternateBufferReaders.get(sessionId);
-  return reader ? reader() : false;
-}
+const onAlternateChange = (listener: () => void) => {
+  alternateListeners.add(listener);
+  return () => { alternateListeners.delete(listener); };
+};
+
+export const useAlternateBuffer = (sessionId: string) =>
+  useSyncExternalStore(onAlternateChange, () => alternate.has(sessionId));
 
 // --- Selection reader (for context menu Copy / Ask Agent / Add to Input) ---
 

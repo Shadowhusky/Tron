@@ -1,0 +1,196 @@
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check } from "lucide-react";
+import { useAgent } from "../../contexts/AgentContext";
+import { useConfig } from "../../contexts/ConfigContext";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useAllConfiguredModels } from "../../hooks/useModels";
+import { aiService } from "../../services/ai";
+import { PROVIDER_NAMES } from "../../services/ai/providerNames";
+import type { AIModel } from "../../types";
+import { isTouchDevice } from "../../utils/platform";
+import { keepFocus } from "./Key";
+import { configFor } from "./useSessionContext";
+
+const MOST_FOUND = 50;
+const MOST_OF_EACH = 3;
+
+interface Group {
+  name: string;
+  models: AIModel[];
+}
+
+const same = (a: Pick<AIModel, "name" | "provider">, b: Pick<AIModel, "name" | "provider">) => a.name === b.name && a.provider === b.provider;
+const shortName = (name: string) => name.split("/").pop() || name;
+
+/** The one in use and the starred ones first, then a few of every provider. Looking for one searches them all. */
+function groupModels(models: AIModel[], query: string, current: Pick<AIModel, "name" | "provider">, starred: string[]): Group[] {
+  const byProvider = (list: AIModel[], most: number): Group[] =>
+    [...new Set(list.map((m) => m.provider))].map((provider) => ({
+      name: PROVIDER_NAMES[provider],
+      models: list.filter((m) => m.provider === provider).slice(0, most),
+    }));
+  const wanted = query.trim().toLowerCase();
+  if (wanted) {
+    const found = models.filter((m) => `${m.name} ${PROVIDER_NAMES[m.provider]}`.toLowerCase().includes(wanted));
+    return byProvider(found.slice(0, MOST_FOUND), MOST_FOUND);
+  }
+  const first = models.filter((m) => same(m, current) || starred.includes(m.name));
+  const rest = models.filter((m) => !first.includes(m));
+  return [...(first.length ? [{ name: "", models: first }] : []), ...byProvider(rest, MOST_OF_EACH)];
+}
+
+interface ModelMenuProps {
+  sessionId: string;
+  /** The model can think before it answers. */
+  thinks: boolean;
+}
+
+export function ModelMenu({ sessionId, thinks }: ModelMenuProps) {
+  const { sessions, openSettingsTab } = useLayout();
+  const { data: models = [] } = useAllConfiguredModels();
+  const queries = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const common = aiService.getConfig();
+  const own = sessions.get(sessionId)?.aiConfig;
+  const current = { name: own?.model || common.model || "", provider: own?.provider || common.provider };
+  const label = models.length ? shortName(current.name) || "Choose a model" : "Set up a model";
+
+  if (!models.length)
+    return (
+      <button type="button" className="box-model" data-testid="model-selector" onPointerDown={keepFocus} onClick={() => openSettingsTab("ai")}>
+        <span>{label}</span>
+      </button>
+    );
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) void queries.invalidateQueries({ queryKey: ["allConfiguredModels"] });
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button type="button" className="box-model" data-testid="model-selector" aria-label={`Model: ${label}`} title={current.name} onPointerDown={keepFocus}>
+          <span>{label}</span>
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          role="dialog"
+          aria-label="Models"
+          data-testid="model-menu"
+          side="top"
+          align="end"
+          sideOffset={8}
+          collisionPadding={8}
+          className="menu model-menu tron-pop"
+          onOpenAutoFocus={(e) => isTouchDevice() && e.preventDefault()}
+        >
+          <Models sessionId={sessionId} models={models} current={current} thinks={thinks} onDone={() => setOpen(false)} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+interface ModelsProps extends ModelMenuProps {
+  models: AIModel[];
+  current: Pick<AIModel, "name" | "provider">;
+  onDone: () => void;
+}
+
+function Models({ sessionId, models, current, thinks, onDone }: ModelsProps) {
+  const { updateSessionConfig, openSettingsTab } = useLayout();
+  const { config } = useConfig();
+  const { thinkingEnabled, setThinkingEnabled } = useAgent(sessionId);
+  const id = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const groups = groupModels(models, query, current, aiService.getConfig().favoritedModels ?? []);
+  const rows = groups.flatMap((g) => g.models);
+
+  const choose = (model: AIModel | undefined) => {
+    if (!model) return;
+    updateSessionConfig(sessionId, configFor(model, config.providerConfigs));
+    onDone();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step && rows.length) {
+      e.preventDefault();
+      const next = (at + step + rows.length) % rows.length;
+      setAt(next);
+      list.current?.querySelector(`#${CSS.escape(`${id}-${next}`)}`)?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(rows[at]);
+    }
+  };
+
+  return (
+    <>
+      <input
+        value={query}
+        role="combobox"
+        aria-expanded
+        aria-controls={id}
+        aria-activedescendant={rows.length ? `${id}-${at}` : undefined}
+        aria-label="Find a model"
+        placeholder="Find a model"
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        onKeyDown={onKeyDown}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setAt(0);
+        }}
+      />
+      <div ref={list} id={id} role="listbox" aria-label="Models" className="model-rows">
+        {groups.map((group) => (
+          <div key={group.name} role="group" aria-label={group.name || "In use and starred"}>
+            {group.name && <p className="model-provider">{group.name}</p>}
+            {group.models.map((model) => {
+              const i = rows.indexOf(model);
+              return (
+                <button
+                  key={`${model.provider}/${model.name}`}
+                  type="button"
+                  id={`${id}-${i}`}
+                  role="option"
+                  tabIndex={-1}
+                  className="menu-item"
+                  data-current={i === at || undefined}
+                  data-testid={`model-option-${model.name}`}
+                  aria-selected={same(model, current)}
+                  title={model.name}
+                  onPointerMove={() => i !== at && setAt(i)}
+                  onClick={() => choose(model)}
+                >
+                  <Check aria-hidden />
+                  <span>{shortName(model.name)}</span>
+                  {!group.name && <small>{PROVIDER_NAMES[model.provider]}</small>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        {!rows.length && <p className="menu-note">No model is called that.</p>}
+      </div>
+      <div className="model-foot">
+        {thinks && (
+          <button type="button" role="switch" className="menu-item" aria-checked={thinkingEnabled} onClick={() => setThinkingEnabled(!thinkingEnabled)}>
+            <span>Think before answering</span>
+            <i className="switch" aria-hidden />
+          </button>
+        )}
+        <button type="button" className="menu-item" onClick={() => { onDone(); openSettingsTab("ai"); }}>
+          <span>Model settings</span>
+        </button>
+      </div>
+    </>
+  );
+}

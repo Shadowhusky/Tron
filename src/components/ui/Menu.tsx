@@ -1,6 +1,6 @@
 import { useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import type { LucideIcon } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 import { isTouchDevice } from "../../utils/platform";
 
 export interface MenuPoint {
@@ -21,7 +21,7 @@ interface MenuProps {
 }
 
 function moveFocus(e: KeyboardEvent<HTMLElement>) {
-  const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+  const items = [...e.currentTarget.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)")];
   const at = items.indexOf(document.activeElement as HTMLElement);
   const next =
     e.key === "ArrowDown" ? (at + 1) % items.length
@@ -72,6 +72,8 @@ export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom
 interface MenuItemProps {
   icon?: LucideIcon;
   hint?: string;
+  /** Makes it one of several to choose from. */
+  checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
   testId?: string;
@@ -79,18 +81,20 @@ interface MenuItemProps {
   children: ReactNode;
 }
 
-export function MenuItem({ icon: Icon, hint, danger, disabled, testId, onSelect, children }: MenuItemProps) {
+export function MenuItem({ icon: Icon, hint, checked, danger, disabled, testId, onSelect, children }: MenuItemProps) {
   return (
     <Popover.Close asChild>
       <button
         type="button"
-        role="menuitem"
+        role={checked === undefined ? "menuitem" : "menuitemradio"}
+        aria-checked={checked}
         className="menu-item"
         data-danger={danger || undefined}
         data-testid={testId}
         disabled={disabled}
         onClick={onSelect}
       >
+        {checked !== undefined && <Check aria-hidden />}
         {Icon && <Icon aria-hidden />}
         <span>{children}</span>
         {hint && <kbd>{hint}</kbd>}

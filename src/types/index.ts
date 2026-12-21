@@ -158,6 +158,9 @@ export type PanelChromeRegion = "input" | "hints" | "footer";
  *  auto (height-based) default; `true` forces shown, `false` forces hidden. */
 export type PanelChromeState = Partial<Record<PanelChromeRegion, boolean>>;
 
+/** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */
+export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool";
+
 // --- SSH Types ---
 
 export type SSHAuthMethod = "password" | "key" | "agent";

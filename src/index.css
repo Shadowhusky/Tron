@@ -5,6 +5,7 @@
 @import "./styles/sidebar.css";
 @import "./styles/palette.css";
 @import "./styles/pane.css";
+@import "./styles/terminal.css";
 @import "./workspace.css";
 @import "./setup.css";
 
@@ -82,31 +83,6 @@ button:disabled {
   scrollbar-width: none;
 }
 
-.terminal.xterm {
-  height: 100%;
-
-  & .xterm-screen {
-    touch-action: pan-y;
-  }
-
-  & .xterm-scrollable-element {
-    height: 100%;
-  }
-
-  & .xterm-viewport::-webkit-scrollbar {
-    width: 4px;
-  }
-
-  & .xterm-viewport::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 4px;
-  }
-
-  & .xterm-viewport::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.3);
-  }
-}
-
 /* On touch devices, disable native panning on xterm canvas and viewport.
    We handle touch scrolling ourselves via term.scrollLines() —
    native pan-y fights with it and causes scroll-to-top jumps. */
@@ -125,9 +101,6 @@ button:disabled {
     height: 8px;
   }
 
-  .terminal.xterm .xterm-viewport::-webkit-scrollbar {
-    width: 8px;
-  }
 }
 
 /* GPU-accelerated dropdown/suggestion animations (avoids framer-motion main-thread cost) */

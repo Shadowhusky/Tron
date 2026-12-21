@@ -1,0 +1,69 @@
+import { useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import Modal from "../../components/ui/Modal";
+import { keepFocus } from "./Key";
+import { useSessionContext } from "./useSessionContext";
+
+const SHOWN = 50_000;
+const AROUND = 2 * Math.PI * 6;
+
+interface ContextRingProps {
+  sessionId: string;
+  /** It keeps counting and summarising while something else has its place. */
+  hidden: boolean;
+  onNew: () => void;
+}
+
+/** How much of what the model can take in is used, and what that is. */
+export function ContextRing({ sessionId, hidden, onNew }: ContextRingProps) {
+  const { percent, text, managed, summarising, summarise } = useSessionContext(sessionId);
+  const [looking, setLooking] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (hidden || managed) return null;
+
+  return (
+    <>
+      <Popover.Root onOpenChange={() => setProblem("")}>
+        <Popover.Trigger asChild>
+          <button type="button" className="context-ring" data-testid="context-ring" aria-label={`${percent}% of the context is used`} title="What the model can see" onPointerDown={keepFocus}>
+            <svg viewBox="0 0 16 16" aria-hidden>
+              <circle cx="8" cy="8" r="6" />
+              <circle cx="8" cy="8" r="6" strokeDasharray={`${(AROUND * percent) / 100} ${AROUND}`} />
+            </svg>
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label="What the model can see" data-testid="context-sheet">
+            <header>
+              <b>What the model can see</b>
+              <span>{percent}%</span>
+            </header>
+            <p>{problem || "The terminal and this conversation. It is shortened before it gets full."}</p>
+            <Popover.Close asChild>
+              <button type="button" className="menu-item" disabled={!text} onClick={() => setLooking(true)}>
+                <span>Look at it</span>
+              </button>
+            </Popover.Close>
+            <button
+              type="button"
+              className="menu-item"
+              disabled={summarising}
+              onClick={() => summarise().catch((e: Error) => setProblem(`That did not work: ${e.message || "the model did not answer"}`))}
+            >
+              <span>Shorten it now</span>
+              {summarising && <i className="spinner" />}
+            </button>
+            <Popover.Close asChild>
+              <button type="button" className="menu-item" onClick={onNew}>
+                <span>Start a new conversation</span>
+              </button>
+            </Popover.Close>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <Modal show={looking} onClose={() => setLooking(false)} title="What the model can see" maxWidth="max-w-3xl" buttons={[{ label: "Done", type: "primary", onClick: () => setLooking(false) }]}>
+        <pre className="context-text">{text.slice(-SHOWN)}</pre>
+      </Modal>
+    </>
+  );
+}
