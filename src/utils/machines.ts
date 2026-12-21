@@ -62,6 +62,8 @@ export function tabMachineKey(tab: Pick<Tab, "root">, sessions: Map<string, Para
   const panes = leaves(tab.root);
   const terminal = panes.find((p) => !p.contentType || p.contentType === "terminal");
   if (terminal) return machineKey(sessions.get(terminal.sessionId));
+  const file = panes.find((p) => p.machine);
+  if (file) return file.machine!;
   const source = panes.find((p) => p.sourceSessionId)?.sourceSessionId;
   if (source && sessions.has(source)) return machineKey(sessions.get(source));
   return panes.some((p) => p.contentType === "browser") ? PAGES : LOCAL_MACHINE;
@@ -141,7 +143,7 @@ export function nameSessions(
         const locked = i === 0 && tab.titleLocked;
         let name: string;
         if (pane.contentType === "editor" && pane.editorPath) name = extractFilename(pane.editorPath);
-        else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url);
+        else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url) || "Web page";
         else {
           name = sessionName(sessions.get(id), i === 0 ? tab.title : "Terminal", {
             locked,

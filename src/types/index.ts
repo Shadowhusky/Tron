@@ -231,7 +231,7 @@ export interface TerminalSession {
 export type SplitDirection = "horizontal" | "vertical";
 
 export type LayoutNode =
-  | { type: "leaf"; sessionId: string; contentType?: "terminal" | "settings" | "ssh-connect" | "browser" | "editor"; url?: string; editorPath?: string; sourceSessionId?: string }
+  | { type: "leaf"; sessionId: string; contentType?: "terminal" | "settings" | "ssh-connect" | "browser" | "editor"; url?: string; editorPath?: string; sourceSessionId?: string; /** The machine a file is on. */ machine?: string }
   | {
     type: "split";
     direction: SplitDirection;

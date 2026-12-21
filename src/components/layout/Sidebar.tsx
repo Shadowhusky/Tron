@@ -8,6 +8,7 @@ import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
+import { unsavedChanges } from "../../services/drafts";
 import { isSshOnly } from "../../services/mode";
 import { leaves, PAGES } from "../../utils/machines";
 import { isElectronApp, isMacOS } from "../../utils/platform";
@@ -23,7 +24,7 @@ interface SidebarProps {
   onConnect: () => void;
   onOpenSaved: () => void;
   onSave: (tabId: string) => void;
-  confirm: (message: string) => Promise<boolean>;
+  confirm: (message: string, description?: string) => Promise<boolean>;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
   /** Takes the place of the sessions, above the same foot. */
@@ -55,7 +56,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
 
   const openAnother = async () => {
     if (group.key === PAGES) {
-      openBrowserTab("https://www.google.com", "Web");
+      openBrowserTab();
       onDone?.();
       return;
     }
@@ -135,12 +136,15 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
       onDone?.();
     },
     onClose: async (tab) => {
-      if (!isBusy(tab) || (await confirm("Close this terminal session?"))) closeTab(tab.id);
+      const unsaved = unsavedChanges(leaves(tab.root).map((p) => p.sessionId));
+      const question = unsaved ? "Close without saving?" : isBusy(tab) && "Close this terminal session?";
+      if (!question || (await confirm(question, unsaved ?? undefined))) closeTab(tab.id);
     },
     onCloseOthers: async (tab) => {
       const others = tabs.filter((t) => t.id !== tab.id);
       const ask = `Close the other ${others.length === 1 ? "session" : `${others.length} sessions`}?`;
-      if (others.length && (await confirm(ask))) others.forEach((t) => closeTab(t.id));
+      const unsaved = unsavedChanges(others.flatMap((t) => leaves(t.root)).map((p) => p.sessionId));
+      if (others.length && (await confirm(ask, unsaved ?? undefined))) others.forEach((t) => closeTab(t.id));
     },
   };
   const then = (run: () => unknown) => () => {
@@ -193,7 +197,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
             </MenuItem>
           )}
           <MenuItem icon={MonitorUp} testId="tab-create-ssh" onSelect={then(onConnect)}>Connect a machine</MenuItem>
-          <MenuItem icon={Globe} testId="tab-create-browser" onSelect={then(() => openBrowserTab("https://www.google.com", "Web"))}>
+          <MenuItem icon={Globe} testId="tab-create-browser" onSelect={then(() => openBrowserTab())}>
             Open a web page
           </MenuItem>
           <MenuRule />

@@ -66,7 +66,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
       { id: "overview", label: "See every session", hint: key("overview"), section: "Sessions and panes", run: onOverview },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
-      { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab("https://www.google.com") },
+      { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab() },
       { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },
       { id: "rename", label: "Rename this session", section: "Sessions and panes", run: send("tron:renameActiveTab") },
       { id: "duplicate", label: "Duplicate this session", section: "Sessions and panes", run: () => void duplicateTab(activeTabId) },

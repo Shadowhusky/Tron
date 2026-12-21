@@ -18,7 +18,8 @@ import { connectSavedHost } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
-import { groupTabs, leaves } from "../utils/machines";
+import { groupTabs, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
+import { dropDraft, unsavedChanges } from "../services/drafts";
 import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
@@ -86,7 +87,10 @@ interface LayoutContextType {
   markSessionDirty: (sessionId: string) => void;
   updateSplitSizes: (path: number[], sizes: number[]) => void;
   openSettingsTab: (section?: string) => void;
-  openBrowserTab: (url: string, title?: string) => void;
+  /** Leave the address out for an empty page. */
+  openBrowserTab: (url?: string) => void;
+  /** Remembers where a web page pane went, for its name and the next start. */
+  setPaneUrl: (sessionId: string, url: string) => void;
   openEditorTab: (filePath: string, sourceSessionId?: string) => void;
   /** Open the file editor in a split beside the active pane (side-by-side). */
   openEditorSplit: (filePath: string, sourceSessionId?: string) => void;
@@ -121,7 +125,7 @@ interface LayoutContextType {
   /** Server is unreachable — tabs restored from cache, terminal panes show retry overlay. */
   serverDisconnected: boolean;
   /** Register a styled confirm dialog (replaces window.confirm for tab close). */
-  setConfirmHandler: (handler: (message: string) => Promise<boolean>) => void;
+  setConfirmHandler: (handler: (message: string, description?: string) => Promise<boolean>) => void;
   /** Trigger an immediate CWD refresh for a session (or the active session). */
   refreshCwd: (sessionId?: string) => Promise<void>;
   /** Reconnect a disconnected SSH session using its stored profile. */
@@ -141,6 +145,10 @@ export const useLayout = () => {
   if (!context) throw new Error("useLayout must be used within LayoutProvider");
   return context;
 };
+
+/** The same path on another machine is another file. */
+const isEditorFor = (pane: Extract<LayoutNode, { type: "leaf" }>, filePath: string, machine: string) =>
+  pane.contentType === "editor" && pane.editorPath === filePath && (pane.machine ?? LOCAL_MACHINE) === machine;
 
 export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -900,11 +908,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const openEditorTab = (filePath: string, sourceSessionId?: string) => {
-    // If an editor tab for this path is already open, focus it
-    const existing = tabsRef.current.find((t) => {
-      if (t.root.type !== "leaf") return false;
-      return t.root.contentType === "editor" && t.root.editorPath === filePath;
-    });
+    const machine = machineKey(sessionsRef.current.get(sourceSessionId ?? ""));
+    // If an editor tab for this file is already open, focus it
+    const existing = tabsRef.current.find((t) => t.root.type === "leaf" && isEditorFor(t.root, filePath, machine));
     if (existing) {
       setActiveTabId(existing.id);
       return;
@@ -915,7 +921,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const newTab: Tab = {
       id: newTabId,
       title: fileName,
-      root: { type: "leaf", sessionId, contentType: "editor", editorPath: filePath, sourceSessionId },
+      root: { type: "leaf", sessionId, contentType: "editor", editorPath: filePath, sourceSessionId, machine },
       activeSessionId: sessionId,
     };
     insertTabAfterActive(newTab);
@@ -930,11 +936,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const tab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
     if (!tab || !tab.activeSessionId) return;
 
+    const machine = machineKey(sessionsRef.current.get(sourceSessionId ?? ""));
     // Reuse an existing editor pane for this file in the current tab.
     let existingEditorId: string | null = null;
     const findEditor = (node: LayoutNode) => {
       if (node.type === "leaf") {
-        if (node.contentType === "editor" && node.editorPath === filePath) {
+        if (isEditorFor(node, filePath, machine)) {
           existingEditorId = node.sessionId;
         }
         return;
@@ -965,6 +972,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 contentType: "editor",
                 editorPath: filePath,
                 sourceSessionId,
+                machine,
               },
             ],
             sizes: [50, 50],
@@ -983,18 +991,32 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
-  const openBrowserTab = (url: string, title?: string) => {
+  const openBrowserTab = (url = "") => {
     const newTabId = uuid();
     const sessionId = `browser-${newTabId}`;
-    const label = title || new URL(url).hostname || "Browser";
     const newTab: Tab = {
       id: newTabId,
-      title: label,
+      title: "Web page",
       root: { type: "leaf", sessionId, contentType: "browser", url },
       activeSessionId: sessionId,
     };
     insertTabAfterActive(newTab);
   };
+
+  const setPaneUrl = useCallback((sessionId: string, url: string) => {
+    const move = (node: LayoutNode): LayoutNode => {
+      if (node.type === "leaf") return node.sessionId === sessionId && node.url !== url ? { ...node, url } : node;
+      const children = node.children.map(move);
+      return children.some((c, i) => c !== node.children[i]) ? { ...node, children } : node;
+    };
+    setTabs((prev) => {
+      const next = prev.map((tab) => {
+        const root = move(tab.root);
+        return root === tab.root ? tab : { ...tab, root };
+      });
+      return next.some((t, i) => t !== prev[i]) ? next : prev;
+    });
+  }, []);
 
   const createRemoteTab = async (url: string, signal?:AbortSignal) => {
     const connectionId = await connectRemote(url,signal);
@@ -1174,7 +1196,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               direction,
               children: [
                 node,
-                { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url || "https://www.google.com" },
+                { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "" },
               ],
               sizes: [50, 50],
             };
@@ -1397,6 +1419,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const closeSession = (sessionId: string) => {
+    dropDraft(sessionId);
     if (sessionId === "settings" || sessionId.startsWith("ssh-connect") || sessionId.startsWith("browser-") || sessionId.startsWith("editor-") || sessionId.startsWith("pixel-agents")) return; // pseudo-sessions
 
     // Close the terminal on local or remote server (routing handled by remote-bridge)
@@ -1926,8 +1949,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [activeSessionId, refreshCwd]);
 
   // Styled confirm handler — App.tsx registers a modal-based one via setConfirmHandler
-  const confirmHandlerRef = useRef<((message: string) => Promise<boolean>) | null>(null);
-  const setConfirmHandler = useCallback((handler: (message: string) => Promise<boolean>) => {
+  const confirmHandlerRef = useRef<((message: string, description?: string) => Promise<boolean>) | null>(null);
+  const setConfirmHandler = useCallback((handler: (message: string, description?: string) => Promise<boolean>) => {
     confirmHandlerRef.current = handler;
   }, []);
 
@@ -1940,13 +1963,15 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
     const session = sessions.get(tab.activeSessionId || "");
-    if (!session?.dirty) {
+    const unsaved = unsavedChanges([tab.activeSessionId ?? ""]);
+    if (!session?.dirty && !unsaved) {
       closeActivePane();
       return;
     }
+    const question = unsaved ? "Close without saving?" : "Close this terminal session?";
     const confirmed = confirmHandlerRef.current
-      ? await confirmHandlerRef.current("Close this terminal session?")
-      : window.confirm("Close this terminal session?");
+      ? await confirmHandlerRef.current(question, unsaved ?? undefined)
+      : window.confirm(question);
     if (confirmed) {
       closeActivePane();
     }
@@ -2264,6 +2289,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         updateSplitSizes,
         openSettingsTab,
         openBrowserTab,
+        setPaneUrl,
         openEditorTab,
         openEditorSplit,
         createRemoteTab,

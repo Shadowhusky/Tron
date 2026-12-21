@@ -224,7 +224,7 @@ export function AppShell() {
         </Drawer>
       )}
       <main className="workspace" inert={drawerOpen || overview}>
-        <div className="workspace-tabs" inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
+        <div className="workspace-sheets" inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
           <Workspace />
         </div>
         {connecting && (

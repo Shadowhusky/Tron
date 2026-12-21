@@ -76,23 +76,20 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
     /* deliberately withhold mode */
   });
   await page.goto(url);
-  await openSettings(page, "machines");
-  const open = page.getByTitle("New Remote Connection");
-  await open.click();
-  const dialog = page.getByRole("dialog", { name: "Remote server" });
-  const connect = dialog.getByRole("button", { name: "Connect", exact: true });
-  await page.getByTestId("remote-address").fill("127.0.0.1:19888");
-  await connect.click();
-  await expect(dialog.getByRole("status")).toContainText(
-    "Waiting for the server",
-  );
-  await page.getByLabel("Close connection dialog").click();
-  await expect(dialog).toBeHidden();
-  await open.click();
-  await page.getByTestId("remote-address").fill(url);
-  await connect.click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator(".workspace-tab")).toHaveCount(3);
+  const connect = page.locator(sel.connectPage);
+  const address = page.locator(sel.remoteAddress);
+  await page.locator(sel.connectMachine).click();
+  await address.fill("http://127.0.0.1:19888");
+  await address.press("Enter");
+  await expect(connect.getByText(/^Waiting for/)).toBeVisible();
+  await connect.getByRole("button", { name: "Cancel", exact: true }).click();
+  await connect.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(connect).toBeHidden();
+  await page.locator(sel.connectMachine).click();
+  await address.fill(url);
+  await address.press("Enter");
+  await expect(connect).toBeHidden();
+  await expect(page.locator(".workspace-tab")).toHaveCount(2);
   const shell = page.locator(".xterm-screen:visible").last();
   await expect(shell.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
   await shell.click();
@@ -103,7 +100,7 @@ test("cancel a stalled handshake, then connect to a real terminal", async ({
       async () => ((await shell.innerText()).match(/CONNECTED/g) ?? []).length,
     )
     .toBe(2);
-  await expect(page.locator(".workspace-tab")).toHaveCount(3);
+  await expect(page.locator(".workspace-tab")).toHaveCount(2);
 });
 
 test("a refused key is not saved, an accepted server is and answers", async ({

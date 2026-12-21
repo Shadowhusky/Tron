@@ -1,0 +1,68 @@
+/* Web pages and files open in a pane. */
+.page { container: page / inline-size; }
+.page-steps { display: flex; flex-shrink: 0; gap: 2px; margin: 0 8px 0 -8px; }
+.page-address { flex: 1; max-width: 640px; height: 32px; margin: 0 auto; border-radius: 9px; -webkit-app-region: no-drag; }
+.page-address > input { text-overflow: ellipsis; }
+.page-address > button { display: grid; place-items: center; width: 26px; height: 26px; margin-right: 2px; padding: 0; }
+.page-address svg { width: 14px; height: 14px; stroke-width: 2; }
+
+.page-body { position: relative; flex: 1; min-height: 0; }
+/* A page that names no background counts on white. */
+.page-body > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: white; color-scheme: light; }
+/* No white flash while a page starts, but a page that never finishes is still shown. */
+.page-body > iframe[data-loading] { animation: page-show 0s 3s backwards; }
+@keyframes page-show { from { opacity: 0; } }
+.page-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px var(--inset) 12%;
+  overflow-y: auto;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.page-note > :is(h3, p) { max-width: 380px; overflow-wrap: anywhere; text-wrap: balance; }
+.page-note > h3 { color: var(--ink); font-size: 16px; font-weight: 600; }
+.page-note > h3 + p { margin-top: 5px; }
+.page-note > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+.page-notice {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 4px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 14px;
+  border-radius: 11px;
+  background: var(--raised);
+  box-shadow: var(--lift);
+  font-size: 13.5px;
+  translate: -50% 0;
+}
+.page-notice > span { flex: 1 1 auto; padding: 6px 10px 6px 0; }
+.page-notice > div { display: flex; gap: 4px; }
+.page-notice .button { color: var(--ink); }
+
+@container page (max-width: 460px) {
+  .page-steps > :nth-child(2):disabled { display: none; }
+  .page-steps { margin-right: 2px; }
+  .page-address > input { padding-right: 0; }
+  .page .pane-tools { padding-left: 4px; }
+}
+@media (pointer: coarse) {
+  .page-address { height: 40px; }
+  .page-address > button { width: 36px; height: 36px; }
+  .page-address svg { width: 17px; height: 17px; }
+  .page-note, .page-notice { font-size: 15px; }
+  .page-note > h3 { font-size: 18px; }
+}
