@@ -1,4 +1,5 @@
-import { ProviderFailure, fetchModel, incomplete, modelLines, parseRecord, pause, readAnthropic, retryDelay } from "./agent/transport";
+import { NEAR, PAUSE, ProviderFailure, fetchModel, incomplete, isNearby, modelLines, parseRecord, patienceFor, pause, readAnthropic, retryDelay } from "./agent/transport";
+import { silenceWords, waitingFor, watchSilence } from "./agent/silence";
 import type {
   AIConfig,
   AIModel,
@@ -348,21 +349,21 @@ const throughApp = (door: string): typeof fetchModel => (url, init) => {
  * Providers refuse requests that come from a web page. The app sends them through
  * its main process (electron/modelProxy.ts), web mode through the server.
  */
-export function proxyFetch(url: string, init?: RequestInit): Promise<Response> {
+export function proxyFetch(url: string, init?: RequestInit, patience = patienceFor(url)): Promise<Response> {
   const door = window._electronBridge?.modelProxy;
-  if (door) return fetchModel(url, init, throughApp(door));
+  if (door) return fetchModel(url, init, throughApp(door), patience);
   // Only proxy in web mode (WS bridge exposes fetchModels, Electron preload does not)
   const isWebMode = !!(window as any).electron?.ipcRenderer?.fetchModels;
-  if (!isWebMode) return fetchModel(url, init);
+  if (!isWebMode) return fetchModel(url, init, fetch, patience);
 
   try {
     const parsed = new URL(url);
     const proxyPath = `/api/ai-proxy${parsed.pathname}${parsed.search}`;
     const headers = new Headers(init?.headers as HeadersInit);
     headers.set("X-Target-Base", `${parsed.protocol}//${parsed.host}`);
-    return fetchModel(proxyPath, { ...init, headers });
+    return fetchModel(proxyPath, { ...init, headers }, fetch, patience);
   } catch {
-    return fetchModel(url, init);
+    return fetchModel(url, init, fetch, patience);
   }
 }
 
@@ -889,8 +890,10 @@ class AIService {
     return models;
   }
 
-  async summarizeContext(history: string, level: "brief" | "moderate" | "detailed" = "moderate"): Promise<string> {
+  async summarizeContext(history: string, level: "brief" | "moderate" | "detailed" = "moderate", stop?: AbortSignal): Promise<string> {
     const { provider, model, apiKey, baseUrl } = this.config;
+    // A model that stops answering in the middle would otherwise hold up the request that waits for this.
+    const signal = AbortSignal.any([AbortSignal.timeout(PAUSE), ...(stop ? [stop] : [])]);
     const charLimit = level === "brief"
       ? Math.round(history.length * 0.3)
       : level === "moderate"
@@ -908,7 +911,9 @@ class AIService {
             method: "POST",
             headers: this.jsonHeaders(apiKey),
             body: JSON.stringify({ model, prompt, stream: false }),
+            signal,
           },
+          NEAR,
         );
         if (!response.ok) throw new Error(`Ollama: ${response.status}`);
         const data = await response.json();
@@ -929,6 +934,7 @@ class AIService {
             max_tokens: summaryMaxTokens,
             messages: [{ role: "user", content: prompt }],
           }),
+          signal,
         });
         const data = await response.json();
         return data.content?.[0]?.text?.trim() || history;
@@ -946,6 +952,7 @@ class AIService {
           [{ role: "user", content: prompt }],
           summaryMaxTokens,
           providerUsesBaseUrl(provider) ? baseUrl : undefined,
+          signal,
         );
         return result || history;
       }
@@ -1089,12 +1096,13 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     // If model rejects think+format combo, the 400 retry below drops both
 
     const headers = this.jsonHeaders(apiKey);
+    // Ollama loads a model when it is first asked for, wherever it runs.
     let response = await proxyFetch(`${baseUrl}/api/chat`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal,
-    });
+    }, NEAR);
 
     // Retry without format/think if model still returns 400
     if (response.status === 400 && (body.format || body.think)) {
@@ -1104,7 +1112,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         headers,
         body: JSON.stringify(retryBody),
         signal,
-      });
+      }, NEAR);
     }
 
     let fullText = "", thinkingText = "";
@@ -1210,7 +1218,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       headers: this.jsonHeaders(apiKey || undefined),
       body: JSON.stringify(body),
       signal,
-    });
+    }, provider === "lmstudio" ? NEAR : patienceFor(url));
     if (!response.ok) {
       const errText = await response.text().catch(() => "");
       // "not a chat model" → learn this model needs Responses API, retry
@@ -1305,7 +1313,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       headers: this.jsonHeaders(apiKey || undefined),
       body: JSON.stringify(body),
       signal,
-    });
+    }, provider === "lmstudio" ? NEAR : patienceFor(url));
 
     if (!response.ok) {
       const failure = await ProviderFailure.from(response);
@@ -1501,8 +1509,6 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     try {
       if (provider === "ollama") {
         const controller = new AbortController();
-        let timedOut = false;
-        const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 60000);
         // Abort on external signal (stop button) too
         if (signal) signal.addEventListener("abort", () => controller.abort(), { once: true });
         const ollamaBase = baseUrl || "http://localhost:11434";
@@ -1552,12 +1558,9 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
               throw chatErr;
             }
           }
-          clearTimeout(timeout);
           return result.trim();
         } catch (fetchError: any) {
-          clearTimeout(timeout);
           if (fetchError.name === "AbortError") {
-            if (timedOut) throw new Error("Ollama connection timed out. Is it running?");
             // User-initiated abort (stop button) — propagate as AbortError
             const abortErr = new DOMException("Advice generation stopped", "AbortError");
             throw abortErr;
@@ -2155,6 +2158,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const apiKey = cfg.apiKey;
     // Only send baseUrl for providers that use it — prevents Ollama localhost leak.
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
+    // These may first have to load the model, which can take minutes.
+    const loads = provider === "ollama" || provider === "lmstudio" || (!!baseUrl && isNearby(baseUrl));
 
     // High safety ceiling — termination is driven by LLM-arbitrated loop
     // detection, not a hard step count (complex tasks legitimately need many
@@ -3045,6 +3050,10 @@ ${rulesPrompt(rules)}`,
       // API-error path retract the half-finished thinking entry (instead of
       // leaving it spinning) without touching an earlier completed thought.
       let sawReasoning = false;
+      const silence = watchSilence(
+        (since, answering) => onUpdate("silent", waitingFor(model, answering, loads), { since }),
+        () => onUpdate("silent", ""),
+      );
       const emitThinking = (text: string) => {
         sawReasoning = true;
         onUpdate("streaming_thinking", text);
@@ -3125,6 +3134,7 @@ ${rulesPrompt(rules)}`,
             model,
             history,
             (token, thinking) => {
+              silence.heard();
               if (thinking) {
                 if (!thinkingAccumulated && !thinkingEnabled) this.markModelAsThinking(provider, model);
                 thinkingAccumulated += thinking;
@@ -3178,9 +3188,11 @@ ${rulesPrompt(rules)}`,
             });
           }
           responseText = await readAnthropic(response, text => {
+            silence.heard();
             contentAccumulated += text;
             onUpdate("streaming_response", contentAccumulated);
           }, thought => {
+            silence.heard();
             thinkingAccumulated += thought;
             emitThinking(thinkingAccumulated);
           });
@@ -3206,6 +3218,7 @@ ${rulesPrompt(rules)}`,
             apiKey || "",
             history,
             (token, thinking) => {
+              silence.heard();
               if (thinking) {
                 // reasoning_content from a model we didn't know reasons (e.g. a
                 // Harmony-format model on LM Studio) — show it, and remember the
@@ -3239,6 +3252,7 @@ ${rulesPrompt(rules)}`,
           );
         }
       } catch (e: any) {
+        silence.stop();
         if (signal?.aborted) {
           throw new Error("Agent aborted by user.");
         }
@@ -3270,6 +3284,19 @@ ${rulesPrompt(rules)}`,
           continue;
         }
         apiErrors++;
+        // A model that sent nothing for minutes gets one more chance, a broken connection the usual ones.
+        if (e instanceof ProviderFailure && e.silence) {
+          const tries = e.silence === "silent" ? 2 : MAX_API_ERRORS;
+          const words = silenceWords(model, e, silence.answering, loads);
+          if (apiErrors >= tries) {
+            onUpdate("error", words.end);
+            return { success: false, message: words.end };
+          }
+          if (sawReasoning) onUpdate("retract_thought", "");
+          onUpdate("failed", `${words.now} — asking again (${apiErrors}/${tries})`);
+          if (e.silence === "broken") await pause(retryDelay(e, apiErrors) ?? 1000, signal);
+          continue;
+        }
         // Deterministic failures (prompt too long for the loaded context) come
         // back identical on every retry — fail now instead of burning three
         // full prompt evaluations (an 8k-context LM Studio load vs our ~6.6k
@@ -3303,6 +3330,7 @@ ${rulesPrompt(rules)}`,
         continue;
       }
 
+      silence.stop();
       signal?.throwIfAborted();
       // Strip any remaining thinking tags from response text (providers that embed them inline)
       responseText = responseText.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/(think|thinking|thought)>|$)/gi, "").trim();
