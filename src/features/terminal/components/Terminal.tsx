@@ -40,6 +40,7 @@ import { applyCtrl } from "../ctrlKey";
 import { registerReaders } from "../readers";
 import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
+import { createPictureGate } from "../pictures";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -587,9 +588,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     el.addEventListener("copy", onCopy, true);
 
     const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
+    const pictures = createPictureGate(term);
     const receive = (data: string, at?: number) => {
       captureBlocks(data);
-      writeNow(term, data, () => confirmDrawn(at));
+      pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
     };
 
     // Local-only fit (adjusts xterm cols/rows to container — no IPC to backend).
@@ -1411,6 +1413,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       unregisterReaders();
       setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
+      pictures.dispose();
       stopWebgl();
       stopAligning();
       term.dispose();
