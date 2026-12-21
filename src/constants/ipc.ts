@@ -16,6 +16,7 @@ export const IPC = {
   // Terminal — send (fire-and-forget)
   TERMINAL_WRITE: "terminal.write",
   TERMINAL_RESIZE: "terminal.resize",
+  TERMINAL_DRAWN: "terminal.drawn",
   TERMINAL_CLOSE: "terminal.close",
   TERMINAL_READ_HISTORY: "terminal.readHistory",
   TERMINAL_CLEAR_HISTORY: "terminal.clearHistory",

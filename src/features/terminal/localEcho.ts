@@ -23,6 +23,7 @@ export function installLocalEcho(term: Terminal) {
   let expires: ReturnType<typeof setTimeout> | undefined;
 
   function clear() {
+    if (!pending) return;
     pending = null;
     layer.hidden = true;
     layer.textContent = "";

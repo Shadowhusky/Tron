@@ -30,7 +30,7 @@ import {
   type LinkMatch,
   type LogicalLine,
 } from "../../../utils/terminalLinks";
-import { writeNow } from "../output";
+import { createConfirmer, writeNow } from "../output";
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
@@ -64,6 +64,9 @@ interface TerminalProps {
   /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
   covered: MotionValue<number>;
 }
+
+/** `at` counts everything the shell has printed up to the end of `data`. An older Tron does not send it. */
+type IncomingData = { id: string; data: string; at?: number };
 
 // Sessions that already ran (or skipped) the AI-CLI auto-resume check this
 // app run. Guards against Terminal remounts (split layout changes, StrictMode)
@@ -618,9 +621,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       return lines.join("\n");
     });
 
-    const receive = (data: string) => {
+    const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
+    const receive = (data: string, at?: number) => {
       captureBlocks(data);
-      writeNow(term, data);
+      writeNow(term, data, () => confirmDrawn(at));
     };
 
     // Local-only fit (adjusts xterm cols/rows to container — no IPC to backend).
@@ -897,7 +901,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     // Track scroll position purely for the UI scroll-to-bottom button.
     // xterm handles viewport behavior natively — no write pausing needed.
-    const disposableOnScroll = term.onScroll(() => {
+    const trackScroll = () => {
       const buf = term.buffer.active;
       if (buf.type === "alternate") return;
       const isUp = buf.viewportY < buf.baseY;
@@ -905,16 +909,16 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         lastScrolledUp = isUp;
         onScrolledUpChangeRef.current?.(isUp);
       }
-    });
-    // onLineFeed as a safety net: if buffer has scrolled such that viewport
-    // caught up to bottom, clear the scrolled-up UI state.
-    const disposableOnLineFeed = term.onLineFeed(() => {
-      const buf = term.buffer.active;
-      if (buf.type === "alternate") return;
-      if (buf.baseY - buf.viewportY === 0 && lastScrolledUp) {
-        lastScrolledUp = false;
-        onScrolledUpChangeRef.current?.(false);
-      }
+    };
+    // Every new line scrolls. A flood of them needs one look, after the last.
+    let scrolled = false;
+    const disposableOnScroll = term.onScroll(() => {
+      if (scrolled) return;
+      scrolled = true;
+      queueMicrotask(() => {
+        scrolled = false;
+        trackScroll();
+      });
     });
 
     // Listen for scrollToBottom requests from parent (via window event)
@@ -1131,19 +1135,15 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       // is lost. In local Electron mode, IPC is near-instant so we register
       // after history (original behavior — prevents duplication on reconnect).
       const isWebBridge = !isElectronApp() || isRemoteSession(sessionId);
-      let earlyDataBuf: string[] | null = isWebBridge ? [] : null;
+      let earlyDataBuf: IncomingData[] | null = isWebBridge ? [] : null;
 
       if (isWebBridge) {
         removeIncomingListener = window.electron.ipcRenderer.on(
           IPC.TERMINAL_INCOMING_DATA,
-          ({ id, data }: { id: string; data: string }) => {
-            if (id === sessionId) {
-              if (earlyDataBuf) {
-                earlyDataBuf.push(data);
-              } else {
-                receive(data);
-              }
-            }
+          (message: IncomingData) => {
+            if (message.id !== sessionId) return;
+            if (earlyDataBuf) earlyDataBuf.push(message);
+            else receive(message.data, message.at);
           },
         );
       }
@@ -1248,9 +1248,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
           // Web mode: flush early data that arrived during getHistory round-trip
           if (earlyDataBuf && earlyDataBuf.length > 0) {
-            const early = earlyDataBuf.join("");
+            const early = earlyDataBuf.map((message) => message.data).join("");
             // WebSocket history can already include the initial prompt.
-            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) receive(early);
+            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) receive(early, earlyDataBuf.at(-1)?.at);
           }
           earlyDataBuf = null; // switch to direct write mode
 
@@ -1258,10 +1258,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           if (!isWebBridge) {
             removeIncomingListener = window.electron.ipcRenderer.on(
               IPC.TERMINAL_INCOMING_DATA,
-              ({ id, data }: { id: string; data: string }) => {
-                if (id === sessionId) {
-                  receive(data);
-                }
+              ({ id, data, at }: IncomingData) => {
+                if (id === sessionId) receive(data, at);
               },
             );
           }
@@ -1516,7 +1514,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       stopSliding();
       disposableOnRender.dispose();
       disposableOnScroll.dispose();
-      disposableOnLineFeed.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
       window.removeEventListener("tron:terminalReattached", handleReattached);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);
@@ -1526,6 +1523,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       el.removeEventListener("copy", onCopy, true);
       disposableBufferChange.dispose();
       if (removeIncomingListener) removeIncomingListener();
+      window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at: null });
       if (removeEchoListener) removeEchoListener();
       disposableOnData.dispose();
     };

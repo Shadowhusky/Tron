@@ -8,3 +8,20 @@ export function writeNow(term: Terminal, data: string, done?: () => void) {
   (term as unknown as { _core?: { _writeBuffer?: { handleUserInput?(): void } } })._core?._writeBuffer?.handleUserInput?.();
   term.write(data, done);
 }
+
+const CONFIRM_EVERY = 5_000;
+
+/**
+ * Tells the side with the shell how much of its output has been drawn, so that it can wait when this page falls behind.
+ * `at` is the number that came with the output. An older Tron sends none and gets no answer.
+ */
+export function createConfirmer(send: (at: number) => void) {
+  let told: number | null = null;
+  return (at: number | undefined) => {
+    if (at === undefined) return;
+    // A new shell counts from the start again.
+    if (told !== null && at >= told && at - told < CONFIRM_EVERY) return;
+    told = at;
+    send(at);
+  };
+}

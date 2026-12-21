@@ -651,6 +651,7 @@ const SESSION_IN_OBJECT_CHANNELS = new Set([
 const ID_IN_OBJECT_CHANNELS = new Set([
   "terminal.write",
   "terminal.resize",
+  "terminal.drawn",
 ]);
 
 /** Extract sessionId from a channel + data combination. */

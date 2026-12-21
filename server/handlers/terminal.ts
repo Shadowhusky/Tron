@@ -5,6 +5,9 @@ import { randomUUID } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
+import { ExecCapture, stripOscSequences, stripSentinels } from "./execOutput.js";
+import type { Pausable } from "./outputBrake.js";
+import { SessionOutput } from "./sessionOutput.js";
 import { applyShellIntegrationEnv } from "./shellIntegration.js";
 
 // =============================================================================
@@ -127,6 +130,7 @@ function detectShell(): { shell: string; args: string[] } {
 
 const sessions = new Map<string, IPty>();
 const sessionHistory = new Map<string, string>();
+const outputs = new Map<string, SessionOutput>();
 // Track which WS client owns each session
 const sessionOwners = new Map<string, string>();
 // Current pushEvent per session — updated on reconnect so onData uses fresh WS
@@ -137,10 +141,6 @@ const cleanedUpSessions = new Set<string>();
 // Creation order for FIFO eviction when max sessions exceeded
 const sessionCreationOrder: string[] = [];
 const MAX_SESSIONS = 20;
-
-// Per-session display buffering — active during execInTerminal to strip sentinels cleanly
-const displayBuffers = new Map<string, { data: string; timer: ReturnType<typeof setTimeout> | null; pushEvent: EventPusher; holdbacks: number }>();
-const execActiveSessions = new Set<string>(); // Sessions currently running execInTerminal
 
 // ---------------------------------------------------------------------------
 // Terminal history persistence — survives server restarts
@@ -304,6 +304,51 @@ async function getCwdForPid(pid: number, sessionId?: string): Promise<string | n
 
 export type EventPusher = (channel: string, data: any) => void;
 
+let cutConnection: (clientId: string) => void = () => {};
+
+/** Called with a client that has not drawn anything for so long that its connection must be dead. */
+export function onSilentClient(cut: (clientId: string) => void) {
+  cutConnection = cut;
+}
+
+/** Everything a shell prints, here or over SSH, is kept for later and sent to the page. */
+export function openOutput(
+  sessionId: string,
+  shell: Pausable & { onData(listener: (data: string) => void): unknown },
+  send: (data: string, at: number) => void,
+): SessionOutput {
+  closeOutput(sessionId);
+  const output = new SessionOutput(shell, send, (clientId) => cutConnection(clientId));
+  outputs.set(sessionId, output);
+  shell.onData((data) => {
+    if (outputs.get(sessionId) !== output) return;
+    const history = sessionHistory.get(sessionId) ?? "";
+    sessionHistory.set(sessionId, (history.length < 100000 ? history : history.slice(-80000)) + data);
+    if (!sshSessionIds.has(sessionId)) markHistoryDirty(sessionId);
+    output.push(data);
+  });
+  return output;
+}
+
+function closeOutput(sessionId: string) {
+  outputs.get(sessionId)?.end();
+  outputs.delete(sessionId);
+}
+
+/** A client has drawn the output of a session up to `at`, or with `null` does not show it any more. */
+export function confirmOutput(clientId: string, sessionId: string, at: number | null) {
+  // Only the owner gets the output, so nobody else can be waited for.
+  if (sessionOwners.get(sessionId) !== clientId) return;
+  const brake = outputs.get(sessionId)?.brake;
+  if (at === null) brake?.forget(clientId);
+  else brake?.confirm(clientId, at);
+}
+
+/** No shell waits for this client any more: its page was loaded again or its connection is gone. */
+export function forgetClient(clientId: string) {
+  for (const { brake } of outputs.values()) brake.forget(clientId);
+}
+
 export function getSessions() {
   return sessions;
 }
@@ -334,6 +379,7 @@ export function cleanupClientSessions(clientId: string) {
         persistSessionHistory(sessionId);
         // Mark as cleaned-up so onExit preserves the history file we just wrote
         cleanedUpSessions.add(sessionId);
+        closeOutput(sessionId);
         session.kill();
         sessions.delete(sessionId);
         sessionHistory.delete(sessionId);
@@ -356,7 +402,8 @@ export function cleanupAllServerSessions() {
   }
   activeChildProcesses.clear();
 
-  for (const [, session] of sessions) {
+  for (const [id, session] of sessions) {
+    closeOutput(id);
     try { session.kill(); } catch { }
   }
   sessions.clear();
@@ -387,6 +434,8 @@ export function createSession(
   // its data listener. Resizing now would trigger SIGWINCH → TUI redraw
   // before the renderer can capture the output.
   if (reconnectId && sessions.has(reconnectId)) {
+    const before = sessionOwners.get(reconnectId);
+    if (before && before !== clientId) outputs.get(reconnectId)?.brake.forget(before);
     sessionOwners.set(reconnectId, clientId);
     // Update pushEvent so onData sends to the new WebSocket connection
     sessionPushEvents.set(reconnectId, pushEvent);
@@ -412,6 +461,7 @@ export function createSession(
     if (oldPty) {
       persistSessionHistory(oldest);
       cleanedUpSessions.add(oldest);
+      closeOutput(oldest);
       try { oldPty.kill(); } catch { /* already dead */ }
       sessions.delete(oldest);
       sessionHistory.delete(oldest);
@@ -451,29 +501,20 @@ export function createSession(
   sessionOwners.set(sessionId, clientId);
   sessionPushEvents.set(sessionId, pushEvent);
 
-  ptyProcess.onData((data) => {
-    const currentHistory = sessionHistory.get(sessionId) || "";
-    if (currentHistory.length < 100000) {
-      sessionHistory.set(sessionId, currentHistory + data);
-    } else {
-      sessionHistory.set(sessionId, currentHistory.slice(-80000) + data);
-    }
-    markHistoryDirty(sessionId);
-    // Use dynamic pushEvent (updated on reconnect) instead of closure-captured one
-    const currentPushEvent = sessionPushEvents.get(sessionId) || pushEvent;
-    pushSessionData(sessionId, data, currentPushEvent);
-  });
+  // The pushEvent of the session changes when its client connects again.
+  const push: EventPusher = (channel, data) => (sessionPushEvents.get(sessionId) || pushEvent)(channel, data);
+  const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }));
 
   const createdAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
-    const currentPushEvent = sessionPushEvents.get(sessionId) || pushEvent;
     // If the shell exited within 3 seconds, it likely failed to start.
     // Push a visible error to the terminal so the user doesn't see a blank screen.
     if (Date.now() - createdAt < 3000 && exitCode !== 0) {
-      const msg = `\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`;
-      currentPushEvent("terminal.incomingData", { id: sessionId, data: msg });
+      output.push(`\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`);
     }
-    currentPushEvent("terminal.exit", { id: sessionId, exitCode });
+    output.end();
+    push("terminal.exit", { id: sessionId, exitCode });
+    outputs.delete(sessionId);
     sessions.delete(sessionId);
     sessionHistory.delete(sessionId);
     sessionOwners.delete(sessionId);
@@ -506,6 +547,7 @@ export function resizeSession(id: string, cols: number, rows: number) {
 export function closeSession(id: string) {
   const session = sessions.get(id);
   if (session) {
+    closeOutput(id);
     session.kill();
     sessions.delete(id);
     sessionHistory.delete(id);
@@ -654,6 +696,8 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 }
 
 export function getHistory(sessionId: string): string {
+  // The page draws the history first: what is in it must not arrive again afterwards.
+  outputs.get(sessionId)?.flush();
   return sessionHistory.get(sessionId) || "";
 }
 
@@ -681,104 +725,6 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
 }
 
 // --- Additional handlers needed for web mode ---
-
-/**
- * Remove COMPLETE OSC sequences (ESC ] ... BEL|ST), payload included.
- * Mirrors electron/ipc/execOutput.ts (rootDir isolation prevents a shared
- * import; source of truth + unit tests live in src/__tests__/execOutput.test.ts).
- * The generic ESC strip only removes "ESC ]", leaving the payload as plain
- * text — and the shell integration's TronBlockStart marker embeds the
- * URL-encoded command line INCLUDING the sentinel verbatim, which corrupts
- * sentinel-based capture (log f62ad06c2b).
- */
-function stripOscSequences(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, "");
-}
-
-/**
- * A shell that breaks its own line at the edge of a narrow terminal prints " \r"
- * there, and zsh then clears the row and prints the next character twice.
- */
-const ANSI = "\\x1B\\[[0-9;?]*[a-zA-Z]";
-const BREAK = ` \\r(?:${ANSI})*(?:[^\\r\\n\\x1B](?:${ANSI})*\\r)?`;
-const GAP = `(?:${ANSI}|${BREAK})*`;
-const literal = (text: string) =>
-  [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + GAP).join("");
-
-const ECHOED = new RegExp(
-  `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $?")}`,
-  "g",
-);
-const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON_|TRON_D|TRON_DO|TRON_DON|TRON_DONE|TRON_DONE_[a-z0-9]*_{0,2}%?)?)$/;
-const GAPS = new RegExp(GAP, "g");
-
-/** Takes the marker that Tron adds to the agent's commands out of what the terminal shows. */
-function stripSentinels(text: string): string {
-  return text
-    .replace(ECHOED, "")
-    .replace(/(?:; )?Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "")
-    // The newline before it is printf's own. The one after it puts the prompt on a new line.
-    .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
-}
-
-/** Whether the text stops inside a marker, so the rest is still to come. */
-function endsInsideSentinel(text: string): boolean {
-  return HALF_ECHOED.test(stripSentinels(text.slice(-400)).replace(GAPS, "").slice(-60));
-}
-
-/** Push terminal data to renderer, buffering during execInTerminal to strip sentinels. */
-export function pushSessionData(sessionId: string, data: string, pushEvent: EventPusher) {
-  if (execActiveSessions.has(sessionId)) {
-    let buf = displayBuffers.get(sessionId);
-    if (!buf) {
-      buf = { data: "", timer: null, pushEvent, holdbacks: 0 };
-      displayBuffers.set(sessionId, buf);
-    }
-    buf.data += data;
-    if (buf.timer) clearTimeout(buf.timer);
-
-    const flush = () => {
-      // If buffer tail looks like a partial sentinel, hold back for more data (max 3 times)
-      if (buf!.holdbacks < 3 && endsInsideSentinel(buf!.data)) {
-        buf!.holdbacks++;
-        buf!.timer = setTimeout(flush, 25);
-        return;
-      }
-      if (buf!.data) {
-        const cleaned = stripSentinels(buf!.data);
-        buf!.data = "";
-        if (cleaned) {
-          buf!.pushEvent("terminal.incomingData", { id: sessionId, data: cleaned });
-        }
-      }
-      buf!.timer = null;
-      buf!.holdbacks = 0;
-    };
-
-    buf.timer = setTimeout(flush, 8);
-    return;
-  }
-  // Normal path (no exec active): pass through immediately
-  pushEvent("terminal.incomingData", { id: sessionId, data });
-}
-
-function flushDisplayBuffer(sessionId: string) {
-  const buf = displayBuffers.get(sessionId);
-  if (buf) {
-    if (buf.timer) clearTimeout(buf.timer);
-    // Final flush with short delay so the last sentinel chunk arrives
-    const remaining = buf.data;
-    buf.data = "";
-    if (remaining) {
-      const cleaned = stripSentinels(remaining);
-      if (cleaned) {
-        buf.pushEvent("terminal.incomingData", { id: sessionId, data: cleaned });
-      }
-    }
-    displayBuffers.delete(sessionId);
-  }
-}
 
 export function readHistory(sessionId: string, lines: number = 100): string {
   try {
@@ -826,14 +772,8 @@ export async function execInTerminal(
     ? `${command}; Write-Host "${sentinel}$LASTEXITCODE"`
     : `${command}; printf '\\n${sentinel}%d\\n' $?`;
 
-  // Mark session as exec-active so display data gets buffered for sentinel stripping
-  execActiveSessions.add(sessionId);
-
-  const finishExec = () => {
-    execActiveSessions.delete(sessionId);
-    // Flush any remaining buffered display data with a tiny delay for last chunk
-    setTimeout(() => flushDisplayBuffer(sessionId), 15);
-  };
+  outputs.get(sessionId)?.hideMarkers(true);
+  const finishExec = () => outputs.get(sessionId)?.hideMarkers(false);
 
   // Send the line-clear key TWICE with a brief gap to defeat a race
   // where a single \x15 lands while the shell is still redrawing its
@@ -846,38 +786,36 @@ export async function execInTerminal(
   await new Promise((r) => setTimeout(r, 30));
 
   return new Promise<{ stdout: string; exitCode: number }>((resolve) => {
-    let output = "";
+    const capture = new ExecCapture(sentinel);
     let resolved = false;
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
 
     const resetStallTimer = () => {
       if (stallTimer) clearTimeout(stallTimer);
       stallTimer = setTimeout(() => {
-        if (!resolved && output.length > 0) {
+        if (!resolved && capture.text) {
           resolved = true;
           disposable.dispose();
           clearTimeout(hardTimer);
           occupiedSessions.add(sessionId);
           finishExec();
-          resolve({ stdout: cleanExecOutput(output, sentinel), exitCode: 124 });
+          resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
         }
       }, 8000);
     };
 
     const disposable = session.onData((data: string) => {
-      output += data;
+      const exitCode = capture.add(data);
       resetStallTimer();
 
-      const sentinelEscaped = sentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = output.match(new RegExp(`${sentinelEscaped}(\\d+)`));
-      if (match) {
+      if (exitCode !== null) {
         resolved = true;
         disposable.dispose();
         clearTimeout(hardTimer);
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.delete(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(output, sentinel), exitCode: parseInt(match[1], 10) });
+        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode });
       }
     });
 
@@ -891,7 +829,7 @@ export async function execInTerminal(
         if (stallTimer) clearTimeout(stallTimer);
         occupiedSessions.add(sessionId);
         finishExec();
-        resolve({ stdout: cleanExecOutput(output, sentinel), exitCode: 124 });
+        resolve({ stdout: cleanExecOutput(capture.text, sentinel), exitCode: 124 });
       }
     }, 120000);
   });

@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { completionCommand } from "./completions.js";
-import { EventPusher, pushSessionData } from "./terminal.js";
+import { EventPusher, openOutput } from "./terminal.js";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -61,6 +61,8 @@ export interface PtyLike {
   onExit(cb: (info: { exitCode: number }) => void): Disposable;
   write(data: string): void;
   resize(cols: number, rows: number): void;
+  pause(): void;
+  resume(): void;
   kill(): void;
   pid: number;
 }
@@ -181,9 +183,12 @@ export class SSHSession implements PtyLike {
             this._connected = true;
             this.channel = stream;
 
-            stream.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            // A character can be split between two packets.
+            stream.setEncoding("utf-8");
+            stream.on("data", (data: string) => this.receive(data));
 
-            stream.stderr?.on("data", (data: Buffer) => this.receive(data.toString("utf-8")));
+            stream.stderr?.setEncoding("utf-8");
+            stream.stderr?.on("data", (data: string) => this.receive(data));
 
             stream.on("close", () => {
               this.client.end();
@@ -208,9 +213,8 @@ export class SSHSession implements PtyLike {
         clearTimeout(timeout);
         reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
         this._connected = false;
-        for (const listener of this.exitListeners) {
-          listener({ exitCode: 0 });
-        }
+        // The shell closes after it, once everything that arrived has been read.
+        this.resume();
       });
 
       try { this.client.connect(connectConfig); }
@@ -259,6 +263,9 @@ export class SSHSession implements PtyLike {
       this.channel.setWindow(rows, cols, rows * 16, cols * 8);
     }
   }
+
+  pause(): void { this.channel?.pause(); }
+  resume(): void { this.channel?.resume(); }
 
   kill(): void {
     if (this.channel) {
@@ -541,20 +548,12 @@ export async function createSSHSession(
   historyMap.set(sessionId, historyMap.get(sessionId) ?? "");
   if (ownerMap) ownerMap.set(sessionId, clientId);
 
-  // Wire up data/exit events — route through display buffer for sentinel stripping
-  session.onData((data) => {
-    if (sshSessions.get(sessionId) !== session) return;
-    const currentHistory = historyMap.get(sessionId) || "";
-    if (currentHistory.length < 100000) {
-      historyMap.set(sessionId, currentHistory + data);
-    } else {
-      historyMap.set(sessionId, currentHistory.slice(-80000) + data);
-    }
-    pushSessionData(sessionId, data, forwardPushers.get(sessionId) || pushEvent);
-  });
+  const output = openOutput(sessionId, session, (data, at) =>
+    (forwardPushers.get(sessionId) || pushEvent)("terminal.incomingData", { id: sessionId, data, at }));
 
   session.onExit(() => {
     if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
+    output.end();
     const current = forwardPushers.get(sessionId) || pushEvent;
     current("terminal.exit", { id: sessionId, exitCode: 0 });
     current("ssh.statusChange", { sessionId, status: "disconnected" });

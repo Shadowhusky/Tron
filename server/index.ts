@@ -561,6 +561,8 @@ const pendingCleanups = new Map<string, ReturnType<typeof setTimeout>>();
 // Track the current active WS per client so stale close events don't start cleanup
 const journals = new Map<string, OutputJournal>();
 const activeConnections = new Map<string, WebSocket>();
+// The page connects again as soon as it can, and gets what it missed from the journal.
+terminal.onSilentClient((clientId) => activeConnections.get(clientId)?.terminate());
 
 wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
   // Use persistent client token from URL query (survives reconnects) or fall back to random
@@ -577,6 +579,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
 
   // Mark this as the active connection for this client
   activeConnections.set(clientId, ws);
+  terminal.forgetClient(clientId);
   const journal=journals.get(clientId)??new OutputJournal();
   journals.set(clientId,journal);
   const replay=journal.resume(wsUrl.searchParams.get("resume"));
@@ -627,7 +630,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
         ws.send(JSON.stringify({ type: "invoke-response", id, error: err.message }));
       }
     } else if (type === "send") {
-      handleSend(channel, data);
+      handleSend(channel, data, clientId);
     }
   });
 
@@ -637,6 +640,7 @@ wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
     if (activeConnections.get(clientId) !== ws) return;
 
     activeConnections.delete(clientId);
+    terminal.forgetClient(clientId);
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
@@ -960,7 +964,7 @@ async function handleInvoke(
   }
 }
 
-function handleSend(channel: string, data: any) {
+function handleSend(channel: string, data: any, clientId: string) {
   // SSH-only mode: only allow send channels for SSH sessions
   if (sshOnly) {
     const sid = data?.id || (typeof data === "string" ? data : undefined);
@@ -973,6 +977,9 @@ function handleSend(channel: string, data: any) {
       break;
     case "terminal.resize":
       terminal.resizeSession(data.id, data.cols, data.rows);
+      break;
+    case "terminal.drawn":
+      terminal.confirmOutput(clientId, data.id, data.at);
       break;
     case "terminal.close":
       terminal.closeSession(data);
