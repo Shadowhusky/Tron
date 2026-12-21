@@ -8,7 +8,8 @@ import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
-import { onDemand, Once } from "../../utils/onDemand";
+import { onDemand } from "../../utils/onDemand";
+import { Once } from "../ui/Once";
 import ConnectionDetails from "./ConnectionDetails";
 
 const FolderPickerModal = onDemand(() => import("../ui/FolderPickerModal"));

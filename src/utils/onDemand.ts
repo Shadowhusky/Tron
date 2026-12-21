@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ComponentType, type ReactNode } from "react";
+import { lazy, type ComponentType } from "react";
 
 type Module<P> = { default: ComponentType<P> };
 
@@ -35,11 +35,4 @@ export function loadWhenIdle() {
     if (fetch) idle(() => void fetch().catch(() => {}).then(next));
   };
   next();
-}
-
-/** Shows what it holds from the first time `when` is true, and keeps it so that it can close with its animation. */
-export function Once({ when, children }: { when: boolean; children: ReactNode }) {
-  const [seen, setSeen] = useState(when);
-  if (when && !seen) setSeen(true);
-  return seen ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
