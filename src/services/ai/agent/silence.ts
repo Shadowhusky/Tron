@@ -45,10 +45,13 @@ export function waitingFor(model: string, answering: boolean, loads: boolean) {
   return loads ? `Waiting for ${model}, which may be loading` : `Waiting for ${model}`;
 }
 
-/** What happened, for a request that ended in silence or in a broken connection: now, and as the last word. */
+/**
+ * What happened, for a request that ended in silence or in a broken connection: short enough for a row
+ * on a phone while it is asked again, with the model's name when it is the last word.
+ */
 export function silenceWords(model: string, failure: ProviderFailure, answering: boolean, loads: boolean) {
-  if (failure.silence === "broken") return { now: `The connection to ${model} broke`, end: `The connection to ${model} broke.` };
-  if (answering) return { now: `${model} stopped in the middle`, end: `${model} stopped in the middle of its answer.` };
-  const late = `${model} did not answer in ${spoken(failure.waitedMs)}`;
-  return { now: late, end: loads ? `${late}. If it is still loading, try again when it is ready.` : `${late}.` };
+  if (failure.silence === "broken") return { now: "The connection broke", end: `The connection to ${model} broke.` };
+  if (answering) return { now: "The answer broke off", end: `${model} stopped in the middle of its answer.` };
+  const late = `${model} did not answer in ${spoken(failure.waitedMs)}.`;
+  return { now: `No answer in ${spoken(failure.waitedMs)}`, end: loads ? `${late} If it is still loading, try again when it is ready.` : late };
 }

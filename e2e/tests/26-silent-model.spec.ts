@@ -57,7 +57,7 @@ test("a connection that breaks in the middle of an answer is said and asked agai
     await useServer(page, model.address, "slowpoke");
     const conversation = await submit(page, "what is in this folder");
     await expect(conversation).toContainText("Here it is.", { timeout: 20_000 });
-    await expect(conversation).toContainText("The connection to slowpoke broke, asking again");
+    await expect(conversation).toContainText("The connection broke, asking again");
     expect(model.asked()).toBe(2);
   } finally {
     model.stop();

@@ -82,8 +82,8 @@ describe("noticing silence", () => {
   });
 
   it("words a second try after silence", () => {
-    const deed = readStep({ step: "failed", output: "qwen3 did not answer in 5 minutes — asking again (1/2)" });
-    expect(sayDeed(deed, "done")).toMatchObject({ name: "qwen3 did not answer in 5 minutes, asking again" });
+    const deed = readStep({ step: "failed", output: "No answer in 5 minutes — asking again (1/2)" });
+    expect(sayDeed(deed, "done")).toMatchObject({ name: "No answer in 5 minutes, asking again" });
     expect(deed).toMatchObject({ outcome: "skipped", result: "1 of 2" });
   });
 });
@@ -124,7 +124,7 @@ describe("runAgent with a model that goes silent", () => {
   it("asks a model that never answered once more, then stops and says so", async () => {
     const { steps, result, calls } = await run([async () => { throw ProviderFailure.silent(NEAR); }]);
     expect(calls()).toBe(2);
-    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["qwen3 did not answer in 5 minutes — asking again (1/2)"]);
+    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["No answer in 5 minutes — asking again (1/2)"]);
     expect(steps.at(-1)).toMatchObject({ step: "error", output: "qwen3 did not answer in 5 minutes. If it is still loading, try again when it is ready." });
     expect(result.success).toBe(false);
   });
@@ -136,13 +136,13 @@ describe("runAgent with a model that goes silent", () => {
 
   it("says when a model stopped in the middle of its answer", async () => {
     const { steps } = await run([async (onToken) => { onToken?.('{"tool":"final_'); throw ProviderFailure.silent(NEAR); }]);
-    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["qwen3 stopped in the middle — asking again (1/2)"]);
+    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["The answer broke off — asking again (1/2)"]);
     expect(steps.at(-1)).toMatchObject({ step: "error", output: "qwen3 stopped in the middle of its answer." });
   });
 
   it("goes on after a broken connection", async () => {
     const { steps, result } = await run([async () => { throw ProviderFailure.broken(); }, async () => ANSWER]);
-    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["The connection to qwen3 broke — asking again (1/3)"]);
+    expect(steps.filter((s) => s.step === "failed").map((s) => s.output)).toEqual(["The connection broke — asking again (1/3)"]);
     expect(result).toMatchObject({ success: true, message: "Two files." });
   });
 
