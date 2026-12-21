@@ -8,7 +8,7 @@ import { completionCommand } from "./completions.js";
 import { ExecCapture, stripOscSequences, stripSentinels } from "./execOutput.js";
 import type { Pausable } from "./outputBrake.js";
 import { SessionOutput } from "./sessionOutput.js";
-import { applyShellIntegrationEnv } from "./shellIntegration.js";
+import shells from "../../shared/shellIntegration.cjs";
 
 // =============================================================================
 // fileEdit — tolerant search-and-replace
@@ -95,38 +95,6 @@ try {
 }
 
 type IPty = import("node-pty").IPty;
-
-/** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
-function detectShell(): { shell: string; args: string[] } {
-  if (os.platform() === "win32") {
-    const winCandidates = ["pwsh.exe", "powershell.exe", "cmd.exe"];
-    for (const candidate of winCandidates) {
-      try {
-        require("child_process").execSync(`where ${candidate}`, { stdio: "ignore" });
-        return { shell: candidate, args: candidate === "cmd.exe" ? [] : ["-NoLogo"] };
-      } catch { /* not found, try next */ }
-    }
-    return { shell: "cmd.exe", args: [] };
-  }
-  const candidates = [
-    process.env.SHELL,
-    "/bin/zsh",
-    "/usr/bin/zsh",
-    "/bin/bash",
-    "/usr/bin/bash",
-    "/bin/sh",
-  ].filter(Boolean) as string[];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const isZsh = candidate.endsWith("/zsh");
-        return { shell: candidate, args: isZsh ? ["+o", "PROMPT_SP"] : [] };
-      }
-    } catch { }
-  }
-  return { shell: "/bin/sh", args: [] };
-}
 
 const sessions = new Map<string, IPty>();
 const sessionHistory = new Map<string, string>();
@@ -446,7 +414,7 @@ export function createSession(
     return { sessionId: reconnectId, reconnected: true };
   }
 
-  const { shell, args: shellArgs } = detectShell();
+  const { shell, args: shellArgs } = shells.detectShell();
   // Reuse old session ID when reconnecting after server restart (matches Electron behavior)
   const sessionId = reconnectId || randomUUID();
 
@@ -483,19 +451,19 @@ export function createSession(
     safeCwd = os.homedir();
   }
 
-  // Shell-integration env (ZDOTDIR → block markers) — same injection the
-  // Electron path does; enables blocks, long-command notifications, and
-  // block-based context for web-mode sessions.
+  // Markers around every command, as in the app: blocks, long-command
+  // notifications and block-based context for web-mode sessions.
   const baseEnv = {
     ...process.env,
     ...(os.platform() !== "win32" ? { PROMPT_EOL_MARK: "" } : {}),
   } as Record<string, string>;
-  const ptyProcess = pty.spawn(shell, shellArgs, {
+  const started = shells.integrate(shell, shellArgs, baseEnv, path.join(os.homedir(), ".tron", "shell-init"));
+  const ptyProcess = pty.spawn(shell, started.args, {
     name: "xterm-256color",
     cols: cols || 80,
     rows: rows || 30,
     cwd: safeCwd,
-    env: applyShellIntegrationEnv(baseEnv, shell),
+    env: started.env,
   });
 
   // Preserve persisted history (loaded above) or start fresh
@@ -718,7 +686,7 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
     if (sshSession) return sshSession.getSystemInfo();
     return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
   }
-  const { shell } = detectShell();
+  const { shell } = shells.detectShell();
   const shellName = path.basename(shell).replace(/\.exe$/i, "");
   return {
     platform: os.platform(),

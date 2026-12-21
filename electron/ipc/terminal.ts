@@ -101,46 +101,11 @@ import path from "path";
 import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
-import { applyShellIntegrationEnv } from "./shellIntegration";
+import shells from "../../shared/shellIntegration.cjs";
 import { cleanExecCapture, ExecCapture, stripOscSequences, stripSentinels } from "./execOutput";
 import type { Pausable } from "./outputBrake";
 import { SessionOutput } from "./sessionOutput";
 import { completionCommand } from "./completions";
-
-/** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
-function detectShell(): { shell: string; args: string[] } {
-  if (os.platform() === "win32") {
-    // Prefer PowerShell 7+ (pwsh), fall back to Windows PowerShell, then cmd
-    const winCandidates = ["pwsh.exe", "powershell.exe", "cmd.exe"];
-    for (const candidate of winCandidates) {
-      try {
-        require("child_process").execSync(`where ${candidate}`, { stdio: "ignore" });
-        return { shell: candidate, args: candidate === "cmd.exe" ? [] : ["-NoLogo"] };
-      } catch { /* not found, try next */ }
-    }
-    return { shell: "cmd.exe", args: [] };
-  }
-  // Prefer user's SHELL env, then try common paths
-  const candidates = [
-    process.env.SHELL,
-    "/bin/zsh",
-    "/usr/bin/zsh",
-    "/bin/bash",
-    "/usr/bin/bash",
-    "/bin/sh",
-  ].filter(Boolean) as string[];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const isZsh = candidate.endsWith("/zsh");
-        return { shell: candidate, args: isZsh ? ["+o", "PROMPT_SP"] : [] };
-      }
-    } catch { }
-  }
-  // Ultimate fallback
-  return { shell: "/bin/sh", args: [] };
-}
 
 const sessions = new Map<string, pty.IPty>();
 const sessionHistory = new Map<string, string>();
@@ -585,7 +550,7 @@ export function registerTerminalHandlers(
         return { sessionId: reconnectId, reconnected: true };
       }
 
-      const { shell, args: shellArgs } = detectShell();
+      const { shell, args: shellArgs } = shells.detectShell();
       // Reuse old session ID when reconnecting after app restart
       const sessionId = reconnectId || randomUUID();
 
@@ -617,17 +582,15 @@ export function registerTerminalHandlers(
           safeCwd = os.homedir();
         }
 
-        // Inject Tron shell-integration env (sets ZDOTDIR for zsh →
-        // a Tron-managed .zshrc that emits OSC block markers around
-        // every command). No-op for bash/fish/PowerShell in v1.
-        const ptyEnv = applyShellIntegrationEnv(cleanEnv, shell);
+        // Markers around every command (zsh, bash, fish, PowerShell).
+        const started = shells.integrate(shell, shellArgs, cleanEnv, path.join(app.getPath("userData"), "shell-init"));
 
-        const ptyProcess = pty.spawn(shell, shellArgs, {
+        const ptyProcess = pty.spawn(shell, started.args, {
           name: "xterm-256color",
           cols: cols || 80,
           rows: rows || 30,
           cwd: safeCwd,
-          env: ptyEnv,
+          env: started.env,
         });
 
         // Preserve persisted history (loaded above) or start fresh
@@ -825,7 +788,7 @@ export function registerTerminalHandlers(
       if (sshSession) return sshSession.getSystemInfo();
       return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
     }
-    const { shell } = detectShell();
+    const { shell } = shells.detectShell();
     const shellName = path.basename(shell).replace(/\.exe$/i, "");
     return {
       platform: os.platform(),

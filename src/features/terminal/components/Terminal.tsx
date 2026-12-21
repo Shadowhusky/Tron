@@ -474,7 +474,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // the normal buffer (TUI exit) we force those modes off. This is written to
     // xterm only (updates its mode state so it stops emitting) — nothing is
     // sent to the PTY. Universal: works local, SSH, and web/remote (unlike the
-    // shell-integration block markers, which are local-zsh only).
+    // shell-integration block markers, which only local shells print).
     const disposableBufferChange = term.buffer.onBufferChange(({ type }) => {
       setAlternateBuffer(sessionId, type === "alternate");
       if (type === "normal") term.write(INPUT_REPORT_RESET);
@@ -495,8 +495,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     }
 
 
-    // Shell-integrated blocks (Warp pattern #1). Tron's injected zsh
-    // hook emits OSC 1337 markers around every command:
+    // Shell-integrated blocks (Warp pattern #1). Tron's shell integration
+    // (zsh, bash, fish, PowerShell) emits OSC 1337 markers around every command:
     //   ESC ] 1337 ; TronBlockStart ; <pid> ; <id> ; <urlenc cmd> BEL
     //   ESC ] 1337 ; TronBlockEnd   ; <pid> ; <id> ; <exit> ; <urlenc cwd> BEL
     // xterm's parser strips the OSC sequence so it never renders as text.

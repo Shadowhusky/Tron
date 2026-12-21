@@ -1,7 +1,7 @@
 /**
  * Per-session shell-block store. Each Block represents one command + its
- * captured output, bracketed by OSC 1337 markers emitted by the
- * Tron-injected zsh integration (see electron/ipc/shellIntegration.ts).
+ * captured output, bracketed by OSC 1337 markers emitted by Tron's shell
+ * integration for zsh, bash, fish and PowerShell (shared/shellIntegration.cjs).
  *
  * Block data is the structured replacement for our current
  * "regex-strip-ANSI scrollback" approach to feeding the agent context —
