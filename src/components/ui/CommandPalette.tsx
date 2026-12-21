@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import type { LineColour } from "../../types";
@@ -46,7 +46,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
   const { groups } = useMachines();
   const names = useSessionNames();
   const [query, setQuery] = useState(initialQuery);
-  const search = useDeferredValue(query.trim());
+  const search = query.trim();
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -104,10 +104,10 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
       }
     }
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
-      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(query.trim()) });
+      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(search) });
     }
     return found;
-  }, [places, search, query, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
+  }, [places, search, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
