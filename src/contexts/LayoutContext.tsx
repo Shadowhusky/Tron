@@ -14,6 +14,8 @@ import { IPC } from "../constants/ipc";
 import { isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { onServerReconnect } from "../services/ws-bridge";
+import { otherTabs } from "../services/page";
+import { SignInNeeded } from "../services/signIn";
 import { connectSavedHost } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { matchesHotkey } from "../hooks/useHotkey";
@@ -132,6 +134,7 @@ interface LayoutContextType {
   createSSHTab: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Signs in again for every pane that lost this machine. Each keeps its id and its output. */
   resumeSSH: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
+  resumeRemote: (url: string, signal?: AbortSignal) => Promise<void>;
   /** Stop auto-saving layout and clear persisted data. Call before window close without saving. */
   discardPersistedLayout: () => void;
   /** Save a tab's complete state under this name (one-shot, no sync tracking). */
@@ -314,7 +317,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const nextAt = Date.now() + reconnectDelay(failures);
     reconnectFailuresRef.current.set(sessionId, { failures, nextAt });
     if (!isPermanentConnectError(error)) return { error, retryAt: nextAt };
-    return { error, manualOnly: true, signIn: overSsh };
+    return { error, manualOnly: true, signIn: overSsh || err instanceof SignInNeeded };
   };
   // Guard: prevent save effect from running before init has read saved state
   const initDoneRef = useRef(false);
@@ -356,7 +359,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const text = JSON.stringify(state);
     if (text === lastSavedRef.current) return;
     lastSavedRef.current = text;
-    pruneTermSnapshots(localStorage, new Set(sessions.keys()));
+    const isElsewhere = otherTabs();
+    pruneTermSnapshots(localStorage, { has: (id) => sessions.has(id) || isElsewhere(id) });
     if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, text)) {
       // Still over quota: drop the stale copy so hydration uses the file backup below
       try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
@@ -1792,8 +1796,25 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const reconnectSession = useCallback(async (sessionId: string) => {
     const session = sessionsRef.current.get(sessionId);
     if (!session?.disconnected?.signIn) return attemptReconnect(sessionId, true);
+    if (session.remoteUrl) return void window.dispatchEvent(new CustomEvent("tron:open-remote-modal", { detail: { url: session.remoteUrl, resume: true } }));
     window.dispatchEvent(new CustomEvent("tron:open-ssh-modal", { detail: { profileId: session.sshProfileId, resume: true } }));
   }, [attemptReconnect]);
+
+  /** Signed in again: the sessions that were lost there come back, or a new one opens. */
+  const resumeRemote = async (url: string, signal?: AbortSignal) => {
+    const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.remoteUrl === url ? [id] : []));
+    if (!lost.length) return createRemoteTab(url, signal);
+    for (const id of lost) await attemptReconnect(id, true);
+  };
+
+  useEffect(() => {
+    const shutOut = (e: Event) => {
+      const { sessionIds, error } = (e as CustomEvent<{ sessionIds: string[]; error: Error }>).detail;
+      for (const id of sessionIds) updateSession(id, { disconnected: recordConnectFailure(id, error) });
+    };
+    window.addEventListener("tron:remote-shut-out", shutOut);
+    return () => window.removeEventListener("tron:remote-shut-out", shutOut);
+  }, []);
 
   const resumeSSH = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
     const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.sshProfileId === config.id ? [id] : []));
@@ -2063,6 +2084,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         refreshCwd,
         reconnectSSH,
         resumeSSH,
+        resumeRemote,
         reconnectSession,
         reconnectAll,
         restartShell,

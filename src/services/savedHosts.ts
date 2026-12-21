@@ -1,4 +1,5 @@
-import type { SSHConnectionConfig } from "../types";
+import { IPC } from "../constants/ipc";
+import type { RemoteServerProfile, SSHConnectionConfig } from "../types";
 
 type SavedHost = SSHConnectionConfig & { savedPassword?: string; savedPassphrase?: string };
 
@@ -24,4 +25,25 @@ export async function connectSavedHost(
     sessionId,
   });
   return { ...result, title: host.name || `${host.username}@${host.host}` };
+}
+
+const sameOrigin = (a: string, b: string) => URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin;
+
+async function readTrons(): Promise<RemoteServerProfile[]> {
+  const rows = await window.electron?.ipcRenderer?.invoke(IPC.REMOTE_PROFILES_READ);
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** What another computer gave this one when it let it in. */
+export const tronToken = async (url: string) =>
+  (await readTrons().catch(() => [])).find((row) => row.deviceToken && sameOrigin(row.url, url))?.deviceToken ?? "";
+
+/** That computer no longer knows the token. True when another one was saved for it meanwhile. */
+export async function dropTronToken(url: string, token: string) {
+  const rows = await readTrons().catch(() => []);
+  if (rows.some((row) => row.deviceToken === token)) {
+    const kept = rows.map(({ deviceToken, ...row }) => (deviceToken === token ? row : { ...row, deviceToken }));
+    await window.electron.ipcRenderer.invoke(IPC.REMOTE_PROFILES_WRITE, kept).catch(() => {});
+  }
+  return rows.some((row) => row.deviceToken && row.deviceToken !== token && sameOrigin(row.url, url));
 }

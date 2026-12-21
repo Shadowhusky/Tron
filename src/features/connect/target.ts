@@ -1,3 +1,5 @@
+import { codeInAddress } from "../../services/signIn";
+
 export interface SshAddress {
   host: string;
   port?: number;
@@ -14,7 +16,8 @@ export type Target =
   | { kind: "invalid"; reason: string }
   /** `word`: a bare host, just as likely to be a name from the list. */
   | { kind: "ssh"; address: SshAddress; word: boolean; note?: string }
-  | { kind: "tron"; url: string; note?: string };
+  /** `code` is for signing in, when the link came with one. */
+  | { kind: "tron"; url: string; code?: string; note?: string };
 
 export const TRON_PORT = 3888;
 const WITH_VALUE = "BbcDEeFIiJLlmOoPpQRSWw";
@@ -138,8 +141,9 @@ function readLink(text: string): Target {
     return none;
   }
   if (link.username || link.password) return invalid("Leave the user name and password out of the link.");
-  const whole = /^\/(ws\/?)?$/.test(link.pathname) && !link.search && !link.hash;
-  return { kind: "tron", url: link.origin, ...(!whole && { note: "Only the address is used." }) };
+  const code = codeInAddress(link.hash);
+  const whole = /^\/(ws\/?)?$/.test(link.pathname) && !link.search && (!link.hash || code);
+  return { kind: "tron", url: link.origin, ...(code && { code }), ...(!whole && { note: "Only the address is used." }) };
 }
 
 export function parseTarget(raw: string): Target {

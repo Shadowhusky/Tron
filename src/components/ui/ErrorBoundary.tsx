@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { startOver } from "../../services/page";
 
 /**
  * Root error boundary — turns any uncaught render/boot crash into a
@@ -26,15 +27,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   private resetAppData = () => {
-    try {
-      // Only clear Tron's own keys — leave unrelated origin data alone.
-      const keys: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.startsWith("tron") || k.startsWith("tron:") || k.startsWith("tron_"))) keys.push(k);
-      }
-      keys.forEach((k) => localStorage.removeItem(k));
-    } catch { /* storage unavailable — reload anyway */ }
+    startOver();
     window.location.reload();
   };
 

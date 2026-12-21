@@ -22,9 +22,13 @@ export interface Draft {
   /** Host key trusted during this visit. */
   fingerprint?: string;
   url: string;
+  /** For a Tron that lets in only devices it knows: the code its settings show, or its password. */
+  code: string;
+  /** What that Tron asked for. Its field stays from then on. */
+  asks?: "code" | "password";
 }
 
-export type Need = "host" | "port" | "username" | "password" | "key" | "passphrase" | "url";
+export type Need = "host" | "port" | "username" | "password" | "key" | "passphrase" | "url" | "code";
 
 /** What a machine is called until somebody names it. */
 export const tronName = (url: string) => url.replace(/^https?:\/\//, "").replace(new RegExp(`:${TRON_PORT}$`), "");
@@ -50,6 +54,8 @@ export function draftOf(machine: Listed, user: string, runsTron = false): Draft 
     keep: !!profile?.saveCredentials,
     fingerprint: profile?.fingerprint,
     url: machine.tronUrl ?? tronUrl((secure && machine.also) || host, secure),
+    code: machine.code ?? "",
+    asks: machine.code ? "code" : undefined,
   };
 }
 
@@ -57,7 +63,8 @@ export function draftOf(machine: Listed, user: string, runsTron = false): Draft 
 export function change(draft: Draft, changes: Partial<Draft>): Draft {
   const moved = (["host", "port"] as const).some((key) => changes[key] !== undefined && changes[key] !== draft[key]);
   const fresh = moved ? { fingerprint: undefined, password: "", passphrase: "", keep: false } : {};
-  return { ...draft, ...fresh, ...changes };
+  const relinked = changes.url !== undefined && changes.url !== draft.url ? { code: "", asks: undefined } : {};
+  return { ...draft, ...fresh, ...relinked, ...changes };
 }
 
 /** An address field also takes user@host and ssh commands, and puts every part where it belongs. */
@@ -114,6 +121,7 @@ export function defaultName(draft: Draft): string {
 export function problemWith(draft: Draft): { need: Need; text: string } | null {
   if (draft.via === "tron") {
     if (!tronOrigin(draft)) return { need: "url", text: "Enter a link like http://192.168.1.10:3888." };
+    if (draft.asks && !draft.code.trim()) return { need: "code", text: draft.asks === "code" ? "Type the code." : "Type the password." };
     return null;
   }
   const host = bare(draft.host);

@@ -10,6 +10,8 @@
  */
 
 import { StreamCursor } from "./streamCursor";
+import { dropTronToken, tronToken } from "./savedHosts";
+import { SignInNeeded, type Needs } from "./signIn";
 type Listener = (...args: any[]) => void;
 
 interface PendingInvoke {
@@ -44,16 +46,21 @@ class RemoteConnection {
   readonly url: string;
   /** What the other computer calls itself. */
   hostName = "";
-  /** Persistent token reused across reconnections so the server maps the new WS to the same client. */
+  /** Persistent token reused across reconnections so the server maps the new WS to the same client. It also names its page there. */
   private readonly clientToken: string;
+  /** What the other computer gave this one when it let it in. */
+  readonly token: string;
+  /** The other computer does not let this one in any more. */
+  onShutOut?: (error: SignInNeeded) => void;
 
   private static AGGRESSIVE_ATTEMPTS = 8;
   private static PATIENT_INTERVAL_MS = 30_000;
   private static HEARTBEAT_MS = 30_000;
   private static HEARTBEAT_TIMEOUT_MS = 10_000;
 
-  constructor(url: string) {
+  constructor(url: string, token = "") {
     this.url = url;
+    this.token = token;
     this.clientToken = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
@@ -62,7 +69,14 @@ class RemoteConnection {
   private buildWsUrl(): string {
     const wsProto = this.url.startsWith("https") ? "wss:" : "ws:";
     const host = new URL(this.url).host;
-    return `${wsProto}//${host}/ws?token=${this.clientToken}${this.cursor.query()}`;
+    return `${wsProto}//${host}/ws?v=2&token=${this.clientToken}${this.cursor.query()}`;
+  }
+
+  /** Trying again would not change that. */
+  private shutOut(error: SignInNeeded, onFail?: (err: Error) => void) {
+    this.disconnect();
+    if (onFail) onFail(error);
+    else this.onShutOut?.(error);
   }
 
   // ---- Connect ----
@@ -100,6 +114,8 @@ class RemoteConnection {
     // A WebSocket upgrade alone does not establish a Tron session. Bound
     // both stages, including reconnects to proxies that fail silently.
     let modeReceived = false;
+    let needs: Needs = null;
+    let app = true;
     const connectTimeout = setTimeout(() => {
       if(this.ws!==socket || this.intentionalClose || modeReceived)return;
       onFail?.(new Error("The server did not complete the Tron handshake within 10 seconds."));
@@ -115,6 +131,17 @@ class RemoteConnection {
       // Track last message time for backward-compatible heartbeat
       this.lastMessageTime = Date.now();
       this.resolveHealthChecks(true);
+
+      if (msg.type === "signin") {
+        if (typeof msg.host === "string") this.hostName = msg.host.trim().slice(0, 60);
+        needs = msg.needs === "code" || msg.needs === "password" ? msg.needs : null;
+        app = msg.app !== false;
+        if (needs && !this.token) return this.shutOut(new SignInNeeded({ host: this.hostName, needs, app }), onFail);
+        const page = this.clientToken;
+        socket.send(JSON.stringify({ type: "signin", token: needs ? this.token : undefined, page, visit: page }));
+        return;
+      }
+      if (msg.type === "refused") return this.shutOut(new SignInNeeded({ host: this.hostName, needs: needs ?? "code", app }, msg), onFail);
 
       if (msg.type === "mode") {
         if (!modeReceived) {
@@ -437,7 +464,8 @@ const routedListeners = new Set<{ channel: string; func: Listener }>();
 /** Connect to a remote Tron server. Returns a connection ID. */
 export async function connectRemote(serverUrl: string,signal?:AbortSignal): Promise<string> {
   const connectionId = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  const conn = new RemoteConnection(serverUrl);
+  const token = await tronToken(serverUrl);
+  const conn = new RemoteConnection(serverUrl, token);
   signal?.throwIfAborted();
   let cancel:()=>void=()=>{};
   try {
@@ -449,9 +477,20 @@ export async function connectRemote(serverUrl: string,signal?:AbortSignal): Prom
       });
       await Promise.race([opening,abort]);
     }else await opening;
-  } catch(e){conn.disconnect();throw e}
+  } catch(e){
+    conn.disconnect();
+    // Another window or device may have signed in again since.
+    if (e instanceof SignInNeeded && token && (await dropTronToken(serverUrl, token))) return connectRemote(serverUrl, signal);
+    throw e;
+  }
   finally {signal?.removeEventListener("abort",cancel)}
   connections.set(connectionId, conn);
+  conn.onShutOut = (error) => {
+    void dropTronToken(serverUrl, token);
+    const sessionIds = [...sessionRoutes].flatMap(([id, owner]) => (owner === connectionId ? [id] : []));
+    disconnectRemote(connectionId);
+    window.dispatchEvent(new CustomEvent("tron:remote-shut-out", { detail: { sessionIds, error } }));
+  };
   // A host restart loses PTYs even after the transport is healthy again.
   // Only revive sessions still attached to this connection.
   conn.onStateChange(state=>{
@@ -746,6 +785,8 @@ export function installRemoteRouting(): void {
   // Wrap on — listen on both local and all remote connections
   wrapped.on = (channel: string, func: Listener): (() => void) => {
     const localCleanup = original.on(channel, func);
+    // Who may use another computer is its own business.
+    if (channel === "devices.changed") return localCleanup;
     const entry = { channel, func };
     routedListeners.add(entry);
     for (const conn of connections.values()) conn.on(channel, func);

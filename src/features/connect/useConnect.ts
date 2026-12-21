@@ -36,10 +36,16 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
   const busy = active?.attempt?.step === "busy";
   const show = (key: string, draft: Draft, more: boolean) => setActive({ key, draft, open: true, more, attempt: null });
   const report = (next: Attempt) => setActive((now) => now && { ...now, attempt: next });
-  const fail = (failure: Failure) =>
+  const fail = ({ changes, ...failure }: Failure) =>
     setActive(
       (now) =>
-        now && { ...now, open: true, more: now.more || UNDER_MORE.includes(failure.need), attempt: { step: "failed", ...failure } },
+        now && {
+          ...now,
+          draft: changes ? { ...now.draft, ...changes } : now.draft,
+          open: true,
+          more: now.more || UNDER_MORE.includes(failure.need),
+          attempt: { step: "failed", ...failure },
+        },
     );
 
   const run = async (next: Omit<Active, "attempt">, goal: Goal, pin?: string) => {
