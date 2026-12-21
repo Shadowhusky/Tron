@@ -11,6 +11,11 @@
 /* In the head of a terminal: how much changed. */
 .pane-count { height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-app-region: no-drag; }
 .pane-count[aria-pressed="true"] { background: var(--press); color: var(--ink); }
+.pane-branch { -webkit-app-region: no-drag; }
+
+/* The menu of copies, behind the branch. */
+.copy-menu { width: 262px; }
+.notice[data-kind="blocked"] small { white-space: normal; }
 
 /* Changes. What is new is bright on a field, what is gone is faint. They lie over the conversation, which keeps its place. */
 .sheet[data-face="changes"] > .thread { visibility: hidden; }
@@ -104,7 +109,7 @@
 @media (hover: hover) {
   .changes-scope:hover, .pane-count:hover, .change-note > button:hover { background: var(--hover); color: var(--ink); }
   .change-line:not([data-marked]):hover { background: color-mix(in srgb, var(--ink) 9%, var(--bg)); }
-  .change-gap:hover { color: var(--ink); }
+  .change-gap:hover, .pane-branch:hover { color: var(--ink); }
 }
 
 @media (pointer: coarse) {

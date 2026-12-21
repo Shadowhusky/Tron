@@ -87,7 +87,8 @@ declare namespace changes {
     makeCopy(copy: { name: string }): Copy & { missing: string[] };
     bringBack(request: { id: string }): { state: "done" | "nothing" | "blocked"; names: { name: string; why?: LeftAlone["why"] }[]; row?: Made };
     onlyThere(): { files: string[]; commits: number };
-    throwAway(): void;
+    /** By the path of the copy, from any session on its machine. */
+    throwAway(copy: { path: string }): void;
   }
 
   /** Why something could not be done. */
