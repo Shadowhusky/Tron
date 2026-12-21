@@ -12,7 +12,7 @@
 @import "./styles/box.css";
 @import "./styles/connect.css";
 @import "./styles/thread.css";
-@import "./setup.css";
+@import "./styles/setup.css";
 
 html {
   /* Prevent the browser from scrolling the viewport when focusing inputs

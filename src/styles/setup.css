@@ -1,0 +1,114 @@
+/* The first run: one sheet on the desk, one column, one step open at a time. */
+.setup {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  width: 100%;
+  max-width: none;
+  height: var(--app-height, 100dvh);
+  max-height: none;
+  padding: max(var(--gap), env(safe-area-inset-top, 0px)) max(var(--gap), env(safe-area-inset-right, 0px)) var(--gap) max(var(--gap), env(safe-area-inset-left, 0px));
+  border: 0;
+  background: var(--side);
+  color: var(--ink);
+  outline: none;
+}
+.setup::backdrop { background: none; }
+.setup-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--bg) padding-box;
+}
+.setup-head { display: flex; flex-shrink: 0; align-items: center; justify-content: flex-end; height: var(--head-h); padding: 0 8px; }
+.setup-head > .button { -webkit-app-region: no-drag; }
+.setup-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.setup-page { --bleed: 0px; max-width: 640px; margin: 0 auto; padding: clamp(0px, 7vh - 24px, 64px) var(--inset) 40px; }
+.setup-page > h1 { font-size: 24px; font-weight: 600; line-height: 32px; letter-spacing: -.016em; }
+.setup-page > p { margin: 4px 0 26px; color: var(--ink-2); font-size: 15px; line-height: 22px; }
+
+.setup-step > h2 { display: flex; align-items: center; min-height: 46px; color: var(--ink); font-size: 16px; font-weight: 600; }
+.setup-step[data-state="later"] > h2 { color: var(--ink-3); font-weight: 500; }
+.setup-step > h2 > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-width: 0;
+  min-height: 40px;
+  white-space: nowrap;
+  margin-inline: -12px;
+  padding: 0 12px;
+  border-radius: 9px;
+  text-align: left;
+}
+.setup-step > h2 > button:hover { background: var(--hover); }
+.setup-step > h2 > button > span { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-2); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.setup-step > h2 svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 2.25; color: var(--ink); }
+
+/* Rows are painted 12px wider than their text, and what opens is clipped. */
+.setup-step > .reveal { margin-inline: -12px; }
+.setup-content { padding: 4px 12px 26px; outline: none !important; }
+.setup-content > .looks { padding-top: 4px; }
+.setup-content > .button { margin-top: 22px; }
+.setup-content p { color: var(--ink-2); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.setup-content > p, .setup-content > div > p { margin-bottom: 8px; }
+
+.setup-ready { min-height: 204px; gap: 0; }
+.setup-ready > .provider-head { min-height: 62px; }
+.setup-ready .button { min-width: 138px; }
+.setup-ready small { white-space: normal; }
+.setup-more { min-height: 34px; margin-top: 8px; font-size: 14px; }
+.setup-more:disabled { opacity: .5; }
+
+.setup-connect { min-height: 235px; }
+.setup-back { display: flex; align-items: center; gap: 3px; min-height: 34px; margin: 0 0 6px -5px; padding-right: 8px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+.setup-back:hover { background: var(--hover); }
+.setup-back > svg { width: 18px; height: 18px; stroke-width: 1.75; color: var(--ink-2); }
+.setup-others { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; margin-inline: -12px; }
+.setup-others button { width: 100%; min-height: 36px; padding: 4px 12px; line-height: 1.3; border-radius: 8px; font-size: 14px; text-align: left; }
+.setup-others button:hover { background: var(--hover); }
+
+.setup-prompts { margin: 0 -12px; }
+.setup-prompts button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 15px;
+  text-align: left;
+}
+.setup-prompts button:hover { background: var(--hover); }
+.setup-prompts button > span { color: var(--ink-2); font-size: 13.5px; font-weight: 500; }
+.setup-actions { display: flex; gap: 6px; margin-top: 18px; }
+.setup-actions > [data-kind="primary"] { min-width: 96px; }
+
+@media (pointer: coarse) {
+  .setup-step > h2 { min-height: 52px; font-size: 17px; }
+  .setup-step > h2 > button { min-height: 48px; }
+  .setup-step > h2 > button > span, .setup-content p { font-size: 15px; }
+  .setup-page > p { font-size: 16px; line-height: 24px; }
+  .setup-more, .setup-back { min-height: 44px; font-size: 16px; }
+  .setup-others button { min-height: 46px; font-size: 16px; }
+  .setup-prompts button { min-height: 50px; font-size: 16px; }
+  .setup-head > .button { min-height: 44px; }
+}
+@media (max-width: 599px) {
+  .setup { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); background: var(--bg); }
+  .setup-sheet { border: 0; border-radius: 0; }
+  .setup-page > p { margin-bottom: 14px; }
+  .setup-content > .button { width: 100%; }
+  /* Two lines, so an answer that needs one moves nothing. */
+  .setup-ready small { min-height: 40px; }
+}
+@media (max-height: 640px) {
+  .setup-page { padding-top: 0; }
+  .setup-page > p { margin-bottom: 10px; }
+}

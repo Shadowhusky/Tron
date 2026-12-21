@@ -3,10 +3,9 @@ import { Check, ChevronRight } from "lucide-react";
 import { Reveal } from "../../../components/ui/Reveal";
 import { useMachines } from "../../../contexts/MachineContext";
 import { useSlow } from "../../../hooks/useSlow";
-import { firstModel } from "../../../services/ai/providerSetup";
 import type { AIProvider } from "../../../types";
 import { isTouchDevice } from "../../../utils/platform";
-import { hereName, kindOf, PROVIDER_NAMES } from "../providers";
+import { hereName, kindOf, PROVIDER_NAMES, startingModel } from "../providers";
 import type { ModelConfig } from "../useModelConfig";
 import { useStanding } from "../useStanding";
 import { ProviderControls } from "./ProviderControls";
@@ -69,8 +68,7 @@ export function ProviderRow({ id, models, looking, open, current, onToggle, onUs
     requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
 
   const use = () => {
-    const gone = kindOf(id) === "local" && !provider.models.includes(draft.model);
-    const model = (!gone && draft.model) || firstModel(id, provider.models);
+    const model = startingModel(draft, provider.models);
     if (!model) {
       if (!open) onToggle();
     } else {

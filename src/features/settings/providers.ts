@@ -2,7 +2,7 @@ import { providerUsesBaseUrl } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import type { CliDetection } from "../../services/ai/cliAgent/runner";
 import type { ProviderCheck } from "../../services/ai/providerCheck";
-import { localAddresses } from "../../services/ai/providerSetup";
+import { firstModel, localAddresses } from "../../services/ai/providerSetup";
 import { getHostName, isSshOnly } from "../../services/mode";
 import type { AIConfig, AIProvider } from "../../types";
 import { isMacOS, isWindows } from "../../utils/platform";
@@ -46,6 +46,10 @@ export const allProviders = () =>
 export type ProviderKind = "plan" | "local" | "cloud" | "server";
 export const kindOf = (id: AIProvider): ProviderKind =>
   isCliAgentProvider(id) ? "plan" : localAddresses[id] ? "local" : providerUsesBaseUrl(id) ? "server" : "cloud";
+
+/** The model that answers when a provider is chosen: the one it had, unless that is gone. */
+export const startingModel = ({ provider, model }: AIConfig, listed: string[]) =>
+  model && (kindOf(provider) !== "local" || listed.includes(model)) ? model : firstModel(provider, listed);
 
 /** The computer Tron itself runs on, as it reads inside a sentence. */
 export const hereName = () =>

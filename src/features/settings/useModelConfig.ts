@@ -28,11 +28,11 @@ function terminals(sessions: Map<string, TerminalSession>) {
 
 /**
  * The model new sessions start with, and what is saved for every provider.
- * Open sessions that use the same model follow each change. The others keep their own.
+ * The session on screen and those that use the same model follow each change. The others keep their own.
  */
 export function useModelConfig() {
   const { config, updateConfig } = useConfig();
-  const { sessions, updateSessionConfig } = useLayout();
+  const { sessions, activeSessionId, updateSessionConfig } = useLayout();
   const invalidateModels = useInvalidateModels();
 
   const ai = config.ai ?? aiService.getConfig();
@@ -40,9 +40,9 @@ export function useModelConfig() {
   const inUse = config.ai?.model && isProviderUsable(ai.provider, ai) ? ai.provider : null;
 
   // Checking a key takes seconds. What changed in the meantime must survive the write.
-  const latest = useRef({ ai, saved, inUse, sessions });
+  const latest = useRef({ ai, saved, inUse, sessions, activeSessionId });
   useEffect(() => {
-    latest.current = { ai, saved, inUse, sessions };
+    latest.current = { ai, saved, inUse, sessions, activeSessionId };
   });
 
   const write = (
@@ -55,7 +55,7 @@ export function useModelConfig() {
     updateConfig({ ...(next && { ai: next }), providerConfigs: providers });
     for (const [id, session] of terminals(before.sessions)) {
       const { aiConfig } = session;
-      const follow = next && follows(aiConfig, before.ai) && canAsk(session, next);
+      const follow = next && (id === before.activeSessionId || follows(aiConfig, before.ai)) && canAsk(session, next);
       const change = follow ? next : aiConfig && share(aiConfig, session);
       if (change) updateSessionConfig(id, change);
     }
