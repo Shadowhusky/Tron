@@ -128,11 +128,11 @@ def main():
         for size in (192, 512):
             icon(size, 0.97).save(public / f"icon-{size}.png", optimize=True)
 
-    scale = 0.635
+    scale = 0.74
     (public / "logo.svg").write_text(
         f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <rect width="1024" height="1024" rx="230" fill="{GREEN}"/>
-  <g transform="translate({512 * (1 - scale):.0f} {512 * (1 - scale):.0f}) scale({scale})" fill="none" stroke="{INK}" stroke-width="72" stroke-linejoin="round" stroke-linecap="round">
+  <g transform="translate({512 * (1 - scale):.0f} {512 * (1 - scale):.0f}) scale({scale})" fill="none" stroke="{INK}" stroke-width="84" stroke-linejoin="round" stroke-linecap="round">
     <path d="{head}"/>
     <path d="{face}"/>
   </g>
