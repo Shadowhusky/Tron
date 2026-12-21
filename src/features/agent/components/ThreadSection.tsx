@@ -107,6 +107,13 @@ function goOn() {
   (globalThis as { __tronAgentContinue?: boolean }).__tronAgentContinue = true;
 }
 
+/** "Stopped running npm test" already says how it ended, so it carries the button itself. */
+function joinEnding(items: ThreadItem[]): ThreadItem[] {
+  const [row, end] = items.slice(-2);
+  const joins = end?.kind === "ending" && end.text === "Stopped" && row.kind === "step" && row.verb.startsWith("Stopped ");
+  return joins ? items.slice(0, -1) : items;
+}
+
 const stays = (item: ThreadItem) => item.kind === "answer" || item.kind === "ending";
 
 function timeTaken({ source }: Section): string {
@@ -123,7 +130,7 @@ interface ThreadSectionProps {
 }
 
 export const ThreadSection = memo(function ThreadSection({ section, last, folds }: ThreadSectionProps) {
-  const { hold } = useThread();
+  const { ask, hold } = useThread();
   const [open, setOpen] = useState(false);
   const head = useRef<HTMLElement>(null);
   const planBox = useRef<HTMLDivElement>(null);
@@ -132,10 +139,13 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
   const pinned = useScrolledPast(planBox, head, running && !!plan);
 
   const folded = folds && steps > 1;
+  const rows = joinEnding(items);
+  const stoppedAt = last && !running && rows !== items ? rows.at(-1) : undefined;
+  const goAgain = () => ask(CONTINUE);
   const show = (item: ThreadItem) => {
     switch (item.kind) {
       case "step":
-        return <ThreadStep key={item.key} row={item} cwd={cwd} onContinue={waitsForYou(item) ? goOn : undefined} />;
+        return <ThreadStep key={item.key} row={item} cwd={cwd} onContinue={item === stoppedAt ? goAgain : waitsForYou(item) ? goOn : undefined} />;
       case "answer":
         return <ThreadAnswer key={item.key} item={item} cwd={cwd} />;
       case "plan":
@@ -172,7 +182,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
             </div>
           </div>
         )}
-        {(folded && !open ? items.filter(stays) : items).map(show)}
+        {(folded && !open ? items.filter(stays) : rows).map(show)}
       </div>
     </article>
   );

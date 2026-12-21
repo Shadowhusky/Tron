@@ -145,7 +145,6 @@ button.step-line:active { transform: none; background: var(--press); }
   max-height: 320px;
   padding: 11px 14px 12px;
   overflow: auto;
-  overscroll-behavior: contain;
   border-radius: inherit;
   color: var(--ink);
   font: 12.5px/19px var(--font-mono);
