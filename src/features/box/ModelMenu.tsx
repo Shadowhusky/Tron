@@ -41,21 +41,31 @@ function groupModels(models: AIModel[], query: string, current: Pick<AIModel, "n
   return [...(first.length ? [{ name: "", models: first }] : []), ...byProvider(rest, MOST_OF_EACH)];
 }
 
-interface ModelMenuProps {
+/** The model a session asks, and how it is called on screen. */
+export function useCurrentModel(sessionId: string) {
+  const { sessions } = useLayout();
+  const { data: models = [] } = useAllConfiguredModels();
+  const common = aiService.getConfig();
+  const own = sessions.get(sessionId)?.aiConfig;
+  const current = { name: own?.model || common.model || "", provider: own?.provider || common.provider };
+  return { models, current, label: models.length ? shortName(current.name) || "Choose a model" : "Add a model" };
+}
+
+interface ModelsProps {
   sessionId: string;
   /** The model can think before it answers. */
   thinks: boolean;
 }
 
-export function ModelMenu({ sessionId, thinks }: ModelMenuProps) {
-  const { sessions, openSettingsTab } = useLayout();
-  const { data: models = [] } = useAllConfiguredModels();
+interface ModelMenuProps extends ModelsProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuProps) {
+  const { openSettingsTab } = useLayout();
+  const { models, label, current } = useCurrentModel(sessionId);
   const queries = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const common = aiService.getConfig();
-  const own = sessions.get(sessionId)?.aiConfig;
-  const current = { name: own?.model || common.model || "", provider: own?.provider || common.provider };
-  const label = models.length ? shortName(current.name) || "Choose a model" : "Set up a model";
 
   if (!models.length)
     return (
@@ -67,7 +77,7 @@ export function ModelMenu({ sessionId, thinks }: ModelMenuProps) {
     <Popover.Root
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
+        onOpenChange(next);
         if (next) void queries.invalidateQueries({ queryKey: ["allConfiguredModels"] });
       }}
     >
@@ -88,20 +98,15 @@ export function ModelMenu({ sessionId, thinks }: ModelMenuProps) {
           className="menu model-menu tron-pop"
           onOpenAutoFocus={(e) => isTouchDevice() && e.preventDefault()}
         >
-          <Models sessionId={sessionId} models={models} current={current} thinks={thinks} onDone={() => setOpen(false)} />
+          <Models sessionId={sessionId} thinks={thinks} onDone={() => onOpenChange(false)} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   );
 }
 
-interface ModelsProps extends ModelMenuProps {
-  models: AIModel[];
-  current: Pick<AIModel, "name" | "provider">;
-  onDone: () => void;
-}
-
-function Models({ sessionId, models, current, thinks, onDone }: ModelsProps) {
+function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => void }) {
+  const { models, current } = useCurrentModel(sessionId);
   const { updateSessionConfig, openSettingsTab } = useLayout();
   const { config } = useConfig();
   const { thinkingEnabled, setThinkingEnabled } = useAgent(sessionId);

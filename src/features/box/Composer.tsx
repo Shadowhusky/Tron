@@ -1,4 +1,6 @@
 import type { ClipboardEvent, KeyboardEvent, RefObject } from "react";
+import { isTouchDevice } from "../../utils/platform";
+import { keepFocus } from "./Key";
 
 interface ComposerProps {
   field: RefObject<HTMLTextAreaElement | null>;
@@ -10,8 +12,8 @@ interface ComposerProps {
   /** Commands are set in the typeface of the terminal. */
   command: boolean;
   placeholder: string;
-  /** Tab would take the placeholder. */
-  offered: boolean;
+  /** The placeholder can be taken: with Tab, or without a keyboard with a button. */
+  onTake?: () => void;
   /** The open list, and the row in it that is picked. */
   list?: { id: string; at: number };
   onText: (text: string) => void;
@@ -21,22 +23,20 @@ interface ComposerProps {
 }
 
 /** The text you type. An invisible copy underneath gives it its height and carries the suggestion. */
-export function Composer({ field, text, ghost, more, command, placeholder, offered, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
+export function Composer({ field, text, ghost, more, command, placeholder, onTake, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
   return (
     <div className="composer" data-command={command || undefined}>
       <div className="composer-copy" aria-hidden>
         {text}
-        {ghost ? (
-          <span className="composer-ghost">
-            {ghost}
-            {more > 0 && <small>↓ {more} more</small>}
-          </span>
-        ) : "\u200b"}
+        {ghost ? <span className="composer-ghost">{ghost}</span> : "\u200b"}
       </div>
+      {ghost && more > 0 && !isTouchDevice() && <span className="composer-more" aria-hidden>↓ {more} more</span>}
       {!text && (
-        <div className="composer-hint" aria-hidden>
-          <span>{placeholder}</span>
-          {offered && <kbd>Tab</kbd>}
+        <div className="composer-hint">
+          <span aria-hidden>{placeholder}</span>
+          {onTake && (isTouchDevice()
+            ? <button type="button" className="composer-use" onPointerDown={keepFocus} onClick={onTake}>Use</button>
+            : <kbd aria-hidden>Tab</kbd>)}
         </div>
       )}
       <textarea

@@ -4,7 +4,9 @@
 .shell-screen { position: absolute; inset: 0; }
 .shell-screen[data-waiting] { opacity: 0; }
 .shell-screen:not([data-waiting]) { transition: opacity .2s; }
-.shell .xterm { height: 100%; padding: 6px calc(var(--inset) - 14px) 8px var(--inset); }
+/* xterm measures its cells with what it inherits but draws them without, so nothing may be inherited. */
+.shell .xterm { letter-spacing: 0; height: 100%; padding: 6px calc(var(--inset) - 14px) 8px var(--inset); }
+.shell .xterm-viewport { background: none !important; }
 .shell .xterm-scrollable-element {
   width: calc(100% + 2 * var(--inset) - 14px);
   margin-left: calc(-1 * var(--inset));

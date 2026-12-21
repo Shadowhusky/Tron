@@ -6,8 +6,8 @@
 @import "./styles/palette.css";
 @import "./styles/pane.css";
 @import "./styles/terminal.css";
+@import "./styles/box.css";
 @import "./styles/connect.css";
-@import "./workspace.css";
 @import "./setup.css";
 
 html {

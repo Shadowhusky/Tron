@@ -1,0 +1,251 @@
+/* The one place to type. It stands on the bottom of its pane and grows upwards over the sheets. */
+.box {
+  position: absolute;
+  right: calc(var(--aside) + 1px);
+  bottom: calc(var(--under) + 1px);
+  left: calc(var(--aside) + 1px);
+  z-index: 20;
+  overflow: clip;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--rest);
+  container: box / inline-size;
+}
+.box[hidden] { display: none; }
+.box-inner { position: absolute; right: 0; bottom: 0; left: 0; }
+.box-fields { padding: 13px 12px 10px var(--inset); cursor: text; }
+/* While something else is asked, what was typed waits here and keeps the keyboard. */
+.box-fields[data-away] { position: absolute; inset: 0; z-index: -1; opacity: 0; pointer-events: none; overflow: hidden; }
+
+.composer { position: relative; display: grid; min-width: 0; margin-right: 10px; font-size: 17px; line-height: 26px; }
+.composer > * { grid-area: 1 / 1; }
+.composer :is(textarea, .composer-copy) {
+  min-width: 0;
+  min-height: 26px;
+  max-height: 208px;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden auto;
+  background: none;
+  color: var(--ink);
+  caret-color: var(--line);
+  resize: none;
+  scrollbar-width: none;
+}
+.composer textarea:focus-visible { outline: none; }
+.composer-copy { overflow: clip; color: transparent; pointer-events: none; user-select: none; }
+.composer[data-command] { font-family: var(--font-mono); font-size: 16px; letter-spacing: 0; }
+.composer-ghost { display: inline-block; width: 0; color: var(--ink-3); white-space: pre; }
+.composer-more {
+  align-self: end;
+  justify-self: end;
+  z-index: 1;
+  padding-left: 28px;
+  background: linear-gradient(90deg, transparent, var(--raised) 24px);
+  color: var(--ink-3);
+  font: 400 13px/26px var(--font-sans);
+  pointer-events: none;
+}
+.composer-hint { z-index: 1; display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--ink-3); pointer-events: none; }
+.composer-hint > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-hint > kbd {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font: 500 12px/19px var(--font-sans);
+}
+
+/* Without a Tab key the offer gets a button. */
+.composer-use { flex-shrink: 0; height: 40px; margin: -7px 0; padding: 0 12px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14.5px; font-weight: 500; pointer-events: auto; }
+
+.box-row { display: flex; align-items: center; gap: 6px; height: 34px; margin-top: 9px; color: var(--ink-2); font-size: 13.5px; }
+.box-add { margin-left: -7px; }
+.box-end { display: flex; align-items: center; flex-shrink: 0; gap: 2px; margin-left: auto; }
+.box-machine, .box-model, .box-working {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+}
+.box-machine > span, .box-model > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.box-model { max-width: 200px; }
+:is(.box-machine, .box-model, .box-working):is(:hover, [data-state="open"]):is(button) { background: var(--hover); color: var(--ink); }
+.box-working { font-variant-numeric: tabular-nums; }
+.box-working > time { min-width: 32px; }
+
+.context-ring { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; }
+.context-ring:is(:hover, [data-state="open"]) { background: var(--hover); }
+.context-ring svg { width: 16px; height: 16px; transform: rotate(-90deg); }
+.context-ring circle { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: 2; }
+.context-ring circle + circle { stroke: var(--ink-2); transition: stroke-dasharray .3s ease-out; }
+.context-sheet { width: 280px; }
+.context-sheet > header { display: flex; justify-content: space-between; padding: 6px 9px 0; }
+.context-sheet > header > b { font-weight: 600; }
+.context-sheet > header > span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.context-sheet > p { padding: 3px 9px 8px; color: var(--ink-2); line-height: 1.45; }
+.context-text { max-height: 60vh; overflow: auto; padding: 14px 16px; border-radius: 10px; background: var(--field); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* The key says what happens next. It is the only thing filled with the colour of the machine. */
+.key { display: inline-flex; gap: 1px; margin-left: 6px; border-radius: 9px; }
+.key > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+  transition: background-color .12s;
+}
+.key-main { gap: 7px; min-width: 88px; padding: 0 13px; border-radius: 9px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.key-main:not(:last-child) { border-radius: 9px 3px 3px 9px; }
+.key-main > span { animation: word .14s ease-out; }
+.key-more { width: 23px; border-radius: 3px 9px 9px 3px; }
+.key-more svg { width: 13px; height: 13px; stroke-width: 2; }
+.key .return-sign { width: 15px; height: 15px; }
+.key .stop-sign { width: 11px; height: 11px; fill: currentColor; stroke-width: 2; }
+.key > button:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.key > button:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+/* Nothing typed: an outline of the same size, so typing moves nothing. */
+.key[data-quiet] { box-shadow: inset 0 0 0 1px var(--hair); }
+.key[data-quiet] > button { background: none; color: var(--ink-2); }
+.key[data-quiet] > button:hover { background: var(--hover); color: var(--ink); }
+.key[data-strong] > button { background: var(--fill); color: var(--on-fill); }
+.key[data-strong] > button:hover { background: color-mix(in srgb, var(--fill) 90%, var(--ink)); }
+.key[data-strong] > button:active { background: color-mix(in srgb, var(--fill) 86%, #000); }
+.key[data-danger] > button { background: var(--danger-fill); color: #fff; }
+@keyframes word { from { opacity: 0; } }
+
+.box-note { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 12px 22px 0 var(--inset); color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
+.box-note > span { min-width: 0; overflow-wrap: anywhere; }
+.text-button { flex-shrink: 0; height: 26px; margin-inline: -7px; padding: 0 7px; border-radius: 6px; color: var(--ink); font-size: 13.5px; font-weight: 500; }
+.text-button:hover { background: var(--hover); }
+
+.suggestions { max-height: 292px; padding: 6px; border-bottom: 1px solid var(--hair); overflow: hidden auto; overscroll-behavior: contain; }
+.suggestions > button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: 32px;
+  padding: 0 14px 0 calc(var(--inset) - 6px);
+  border-radius: 9px;
+  text-align: left;
+}
+.suggestions > button:hover { background: var(--hover); }
+.suggestions > button[aria-selected="true"] { background: var(--press); }
+.suggestions code { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.suggestions small { flex-shrink: 0; color: var(--ink-3); font-size: 13px; }
+.suggestions > p { padding: 6px 14px 6px calc(var(--inset) - 6px); color: var(--ink-2); font-size: 13.5px; }
+
+.queue { border-bottom: 1px solid var(--hair); }
+.queue-head { display: flex; align-items: center; gap: 18px; height: 34px; padding: 4px 20px 0 var(--inset); color: var(--ink-2); font-size: 13.5px; }
+.queue-head > span { margin-right: auto; }
+.queue-rows { max-height: 140px; padding: 0 8px 6px 0; overflow: hidden auto; overscroll-behavior: contain; }
+.queue-row { display: flex; align-items: center; height: 34px; padding-left: calc(var(--inset) - 20px); background: var(--raised); }
+.queue-grip { display: grid; place-items: center; flex-shrink: 0; width: 20px; height: 100%; color: var(--ink-3); cursor: grab; opacity: 0; touch-action: none; }
+.queue-row:hover > .queue-grip { opacity: 1; }
+.queue-grip svg { width: 13px; height: 13px; }
+.queue-row > input, .queue-text { flex: 1; min-width: 0; height: 26px; overflow: hidden; background: none; font-size: 14.5px; line-height: 26px; text-align: left; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.queue-row > input { box-shadow: 0 1px var(--line); }
+.queue-row [data-mono] { font-family: var(--font-mono); font-size: 13.5px; }
+.queue-count { display: flex; align-items: center; gap: 5px; margin: 0 8px; color: var(--ink-2); font-size: 13px; }
+.queue-count svg { width: 14px; height: 14px; }
+
+.attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 13px 16px 0 var(--inset); }
+.attachment { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; height: 34px; padding: 0 4px 0 10px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; }
+.attachment > svg { width: 15px; height: 15px; stroke-width: 1.75; color: var(--ink-2); }
+.attachment > button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-2); }
+.attachment > button:hover { background: var(--hover); color: var(--ink); }
+.attachment > button svg { width: 13px; height: 13px; stroke-width: 2; }
+.attachment[data-image] { width: 52px; height: 52px; padding: 0; }
+.attachment > img { width: 100%; height: 100%; border-radius: 9px; object-fit: cover; }
+.attachment[data-image] > button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; background: rgb(16 17 19 / .72); color: #fff; }
+
+.decision { padding: 15px 12px 10px var(--inset); animation: word .18s ease-out; }
+.decision > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
+.decision-code { margin: 10px 10px 0 0; padding: 9px 14px; max-height: 40cqh; border-radius: 9px; background: var(--field); font: 400 13.5px/20px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; user-select: text; }
+.decision-code[data-short] { max-height: 178px; overflow: hidden; }
+.light .decision-code { background: var(--field); }
+.decision-reason { margin-top: 9px; color: var(--ink-2); font-size: 13.5px; }
+.decision > .text-button { margin: 6px 0 0 -7px; }
+.decision-row { margin-top: 12px; }
+.decision-row > .box-machine { padding-left: 0; }
+.decision-row > .box-end { gap: 4px; }
+
+.box-chips { display: flex; flex: 1; gap: 6px; min-width: 0; margin-left: -4px; overflow: auto hidden; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
+.box-chips > button { flex-shrink: 0; max-width: 210px; height: 40px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.box-chips code { display: block; overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+
+.terminal-keys { display: flex; flex: 1; gap: 6px; margin-left: -6px; }
+.terminal-keys > button { display: grid; place-items: center; flex: 1; min-width: 0; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; touch-action: manipulation; }
+.terminal-keys > button:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.terminal-keys > [aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.terminal-keys svg { width: 17px; height: 17px; stroke-width: 1.9; }
+
+.model-menu { width: 300px; }
+.model-menu > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; outline: none; }
+.model-menu > input::placeholder { color: var(--ink-3); }
+.model-menu > .model-rows { height: auto; max-height: 320px; overflow: hidden auto; overscroll-behavior: contain; }
+.model-menu .menu-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-menu .menu-item > small { flex-shrink: 0; color: var(--ink-3); font-size: 12px; }
+.model-menu [role="option"]:hover { background: none; }
+.model-menu [role="option"][data-current] { background: var(--hover); }
+.model-menu [role="option"][aria-selected="false"] > svg, .menu-item[aria-checked="false"] > svg { visibility: hidden; }
+.model-provider { padding: 9px 9px 4px 33px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.model-foot { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--hair); }
+
+/* One row: the text, and the key beside it. */
+.box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: 10px; }
+.box[data-short] .composer { flex: 1; margin-bottom: 4px; }
+.box[data-short] .box-fields > .box-row { flex-shrink: 0; margin-top: 0; }
+.box[data-short] :is(.box-machine, .box-model, .context-ring, .box-chips):not(.decision-row *) { display: none; }
+
+@container box (max-width: 520px) {
+  .box-model { max-width: 128px; }
+  /* No room for its name. The ring next to it opens it, right here. */
+  .box-chips + .box-end > :not(.key) { display: none; }
+  .box-end:has(.context-ring) > .box-model { width: 0; margin: 0; padding: 0; overflow: hidden; pointer-events: none; opacity: 0; }
+}
+@container box (max-width: 480px) {
+  .decision { padding: 16px var(--inset) 14px; }
+  .decision-code { margin-right: 0; }
+  .decision > .decision-row { flex-direction: column; align-items: stretch; height: auto; gap: 12px; }
+  .decision-row > .box-machine { height: 20px !important; }
+  .decision-row > .box-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+  .decision-row .key { order: -1; grid-column: 1 / -1; margin: 0; }
+  .decision-row .key > .key-main { flex: 1; height: 46px; border-radius: 11px; font-size: 16px; }
+  .decision-row .button { min-height: 46px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 15px; }
+  .decision-row .button:only-of-type { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .box-row { height: 40px; }
+  .box-fields { padding-bottom: 10px; }
+  .box-add { margin-left: -11px; }
+  .key > button { height: 40px; }
+  .key-main { min-width: 78px; font-size: 15px; }
+  .key-more { width: 30px; }
+  :is(.box-machine, .box-model, .box-working) { height: 40px; font-size: 14.5px; }
+  .context-ring { width: 34px; height: 40px; }
+  .box-note, .text-button, .queue-head { font-size: 14.5px; }
+  .text-button { height: 40px; }
+  .suggestions > button, .queue-row { height: 44px; }
+  .suggestions code { font-size: 14.5px; }
+  .queue-grip { opacity: 1; }
+  .queue-text, .queue-row > input { font-size: 16px; }
+  .attachment { height: 40px; }
+  .attachment > button { width: 34px; height: 34px; }
+  .box[data-short] .composer { margin-bottom: 7px; }
+  .model-menu > input { height: 46px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .key-main > span, .decision { animation: none; } }

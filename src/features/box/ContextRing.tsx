@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import Modal from "../../components/ui/Modal";
 import { keepFocus } from "./Key";
+import { useCurrentModel } from "./ModelMenu";
 import { useSessionContext } from "./useSessionContext";
 
 const SHOWN = 50_000;
@@ -11,15 +12,17 @@ interface ContextRingProps {
   sessionId: string;
   /** It keeps counting and summarising while something else has its place. */
   hidden: boolean;
+  onModel: () => void;
   onNew: () => void;
 }
 
 /** How much of what the model can take in is used, and what that is. */
-export function ContextRing({ sessionId, hidden, onNew }: ContextRingProps) {
+export function ContextRing({ sessionId, hidden, onModel, onNew }: ContextRingProps) {
   const { percent, text, managed, summarising, summarise } = useSessionContext(sessionId);
+  const { models, label } = useCurrentModel(sessionId);
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState("");
-  if (hidden || managed) return null;
+  if (hidden || managed || !models.length) return null;
 
   return (
     <>
@@ -39,6 +42,12 @@ export function ContextRing({ sessionId, hidden, onNew }: ContextRingProps) {
               <span>{percent}%</span>
             </header>
             <p>{problem || "The terminal and this conversation. It is shortened before it gets full."}</p>
+            <Popover.Close asChild>
+              <button type="button" className="menu-item" onClick={() => requestAnimationFrame(onModel)}>
+                <span>Model</span>
+                <kbd>{label}</kbd>
+              </button>
+            </Popover.Close>
             <Popover.Close asChild>
               <button type="button" className="menu-item" disabled={!text} onClick={() => setLooking(true)}>
                 <span>Look at it</span>

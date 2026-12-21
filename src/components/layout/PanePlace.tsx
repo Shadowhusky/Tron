@@ -1,0 +1,97 @@
+import { memo, useEffect, useState } from "react";
+import { IPC } from "../../constants/ipc";
+import { useLayout } from "../../contexts/LayoutContext";
+import { useDisplayCwd } from "../../hooks/useDisplayCwd";
+import { usePortForwards } from "../../hooks/usePortForwards";
+import { PortForwardsChip } from "../../features/ssh/components/PortForwardsChip";
+import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
+import type { SSHConnectionStatus } from "../../types";
+import { isElectronApp } from "../../utils/platform";
+import { forwardOpensLocally } from "../../utils/portForward";
+import FolderPickerModal from "../ui/FolderPickerModal";
+import { useTheme } from "../../contexts/ThemeContext";
+import ConnectionDetails from "./ConnectionDetails";
+
+/** Lets the Enter that closed a dialog pass before the shell gets a line. */
+const SETTLE = 200;
+
+/** The folder a session is in, which is also how to go to another, and the branch checked out there. */
+export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: string }) {
+  const { sessions, refreshCwd } = useLayout();
+  const { resolvedTheme } = useTheme();
+  const session = sessions.get(sessionId);
+  const shown = useDisplayCwd(session);
+  const [branch, setBranch] = useState("");
+  const [picking, setPicking] = useState(false);
+  const cwd = session?.cwd || "~";
+
+  useEffect(() => {
+    const onBranch = (e: Event) => {
+      const detail = (e as CustomEvent<{ sessionId: string; branch: string }>).detail;
+      if (detail.sessionId === sessionId) setBranch(detail.branch);
+    };
+    window.addEventListener("tron:branch", onBranch);
+    return () => window.removeEventListener("tron:branch", onBranch);
+  }, [sessionId]);
+
+  const go = (folder: string) =>
+    setTimeout(() => {
+      window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: `\x15cd ${JSON.stringify(folder)}\r` });
+      setTimeout(() => refreshCwd(sessionId), 300);
+    }, SETTLE);
+  const pick = async () => {
+    if (session?.remoteUrl || session?.sshProfileId || !isElectronApp()) return setPicking(true);
+    const folder = await window.electron?.ipcRenderer?.selectFolder?.(cwd);
+    if (folder) go(folder);
+  };
+
+  return (
+    <>
+      <button type="button" className="pane-path" data-testid="cwd-display" title={`${cwd}\nGo to another folder`} onClick={pick}>
+        <bdi>{shown}</bdi>
+      </button>
+      {branch && <span title={`Branch ${branch}`}>{branch}</span>}
+      <FolderPickerModal
+        show={picking}
+        resolvedTheme={resolvedTheme}
+        initialPath={cwd}
+        mode="directory"
+        sessionId={sessionId}
+        onSelect={go}
+        onClose={() => setPicking(false)}
+      />
+    </>
+  );
+});
+
+/** How the session reaches its machine. Says nothing about a terminal on this computer. */
+export const PaneLinks = memo(function PaneLinks({ sessionId }: { sessionId: string }) {
+  const { sessions, reconnectSSH } = useLayout();
+  const session = sessions.get(sessionId);
+  const ssh = !!session?.sshProfileId;
+  const forwards = usePortForwards(sessionId, ssh);
+  const [status, setStatus] = useState<SSHConnectionStatus>("connected");
+
+  useEffect(() => {
+    if (!ssh) return;
+    return window.electron?.ipcRenderer?.on?.(IPC.SSH_STATUS_CHANGE, (data: { sessionId: string; status: SSHConnectionStatus }) => {
+      if (data.sessionId === sessionId) setStatus(data.status);
+    });
+  }, [sessionId, ssh]);
+
+  return (
+    <>
+      {ssh && (
+        <>
+          {!session.disconnected && <SSHStatusBadge status={status} label={session.title || "SSH"} onReconnect={() => reconnectSSH(sessionId)} />}
+          <PortForwardsChip
+            sessionId={sessionId}
+            forwards={forwards}
+            canOpenLocally={forwardOpensLocally({ isElectron: isElectronApp(), locationHostname: window.location.hostname, sessionRemote: !!session.remoteUrl })}
+          />
+        </>
+      )}
+      {!isElectronApp() && <ConnectionDetails compact />}
+    </>
+  );
+});

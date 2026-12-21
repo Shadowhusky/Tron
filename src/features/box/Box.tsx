@@ -10,6 +10,7 @@ import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { useAlternateBuffer } from "../../services/terminalBuffer";
 import type { AttachedImage } from "../../types";
+import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { isTouchDevice } from "../../utils/platform";
 import type { AssistantMode, Attachment } from "../agent/assistant";
 import { AddMenu } from "./AddMenu";
@@ -38,7 +39,7 @@ import { Working } from "./Working";
 
 const ORDER: (Act | null)[] = [null, "run", "agent", "ask", "plan", "suggest"];
 const CHIPS = 3;
-const NO_MODEL = "Set up a model to ask questions. Commands work without one.";
+const NO_MODEL = "Add a model to ask questions. Commands work without one.";
 
 export interface AskOptions {
   mode: AssistantMode;
@@ -67,6 +68,7 @@ interface BoxProps {
   ref: Ref<BoxHandle>;
   sessionId: string;
   height: MotionValue<number>;
+  hidden: boolean;
   /** Only room for one row. */
   short: boolean;
   active: boolean;
@@ -99,7 +101,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, short, active, terminalFocused, working, replying, online, sees, thinks, approval, queue } = props;
+  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, sees, thinks, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash } = props;
   const { hotkeys } = useConfig();
   const { sessions, openSettingsTab } = useLayout();
@@ -115,6 +117,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const [choice, setChoice] = useState<Act | null>(null);
   const [texts, setTexts] = useState<Attachment[]>([]);
   const [problem, setProblem] = useState("");
+  const [choosingModel, setChoosingModel] = useState(false);
   /** A command found for a description: it runs as it is, and Esc brings the description back. */
   const [found, setFound] = useState<{ asked: string; about: string } | null>(null);
   const images = useImages(setProblem);
@@ -131,9 +134,11 @@ export const Box = memo(function Box(props: BoxProps) {
   const along = images.images.length > 0 || texts.length > 0;
   const filled = !!shown.trim() || images.images.length > 0;
   const { act: read, decide } = useAct(shown, choice);
+  // The first letters of a command are not a question yet.
+  const begun = !choice && lines.items.length > 0 && /^[^\sA-Z]+$/.test(shown) && !isDefinitelyNaturalLanguage(shown);
   const settle = (value: string, by: (text: string) => Act = decide): Act => {
     if (found) return "run";
-    const act = replying || (along && !choice) ? "agent" : by(value);
+    const act = replying || (along && !choice) ? "agent" : begun ? "run" : by(value);
     return act === "suggest" && working ? "agent" : act;
   };
   const act = settle(shown, () => read);
@@ -365,7 +370,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const note =
     !online ? <BoxNote>Offline. What you type is kept.</BoxNote>
     : lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>
-    : problem ? <BoxNote action={problem === NO_MODEL ? { label: "Set up a model", run: () => openSettingsTab("ai") } : undefined}>{problem}</BoxNote>
+    : problem ? <BoxNote action={problem === NO_MODEL ? { label: "Add a model", run: () => openSettingsTab("ai") } : undefined}>{problem}</BoxNote>
     : found?.about ? <BoxNote>{found.about}</BoxNote>
     : null;
 
@@ -376,6 +381,7 @@ export const Box = memo(function Box(props: BoxProps) {
       aria-label="Command or request"
       data-testid="box"
       data-tutorial="smart-input"
+      hidden={hidden}
       data-short={short || undefined}
       data-asking={!!approval || undefined}
       onDragOver={(e) => {
@@ -413,7 +419,7 @@ export const Box = memo(function Box(props: BoxProps) {
             more={lines.open ? 0 : lines.items.length - 1}
             command={!!shown && act === "run"}
             placeholder={searching ? "Search earlier commands" : placeholder}
-            offered={!!offer && !searching && !touch}
+            onTake={offer && !searching ? takeOffer : undefined}
             list={lines.open ? { id: listId, at: lines.at } : undefined}
             onText={type}
             onKeyDown={onKeyDown}
@@ -454,8 +460,8 @@ export const Box = memo(function Box(props: BoxProps) {
                     </>
                   )}
                   <span className="box-end">
-                    {working ? <Working onShow={props.onShowThread} /> : <ModelMenu sessionId={sessionId} thinks={thinks} />}
-                    <ContextRing sessionId={sessionId} hidden={working} onNew={props.onNew} />
+                    {working ? <Working onShow={props.onShowThread} /> : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
+                    <ContextRing sessionId={sessionId} hidden={working} onModel={() => setChoosingModel(true)} onNew={props.onNew} />
                     <Key
                       state={state}
                       choice={choice}
