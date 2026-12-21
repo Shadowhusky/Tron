@@ -79,6 +79,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
+  "changes",
 ] as const;
 
 const ALLOWED_SEND_CHANNELS = [

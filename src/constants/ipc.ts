@@ -55,6 +55,9 @@ export const IPC = {
   // CLI agent — main→renderer events
   CLI_AGENT_EVENT: "cliAgent.event",
 
+  // What an agent changed in a folder: every call is in shared/changes.d.cts
+  CHANGES: "changes",
+
   // Connections — invoke
   CONNECTIONS_DISCOVER: "connections.discover",
   CONNECTIONS_REACH: "connections.reach",

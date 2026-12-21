@@ -26,6 +26,7 @@ import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
 import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
+import { registerChangesHandlers } from "./ipc/changes";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require("electron-squirrel-startup")) {
@@ -308,6 +309,7 @@ registerWebHandlers();
 registerSkillsHandlers();
 registerAgentSessionHandlers();
 registerCliAgentHandlers();
+registerChangesHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
 // --- Window close response from renderer ---
