@@ -216,7 +216,7 @@
 }
 @media (max-width: 719px) {
   .looks { gap: 14px; }
-  .shortcut { flex-wrap: wrap; gap: 0 16px; }
+  .shortcut { flex-wrap: wrap; gap: 0 16px; padding-block: 8px; }
   .shortcut > small { order: 1; width: 100%; }
 }
 @media (max-width: 599px) {
