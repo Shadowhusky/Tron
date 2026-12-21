@@ -4,15 +4,17 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useHistory } from "../../contexts/HistoryContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines } from "../../contexts/MachineContext";
+import { useHandler } from "../../hooks/useHandler";
 import { matchesHotkey } from "../../hooks/useHotkey";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
+import type { Block } from "../../services/blocks";
 import { useAlternateBuffer } from "../../services/terminalBuffer";
 import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { isTouchDevice } from "../../utils/platform";
-import type { AssistantMode, Attachment } from "../agent/assistant";
+import { commandSnapshot, type AssistantMode, type Attachment } from "../agent/assistant";
 import { AddMenu } from "./AddMenu";
 import type { Approval } from "./approval";
 import { Attachments } from "./Attachments";
@@ -21,6 +23,7 @@ import { Composer } from "./Composer";
 import { ContextRing } from "./ContextRing";
 import { Decision, useDecision, type Answer } from "./Decision";
 import { atEnd, onFirstLine, onLastLine, shellEditing } from "./editing";
+import { whyRequest } from "./fix";
 import { keepFocus, Key } from "./Key";
 import { keyState, type Act } from "./keyState";
 import { ModelMenu } from "./ModelMenu";
@@ -145,7 +148,7 @@ export const Box = memo(function Box(props: BoxProps) {
   };
   const act = settle(shown, () => read);
   const decision = useDecision(approval, props.onAnswer);
-  const { text: placeholder, offer } = usePlaceholder({ sessionId, config, choice, empty: !filled, active, working, replying });
+  const { text: placeholder, offer } = usePlaceholder({ sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy });
   const inner = useBoxHeight(height, text);
 
   const focus = () => {
@@ -159,6 +162,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (!value.trim()) setFound(null);
   };
   const type = (value: string) => {
+    if (lookup.busy) lookup.stop();
     setText(value);
     recall.forget();
     setProblem("");
@@ -171,19 +175,28 @@ export const Box = memo(function Box(props: BoxProps) {
     images.put([]);
   };
 
-  const find = async (asked: string) => {
+  const land = async (looking: ReturnType<typeof lookup.look>, asked: string, otherwise: (about: string) => void) => {
     setProblem("");
     lines.clear();
     try {
-      const answer = await lookup.look(asked);
+      const answer = await looking;
       if (answer === undefined) return;
-      if (!answer?.command) return setProblem(answer?.about || "No command found for that. Try saying it another way.");
+      if (!answer?.command) return otherwise(answer?.about ?? "");
       setText(answer.command);
       setFound({ asked, about: answer.about });
     } catch (e) {
       setProblem(`That did not work: ${e instanceof Error && e.message ? e.message : "the model did not answer"}`);
     }
   };
+  const find = (asked: string) =>
+    land(lookup.look(asked), asked, (about) => setProblem(about || "No command found for that. Try saying it another way."));
+  const fix = (failed: Block) =>
+    land(lookup.fix(failed), "", (about) => {
+      const output = commandSnapshot(failed);
+      write(whyRequest(failed.command));
+      if (output) setTexts([output]);
+      setProblem(about);
+    });
 
   const ask = async (prompt: string, mode: AssistantMode, steer: boolean) => {
     if (models.isSuccess && !models.data.length && !managed) return setProblem(NO_MODEL);
@@ -234,11 +247,24 @@ export const Box = memo(function Box(props: BoxProps) {
     lines.find(text, text);
     field.current?.focus();
   };
+  // The menus keep their identity while someone types.
+  const onPress = useHandler(press);
+  const onSearch = useHandler(search);
+  const onImages = useHandler(() => picker.current?.click());
+  const onAddText = useHandler((more: Attachment) => setTexts((was) => [...was, more]));
+  const onModel = useHandler(() => setChoosingModel(true));
+  const onChoose = useHandler((next: Act | null) => {
+    setChoice(next);
+    setFound(null);
+    focus();
+  });
+  const onSteerNow = useHandler(() => send(undefined, true));
 
   const takeOffer = () => {
     if (!offer) return;
-    write(offer.text);
-    if (offer.attachment) setTexts([offer.attachment]);
+    if (offer.does === "fix") return void fix(offer.failed);
+    write(placeholder);
+    if (offer.does === "run") setFound({ asked: "", about: "" });
   };
   const stepBack = () => {
     if (lines.search) return write(lines.search.before);
@@ -320,7 +346,7 @@ export const Box = memo(function Box(props: BoxProps) {
     }
     if (e.key === "Tab" && plain) {
       const line = lines.picked?.line ?? (lines.ghost ? text + lines.ghost : "");
-      if (!line && !offer && !text) return;
+      if (!line && !offer && !text && !lookup.busy) return;
       done();
       if (line) {
         setText(line);
@@ -366,7 +392,8 @@ export const Box = memo(function Box(props: BoxProps) {
     return () => clearTimeout(timer);
   }, [active, approval, terminalFocused]);
 
-  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here: active && !terminalFocused && online });
+  const here = active && !terminalFocused && online;
+  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here });
   const keys = touch && (terminalFocused || fullScreen);
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
@@ -421,7 +448,8 @@ export const Box = memo(function Box(props: BoxProps) {
             more={lines.open ? 0 : lines.items.length - 1}
             command={!!shown && act === "run"}
             placeholder={searching ? "Search earlier commands" : placeholder}
-            onTake={offer && !searching ? takeOffer : undefined}
+            onTake={offer && !searching && (here || touch) ? takeOffer : undefined}
+            offersCommand={offer?.does === "run" && !searching}
             list={lines.open ? { id: listId, at: lines.at } : undefined}
             onText={type}
             onKeyDown={onKeyDown}
@@ -442,13 +470,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     </div>
                   ) : (
                     <>
-                      <AddMenu
-                        sessionId={sessionId}
-                        sees={sees}
-                        onImages={() => picker.current?.click()}
-                        onText={(more) => setTexts((was) => [...was, more])}
-                        onHistory={search}
-                      />
+                      <AddMenu sessionId={sessionId} sees={sees} onImages={onImages} onText={onAddText} onHistory={onSearch} />
                       <button
                         type="button"
                         className="box-machine"
@@ -463,16 +485,16 @@ export const Box = memo(function Box(props: BoxProps) {
                   )}
                   <span className="box-end">
                     {working ? <Working onShow={props.onShowThread} /> : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
-                    <ContextRing sessionId={sessionId} hidden={working} onModel={() => setChoosingModel(true)} onNew={props.onNew} />
+                    <ContextRing sessionId={sessionId} hidden={working} onModel={onModel} onNew={props.onNew} />
                     <Key
                       state={state}
                       choice={choice}
                       managed={managed}
                       filled={filled}
                       working={working}
-                      onPress={press}
-                      onChoose={(next) => { setChoice(next); setFound(null); focus(); }}
-                      onSteer={() => send(undefined, true)}
+                      onPress={onPress}
+                      onChoose={onChoose}
+                      onSteer={onSteerNow}
                       onStop={onStop}
                     />
                   </span>

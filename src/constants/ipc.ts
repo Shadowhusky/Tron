@@ -39,6 +39,9 @@ export const IPC = {
   SHELL_OPEN_PATH: "shell.openPath",
   SHELL_SHOW_ITEM: "shell.showItemInFolder",
 
+  // What people wrote down for agents — invoke
+  RULES_READ: "rules.read",
+
   // Log — invoke
   LOG_SAVE_SESSION: "log.saveSessionLog",
 
@@ -101,6 +104,14 @@ export const IPC = {
   WEB_SERVER_STOP: "webServer.stop",
   WEB_SERVER_STATUS: "webServer.status",
   WEB_SERVER_CHECK_PORT: "webServer.checkPort",
+
+  // Devices that may use this computer — invoke, and an event when the list changes
+  DEVICES_LIST: "devices.list",
+  DEVICES_CODE: "devices.code",
+  DEVICES_REMOVE: "devices.remove",
+  DEVICES_OPEN: "devices.open",
+  DEVICES_SELF: "devices.self",
+  DEVICES_CHANGED: "devices.changed",
 
   // Updater — invoke
   UPDATER_CHECK: "updater.checkForUpdates",

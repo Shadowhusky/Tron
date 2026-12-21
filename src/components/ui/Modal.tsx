@@ -18,6 +18,8 @@ interface ModalProps {
   description?: string;
   buttons: ModalButton[];
   children?: ReactNode;
+  /** A word at the left of the buttons. */
+  note?: ReactNode;
   maxWidth?: string;
   testId?: string;
   zIndex?: string;
@@ -27,7 +29,7 @@ interface ModalProps {
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select, textarea, a[href]";
 
-function Dialog({ onClose, title, description, buttons, children, maxWidth = "max-w-sm", testId }: Omit<ModalProps, "show" | "zIndex" | "align">) {
+function Dialog({ onClose, title, description, buttons, children, note, maxWidth = "max-w-sm", testId }: Omit<ModalProps, "show" | "zIndex" | "align">) {
   const panel = useRef<HTMLDivElement>(null);
   const heading = useId();
 
@@ -74,6 +76,7 @@ function Dialog({ onClose, title, description, buttons, children, maxWidth = "ma
       {children}
       {buttons.length > 0 && (
         <footer className="dialog-foot">
+          {note}
           {buttons.map((b) => (
             <button
               key={b.label}

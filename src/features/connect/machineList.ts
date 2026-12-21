@@ -24,6 +24,8 @@ export interface Listed {
   ssh?: SshAddress;
   /** Set when it runs Tron, or might. */
   tronUrl?: string;
+  /** To sign in with, from a link that had one. */
+  code?: string;
   saved?: { ssh: SshProfile } | { tron: RemoteServerProfile };
   /** Its network already knows that it is not there. */
   offline?: boolean;
@@ -135,12 +137,15 @@ export function typedMachine(target: Target, machines: Listed[]): Listed | null 
   if (target.kind === "tron") {
     const { origin, host, protocol } = new URL(target.url);
     const known = machines.find((m) => m.tronUrl && machineKey({ remoteUrl: m.tronUrl }) === machineKey({ remoteUrl: origin }));
-    return known ?? {
+    const { code } = target;
+    if (known) return code ? { ...known, code } : known;
+    return {
       key: machineKey({ remoteUrl: origin }),
       source: "typed",
       name: host,
       address: protocol === "https:" ? "Tron, over https" : "Tron",
       tronUrl: origin,
+      ...(code && { code }),
     };
   }
   if (target.kind !== "ssh") return null;

@@ -8,6 +8,7 @@ export const sel = {
   tabCreateDropdown: '[data-testid="tab-create-dropdown"]',
   tabCreate: '[data-testid="tab-create"]',
   tabSettings: '[data-testid="tab-settings"]',
+  activeTab: ".workspace-tab[data-active]",
 
   // The box and its key
   box: '[data-testid="box"]',

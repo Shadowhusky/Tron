@@ -1,11 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { initWebSocketBridge, modeReady } from './services/ws-bridge'
+import { initWebSocketBridge, modeReady, theDoor, watchDoor } from './services/ws-bridge'
 import { installRemoteRouting } from './services/remote-bridge'
+import { loadAgain } from './services/page'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
+import { SignInPage } from './features/signin/SignInPage'
 
 const queryClient = new QueryClient()
 
@@ -37,6 +39,8 @@ const fontsReady = () =>
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ])
 
+const atTheDoor = () => new Promise<void>((resolve) => watchDoor(() => theDoor() && resolve()))
+
 async function boot() {
   const fonts = fontsReady()
   // The web shim also sets window.electron. Only the preload exposes the native bridge.
@@ -45,13 +49,21 @@ async function boot() {
     // After 5s timeout, render anyway so the user sees their tabs with a retry overlay.
     await Promise.race([
       modeReady,
+      atTheDoor(),
       new Promise<void>((resolve) => setTimeout(resolve, 5000)),
     ]);
   }
 
   await fonts
 
-  createRoot(document.getElementById('root')!).render(
+  const root = createRoot(document.getElementById('root')!)
+  if (theDoor()) {
+    root.render(<StrictMode><SignInPage /></StrictMode>)
+    await modeReady
+  }
+  // A device that was removed, or a server that asks for signing in only now.
+  void atTheDoor().then(loadAgain)
+  root.render(
     <StrictMode>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>

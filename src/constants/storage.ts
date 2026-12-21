@@ -1,10 +1,14 @@
 // localStorage key constants — single source of truth
+import { layoutKey } from "../services/page";
 
 export const STORAGE_KEYS = {
   AI_CONFIG: "tron_ai_config",
   PROVIDER_CONFIGS: "tron_provider_configs",
   CONFIGURED: "tron_configured",
-  LAYOUT: "tron_layout_v1",
+  /** Its own for each tab of a browser. */
+  get LAYOUT() {
+    return layoutKey();
+  },
   THEME: "tron_theme",
   GLOBAL_HISTORY: "tron_global_history",
   AGENT_STATE: "tron_agent_state",

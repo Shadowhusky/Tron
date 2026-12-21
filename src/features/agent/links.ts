@@ -1,15 +1,6 @@
 import type { MouseEvent } from "react";
-import { normalizePath } from "../../utils/platform";
+import { pathFrom } from "../../utils/platform";
 import { EDITOR_EXTS, EDITOR_FILES } from "../../utils/terminalLinks";
-
-const HOME = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/;
-
-/** Answers name files from the folder the session is in. */
-function resolvePath(path: string, cwd: string): string {
-  if (/^(?:\/|[a-z]:[\\/])/i.test(path) || !cwd) return path;
-  if (path.startsWith("~/")) return (HOME.exec(cwd)?.[1] ?? "~") + path.slice(1);
-  return normalizePath(`${cwd.replace(/\/+$/, "")}/${path}`);
-}
 
 /** Keyboard clicks have no position, so the menu opens under what was clicked. */
 function clickPoint(e: MouseEvent<HTMLElement>, target: Element) {
@@ -22,7 +13,8 @@ const send = (name: string, detail: object) => window.dispatchEvent(new CustomEv
 
 export async function openFile(path: string, e: MouseEvent<HTMLElement>, sessionId: string, cwd = "") {
   const at = clickPoint(e, e.currentTarget);
-  const filePath = resolvePath(path, cwd);
+  // Answers name files from the folder the session is in.
+  const filePath = pathFrom(cwd, path) ?? path;
   const name = filePath.split(/[/\\]/).pop() ?? "";
   const editable = EDITOR_EXTS.has(name.split(".").pop()?.toLowerCase() ?? "") || EDITOR_FILES.has(name);
   const folder = editable

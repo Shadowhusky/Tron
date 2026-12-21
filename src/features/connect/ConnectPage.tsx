@@ -118,11 +118,21 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   };
 
   const [wanted, setWanted] = useState(straight);
+  const [knock, setKnock] = useState<Listed>();
   if (wanted && ready && fresh) {
     setWanted(undefined);
-    const row = all.find(({ saved }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote));
-    if (row) connect.show(row.key, draftFor(row), !wanted.resume);
+    const row = all.find(
+      ({ saved, tronUrl }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote || tronUrl === wanted.remote),
+    );
+    // Another Tron says best what it wants to see now.
+    if (row?.tronUrl && wanted.resume) setKnock(row);
+    else if (row) connect.show(row.key, draftFor(row), !wanted.resume);
+    else if (wanted.remote?.includes("://")) setText(wanted.remote);
   }
+  useEffect(() => {
+    if (knock) connect.start(knock.key, draftFor(knock));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for the machine that was asked for
+  }, [knock]);
 
   const type = (value: string) => {
     setText(value);
@@ -253,7 +263,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
             </>
           )}
           <p className="connect-foot">
-            To connect to Tron on another computer, turn on Remote access in its Settings. Its link is there.
+            To connect to Tron on another computer, open Remote access in its Settings and press Add a device there.
           </p>
         </div>
       </div>

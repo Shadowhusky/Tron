@@ -251,11 +251,11 @@ class Changes {
   }
 
   /** After a step. `files` are paths it says it wrote. */
-  async step(id, files = []) {
+  async step(id, files = [], goesOn = false) {
     const folder = this.where.get(id);
     if (!folder) return;
     const names = files.map((file) => path.relative(folder.top, path.resolve(folder.top, file)).split(path.sep).join("/")).filter(isSafeName);
-    await folder.step(id, names).catch(() => {});
+    await folder.step(id, names, goesOn).catch(() => {});
   }
 
   /** The page behind these requests is gone. It may come back and go on. */
@@ -422,8 +422,9 @@ const CALLS = {
   lines: async (changes, { path: name, start, count, against, id }, cwd) => changes.lines(against === "request" ? null : await here(cwd), { path: String(name), start: +start || 1, count: +count || 0, against, id }),
   begin: async (changes, { id }, cwd, owner) => changes.begin(id, await here(cwd), owner),
   start: (changes, { id }) => changes.start(id),
-  step: (changes, { id, files }) => changes.step(id, listOf(files, text)),
+  step: (changes, { id, files, goesOn }) => changes.step(id, listOf(files, text), goesOn === true),
   end: (changes, { id }) => changes.end(id),
+  forget: (changes, { id }) => changes.forget(id),
   request: (changes, { id }) => changes.request(id),
   undo: (changes, { id }) => changes.undo(id),
   redo: (changes, { id }) => changes.redo(id),

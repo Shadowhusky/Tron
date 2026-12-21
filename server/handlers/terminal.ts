@@ -799,12 +799,13 @@ export function searchDir(dirPath: string, query: string): { success: boolean; r
   }
 }
 
-export function getPersistedHistoryStats() {
-  return histories.stats();
+/** `isOwn` says which sessions the client may count or clear. */
+export function getPersistedHistoryStats(isOwn?: (sessionId: string) => boolean) {
+  return histories.stats(isOwn);
 }
 
-export function clearAllPersistedHistory() {
-  return histories.clearFiles();
+export function clearAllPersistedHistory(isOwn?: (sessionId: string) => boolean) {
+  return histories.clearFiles(isOwn);
 }
 
 export function saveSessionLog(data: {

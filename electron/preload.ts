@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 
 // Channel allowlists — only these channels can be used from the renderer
@@ -62,6 +62,11 @@ const ALLOWED_INVOKE_CHANNELS = [
   "webServer.status",
   "webServer.checkPort",
   "webServer.killPort",
+  "devices.list",
+  "devices.code",
+  "devices.remove",
+  "devices.open",
+  "devices.self",
   "updater.checkForUpdates",
   "updater.downloadUpdate",
   "updater.quitAndInstall",
@@ -73,6 +78,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "web.fetch",
   "skills.discover",
   "skills.read",
+  "rules.read",
   "agent.findResumeSession",
   "cliAgent.detect",
   "cliAgent.start",
@@ -102,6 +108,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "window.confirmClose",
   "ssh.statusChange",
   "ssh.forwardsChanged",
+  "devices.changed",
   "updater.status",
   "updater.downloadProgress",
   "cliAgent.event",
@@ -155,6 +162,8 @@ function historyFromShells(port: MessagePort, id: string): Promise<string> {
 // IPC routing for remote server connections from within the Electron app.
 const electronAPI = {
   modelProxy: process.argv.find((arg) => arg.startsWith("--model-proxy="))?.slice("--model-proxy=".length),
+  /** Where a dropped or pasted file is on this computer. Empty for one that is not on the disk. */
+  pathOf: (file: File) => webUtils.getPathForFile(file),
   ipcRenderer: {
     invoke: (channel: InvokeChannel, data?: any) => {
       if (!invokeSet.has(channel)) {

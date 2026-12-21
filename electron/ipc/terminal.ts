@@ -105,6 +105,7 @@ import { applyShellIntegrationEnv } from "./shellIntegration";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { savePasted } from "../../shared/pasted.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { completionCommand } from "./completions";
 import { Outputs } from "./outputs";
@@ -713,20 +714,7 @@ export function registerTerminalHandlers(
       host.sessions.has(sessionId) ? host.call("run", sessionId, command) : commands.run(sessionId, command),
   );
 
-  // Save a clipboard image to a temp file and return the path.
-  // Used when pasting images into the terminal (e.g. for Claude CLI).
-  ipcMain.handle(
-    "file.saveTempImage",
-    async (_event, { base64, ext }: { base64: string; ext: string }) => {
-      const os = require("os");
-      const tmpDir = path.join(os.tmpdir(), "tron-images");
-      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const name = `paste-${Date.now()}.${ext}`;
-      const filePath = path.join(tmpDir, name);
-      fs.writeFileSync(filePath, Buffer.from(base64, "base64"));
-      return filePath;
-    },
-  );
+  ipcMain.handle("file.saveTempImage", (_event, data: { base64: string; ext?: string }) => savePasted(data));
 
   // Write a file directly via Node.js fs (bypasses terminal/PTY).
   // This avoids heredoc corruption for large files.

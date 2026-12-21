@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useConfig } from "../../contexts/ConfigContext";
-import type { WebServerConfig } from "../../types";
+import type { TronConfig, WebServerConfig } from "../../types";
 
 type Status = Awaited<ReturnType<typeof window.electron.ipcRenderer.getWebServerStatus>>;
 
@@ -9,11 +9,14 @@ const POLL_MS = 3000;
 const askPort = (port: number) => window.electron.ipcRenderer.checkPort(port);
 export const portIsFree = async (port: number) => (await askPort(port)).available;
 
+/** Settings from before 1.12.1 have none, and it was on then. */
+export const webServerOf = ({ webServer }: TronConfig): WebServerConfig => ({ enabled: true, port: 3888, expose: true, ...webServer });
+
 /** The web server inside the desktop app, and what it was told to do. */
 export function useWebServer() {
   const ipc = window.electron.ipcRenderer;
   const { config, updateConfig } = useConfig();
-  const wanted: WebServerConfig = { enabled: true, port: 3888, expose: true, ...config.webServer };
+  const wanted = webServerOf(config);
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
   /** Settings that wait for a yes, because another program holds the port. */
@@ -38,7 +41,7 @@ export function useWebServer() {
         if (!available && !stopOther) return setTaken({ next, by });
         if (!available) await ipc.invoke("webServer.killPort", next.port);
       }
-      updateConfig({ webServer: next });
+      updateConfig({ webServer: { ...next, signInTold: true } });
       if (now.running) await ipc.stopWebServer();
       if (next.enabled) await ipc.startWebServer(next.port, next.expose);
     } finally {

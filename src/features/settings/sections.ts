@@ -1,3 +1,4 @@
+import { keepsDevices } from "../../services/mode";
 import { isElectronApp } from "../../utils/platform";
 
 export type SectionId =
@@ -28,7 +29,8 @@ const ALL: Section[] = [
   { id: "storage", label: "Storage", intro: "What Tron keeps on disk so your sessions come back as you left them." },
 ];
 
-export const SECTIONS: Section[] = ALL.filter((s) => !s.desktopOnly || isElectronApp());
+/** A browser that is signed in may let the next device in, as long as the server keeps a list of them. */
+export const sections = () => ALL.filter((s) => !s.desktopOnly || isElectronApp() || (s.id === "remote-access" && keepsDevices()));
 
 /** Ids that other parts of the app, and saved links, may still ask for. */
 const RENAMED: Record<string, SectionId> = {
@@ -43,5 +45,5 @@ const RENAMED: Record<string, SectionId> = {
 /** The section somebody asked for, or null for the list of all of them. */
 export function resolveSection(id: string | null): SectionId | null {
   const wanted = id && (RENAMED[id] ?? id);
-  return SECTIONS.find((s) => s.id === wanted)?.id ?? null;
+  return sections().find((s) => s.id === wanted)?.id ?? null;
 }
