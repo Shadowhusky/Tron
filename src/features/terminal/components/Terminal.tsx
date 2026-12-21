@@ -30,6 +30,7 @@ import {
   type LinkMatch,
   type LogicalLine,
 } from "../../../utils/terminalLinks";
+import { writeNow } from "../output";
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
@@ -69,6 +70,12 @@ interface TerminalProps {
 // re-triggering a resume against an already-running CLI.
 const attemptedAgentResume = new Set<string>();
 
+/** Rows drawn while the pane was out of sight can be stale. */
+const repaint = (term: Xterm | null) => {
+  try {
+    term?.refresh(0, Math.max(0, term.rows - 1));
+  } catch { /* non-critical */ }
+};
 
 const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
@@ -111,7 +118,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   // Suppress outgoing onData → PTY writes during reconnect to prevent DSR
   // response corruption (xterm responds to stale cursor-position requests)
   const suppressOutgoingRef = useRef(false);
-  const flushPendingOutputRef = useRef<() => void>(() => {});
 
   /**
    * Strip alternate-buffer sections and cursor-positioning artifacts from PTY
@@ -612,123 +618,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       return lines.join("\n");
     });
 
-    // --- Mode 2026: Synchronized Output buffering ---
-    // TUI apps (Claude Code, Bubbletea, etc.) wrap screen updates in
-    // ESC[?2026h ... ESC[?2026l sequences. We buffer all writes during
-    // sync mode and flush atomically to prevent partial-frame flicker.
-    let syncBuffer = "";
-    let inSyncMode = false;
-    const SYNC_BEGIN = "\x1b[?2026h";
-    const SYNC_END = "\x1b[?2026l";
-    const SYNC_TIMEOUT = 200; // ms — force flush if end marker never arrives
-    let syncTimer: ReturnType<typeof setTimeout> | undefined;
-
-    // --- RAF batching for alternate-buffer (TUI) output ---
-    // TUI programs like Claude Code produce thousands of small writes per
-    // second (full-screen redraws). Writing each chunk individually causes
-    // xterm to render intermediate partial frames → visible flicker and
-    // scroll jumps. We batch writes and flush once per animation frame
-    // (~60fps) when in alternate buffer, giving xterm one complete frame
-    // to render atomically.
-    let batchBuffer = "";
-    let batchRaf: number | null = null;
-
-    // All data writes go directly to xterm. xterm's native isUserScrolling
-    // mechanism keeps the viewport fixed when the user is scrolled up — no
-    // custom pause buffer needed. The prior scroll-lock buffer caused terminal
-    // stalls when transient viewportY lag set lastScrolledUp=true and no
-    // further events fired to recover (required container resize to unstick).
-    const safeWrite = (data: string) => {
-      term.write(data);
-    };
-
-    const flushBatch = () => {
-      batchRaf = null;
-      if (batchBuffer) {
-        safeWrite(batchBuffer);
-        batchBuffer = "";
-      }
-    };
-
-    /** Write to xterm, batching at RAF rate when in alternate buffer (TUI). */
-    const batchWrite = (data: string) => {
-      if (term.buffer.active.type === "alternate") {
-        batchBuffer += data;
-        if (batchRaf === null) {
-          batchRaf = requestAnimationFrame(flushBatch);
-        }
-      } else {
-        // Normal buffer — write immediately for responsive shell experience
-        safeWrite(data);
-      }
-    };
-
-    const syncWrite = (data: string) => {
+    const receive = (data: string) => {
       captureBlocks(data);
-      // Check for sync markers in the data
-      if (!inSyncMode) {
-        const beginIdx = data.indexOf(SYNC_BEGIN);
-        if (beginIdx === -1) {
-          batchWrite(data); // No sync markers — write (batched if TUI)
-          return;
-        }
-        // Write everything before the sync marker
-        if (beginIdx > 0) batchWrite(data.slice(0, beginIdx));
-        inSyncMode = true;
-        syncBuffer = data.slice(beginIdx + SYNC_BEGIN.length);
-        // Safety timeout: force flush if end marker never arrives
-        syncTimer = setTimeout(() => {
-          if (inSyncMode) {
-            inSyncMode = false;
-            batchWrite(syncBuffer);
-            syncBuffer = "";
-          }
-        }, SYNC_TIMEOUT);
-        // Check if end marker is also in this chunk
-        const endIdx = syncBuffer.indexOf(SYNC_END);
-        if (endIdx !== -1) {
-          clearTimeout(syncTimer);
-          inSyncMode = false;
-          const buffered = syncBuffer.slice(0, endIdx);
-          const rest = syncBuffer.slice(endIdx + SYNC_END.length);
-          syncBuffer = "";
-          batchWrite(buffered);
-          if (rest) syncWrite(rest); // Recurse for remaining data
-        }
-        return;
-      }
-      // Already in sync mode — accumulate
-      syncBuffer += data;
-      const endIdx = syncBuffer.indexOf(SYNC_END);
-      if (endIdx !== -1) {
-        clearTimeout(syncTimer);
-        inSyncMode = false;
-        const buffered = syncBuffer.slice(0, endIdx);
-        const rest = syncBuffer.slice(endIdx + SYNC_END.length);
-        syncBuffer = "";
-        batchWrite(buffered);
-        if (rest) syncWrite(rest);
-      }
-    };
-
-    flushPendingOutputRef.current = () => {
-      if (batchRaf !== null) {
-        cancelAnimationFrame(batchRaf);
-        batchRaf = null;
-      }
-      if (batchBuffer) {
-        safeWrite(batchBuffer);
-        batchBuffer = "";
-      }
-      if (inSyncMode && syncBuffer) {
-        clearTimeout(syncTimer);
-        inSyncMode = false;
-        safeWrite(syncBuffer);
-        syncBuffer = "";
-      }
-      try {
-        term.refresh(0, Math.max(0, term.rows - 1));
-      } catch { /* non-critical */ }
+      writeNow(term, data);
     };
 
     // Local-only fit (adjusts xterm cols/rows to container — no IPC to backend).
@@ -1225,7 +1117,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     if (window.electron) {
       // Echo listener (for agent writes) — safe to register immediately
       const handleEcho = (_: any, data: string) => {
-        syncWrite(data);
+        receive(data);
       };
       removeEchoListener = window.electron.ipcRenderer.on(
         terminalEchoChannel(sessionId),
@@ -1249,7 +1141,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
               if (earlyDataBuf) {
                 earlyDataBuf.push(data);
               } else {
-                syncWrite(data);
+                receive(data);
               }
             }
           },
@@ -1358,7 +1250,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           if (earlyDataBuf && earlyDataBuf.length > 0) {
             const early = earlyDataBuf.join("");
             // WebSocket history can already include the initial prompt.
-            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) syncWrite(early);
+            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) receive(early);
           }
           earlyDataBuf = null; // switch to direct write mode
 
@@ -1368,7 +1260,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
               IPC.TERMINAL_INCOMING_DATA,
               ({ id, data }: { id: string; data: string }) => {
                 if (id === sessionId) {
-                  syncWrite(data);
+                  receive(data);
                 }
               },
             );
@@ -1598,12 +1490,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       document.removeEventListener("visibilitychange",snapshotOnHide);
       window.removeEventListener("pagehide",saveSnapshot);
       window.removeEventListener("beforeunload", saveSnapshot);
-      // Flush any pending batched output before disposal
-      if (batchRaf !== null) { cancelAnimationFrame(batchRaf); batchRaf = null; }
-      if (batchBuffer) { try { term.write(batchBuffer); } catch {} batchBuffer = ""; }
-      if (inSyncMode) { try { term.write(syncBuffer); } catch {} syncBuffer = ""; inSyncMode = false; }
       clearTimeout(resizeTimer);
-      clearTimeout(syncTimer);
       window.removeEventListener("tron:splitDragStart", onSplitDragStart);
       window.removeEventListener("tron:splitDragEnd", onSplitDragEnd);
       unregisterRowReader(sessionId);
@@ -1638,7 +1525,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       el.removeEventListener("paste", onPaste, true);
       el.removeEventListener("copy", onCopy, true);
       disposableBufferChange.dispose();
-      flushPendingOutputRef.current = () => {};
       if (removeIncomingListener) removeIncomingListener();
       if (removeEchoListener) removeEchoListener();
       disposableOnData.dispose();
@@ -1683,14 +1569,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   }, [resolvedTheme]);
 
   // ---- Focus when tab becomes active (only if user last focused terminal) ----
-  // ALWAYS flush+refresh when becoming active or focusTarget changes so the
-  // xterm canvas redraws on every focus regain. Without this, switching to a
-  // sibling tab and back (or focus-cycling between split panes) leaves the
-  // canvas with stale/garbled cells that don't repaint until the container
-  // resizes — flush calls term.refresh(0, rows-1) which forces a redraw.
+  // ALWAYS repaint when becoming active or focusTarget changes. Without this,
+  // switching to a sibling tab and back (or focus-cycling between split panes)
+  // leaves stale/garbled cells that don't repaint until the container resizes.
   useEffect(() => {
     if (!isActive || !xtermRef.current) return;
-    flushPendingOutputRef.current();
+    repaint(xtermRef.current);
     if (focusTarget === "terminal") {
       xtermRef.current.focus();
     }
@@ -1698,16 +1582,16 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   useEffect(() => {
     if (!isActive) return;
-    const flush = () => flushPendingOutputRef.current();
+    const onReturn = () => repaint(xtermRef.current);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") flush();
+      if (document.visibilityState === "visible") onReturn();
     };
-    window.addEventListener("focus", flush);
-    window.addEventListener("pageshow", flush);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("focus", flush);
-      window.removeEventListener("pageshow", flush);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [isActive]);
@@ -1726,10 +1610,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       refreshScheduled = true;
       requestAnimationFrame(() => {
         refreshScheduled = false;
-        try {
-          const t = xtermRef.current;
-          if (t) t.refresh(0, Math.max(0, t.rows - 1));
-        } catch { /* non-critical */ }
+        repaint(xtermRef.current);
       });
     };
     root.addEventListener("focusin", scheduleRefresh);
