@@ -216,6 +216,7 @@
 .button[aria-disabled="true"] { opacity: .6; filter: none !important; }
 
 .connect-key { outline: none !important; font-size: 14px; line-height: 1.5; }
+.connect-key .connect-end > .button[data-kind="primary"] { min-width: 160px; }
 .connect-key h3 { font-size: 15px; font-weight: 600; }
 .connect-key h3[data-failed] { color: var(--danger); }
 .connect-key p { margin-top: 4px; color: var(--ink-2); text-wrap: pretty; }
@@ -318,6 +319,8 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 @container connect (max-width: 480px) {
   .connect-grid { grid-template-columns: minmax(0, 1fr); }
   .connect-end > .button { flex: 1; }
+  .connect-key .connect-end > .button:last-child { flex: 1.7; }
+  .connect-key .connect-end > p { min-height: 20px; }
   .connect-extras { flex: 1 0 100%; gap: 8px; }
   .connect-extras > .button { flex: 1; }
 }
@@ -369,8 +372,23 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-end { min-height: 46px; }
   .connect-end > p { font-size: 14px; line-height: 19px; }
   .connect-key { font-size: 15px; }
+  .connect-key .connect-end > .button[data-kind="primary"] { min-width: 186px; }
   .connect-key h3 { font-size: 17px; }
   .connect-quiet { font-size: 15px; }
   .connect-quiet button { min-height: 44px; }
   .connect-foot { font-size: 14px; }
+}
+
+/* A phone folded halfway is too low for a whole form, so its buttons stay in sight. */
+@media (max-height: 460px) {
+  .connect-end {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-bottom: -10px;
+    padding: 8px 0;
+    background: var(--bg);
+    box-shadow: inset 0 0 0 100px var(--here);
+  }
+  .connect-end > p { min-height: 0 !important; }
 }
