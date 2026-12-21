@@ -196,7 +196,7 @@
 .terminal-keys svg { width: 17px; height: 17px; stroke-width: 1.9; }
 
 .session-models { width: 300px; }
-.session-models > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; outline: none; }
+.session-models > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; }
 .session-models > input::placeholder { color: var(--ink-3); }
 .session-models > [role="listbox"] { max-height: 320px; overflow: hidden auto; overscroll-behavior: contain; }
 .session-models .menu-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

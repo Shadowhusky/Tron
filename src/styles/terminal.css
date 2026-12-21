@@ -43,7 +43,7 @@
   background: var(--raised);
   box-shadow: var(--lift);
 }
-.find input { width: 168px; background: none; font-size: 13.5px; outline: none; }
+.find input { width: 168px; background: none; font-size: 13.5px; }
 .find input::placeholder { color: var(--ink-3); }
 @media (pointer: coarse) { .find input { width: 132px; font-size: 16px; } }
 

@@ -5,7 +5,7 @@ import { Reveal } from "../../../components/ui/Reveal";
 import { Select } from "../../../components/ui/Select";
 import { getCloudProvider } from "../../../services/ai";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode } from "../../../services/ai/cliAgent/providers";
-import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
+import { PROVIDER_NAMES, presetName } from "../../../services/ai/providerNames";
 import type { AIConfig } from "../../../types";
 import { kindOf } from "../providers";
 import type { ModelConfig } from "../useModelConfig";
@@ -14,9 +14,6 @@ import { ConnectionForm } from "./ConnectionForm";
 import { ModelMenu } from "./ModelMenu";
 import { PlanHelp } from "./PlanHelp";
 import { ProviderTest } from "./ProviderTest";
-
-const presetName = (model: string) =>
-  model === "default" ? "Default model" : /^[a-z]+$/.test(model) ? model[0].toUpperCase() + model.slice(1) : model;
 
 interface ProviderControlsProps {
   draft: AIConfig;

@@ -20,6 +20,8 @@
   outline-offset: 2px;
 }
 [tabindex="-1"]:focus-visible { outline: none; }
+/* These take the focus together with the menu or panel they are in. The caret shows it. */
+:is(.session-models, .find, .queue-row) input:focus-visible { outline: none; }
 
 .menu {
   z-index: 200;
