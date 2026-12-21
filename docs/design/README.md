@@ -67,12 +67,17 @@ iPhone Duo: open landscape puts the gap between the two sheets on the fold, open
 | Reads as a request | Ask | machine |
 | Answer only, plan first, suggest a command | Answer, Plan, Suggest | machine |
 | The agent asked something | Reply | machine |
-| Working, nothing typed | Stop | neutral |
+| Working, nothing typed | Stop, with a square. Only a press or ⌃C stops, never Enter | neutral |
 | Working, something typed | Queue | neutral |
 | A command waits for a yes | Run | machine |
-| Enter goes to the program in the terminal | return sign only | neutral |
+| A choice fixed by hand, nothing typed | the word of that choice | neutral |
+| The terminal has the focus | the word stays | neutral |
 
 Text reads as a request until it is recognised as a command. Then the typed text turns monospaced and the key turns from Ask to Run. The small arrow on the key fixes the choice by hand.
+
+## Every session at once
+
+The overview shows each session as a small live sheet, grouped by machine. The session on screen shrinks into its card and the picked card grows back into the window, so it is always clear where things are. A session that waits for an answer is outlined in its machine's colour. Arrow keys move, Enter opens, typing searches.
 
 ## The conversation
 

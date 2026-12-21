@@ -107,6 +107,7 @@ export interface HotkeyMap {
   jumpNextCommand: string;
   maximizePane: string;
   toggleSidebar: string;
+  overview: string;
   [key: string]: string;
 }
 

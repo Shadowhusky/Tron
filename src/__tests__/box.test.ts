@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { describeApproval } from "../features/box/approval";
+import { keyState } from "../features/box/keyState";
+import { readAs, rememberProgram } from "../features/box/readAs";
+import { completeLine, fromHistory, withCompletions } from "../features/box/suggest";
+
+const quiet = { act: "agent", fixed: false, filled: false, working: false, replying: false, searching: false, looking: false, here: true } as const;
+
+describe("keyState", () => {
+  it("says what happens next", () => {
+    expect(keyState(quiet)).toEqual({ word: "", does: "focus", strong: false });
+    expect(keyState({ ...quiet, act: "run", filled: true })).toEqual({ word: "Run", does: "send", strong: true });
+    expect(keyState({ ...quiet, filled: true, replying: true }).word).toBe("Reply");
+    expect(keyState({ ...quiet, act: "plan", fixed: true }).word).toBe("Plan");
+  });
+
+  it("queues while the agent works, and only stops with nothing typed", () => {
+    expect(keyState({ ...quiet, working: true, filled: true }).does).toBe("queue");
+    expect(keyState({ ...quiet, working: true }).does).toBe("stop");
+  });
+
+  it("is not filled while Enter goes to the terminal", () => {
+    expect(keyState({ ...quiet, act: "run", filled: true, here: false }).strong).toBe(false);
+  });
+});
+
+describe("readAs", () => {
+  it("tells commands from requests", () => {
+    expect(readAs("git status")).toBe("run");
+    expect(readAs("why is the build slow?")).toBe("agent");
+    expect(readAs("frobnicate everything")).toBeNull();
+    rememberProgram("frobnicate", true);
+    expect(readAs("frobnicate everything")).toBe("run");
+  });
+});
+
+describe("describeApproval", () => {
+  it("names the machine when it is not this computer", () => {
+    expect(describeApproval("npm test", "command", null).title).toBe("Run this command?");
+    expect(describeApproval("npm test", "command", "build-box").title).toBe("Run this on build-box?");
+  });
+
+  it("never offers to always allow something destructive", () => {
+    for (const command of ["rm -rf /", "sudo rm -rf ~/work", "git push --force origin main"]) {
+      const { danger, lasting } = describeApproval(command, "command", null);
+      expect(lasting).toBe(!danger);
+    }
+    expect(describeApproval("rm -rf /", "command", null)).toMatchObject({ danger: true, lasting: false });
+  });
+
+  it("puts file changes and keys into words", () => {
+    expect(describeApproval("Edit file: src/a.ts", "file", null)).toMatchObject({ title: "Change this file?", code: "src/a.ts", yes: "Allow" });
+    expect(describeApproval("[Ctrl+C][Enter]", "keys", null).title).toBe("Press Ctrl+C, Enter in the terminal?");
+  });
+});
+
+describe("suggestions", () => {
+  it("puts a completion back into its line", () => {
+    expect(completeLine("cat src/ma", "main.ts")).toBe("cat src/main.ts");
+    expect(completeLine("cat src/ma", "src/main.ts")).toBe("cat src/main.ts");
+    expect(completeLine("gi", "git")).toBe("git");
+  });
+
+  it("offers the newest line first and each line once", () => {
+    const earlier = fromHistory("git", ["git status", "git log", "git status"], ["git log", "git stash"]);
+    expect(earlier.map((s) => s.line)).toEqual(["git status", "git log", "git stash"]);
+    expect(withCompletions("git", earlier, ["git", "gitk"], "program").map((s) => s.line)).toEqual(["git status", "git log", "git stash", "gitk"]);
+  });
+});

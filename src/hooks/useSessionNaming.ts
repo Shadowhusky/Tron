@@ -3,11 +3,11 @@ import { useLayout } from "../contexts/LayoutContext";
 import { aiService } from "../services/ai";
 import { readScreenBuffer } from "../services/terminalBuffer";
 import { stripAnsi } from "../utils/contextCleaner";
+import { nameFromCommand } from "../utils/machines";
 import { useHandler } from "./useHandler";
 
 const UNNAMED = "Terminal";
 const PROMPT = /^(?:\$|%|#|>|PS [^>]*>|[A-Z]:\\[^>]*>)\s*/;
-const LONGEST = 20;
 const ECHO = 200;
 const ENOUGH_TO_GO_ON = 60_000;
 
@@ -22,11 +22,12 @@ export function useSessionNaming(sessionId: string) {
 
   const nameAfterCommand = useHandler(() => {
     if (named.current || !unnamed()) return;
-    named.current = true;
     setTimeout(() => {
       const last = readScreenBuffer(sessionId, 5)?.split("\n").filter((line) => line.trim()).at(-1);
-      const command = last?.trim().replace(PROMPT, "").trim();
-      if (command) renameTab(sessionId, command.length > LONGEST ? `${command.slice(0, LONGEST)}...` : command);
+      const name = nameFromCommand(last?.trim().replace(PROMPT, "") ?? "");
+      if (!name) return;
+      named.current = true;
+      renameTab(sessionId, name);
     }, ECHO);
   });
 

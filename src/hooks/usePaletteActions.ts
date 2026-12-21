@@ -21,13 +21,14 @@ interface Options {
   onTutorial: () => void;
   onToggleSidebar: () => void;
   onToggleBox: () => void;
+  onOverview: () => void;
   focusPane: (direction: FocusDirection) => void;
 }
 
 const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 export function usePaletteActions(options: Options): PaletteAction[] {
-  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, focusPane } = options;
+  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
     createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
@@ -63,6 +64,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
 
     const actions: (PaletteAction | false | undefined)[] = [
       { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
+      { id: "overview", label: "See every session", hint: key("overview"), section: "Sessions and panes", run: onOverview },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
       { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab("https://www.google.com") },
       { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },
@@ -131,6 +133,6 @@ export function usePaletteActions(options: Options): PaletteAction[] {
   }, [
     open, hosts, hotkeys, hidesBox, sessions, activeTabId, activeSessionId, maximizedSessionId,
     createTab, closeTab, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
-    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, focusPane,
+    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane,
   ]);
 }

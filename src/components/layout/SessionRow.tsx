@@ -3,15 +3,15 @@ import { Reorder } from "framer-motion";
 import { ArrowDown, ArrowUp, Bookmark, Copy, Pencil, X } from "lucide-react";
 import type { Tab } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
-import { useMachines, useStatuses, type MachineGroup } from "../../contexts/MachineContext";
+import { useMachines, type MachineGroup } from "../../contexts/MachineContext";
 import { useDragGate } from "../../hooks/useDragGate";
 import { useLongPress } from "../../hooks/useLongPress";
 import { readScreenBuffer } from "../../services/terminalBuffer";
-import { formatElapsed } from "../../utils/agentStatusDisplay";
 import { leaves } from "../../utils/machines";
 import { spring } from "../../utils/motion";
 import { isTouchDevice } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
+import { SessionNote, SessionSpinner } from "./SessionState";
 import { Swatches } from "./Swatches";
 
 export interface TabActions {
@@ -25,25 +25,6 @@ export interface TabActions {
 function lastLine(sessionId: string): string {
   const lines = readScreenBuffer(sessionId, 12)?.split("\n") ?? [];
   return lines.map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
-}
-
-function State({ sessionId }: { sessionId: string }) {
-  const status = useStatuses().get(sessionId);
-  return (
-    <span className="session-state" aria-hidden>
-      {status?.active && !status.permission && <i className="spinner" />}
-    </span>
-  );
-}
-
-function Note({ sessionId }: { sessionId: string }) {
-  const { sessions } = useLayout();
-  const status = useStatuses().get(sessionId);
-  const lost = sessions.get(sessionId)?.disconnected;
-  if (status?.permission) return <span className="needs-you">Needs you</span>;
-  if (lost) return <span>{lost.connecting ? "Connecting" : "Offline"}</span>;
-  if (status?.active && status.elapsedSeconds) return <span>{formatElapsed(status.elapsedSeconds)}</span>;
-  return null;
 }
 
 interface SessionRowProps extends TabActions {
@@ -125,7 +106,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
               setMenu({ x: e.clientX, y: e.clientY });
             }}
           >
-            <State sessionId={id} />
+            <SessionSpinner sessionId={id} />
             {i === 0 && draft !== null ? (
               <input
                 autoFocus
@@ -162,7 +143,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
                 {line && <small>{line}</small>}
               </button>
             )}
-            <span className="session-note"><Note sessionId={id} /></span>
+            <span className="session-note"><SessionNote sessionId={id} /></span>
             {i === 0 && (
               <button
                 type="button"

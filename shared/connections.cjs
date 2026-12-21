@@ -18,6 +18,8 @@ const clean = (s) =>
     : "";
 const byName = (a, b) =>
   a.name.localeCompare(b.name, undefined, { numeric: true });
+/** Tailscale's own relays for Funnel. They are listed as peers, but nobody can sign in to them. */
+const FUNNEL = "funnel-ingress-node";
 function devices(status) {
   if (status?.BackendState !== "Running")
     throw Error(
@@ -30,6 +32,7 @@ function devices(status) {
     if (
       !peer ||
       peer.Expired ||
+      peer.HostName === FUNNEL ||
       (peer.ID && peer.ID === status.Self?.ID) ||
       !Array.isArray(peer.TailscaleIPs)
     )

@@ -15,6 +15,7 @@ import { finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars } from "../utils/modelContext";
 import { classifyCommand } from "../utils/dangerousCommand";
 import { isWindows } from "../utils/platform";
+import { nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
 import { getRemoteConnection } from "../services/remote-bridge";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode, type CliAgentProvider } from "../services/ai/cliAgent/providers";
@@ -220,108 +221,13 @@ export function useAgentRunner(
     }
 
     if (!isTabTitleLocked(sessionId) && sessionId && session?.title === "Terminal") {
-      const cmdStr = cmd.trim();
-      const title = cmdStr.length > 20 ? cmdStr.substring(0, 20) + "..." : cmdStr;
-      renameTab(sessionId, title);
+      const name = nameFromCommand(cmd);
+      if (name) renameTab(sessionId, name);
     }
 
     if (!canSendInput(sessionId)) return;
     await writeCommandToTerminal(cmd, true);
     addToHistory(cmd);
-  };
-
-  /** Execute a command via execInTerminal() and display result in agent overlay. */
-  const handleCommandInOverlay = async (
-    cmd: string,
-    queueCallback?: (item: { type: "command"; content: string }) => void,
-  ) => {
-    if (isAgentRunning && queueCallback) {
-      queueCallback({ type: "command", content: cmd });
-      return;
-    }
-
-    if (!isTabTitleLocked(sessionId) && sessionId && session?.title === "Terminal") {
-      const cmdStr = cmd.trim();
-      const title = cmdStr.length > 20 ? cmdStr.substring(0, 20) + "..." : cmdStr;
-      renameTab(sessionId, title);
-    }
-
-    if (!window.electron) return;
-
-    addToHistory(cmd);
-    setIsOverlayVisible(true);
-
-    // Add executing step
-    setAgentThread((prev) => [...prev, { step: "executing", output: cmd }]);
-
-    try {
-      // Use execInTerminal to run in the visible PTY and capture output
-      // This handles writing to the terminal internally, so we don't need writeCommandToTerminal here
-      const result = await window.electron.ipcRenderer.invoke(IPC.TERMINAL_EXEC_IN_TERMINAL, {
-        sessionId,
-        command: cmd,
-      });
-
-      let output = result.stdout || "";
-      const exitCode = result.exitCode;
-
-      // Handle timeout (exitCode 124)
-      if (exitCode === 124) {
-        output = output || "(Long-running process — still running in terminal)";
-        setAgentThread((prev) => {
-          const updated = [...prev];
-          for (let j = updated.length - 1; j >= 0; j--) {
-            if (updated[j].step === "executing") {
-              updated[j] = { step: "executed", output: cmd + "\n---\n" + output };
-              break;
-            }
-          }
-          return updated;
-        });
-      } else if (exitCode !== 0) {
-        output = result.stderr || output || "Command failed";
-        setAgentThread((prev) => {
-          const updated = [...prev];
-          for (let j = updated.length - 1; j >= 0; j--) {
-            if (updated[j].step === "executing") {
-              updated[j] = { step: "failed", output: cmd + "\n---\n" + output };
-              break;
-            }
-          }
-          return updated;
-        });
-      } else {
-        if (!output.trim())
-          output = "(Command executed successfully with no output)";
-        setAgentThread((prev) => {
-          const updated = [...prev];
-          for (let j = updated.length - 1; j >= 0; j--) {
-            if (updated[j].step === "executing") {
-              updated[j] = {
-                step: "executed",
-                output: cmd + "\n---\n" + output,
-              };
-              break;
-            }
-          }
-          return updated;
-        });
-      }
-    } catch (err: any) {
-      setAgentThread((prev) => {
-        const updated = [...prev];
-        for (let j = updated.length - 1; j >= 0; j--) {
-          if (updated[j].step === "executing") {
-            updated[j] = {
-              step: "failed",
-              output: cmd + "\n---\n" + err.message,
-            };
-            break;
-          }
-        }
-        return updated;
-      });
-    }
   };
 
   // Cooldown ref to prevent rapid-fire agent runs (e.g. on error loops)
@@ -1204,7 +1110,6 @@ ${prompt}
     modelCapabilities,
     // Actions
     handleCommand,
-    handleCommandInOverlay,
     handleAgentRun,
     handlePermission,
   };

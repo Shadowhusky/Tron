@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -26,6 +27,7 @@ import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { Notices } from "./Notices";
+import { Overview } from "./Overview";
 import SavedTabsModal from "./SavedTabsModal";
 import { Sidebar } from "./Sidebar";
 import { Updates } from "./Updates";
@@ -85,9 +87,9 @@ export function AppShell() {
 
   const connecting = !!connect && !settingUp;
   const closeConnect = useCallback(() => setConnect(null), []);
-  const [connectedFrom, setConnectedFrom] = useState(activeTabId);
-  if (connectedFrom !== activeTabId) {
-    setConnectedFrom(activeTabId);
+  const [connectedFrom, setConnectedFrom] = useState(activeSessionId);
+  if (connectedFrom !== activeSessionId) {
+    setConnectedFrom(activeSessionId);
     setConnect(null);
   }
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -132,6 +134,10 @@ export function AppShell() {
   const toggleBox = useCallback(() => updateConfig({ hidePanelInput: !config.hidePanelInput }), [config.hidePanelInput, updateConfig]);
   useHotkey("togglePanelChrome", toggleBox, [toggleBox]);
   useHotkey("maximizePane", () => toggleMaximizePane(), [toggleMaximizePane]);
+  const [overview, setOverview] = useState(false);
+  const openOverview = useCallback(() => setOverview(true), []);
+  const closeOverview = useCallback(() => setOverview(false), []);
+  useHotkey("overview", () => setOverview((on) => !on));
   useHotkey("commandPalette", () => setPalette((p) => ({ open: !p.open || p.sessionsOnly, query: "", sessionsOnly: false })));
   useHotkey("tabSearch", () => setPalette((p) => ({ open: !p.open || !p.sessionsOnly, query: "", sessionsOnly: true })));
   useHotkey("splitWith", () => setPalette({ open: true, query: "split with", sessionsOnly: false }));
@@ -152,7 +158,7 @@ export function AppShell() {
     [tabs, names, saveTab, getSessionPersistable],
   );
   const actions = usePaletteActions({
-    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, focusPane,
+    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, focusPane,
   });
   const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
 
@@ -198,7 +204,7 @@ export function AppShell() {
   useWindowColour(desk, ready ? resolvedTheme : "", colour);
   if (!ready) return null;
 
-  const sidebar = { onConnect, onOpenSaved, onSave, confirm };
+  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onSave, confirm };
   return (
     <div
       ref={desk}
@@ -209,7 +215,7 @@ export function AppShell() {
       data-lights={(isElectronApp() && isMacOS()) || undefined}
     >
       {docked ? (
-        <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar}>
+        <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar || overview}>
           <Sidebar onDone={closeConnect} {...sidebar} cover={settings.active && <SettingsNav />} />
         </div>
       ) : (
@@ -217,7 +223,7 @@ export function AppShell() {
           <Sidebar roomy onDone={closeDrawer} {...sidebar} />
         </Drawer>
       )}
-      <main className="workspace" inert={drawerOpen}>
+      <main className="workspace" inert={drawerOpen || overview}>
         <div className="workspace-tabs" inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
           <Workspace />
         </div>
@@ -243,6 +249,15 @@ export function AppShell() {
         <Notices hidden={onScreen} />
       </main>
 
+      <AnimatePresence>
+        {overview && (
+          <Overview
+            key="overview"
+            onClose={closeOverview}
+            onSearch={(query) => setPalette({ open: true, query, sessionsOnly: true })}
+          />
+        )}
+      </AnimatePresence>
       <CommandPalette
         key={palette.open ? `${palette.sessionsOnly}:${palette.query}` : "closed"}
         open={palette.open}

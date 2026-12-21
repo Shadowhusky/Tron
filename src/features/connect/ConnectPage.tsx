@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -127,6 +127,11 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     setPointed(null);
     connect.stop();
   };
+
+  // Touch opens no keyboard by itself, but a real one should still work.
+  useEffect(() => {
+    if (isTouchDevice()) page.current?.focus({ preventScroll: true });
+  }, []);
 
   const back = () => {
     if (!active) return onClose?.();

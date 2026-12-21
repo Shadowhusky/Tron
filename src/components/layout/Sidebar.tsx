@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, Reorder, motion } from "framer-motion";
-import { Bookmark, Globe, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
+import { Bookmark, Globe, LayoutGrid, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
 import type { Tab } from "../../types";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -19,6 +19,7 @@ import { TronMark } from "./TronMark";
 interface SidebarProps {
   /** In the drawer rows are taller and show what each session printed last. */
   roomy?: boolean;
+  onOverview: () => void;
   onConnect: () => void;
   onOpenSaved: () => void;
   onSave: (tabId: string) => void;
@@ -119,7 +120,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm, onDone, cover }: SidebarProps) {
+export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, confirm, onDone, cover }: SidebarProps) {
   const { tabs, sessions, createTab, closeTab, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
@@ -166,6 +167,16 @@ export function Sidebar({ roomy = false, onConnect, onOpenSaved, onSave, confirm
           onClick={then(() => window.dispatchEvent(new Event("tron:openCommandPalette")))}
         >
           <Search />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          data-testid="open-overview"
+          aria-label="See every session"
+          title={`See every session (${key("overview")})`}
+          onClick={then(onOverview)}
+        >
+          <LayoutGrid />
         </button>
         <Menu
           label="New"

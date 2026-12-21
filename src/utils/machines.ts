@@ -86,6 +86,17 @@ export function groupTabs(tabs: Tab[], sessions: Map<string, TerminalSession>): 
 
 const PLACEHOLDER = /^(Terminal|New Tab|Local|Remote)( \(Copy\))?$/;
 
+/** Looking around says less about a session than the folder it is in. */
+const GLANCE = /^(?:cd|ls|ll|la|l|pwd|clear|cat|echo|which|whoami|history|exit|z|git (?:status|st|log|diff|show|branch|checkout|switch|pull|fetch|add|commit|push))(?:\s|$)/;
+const LONGEST = 32;
+
+/** A name for a session after what was started in it, when that says something. */
+export function nameFromCommand(command: string): string | null {
+  const text = command.trim();
+  if (!text || GLANCE.test(text)) return null;
+  return text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
+}
+
 /** What people call a session: the name they gave it, what its agent is doing, or its folder. */
 export function sessionName(
   session: TerminalSession | undefined,

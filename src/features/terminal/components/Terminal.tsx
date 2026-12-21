@@ -10,7 +10,7 @@ import { SerializeAddon } from "@xterm/addon-serialize";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
+import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, registerRowReader, unregisterRowReader, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
@@ -33,6 +33,7 @@ import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/term
 import { writeClipboardText } from "../../../utils/clipboard";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
 import { applyCtrl } from "../ctrlKey";
+import { readRows } from "../miniScreen";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -547,6 +548,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     );
 
     // Register screen buffer reader so the agent can read rendered TUI content
+    registerRowReader(sessionId, (count) => readRows(term, count));
     registerScreenBufferReader(sessionId, (lines: number) => {
       const buf = term.buffer.active;
       // Empty rows below the cursor in a tall, freshly opened terminal
@@ -1616,6 +1618,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       clearTimeout(syncTimer);
       window.removeEventListener("tron:splitDragStart", onSplitDragStart);
       window.removeEventListener("tron:splitDragEnd", onSplitDragEnd);
+      unregisterRowReader(sessionId);
       unregisterScreenBufferReader(sessionId);
       unregisterSelectionReader(sessionId);
       unregisterViewportTextReader(sessionId);

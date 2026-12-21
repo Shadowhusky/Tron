@@ -8,6 +8,7 @@
  * Terminal.tsx registers a reader on mount; useAgentRunner reads from it.
  */
 import { useSyncExternalStore } from "react";
+import type { Run } from "../features/terminal/miniScreen";
 import { isAgentTitle } from "../utils/agentStatusDisplay";
 
 export type ScreenBufferReader = (lines: number) => string;
@@ -56,6 +57,20 @@ export function readViewportText(sessionId: string): string {
   if (!reader) return "";
   return reader();
 }
+
+// --- The last rows in colour, for the overview of every session ---
+
+const rowReaders = new Map<string, (count: number) => Run[][]>();
+
+export function registerRowReader(sessionId: string, reader: (count: number) => Run[][]) {
+  rowReaders.set(sessionId, reader);
+}
+
+export function unregisterRowReader(sessionId: string) {
+  rowReaders.delete(sessionId);
+}
+
+export const readLastRows = (sessionId: string, count: number): Run[][] => rowReaders.get(sessionId)?.(count) ?? [];
 
 // --- Full-screen programs (vim, htop, less) use the alternate buffer ---
 

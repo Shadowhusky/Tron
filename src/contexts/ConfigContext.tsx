@@ -55,6 +55,7 @@ export const DEFAULT_HOTKEYS: HotkeyMap = {
   jumpNextCommand: "meta+arrowdown",
   maximizePane: "meta+shift+m",
   toggleSidebar: "meta+shift+b",
+  overview: "meta+shift+o",
 };
 
 const DEFAULT_CONFIG: TronConfig = {

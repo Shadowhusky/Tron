@@ -24,6 +24,7 @@ describe("host discovery", () => {
           },
           c: { TailscaleIPs: ["example.org"] },
           d: { TailscaleIPs: ["100.64.1.4"], Expired: true },
+          e: { HostName: "funnel-ingress-node", TailscaleIPs: ["fd7a:115c:a1e0::5"], Online: true },
         },
       }),
     ).toEqual([
