@@ -6,6 +6,8 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 type AppFixture = {
+  /** More environment for the app, e.g. `test.use({ appEnv: { SHELL: "/bin/bash" } })`. */
+  appEnv: Record<string, string>;
   electronApp: ElectronApplication;
   page: Page;
 };
@@ -39,7 +41,7 @@ async function dismissOnboarding(page: Page): Promise<void> {
   await page.reload();
 }
 
-export function launchTron(profilePath: string): Promise<ElectronApplication> {
+export function launchTron(profilePath: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
   // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
   // (e.g. from a prior Tron web server fork) and prevents Electron from loading
   // its main process modules (app, ipcMain, etc.).
@@ -51,7 +53,7 @@ export function launchTron(profilePath: string): Promise<ElectronApplication> {
   fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
     args: ["--mute-audio", "--use-mock-keychain", main, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
-    env: { ...cleanEnv, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
+    env: { ...cleanEnv, ...env, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
   });
 }
 
@@ -65,7 +67,9 @@ export async function quitTron(app: ElectronApplication): Promise<void> {
 }
 
 export const test = base.extend<AppFixture>({
-  electronApp: async ({ }, use) => {
+  appEnv: [{}, { option: true }],
+
+  electronApp: async ({ appEnv }, use) => {
     // Isolate test data from the user's real application data
     const profilePath = fs.mkdtempSync(path.join(__dirname, "../.test-profile-"));
 
@@ -77,7 +81,7 @@ export const test = base.extend<AppFixture>({
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
     }));
 
-    const app = await launchTron(profilePath);
+    const app = await launchTron(profilePath, appEnv);
     try {
       await use(app);
     } finally {
