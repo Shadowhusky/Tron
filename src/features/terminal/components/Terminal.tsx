@@ -11,7 +11,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, registerRowReader, unregisterRowReader, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
+import { readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
@@ -35,7 +35,7 @@ import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/term
 import { writeClipboardText } from "../../../utils/clipboard";
 import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
 import { applyCtrl } from "../ctrlKey";
-import { readRows } from "../miniScreen";
+import { registerReaders } from "../readers";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -562,37 +562,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       recordTerminalTitle(sessionId, title, term.buffer.active.type === "alternate"),
     );
 
-    // Register screen buffer reader so the agent can read rendered TUI content
-    registerRowReader(sessionId, (count) => readRows(term, count));
-    registerScreenBufferReader(sessionId, (lines: number) => {
-      const buf = term.buffer.active;
-      // Empty rows below the cursor in a tall, freshly opened terminal
-      // must not displace the prompt from the agent's history window.
-      let totalRows = buf.length;
-      while (totalRows > buf.baseY + buf.cursorY + 1 &&
-        !buf.getLine(totalRows - 1)?.translateToString(true).trim()) {
-        totalRows--;
-      }
-      const start = Math.max(0, totalRows - lines);
-      const result: string[] = [];
-      for (let i = start; i < totalRows; i++) {
-        const line = buf.getLine(i);
-        if (line) result.push(line.translateToString(true));
-      }
-      // Trim trailing empty lines
-      while (result.length > 0 && result[result.length - 1].trim() === "") {
-        result.pop();
-      }
-      return result.join("\n");
-    });
-
-    // Register selection reader so context menu can read selected text
-    // Selection consumers (context-menu Copy, Ask Agent, Add to Input) get the
-    // UNWRAPPED logical text — hard-wrapped TUI output (Claude Code etc.)
-    // otherwise copies with mid-sentence newlines and padding spaces.
-    registerSelectionReader(sessionId, () =>
-      smartUnwrapSelection(term.getSelection(), term.cols),
-    );
+    const unregisterReaders = registerReaders(sessionId, term);
 
     // Smart copy — capture-phase listener runs BEFORE xterm's own copy handler
     // (its textarea is a descendant), replacing the raw-grid clipboard payload
@@ -609,19 +579,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       );
     };
     el.addEventListener("copy", onCopy, true);
-
-    // Register viewport text reader — returns only the currently visible lines
-    registerViewportTextReader(sessionId, () => {
-      const buf = term.buffer.active;
-      const start = buf.viewportY;
-      const end = start + term.rows;
-      const lines: string[] = [];
-      for (let i = start; i < end; i++) {
-        const line = buf.getLine(i);
-        lines.push(line ? line.translateToString(true) : "");
-      }
-      return lines.join("\n");
-    });
 
     const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
     const receive = (data: string, at?: number) => {
@@ -1493,10 +1450,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       clearTimeout(resizeTimer);
       window.removeEventListener("tron:splitDragStart", onSplitDragStart);
       window.removeEventListener("tron:splitDragEnd", onSplitDragEnd);
-      unregisterRowReader(sessionId);
-      unregisterScreenBufferReader(sessionId);
-      unregisterSelectionReader(sessionId);
-      unregisterViewportTextReader(sessionId);
+      unregisterReaders();
       setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
       term.dispose();
