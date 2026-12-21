@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { hasCommandKey } from "../constants/hotkeys";
 import { useConfig } from "../contexts/ConfigContext";
 
 /**
@@ -101,16 +102,15 @@ export function matchesHotkey(
   return !!comboStr && matchesCombo(e as KeyboardEvent, parseCombo(comboStr));
 }
 
-/** What is printed on each key of a combo: "ctrl+shift+c" → ["⌃", "⇧", "C"]. */
-export function keyNames(combo: string): string[] {
-  const isMac = navigator.platform.toUpperCase().includes("MAC");
+/** What is printed on each key of a combo: "ctrl+shift+c" → ["⌃", "⇧", "C"], or ["Ctrl", "Shift", "C"] elsewhere. */
+export function keyNames(combo: string, isMac = hasCommandKey): string[] {
   return combo
     .split("+")
     .map((part) => {
       const p = part.toLowerCase();
       if (p === "meta" || p === "cmd") return isMac ? "⌘" : "Win";
       if (p === "ctrl") return isMac ? "⌃" : "Ctrl";
-      if (p === "shift") return "⇧";
+      if (p === "shift") return isMac ? "⇧" : "Shift";
       if (p === "alt" || p === "opt") return isMac ? "⌥" : "Alt";
       if (p === "enter") return "↵";
       if (p === "escape") return "Esc";
@@ -125,11 +125,8 @@ export function keyNames(combo: string): string[] {
     });
 }
 
-/**
- * Format a hotkey combo string for display.
- * e.g. "meta+k" → "⌘K", "ctrl+shift+c" → "⌃⇧C"
- */
-export const formatHotkey = (combo: string): string => keyNames(combo).join("");
+/** How a combo is written in text: "meta+k" → "⌘K", or "Ctrl+Shift+K" where keys have names. */
+export const formatHotkey = (combo: string): string => keyNames(combo).join(hasCommandKey ? "" : "+");
 
 /**
  * Convert a raw KeyboardEvent into a combo string for recording.

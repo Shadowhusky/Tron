@@ -292,7 +292,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - `agent.md` is appended to the agent system prompt — keep it compact since it's sent every LLM call.
 - Agent exec uses `execInTerminal` IPC with sentinel-based completion detection.
 - Console output stripped in production builds via Vite esbuild `drop: ['console', 'debugger']`.
-- All keyboard shortcuts configurable via `HotkeyMap` in ConfigContext. `formatHotkey()` for display.
+- Shortcuts: defaults in `src/constants/hotkeys.ts`, one set for keyboards with ⌘ and one for the rest, where plain Ctrl belongs to the shell. Saved changes live in the config. Show them with `formatHotkey()`.
 
 ## Cross-Platform (Windows) Support
 

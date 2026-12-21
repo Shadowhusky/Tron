@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { DEFAULT_HOTKEYS, useConfig } from "../../../contexts/ConfigContext";
+import { DEFAULT_HOTKEYS } from "../../../constants/hotkeys";
+import { useConfig } from "../../../contexts/ConfigContext";
 import { isElectronApp, isMacOS } from "../../../utils/platform";
 import { clashOf, keptByBrowser, type Shortcut } from "../shortcuts";
 import { Keys, Recorder } from "./Recorder";

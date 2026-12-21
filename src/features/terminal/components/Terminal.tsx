@@ -9,6 +9,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
+import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
 import { readScreenBuffer, registerScreenBufferReader, unregisterScreenBufferReader, registerSelectionReader, unregisterSelectionReader, registerViewportTextReader, unregisterViewportTextReader, registerRowReader, unregisterRowReader, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
@@ -37,6 +38,9 @@ import { readRows } from "../miniScreen";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
+
+/** Shortcuts the window leaves alone while the terminal has the focus. */
+const FOR_THE_PROGRAM = new Set(["stopAgent", "forceAgent", "forceCommand"]);
 
 interface TerminalProps {
   sessionId: string;
@@ -797,29 +801,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     // Custom key handling — intercept configurable hotkeys before xterm
     term.attachCustomKeyEventHandler((e) => {
-      // Parse the clearTerminal hotkey to check dynamically
-      const clearCombo = hotkeysRef.current.clearTerminal || "meta+k";
-      const overlayCombo = hotkeysRef.current.toggleOverlay || "meta+.";
-
-      // Helper: check if event matches a combo string
-      const matches = (combo: string) => {
-        const parts = combo.toLowerCase().split("+");
-        const baseKey = parts[parts.length - 1];
-        const needsMeta = parts.includes("meta") || parts.includes("cmd");
-        const needsCtrl = parts.includes("ctrl");
-        if (needsMeta && !e.metaKey) return false;
-        if (needsCtrl && !e.ctrlKey) return false;
-        return e.key.toLowerCase() === baseKey;
-      };
-
-      if (matches(clearCombo)) {
+      const keys = hotkeysRef.current;
+      if (e.type === "keydown" && matchesHotkey(e, keys.clearTerminal)) {
         term.clear();
         window.electron?.ipcRenderer?.invoke?.(IPC.TERMINAL_CLEAR_HISTORY, sessionId)?.catch?.(() => {});
         return false;
       }
-      if (matches(overlayCombo)) {
-        return false;
-      }
+      if (Object.keys(keys).some((id) => !FOR_THE_PROGRAM.has(id) && matchesHotkey(e, keys[id]))) return false;
       // Cmd+F / Ctrl+F — open terminal search
       if (e.type === "keydown" && e.key.toLowerCase() === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         window.dispatchEvent(new CustomEvent("tron:terminalSearch", { detail: { sessionId } }));

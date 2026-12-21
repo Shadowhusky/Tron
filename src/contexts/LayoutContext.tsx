@@ -2164,22 +2164,22 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const isElectron = isElectronApp();
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (matchesHotkey(e, hotkeys.newTab || "meta+t")) {
+      if (matchesHotkey(e, hotkeys.newTab)) {
         e.preventDefault();
         createTab();
         return;
       }
-      if (isElectron && matchesHotkey(e, hotkeys.closeTab || "meta+w")) {
+      if (isElectron && matchesHotkey(e, hotkeys.closeTab)) {
         e.preventDefault();
         closeActivePaneWithConfirm();
         return;
       }
-      if (isElectron && matchesHotkey(e, hotkeys.splitHorizontal || "meta+d")) {
+      if (isElectron && matchesHotkey(e, hotkeys.splitHorizontal)) {
         e.preventDefault();
         splitUserAction("horizontal");
         return;
       }
-      if (isElectron && matchesHotkey(e, hotkeys.splitVertical || "meta+shift+d")) {
+      if (isElectron && matchesHotkey(e, hotkeys.splitVertical)) {
         e.preventDefault();
         splitUserAction("vertical");
         return;

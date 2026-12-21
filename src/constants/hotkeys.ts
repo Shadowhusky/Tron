@@ -1,0 +1,91 @@
+import type { HotkeyMap } from "../types";
+
+export const hasCommandKey = /Mac|iPhone|iPad|iPod/.test(globalThis.navigator?.platform ?? "");
+
+const MAC: HotkeyMap = {
+  newTab: "meta+t",
+  closeTab: "meta+w",
+  splitHorizontal: "meta+d",
+  splitVertical: "meta+shift+d",
+  splitWith: "meta+shift+s",
+  commandPalette: "meta+p",
+  focusPaneLeft: "meta+alt+arrowleft",
+  focusPaneRight: "meta+alt+arrowright",
+  focusPaneUp: "meta+alt+arrowup",
+  focusPaneDown: "meta+alt+arrowdown",
+  openSettings: "meta+,",
+  toggleOverlay: "meta+.",
+  stopAgent: "ctrl+c",
+  clearTerminal: "meta+k",
+  clearAgent: "meta+shift+k",
+  cycleMode: "ctrl+shift+m",
+  forceAgent: "meta+enter",
+  forceCommand: "meta+shift+enter",
+  switchTab1: "meta+1",
+  switchTab2: "meta+2",
+  switchTab3: "meta+3",
+  switchTab4: "meta+4",
+  switchTab5: "meta+5",
+  switchTab6: "meta+6",
+  switchTab7: "meta+7",
+  switchTab8: "meta+8",
+  switchTab9: "meta+9",
+  switchTabLast: "meta+0",
+  tabSearch: "meta+shift+p",
+  tabWheel: "ctrl+tab",
+  togglePanelChrome: "meta+shift+h",
+  jumpPrevCommand: "meta+arrowup",
+  jumpNextCommand: "meta+arrowdown",
+  maximizePane: "meta+shift+m",
+  toggleSidebar: "meta+shift+b",
+  overview: "meta+shift+o",
+};
+
+/** Plain Ctrl belongs to the shell, so letters take Shift with it, as in other terminals. */
+const ELSEWHERE: HotkeyMap = {
+  newTab: "ctrl+shift+t",
+  closeTab: "ctrl+shift+w",
+  splitHorizontal: "ctrl+shift+d",
+  splitVertical: "ctrl+shift+e",
+  splitWith: "ctrl+shift+s",
+  commandPalette: "ctrl+shift+p",
+  focusPaneLeft: "alt+shift+arrowleft",
+  focusPaneRight: "alt+shift+arrowright",
+  focusPaneUp: "alt+shift+arrowup",
+  focusPaneDown: "alt+shift+arrowdown",
+  openSettings: "ctrl+,",
+  toggleOverlay: "ctrl+.",
+  stopAgent: "ctrl+c",
+  clearTerminal: "ctrl+shift+k",
+  clearAgent: "ctrl+alt+k",
+  cycleMode: "ctrl+shift+m",
+  forceAgent: "ctrl+enter",
+  forceCommand: "ctrl+shift+enter",
+  switchTab1: "alt+1",
+  switchTab2: "alt+2",
+  switchTab3: "alt+3",
+  switchTab4: "alt+4",
+  switchTab5: "alt+5",
+  switchTab6: "alt+6",
+  switchTab7: "alt+7",
+  switchTab8: "alt+8",
+  switchTab9: "alt+9",
+  switchTabLast: "alt+0",
+  tabSearch: "ctrl+shift+g",
+  tabWheel: "ctrl+tab",
+  togglePanelChrome: "ctrl+shift+h",
+  jumpPrevCommand: "ctrl+shift+arrowup",
+  jumpNextCommand: "ctrl+shift+arrowdown",
+  maximizePane: "ctrl+shift+x",
+  toggleSidebar: "ctrl+shift+b",
+  overview: "ctrl+shift+o",
+};
+
+export const defaultsFor = (command: boolean): HotkeyMap => (command ? MAC : ELSEWHERE);
+export const DEFAULT_HOTKEYS = defaultsFor(hasCommandKey);
+
+/** Fills in what is missing. Keys saved as they were on a Mac become the ones for this keyboard. */
+export function withDefaults(saved: Partial<HotkeyMap> = {}, command = hasCommandKey): HotkeyMap {
+  const chosen = Object.entries(saved).filter(([id, combo]) => command || combo !== MAC[id]);
+  return { ...defaultsFor(command), ...Object.fromEntries(chosen) } as HotkeyMap;
+}

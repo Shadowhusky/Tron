@@ -8,6 +8,7 @@ import {
   useMemo,
 } from "react";
 import type { TronConfig, HotkeyMap, AIBehavior } from "../types";
+import { DEFAULT_HOTKEYS, withDefaults } from "../constants/hotkeys";
 import { STORAGE_KEYS } from "../constants/storage";
 import { aiService } from "../services/ai";
 
@@ -17,45 +18,6 @@ export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   adviceMode: true,
   aiTabTitles: true,
   inputHints: true,
-};
-
-export const DEFAULT_HOTKEYS: HotkeyMap = {
-  newTab: "meta+t",
-  closeTab: "meta+w",
-  splitHorizontal: "meta+d",
-  splitVertical: "meta+shift+d",
-  splitWith: "meta+shift+s",
-  commandPalette: "meta+p",
-  focusPaneLeft: "meta+alt+arrowleft",
-  focusPaneRight: "meta+alt+arrowright",
-  focusPaneUp: "meta+alt+arrowup",
-  focusPaneDown: "meta+alt+arrowdown",
-  openSettings: "meta+,",
-  toggleOverlay: "meta+.",
-  stopAgent: "ctrl+c",
-  clearTerminal: "meta+k",
-  clearAgent: "meta+shift+k",
-  cycleMode: "ctrl+shift+m",
-  forceAgent: "meta+enter",
-  forceCommand: "meta+shift+enter",
-  switchTab1: "meta+1",
-  switchTab2: "meta+2",
-  switchTab3: "meta+3",
-  switchTab4: "meta+4",
-  switchTab5: "meta+5",
-  switchTab6: "meta+6",
-  switchTab7: "meta+7",
-  switchTab8: "meta+8",
-  switchTab9: "meta+9",
-  switchTabLast: "meta+0",
-  tabSearch: "meta+shift+p",
-  tabWheel: "ctrl+tab",
-  togglePanelChrome: "meta+shift+h",
-  jumpPrevCommand: "meta+arrowup",
-  jumpNextCommand: "meta+arrowdown",
-  maximizePane: "meta+shift+m",
-  toggleSidebar: "meta+shift+b",
-  overview: "meta+shift+o",
 };
 
 const DEFAULT_CONFIG: TronConfig = {
@@ -134,7 +96,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
           // Ensure hotkeys have all defaults filled in
           const merged: TronConfig = {
             ...fileConfig,
-            hotkeys: { ...DEFAULT_HOTKEYS, ...(fileConfig.hotkeys || {}) },
+            hotkeys: withDefaults(fileConfig.hotkeys as Partial<HotkeyMap> | undefined),
           };
           if (merged.ai) aiService.saveConfig(merged.ai);
           if (merged.providerConfigs) {

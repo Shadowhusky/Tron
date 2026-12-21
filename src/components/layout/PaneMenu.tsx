@@ -1,4 +1,5 @@
 import { ArrowLeftRight, ClipboardPaste, Columns2, Copy, Maximize2, MessageCircleQuestion, Minimize2, Rows2, Search, SquareSplitHorizontal, TextCursorInput, TextSelect, X } from "lucide-react";
+import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { formatHotkey } from "../../hooks/useHotkey";
@@ -36,9 +37,9 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
 
   return (
     <Menu label="Terminal" point={asked?.at ?? null} onOpenChange={(open) => !open && onClose()}>
-      <MenuItem icon={Copy} disabled={!selection.trim()} hint={formatHotkey("meta+c")} onSelect={() => writeClipboardText(selection)}>Copy</MenuItem>
-      <MenuItem icon={ClipboardPaste} hint={formatHotkey("meta+v")} onSelect={() => void pasteToTerminal(sessionId)}>Paste</MenuItem>
-      <MenuItem icon={Search} hint={formatHotkey("meta+f")} onSelect={() => send("tron:terminalSearch")}>Find</MenuItem>
+      <MenuItem icon={Copy} disabled={!selection.trim()} hint={formatHotkey(hasCommandKey ? "meta+c" : "ctrl+shift+c")} onSelect={() => writeClipboardText(selection)}>Copy</MenuItem>
+      <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void pasteToTerminal(sessionId)}>Paste</MenuItem>
+      <MenuItem icon={Search} hint={formatHotkey(hasCommandKey ? "meta+f" : "ctrl+f")} onSelect={() => send("tron:terminalSearch")}>Find</MenuItem>
       {isTouchDevice() && (
         <>
           <MenuItem icon={Copy} onSelect={() => writeClipboardText(readScreenBuffer(sessionId, COPIED_LINES) ?? "")}>Copy what is on screen</MenuItem>

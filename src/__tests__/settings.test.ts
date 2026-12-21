@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HOTKEYS } from "../contexts/ConfigContext";
+import { defaultsFor, withDefaults } from "../constants/hotkeys";
 import { standing, startingModel } from "../features/settings/providers";
 import { resolveSection } from "../features/settings/sections";
 import { clashOf, SHORTCUT_GROUPS, unusable } from "../features/settings/shortcuts";
@@ -21,16 +21,24 @@ describe("sections", () => {
 });
 
 describe("shortcuts", () => {
-  it("come without two actions on the same keys", () => {
-    const listed = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts);
-    for (const { id } of listed) {
-      expect(DEFAULT_HOTKEYS[id], id).toBeTruthy();
-      expect(clashOf(id, DEFAULT_HOTKEYS[id], DEFAULT_HOTKEYS), id).toBeUndefined();
+  it.each([true, false])("come without two actions on the same keys (command key: %s)", (command) => {
+    const defaults = defaultsFor(command);
+    for (const { id } of SHORTCUT_GROUPS.flatMap((g) => g.shortcuts)) {
+      expect(defaults[id], id).toBeTruthy();
+      expect(clashOf(id, defaults[id], defaults), id).toBeUndefined();
     }
   });
 
   it("name the action that has the keys already", () => {
-    expect(clashOf("newTab", DEFAULT_HOTKEYS.openSettings, DEFAULT_HOTKEYS)?.id).toBe("openSettings");
+    const defaults = defaultsFor(true);
+    expect(clashOf("newTab", defaults.openSettings, defaults)?.id).toBe("openSettings");
+  });
+
+  it("never need the Windows key, and keep what somebody chose", () => {
+    const defaults = defaultsFor(false);
+    expect(Object.values(defaults).filter((combo) => combo.includes("meta"))).toEqual([]);
+    expect(withDefaults({ newTab: "meta+t", closeTab: "f4" }, false)).toEqual({ ...defaults, closeTab: "f4" });
+    expect(withDefaults({ newTab: "ctrl+n" }, true)).toEqual({ ...defaultsFor(true), newTab: "ctrl+n" });
   });
 
   it("cannot be keys that somebody types with", () => {

@@ -78,21 +78,21 @@ const createMenu = (win: BrowserWindow) => {
       label: "File",
       submenu: [
         {
-          label: "New Tab",
-          accelerator: "CmdOrCtrl+T",
+          label: "New Session",
+          accelerator: isMac ? "Cmd+T" : "Ctrl+Shift+T",
           click: () => {
             win.webContents.send("menu.createTab");
           },
         },
         {
-          label: "Close Tab",
-          accelerator: "CmdOrCtrl+W",
+          label: "Close Pane",
+          accelerator: isMac ? "Cmd+W" : "Ctrl+Shift+W",
           click: () => {
             win.webContents.send("menu.closeTab");
           },
         },
         { type: "separator" },
-        { role: "close" },
+        isMac ? { role: "close" } : { role: "close", accelerator: "Alt+F4" },
       ],
     },
     { role: "editMenu" },
