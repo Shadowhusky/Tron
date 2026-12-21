@@ -87,4 +87,34 @@ test.describe("Terminal", () => {
     // After clear, the unique marker should no longer be visible
     expect(await screenText(page.locator(".xterm-screen"))).not.toContain("unique_marker_12345");
   });
+
+  test("a terminal on screen draws with WebGL, hands it back off screen and changes renderer without moving", async ({
+    page,
+  }) => {
+    const fast = await page.evaluate(
+      () => !!document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }),
+    );
+    test.skip(!fast, "WebGL runs in software here, so terminals keep the DOM renderer");
+    const first = page.locator(".shell-screen").first();
+    await expect(first).toHaveAttribute("data-renderer", "webgl");
+    const size = () => first.locator(".xterm-screen").evaluate((screen) => [screen.style.width, screen.style.height]);
+    const before = await size();
+
+    await first.locator(".xterm-screen canvas").evaluateAll((canvases) => {
+      for (const canvas of canvases as HTMLCanvasElement[]) {
+        canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+      }
+    });
+    await expect(first).not.toHaveAttribute("data-renderer", /./, { timeout: 10_000 });
+    expect(await size()).toEqual(before);
+    const textarea = page.locator(sel.boxText);
+    await textarea.fill("echo after_the_loss");
+    await textarea.press("Enter");
+    await waitForTerminalOutput(page, "after_the_loss", 15_000);
+
+    await page.locator(sel.tabCreate).click();
+    await expect(page.locator(".workspace-tab")).toHaveCount(2);
+    await expect(page.locator(".workspace-tab[data-active] .shell-screen")).toHaveAttribute("data-renderer", "webgl");
+    await expect(first).not.toHaveAttribute("data-renderer", /./);
+  });
 });
