@@ -1,6 +1,7 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
 import ssh2 from "ssh2";
+import { sel } from "../helpers/selectors";
 import type { AddressInfo } from "node:net";
 const url = process.env.TRON_TEST_URL || "";
 test.skip(
@@ -94,20 +95,19 @@ test("verify host identity before authenticating and resume a live SSH shell", a
     await page.evaluate(() =>
       window.dispatchEvent(new Event("tron:open-ssh-modal")),
     );
-    const dialog = page.getByRole("dialog", { name: "SSH Connection" });
-    await dialog.getByLabel("Host", { exact: true }).fill("127.0.0.1");
-    await dialog.getByLabel("Port", { exact: true }).fill(String(port));
-    await dialog.getByLabel("Username").fill("tester");
-    await dialog.getByRole("button", { name: "Password" }).click();
-    await dialog.getByLabel("Password", { exact: true }).fill("fixture");
-    await dialog.getByRole("button", { name: "Test", exact: true }).click();
-    await expect(dialog.locator(".ssh-pin code")).toHaveText(/^SHA256:/);
+    const connect = page.locator(sel.connectPage);
+    const address = `tester@127.0.0.1:${port}`;
+    await page.locator(sel.remoteAddress).fill(address);
+    await connect.getByRole("button", { name: /^Options for/ }).first().click();
+    await connect.getByLabel("Password", { exact: true }).fill("fixture");
+    await connect.getByRole("button", { name: "Test", exact: true }).click();
+    await expect(page.locator(sel.hostKey)).toContainText("SHA256:");
     expect(auth).toBe(0);
-    await dialog.getByRole("button", { name: "Trust & test" }).click();
-    await expect(dialog.getByRole("status")).toContainText("Authenticated");
+    await connect.getByRole("button", { name: "It matches, test" }).click();
+    await expect(connect.locator(".connect-end")).toContainText("Signed in as tester");
     expect(shells).toBe(0);
-    await dialog.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await connect.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(connect).toBeHidden();
     const shell = page.locator(".xterm-screen:visible").last();
     await expect(shell).toContainText("TRON_TEST_HOST");
     await page.reload();

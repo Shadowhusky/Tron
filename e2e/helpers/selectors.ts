@@ -78,7 +78,13 @@ export const sel = {
   // Agent Status Bar
   agentStatusBar: '[data-testid="agent-status-bar"]',
 
-  // Saved Tabs
+  // Connect a machine
+  connectMachine: '[data-testid="connect-machine"]',
+  connectPage: '[data-testid="connect-page"]',
+  remoteAddress: '[data-testid="remote-address"]',
+  hostKey: '[data-testid="host-key"]',
+
+  // Saved sessions
   tabSaveRemote: '[data-testid="tab-save-remote"]',
   tabLoadSaved: '[data-testid="tab-load-saved"]',
   savedTabsModal: '[data-testid="saved-tabs-modal"]',
