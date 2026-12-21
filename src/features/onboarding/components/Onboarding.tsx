@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { isSshOnly } from "../../../services/mode";
 import { fadeIn } from "../../../utils/motion";
-import { Setup } from "./Setup";
-import { TutorialOverlay } from "./TutorialOverlay";
+import { onDemand } from "../../../utils/onDemand";
+
+const Setup = onDemand(() => import("./Setup").then((m) => ({ default: m.Setup })));
+const TutorialOverlay = onDemand(() => import("./TutorialOverlay").then((m) => ({ default: m.TutorialOverlay })));
 
 interface OnboardingProps {
   /** The setup is open, so other dialogs wait their turn. */
@@ -56,22 +58,25 @@ export function Onboarding({ open, onOpenChange }: OnboardingProps) {
   return (
     <AnimatePresence>
       {open && (
-        <Setup
-          key="setup"
-          onDone={finishSetup}
-          onTour={() => {
-            finishSetup();
-            setTouring(true);
-          }}
-          onTry={(prompt) => {
-            finishSetup();
-            tryIt(prompt);
-          }}
-        />
+        <Suspense key="setup" fallback={null}>
+          <Setup
+            onDone={finishSetup}
+            onTour={() => {
+              finishSetup();
+              setTouring(true);
+            }}
+            onTry={(prompt) => {
+              finishSetup();
+              tryIt(prompt);
+            }}
+          />
+        </Suspense>
       )}
       {touring && (
         <motion.div key="tour" variants={fadeIn} initial="hidden" animate="visible" exit="exit">
-          <TutorialOverlay onDone={finishTour} />
+          <Suspense fallback={null}>
+            <TutorialOverlay onDone={finishTour} />
+          </Suspense>
         </motion.div>
       )}
     </AnimatePresence>
