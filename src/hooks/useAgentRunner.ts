@@ -576,7 +576,7 @@ export function useAgentRunner(
           ]);
 
           sessionHistory = cleanContextForAI(rawHistory);
-          cwd = fetchedCwd || "";
+          cwd = fetchedCwd || session?.cwd || "";
 
           if (dirListing?.stdout) {
             projectFiles = dirListing.stdout.trim();
@@ -983,6 +983,7 @@ ${prompt}
           sessionId,
           rawUserTask: prompt,
           isAlternateBuffer: () => isAlternateBuffer(sessionId),
+          lastFolder: () => sessionRef.current?.cwd,
           // Full, untruncated thread so read_history can recall anything the
           // budget-limited context block above had to leave out.
           conversation: (session?.interactions || [])

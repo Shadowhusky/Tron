@@ -28,6 +28,8 @@ import { searchQualityHint } from "../../utils/searchQuality";
 import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { smartQuotePaths } from "../../utils/commandClassifier";
+import { isAbsolutePath, pathFrom } from "../../utils/platform";
+import { getRecentCompletedBlocks } from "../blocks";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
@@ -2132,7 +2134,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     thinkingEnabled: boolean = true,
     continuation?: AgentContinuation,
     images?: AttachedImage[],
-    options?: { isSSH?: boolean; sessionId?: string; rawUserTask?: string; isAlternateBuffer?: () => boolean; conversation?: Array<{ role: string; content: string }> },
+    options?: { isSSH?: boolean; sessionId?: string; rawUserTask?: string; isAlternateBuffer?: () => boolean; conversation?: Array<{ role: string; content: string }>; /** The folder the session was in when it was last seen. */ lastFolder?: () => string | undefined },
     checkFilePermission?: (description: string) => Promise<void>,
   ): Promise<AgentResult> {
     const cfg = sessionConfig || this.config;
@@ -2161,6 +2163,15 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
      *  and cleared in catches, not a fold over completed work. */
     let terminalBusy: boolean;
 
+    /** Where the terminal is: asked now, or else what the shell reported last. */
+    const sessionFolder = async (): Promise<string | undefined> => {
+      if (!options?.sessionId) return undefined;
+      const now = await (window as any).electron?.ipcRenderer
+        ?.invoke("terminal.getCwd", options.sessionId)
+        .catch(() => undefined);
+      return now || getRecentCompletedBlocks(options.sessionId, 1)[0]?.cwd || options.lastFolder?.() || undefined;
+    };
+
     if (continuation) {
       // Resume after ask_question — restore full conversation and tracking state
       history = continuation.history;
@@ -2177,10 +2188,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       try {
         const ipc = (window as any)?.electron?.ipcRenderer;
         if (ipc?.invoke) {
-          const sessionCwd = options?.sessionId
-            ? await ipc.invoke("terminal.getCwd", options.sessionId).catch(() => undefined)
-            : undefined;
-          const discovered = await ipc.invoke("skills.discover", { cwd: sessionCwd });
+          const discovered = await ipc.invoke("skills.discover", { cwd: await sessionFolder() });
           if (Array.isArray(discovered) && discovered.length > 0) {
             const lines = discovered
               .slice(0, 30)
@@ -3756,7 +3764,6 @@ ${agentPrompt}
         // This is the structured replacement for regex-strip-ANSI
         // scrollback feeds — clean cmd/exit/cwd/output triples.
         try {
-          const { getRecentCompletedBlocks } = await import("../blocks");
           const n = Math.max(1, Math.min(20, parseInt(action.n ?? action.count ?? "5", 10) || 5));
           const sid = options?.sessionId || "";
           const blocks = sid ? getRecentCompletedBlocks(sid, n) : [];
@@ -3849,10 +3856,7 @@ ${agentPrompt}
         }
         try {
           const ipc = (window as any)?.electron?.ipcRenderer;
-          const sessionCwd = options?.sessionId
-            ? await ipc.invoke("terminal.getCwd", options.sessionId).catch(() => undefined)
-            : undefined;
-          const discovered = await ipc.invoke("skills.discover", { cwd: sessionCwd });
+          const discovered = await ipc.invoke("skills.discover", { cwd: await sessionFolder() });
           const match = (discovered || []).find(
             (s: { name: string }) => s.name === wantedName,
           );
@@ -4780,22 +4784,22 @@ ${agentPrompt}
         lastReadTerminalOutput = "";
       }
 
-      // --- Resolve relative file paths against terminal cwd ---
-      // Weak models may use "." or relative paths instead of absolute ones.
-      // Resolve them via terminal.getCwd so file ops target the correct directory.
+      // The file tools run in another process, whose own folder says nothing
+      // about the session. They only ever get full paths.
       if (["write_file", "read_file", "edit_file", "list_dir", "search_dir"].includes(action.tool)) {
-        const p = action.path || action.dirPath;
-        if (p && !p.startsWith("/") && !/^[A-Z]:\\/i.test(p)) {
-          try {
-            const cwd = await (window as any).electron.ipcRenderer.invoke("terminal.getCwd", options?.sessionId);
-            if (cwd) {
-              // Use platform-appropriate separator
-              const sep = cwd.includes("\\") ? "\\" : "/";
-              const resolved = p === "." ? cwd : `${cwd}${sep}${p}`;
-              if (action.path) action.path = resolved;
-              if (action.dirPath) action.dirPath = resolved;
-            }
-          } catch { /* best effort — continue with original path */ }
+        const given = action.path || action.dirPath;
+        if (typeof given === "string" && given && !isAbsolutePath(given)) {
+          const path = pathFrom(await sessionFolder(), given);
+          if (!path) {
+            history.push({
+              role: "user",
+              content: `<tool_use_error>${action.tool} failed: it is not known which folder "${given}" starts from. Give the full path, or run pwd first.</tool_use_error>`,
+            });
+            consecutiveGuardBlocks++;
+            continue;
+          }
+          if (action.path) action.path = path;
+          else action.dirPath = path;
         }
       }
 

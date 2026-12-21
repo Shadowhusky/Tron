@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { aiService } from "../services/ai/index";
+import { endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
 import { AGENT_TOOLS } from "../services/ai/toolSchemas";
 
@@ -851,5 +852,58 @@ describe("runAgent tool boundaries",()=>{
     const {steps}=await run("Print the current directory",async cmd=>{dispatched.push(cmd);return "/tmp"});
     expect(steps.some(s=>s.output.includes("invalid argument types")),JSON.stringify({steps,dispatched}).slice(0,1200)).toBe(true);
     expect(dispatched).toEqual(["pwd"]);
+  });
+});
+
+describe("runAgent — file tools only get full paths", () => {
+  const READ = '{"tool":"read_file","path":"src/cart.ts"}';
+  const ANSWER = '{"tool":"final_answer","content":"It exports total."}';
+
+  async function readCart(cwd: string | null, options: { sessionId: string; lastFolder?: () => string | undefined }) {
+    const asked: string[] = [];
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string, arg: { filePath?: string }) => {
+            if (channel === "terminal.getCwd") return cwd;
+            if (channel === "file.readFile") {
+              asked.push(arg.filePath ?? "");
+              return { success: true, content: "export const total = 1" };
+            }
+            return null;
+          },
+        },
+      },
+    });
+    const told: string[] = [];
+    let turn = 0;
+    svc.streamOpenAIChat = async (_p, _m, _k, messages) => {
+      told.push(String(messages.at(-1)?.content));
+      return { content: turn++ ? ANSWER : READ, thinking: "" };
+    };
+    await aiService.runAgent(
+      "What does cart export?", async () => "", () => {}, async () => "", () => {}, CFG,
+      undefined, false, undefined, undefined, { rawUserTask: "What does cart export?", ...options },
+    );
+    return { asked, told };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("counts them from the folder of the terminal", async () => {
+    expect((await readCart("/work/shop", { sessionId: "paths-1" })).asked).toEqual(["/work/shop/src/cart.ts"]);
+  });
+
+  it("falls back to the folder the shell reported last, then to the one of the session", async () => {
+    startBlock("paths-2", "1-1", "cd /work/api");
+    endBlock("paths-2", "1-1", 0, "/work/api");
+    expect((await readCart(null, { sessionId: "paths-2", lastFolder: () => "/old" })).asked).toEqual(["/work/api/src/cart.ts"]);
+    expect((await readCart(null, { sessionId: "paths-3", lastFolder: () => "/work/shop" })).asked).toEqual(["/work/shop/src/cart.ts"]);
+  });
+
+  it("asks the model for the full path when no folder is known, and reads nothing", async () => {
+    const { asked, told } = await readCart(null, { sessionId: "paths-4" });
+    expect(asked).toEqual([]);
+    expect(told[1]).toMatch(/Give the full path/);
   });
 });
