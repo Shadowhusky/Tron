@@ -1,7 +1,8 @@
-<h1 align="center">Tron — Your terminal, with an AI agent</h1>
-<img width="1440" height="900" alt="Tron with a live zsh session and the agent panel" src="docs/design/workspace.png" />
+<h1 align="center">Tron</h1>
 
-<h3 align="center">Write code, run commands, and manage remote servers in one open-source terminal.</h3>
+<h3 align="center">One box for commands and requests, on every machine you use. Open source.</h3>
+
+<img alt="Tron with three machines in the sidebar, a terminal, and the agent's work beside it" src="docs/design/app/workspace.webp" />
 
 <p align="center">
   <a href="https://github.com/Shadowhusky/Tron/stargazers"><img src="https://img.shields.io/github/stars/Shadowhusky/Tron?style=flat&color=yellow" alt="Stars" /></a>
@@ -15,47 +16,34 @@
 
 ---
 
+## Type it, or ask for it
+
+You read above and act below. The terminal and the conversation are for reading. Everything you decide happens in one box: run a command, ask for something, approve a step, add the next thing, stop.
+
+The key at the end of the box tells you what Enter will do before you press it. Type `git status` and it says **Run**. Type "why is the build slow?" and it says **Ask**.
+
+| Before anything risky | Every session at once |
+|:---:|:---:|
+| ![A question about running a deploy command on the production machine, with a red key](docs/design/app/approval.webp) | ![Three sessions on three machines, one waiting for an answer](docs/design/app/overview.webp) |
+| Commands and file changes wait for your yes, unless you allow them for the session. Destructive ones always ask twice. | `⌘⇧O` shows what each session is doing. One that needs you is outlined. |
+
+| Light | Colour |
+|:---:|:---:|
+| ![The light look](docs/design/app/light.webp) | ![The colour look](docs/design/app/colour.webp) |
+
 <p align="center">
-  <em>Use the built-in web server to access your terminal from a phone.</em>
+  <img alt="Approving a command from a phone" src="docs/design/app/phone-approval.webp" width="280" />
+  &nbsp;&nbsp;
+  <img alt="Reading what the agent changed on a phone" src="docs/design/app/phone.webp" width="280" />
 </p>
-<p align="center">
-  <img src="screenshots/mobile-web.jpg" width="280" />
-</p>
+<p align="center"><em>Turn on remote access to use the same sessions from a phone.</em></p>
 
-## Why Tron?
+## Why Tron
 
-**You choose where the model runs.** The terminal and web server run on your computer. A cloud model receives the prompt and context used for a request. Choose a local provider to keep inference on your machine.
-
-- **Desktop and web** — run the app on macOS, Windows or Linux. Enable the web server to connect over a trusted private network.
-- **Project context** — attach selected text, terminal output or a command result to a question.
-- **Agent controls** — review proposed actions, queue follow-ups and stop a turn. A canceled turn stays marked as stopped.
-- **Local or cloud models** — connect a provider, discover available models and test the connection before saving it.
-- **Remote terminals** — use SSH or open your shell in a browser. The command field stays editable during network delays.
-- **Session recovery** — save tabs and reconnect to the running server after a brief interruption.
-
- 
-
-https://github.com/user-attachments/assets/3f83279e-21ea-4b1e-b5a2-786d14d637e5
-
-
-
-## Demo
-
-| Terminal & Split Panes | AI Agent |
-|:---:|:---:|
-| ![Terminal](screenshots/demo-terminal.gif) | ![Agent](screenshots/demo-agent.gif) |
-
-| Agent View | Input Modes |
-|:---:|:---:|
-| ![Agent View](screenshots/demo-agent-view.gif) | ![Modes](screenshots/demo-modes.gif) |
-
-| Themes | SSH |
-|:---:|:---:|
-| ![Themes](screenshots/demo-themes.gif) | ![SSH](screenshots/demo-ssh.gif) |
-
-| Web Server |
-|:---:|
-| ![Web Server](screenshots/demo-web-server.gif) |
+- **Every machine has its own colour.** This computer, your SSH hosts and other computers running Tron share one sidebar. The key takes the colour of the machine it acts on, and anything named like production is red.
+- **You choose the model.** Use a cloud provider, a model on your own computer, or your Claude or ChatGPT plan through Claude Code and Codex. A cloud model receives the prompt and the context of a request. A local one keeps both on your machine.
+- **It stays where you left it.** Sessions survive a restart of the app or a page reload, with their output and their conversation.
+- **It works without a model.** The terminal, the machines and the sessions need no account.
 
 ## Getting Started
 
@@ -74,37 +62,38 @@ npm run dev
 npm run dev:web
 ```
 
-Tron opens directly into a shell. Click the Tron mark or choose **Guided Setup** in the command palette to set the theme and connect a model. You can skip setup and use the terminal on its own. [Preview Guided Setup](docs/design/setup.png) or [see the phone layout](docs/design/setup-phone.png).
+Tron opens in your shell. **Set up a model** in the command palette (`⌘P`, or `Ctrl+Shift+P` on Windows and Linux) picks a look and connects a model. You can skip it and use the terminal on its own.
 
-### Working with the agent panel
+### The box
 
-Open the command palette with `⌘P`, split a pane with `⌘D`, or toggle the agent with `⌘.` on macOS. Drag the divider or focus it and use the arrow keys to resize the panel. Double-click to reset the width. On narrow screens, close the panel to return to the shell. The greeting makes room for long output and full-screen terminal programs. Choose **Hide Session Greeting** in the palette to turn it off.
-
-| Mode | What happens when you send |
+| You do this | This happens |
 | --- | --- |
-| Ask | Get a streamed answer without tools. **Insert in input** copies a suggested shell command into the command field for review. |
-| Plan | Get a proposed sequence of steps without tools. **Use plan in Agent** prepares a follow-up you can edit before sending. |
-| Agent | Work in the active terminal using the selected model and the session's tool permissions. **Review my changes** prepares a Git review request in this mode. |
+| Type a command | It runs in the terminal |
+| Type anything else | The agent works on it, with the terminal and your files |
+| Press the small arrow on the key | You choose yourself: run, ask, answer only, make a plan first, or suggest a command |
+| Send something while the agent works | It waits in a queue. `⌥⏎` tells the agent right away instead |
+| Press `+` | Add images, selected text, what is on screen, or the last command and its output |
+| Press `⌃R` | Search what you typed before |
 
-Ask and Plan support API models, including local servers. CLI integrations use Agent. Use **+** in the composer to attach selected text, visible output, or the last completed command when shell integration is available. Click an attachment to preview it or remove it before sending. Check for secrets before sharing output. The selected model receives recent conversation history along with your prompt and any attached context.
+**Answer only** and **Make a plan first** use no tools, so nothing changes on your machine. They work with API models, including local ones. The model receives recent conversation along with your prompt, so check output for secrets before you share it.
 
-The zsh integration reports the Git branch and exit code. After a failure, **Diagnose failed command** prepares a question with the command and captured output. [See a local model explain Git output](docs/design/assistant.png).
+`⌘.` shows or hides the conversation. `⌘⇧H` hides the box if you would rather type in the terminal.
 
 ## Deployment Modes
 
 | Mode | How | Use Case |
 |------|-----|----------|
 | **Desktop** | `npm run dev` | Local Electron app |
-| **Built-in web server** | Settings > Web Server | Access from any browser on your network |
+| **Remote access** | Settings > Remote access | Use the desktop app from any browser on your network |
 | **Standalone web** | `npm run start:web` | Headless server deployment |
 | **Gateway** | `TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
 
-The **built-in web server** is the easiest way to access Tron from another device — toggle it on in Settings, and it shows your local IPs and port. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
+**Remote access** is the easiest way to use Tron from another device. Settings shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
 
 ### Remote access over a private network
 
 1. Connect your devices to a trusted private network, such as a shared [Tailscale](https://tailscale.com) network.
-2. On the host computer, enable **Settings → Web Server** and check the configured port.
+2. On the host computer, turn on **Settings → Remote access** and check the address.
 3. Open the host’s private address in the other device’s browser. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
 
 Restrict access to your own devices. Anyone who can reach the server may have access to the terminal. Keep this port off the public internet.
@@ -156,80 +145,66 @@ environment:
 ## Features
 
 ### Terminal
-- Tabbed interface with split panes (vertical/horizontal, recursive nesting)
-- **Command palette** (`Cmd+P`) covering every app action — tabs, panes, connections, themes, settings
-- **Split With…** (`Cmd+Shift+S` or right-click) — mix pane types in one tab: local terminal, SSH profile, remote server, or browser side by side
-- Built-in code editor — open files beside the terminal, syntax highlighting, `Cmd+S`/`Ctrl+S` save
-- Smart input bar with shell completions, AI ghost text, and command history (`Ctrl+R` fuzzy search)
-- **Tab wheel** — hold `⌃Tab` and flick the mouse; a radial switcher jumps to the tab you point at
-- **Pane maximize** (`Cmd+Shift+M`) — zoom one split to full size and back without disturbing the layout
-- Three themes — Dark, Light, Modern (glass) + system auto-detect
-- Persistent history — terminal output survives app restarts
-- **Shell-exit recovery** — if a shell process dies, the pane offers Restart Shell with scrollback intact
+- Sessions grouped by machine, with splits in both directions. A split can hold this computer, another machine or a web page
+- **Command palette** (`⌘P`) for every action, and **Find a session** (`⌘⇧P`)
+- **Tab wheel**: hold `⌃Tab` and flick the mouse towards a session
+- Completions from your shell, earlier commands, and a suggestion from the model while the box is empty
+- Failed commands get a red mark beside the scrollbar. `⌘↑` and `⌘↓` jump between commands
+- Built-in editor for the files you open from the terminal
+- If a shell ends, its pane offers a new one and keeps the output
 
-### AI Agent
-- Autonomous multi-step execution with live terminal output and a pinned, collapsible plan card
-- **Steering & prompt queue** — send a message while the agent works: `⏎` queues it for after the task, `⌥⏎` steers (injected into the running task at its next step). Queued prompts are a real list: drag to reorder, click to edit in place, send one now, `esc` pops the newest back into the input. Stopping the agent pauses the queue visibly instead of silently dropping it
-- **Agent View** — full-height, chat-focused AI-first interface
-- 17 tools including `execute_command`, `run_in_terminal`, `write_file` / `read_file` / `edit_file`, `search_dir`, `read_terminal`, `send_text`, `web_search` / `web_fetch`, and `todo_write` for visible planning
-- Permission system with dangerous command detection and double-confirm
-- Hardened for local models — native tool-call formats (JSON, bare arguments, Hermes-style XML) are all parsed; every retry path is bounded so a weak model fails fast instead of looping
-- Auto-execute mode, thinking mode, streaming overlay with diff previews
-- Context management with usage ring, auto-summarization near the limit, and `/log` export
-
-### Input Modes
-| Mode | Description |
-|------|-------------|
-| **Auto** | Detects command vs. natural language |
-| **Command** | Direct shell with Tab completion |
-| **Advice** | AI suggests a single command with explanation |
-| **Agent** | Multi-step autonomous execution |
+### Agent
+- Works step by step in your terminal and shows each command, its output and each change as a diff
+- **Queue and steer**: drag what is waiting into order, edit it in place, or tell the agent now. Stopping the agent pauses the queue instead of dropping it
+- Finds commands, reads and edits files, searches the web, watches running servers and answers prompts in the terminal
+- Repairs malformed tool calls from local models and gives up after a fixed number of tries instead of looping
+- Shows how much of the model's context is used and summarises before it is full. `/log` saves the conversation
 
 ### SSH
 
-Open **New SSH Connection**. Paste a direct address, `ssh://dev@host:2222` or `ssh -p 2222 dev@host`. Choose an SSH agent, a private key file or a password. The agent and key file belong to the computer running Tron. Optional saved passwords and passphrases are written to the host profile file in plain text. Leave this unchecked when using a shared host.
+Choose **Connect a machine** and type or paste an address, `ssh://dev@host:2222` or `ssh -p 2222 dev@host`. Sign in with your SSH agent, a key file or a password. The agent and the key file belong to the computer running Tron. Saved passwords and passphrases are written to its profile file in plain text, so do not save them on a shared computer.
 
 Use **Test** to authenticate without starting a shell. For a new host or an older profile without a pinned key, compare the displayed SHA256 fingerprint with the one supplied independently by the host administrator. A changed key blocks authentication and automatic retries. If an administrator confirms a rotation, remove the old profile and verify the replacement before connecting. Saving a verified profile or opening a connection remembers the key.
 
-**OpenSSH** reads direct aliases from the host's `~/.ssh/config`. The picker extracts explicit HostName, User, Port and IdentityFile values. It does not invoke a shell or resolve wildcard defaults, includes, proxies or conditional commands. Review the filled fields before connecting. [View the connection picker design](docs/design/connection-picker.png).
+**OpenSSH** reads direct aliases from the host's `~/.ssh/config`. The list uses explicit HostName, User, Port and IdentityFile values. It does not invoke a shell or resolve wildcard defaults, includes, proxies or conditional commands. Review the filled fields before connecting.
 
-**Tailscale** in either connection dialog reads device names, addresses and online status from the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) on demand. Picking a device only fills the form. Online status does not guarantee a running SSH or Tron server. Use refresh to bypass the 30-second host cache. The browser reads the server's network, so that machine needs the CLI. Discovery is disabled in gateway and SSH-only deployments. Set `TRON_DISABLE_DISCOVERY=1` on a standalone server to turn off discovery.
+**Tailscale** reads device names, addresses and online status from the local [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) on demand. Picking a device only fills the form. Online status does not guarantee a running SSH or Tron server. Use refresh to bypass the 30-second host cache. The browser reads the server's network, so that machine needs the CLI. Discovery is disabled in gateway and SSH-only deployments. Set `TRON_DISABLE_DISCOVERY=1` on a standalone server to turn off discovery.
 
-### Built-in Web Server
-- Toggle on in Settings > Web Server — no separate server process needed
-- Shows local IP addresses and configurable port
-- Access your full terminal from any browser on the network
-- Pair with [Tailscale](https://tailscale.com) for secure remote access
+### Remote access
+- Turn it on in Settings, without a separate server
+- Settings shows the addresses and the port, and who can open them
+- Use every session from a phone, a tablet or another computer
+- There is no password. Pair it with [Tailscale](https://tailscale.com) or keep it on a network you trust
 
 ### Reconnecting in a browser
 
-Use the activity indicator to inspect the server address, transport and round trip. **Retry now** requests an immediate reconnect. If a connection drops, type a draft in the command field and review it before sending. Tron never queues disconnected terminal writes for later execution.
+The signal icon in the header shows the server address and the round trip. **Retry now** requests an immediate reconnect. If a connection drops, type a draft in the command field and review it before sending. Tron never queues disconnected terminal writes for later execution.
 
 Running hosts keep detached sessions for up to 24 hours. A reconnect to a mounted terminal requests only the missed output, up to 256 KiB or 2,048 events per connection. A warning appears when the gap exceeds the available history or the host restarted. A full reload uses terminal history and snapshots. Restarting the server ends the original shell and its running jobs.
 
 ### Session Persistence
 - Terminal output survives app restarts — reopen and see your full history
-- Save tabs to disk and restore them anytime (right-click tab → Save)
+- Save a session for later and open it whenever you want
 - **AI CLI auto-resume** — quit while Claude Code or Codex is mid-conversation and Tron finds that exact session and resumes it on relaunch
-- Agent threads, overlay state, and scroll position are all preserved
+- Conversations and drafts come back too
 
 ### Providers
 Ollama, LM Studio, OpenAI, Anthropic, Gemini, DeepSeek, Kimi, Qwen, GLM, MiniMax, OpenAI Compatible, Anthropic Compatible.
 
-Open **Settings → AI providers** or use the Intelligence step in Guided Setup. [View the connection form](docs/design/settings.png).
+Open **Settings → Models**.
 
-1. Pick a provider. For a local server, use an address the Tron host can reach. For a compatible API, you can paste the base URL or its full chat endpoint. Changing the endpoint clears the key in that draft.
-2. Enter the API key if required. **Find models** looks up the catalog. Use the arrow next to the model field to filter choices, or paste an exact model ID when a deployment hides its catalog. Some providers have bundled suggestions.
-3. **Test connection** sends a short prompt to the selected model. The provider may charge for this request. For Claude Code and Codex, the check verifies installation and sign-in.
-4. Choose **Save provider** to update the default and sessions that followed it. **Apply to all** also replaces pinned selections after confirmation. In Guided Setup, finish with **Get Started**. **Skip for now** preserves your existing AI configuration.
+1. Pick a provider. Tron looks for Ollama and LM Studio on this computer by itself. For another server, enter its address or its full chat endpoint.
+2. Enter the key if the provider needs one. Tron checks it and does not save a key that is refused.
+3. Choose a model from the list, or enter an exact model ID.
+4. **Send a test message** asks the model for one short reply. The provider may charge for it.
 
-Switching providers keeps draft values in the open form. **Reset** discards edits. Saved keys are kept with the app configuration and browser storage. Use a trusted host and browser profile.
+Keys are kept with the app's settings and in the browser's storage. Use a computer and a browser profile you trust.
 
 ### Remote input
 
-Use **Settings → Remote Servers → Connect server** to open a separate terminal. Enter a host and port, a server URL, or a WebSocket URL ending in `/ws`. [View the connection dialog](docs/design/remote.png). The dialog can save a named connection for reuse. HTTP connections are unencrypted.
+To use another computer that runs Tron, choose **Connect a machine** and enter its address. It is saved under the name that computer gives itself. HTTP connections are unencrypted.
 
-In the web terminal, the command field edits locally. During a disconnect, keep working on the draft and press Enter after the connection returns. Tron does not queue disconnected keystrokes. If the link drops just after sending, check the shell before resubmitting.
+In a browser, the box edits locally. During a disconnect, keep working on the draft and press Enter after the connection returns. Tron does not queue disconnected keystrokes. If the link drops just after sending, check the shell before resubmitting.
 
 On integrated zsh and OSC 133 prompts, simple characters at the end of the line can appear immediately while the PTY echo is in flight. The preview stays separate from history and model context. Interactive programs, complex edits and unsupported prompts use remote echo. Network latency still affects execution and output. [Run the workflow checks](docs/design/workflow-checks.md).
 
@@ -251,21 +226,26 @@ Tron's agent is designed for **everyday terminal tasks** — running commands, e
 
 | Action | macOS | Windows/Linux |
 |--------|-------|---------------|
-| New tab | `Cmd+T` | `Ctrl+T` |
-| Close tab | `Cmd+W` | `Ctrl+W` |
-| Command palette | `Cmd+P` | `Ctrl+P` |
-| Split vertical | `Cmd+D` | `Ctrl+D` |
-| Split horizontal | `Cmd+Shift+D` | `Ctrl+Shift+D` |
-| Split With… (SSH / remote / browser) | `Cmd+Shift+S` | `Ctrl+Shift+S` |
-| Tab wheel | hold `Ctrl+Tab` | hold `Ctrl+Tab` |
-| Maximize pane | `Cmd+Shift+M` | `Ctrl+Shift+M` |
-| Steer the running agent | `Option+Enter` | `Alt+Enter` |
-| Save file (editor) | `Cmd+S` | `Ctrl+S` |
+| Find anything | `Cmd+P` | `Ctrl+Shift+P` |
+| New session | `Cmd+T` | `Ctrl+Shift+T` |
+| Find a session | `Cmd+Shift+P` | `Ctrl+Shift+G` |
+| See every session | `Cmd+Shift+O` | `Ctrl+Shift+O` |
+| Go to a session | `Cmd+1` to `Cmd+9` | `Alt+1` to `Alt+9` |
+| Flip through sessions | hold `Ctrl+Tab` | hold `Ctrl+Tab` |
+| Split to the right | `Cmd+D` | `Ctrl+Shift+D` |
+| Split downwards | `Cmd+Shift+D` | `Ctrl+Shift+E` |
+| Split with another machine | `Cmd+Shift+S` | `Ctrl+Shift+S` |
+| Fill the window with one pane | `Cmd+Shift+M` | `Ctrl+Shift+X` |
+| Close a pane | `Cmd+W` | `Ctrl+Shift+W` |
+| Show or hide the conversation | `Cmd+.` | `Ctrl+.` |
+| Ask the agent, whatever is typed | `Cmd+Enter` | `Ctrl+Enter` |
+| Run as a command, whatever is typed | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
+| Tell the working agent now | `Option+Enter` | `Alt+Enter` |
+| Stop the agent | `Ctrl+C` | `Ctrl+C` |
+| Show or hide the box | `Cmd+Shift+H` | `Ctrl+Shift+H` |
 | Settings | `Cmd+,` | `Ctrl+,` |
-| Force agent | `Cmd+Enter` | `Ctrl+Enter` |
-| Cycle mode | `Ctrl+Shift+M` | `Ctrl+Shift+M` |
 
-All shortcuts are customizable in Settings.
+Every shortcut can be changed in **Settings → Shortcuts**.
 
 ## Installation FAQ
 
