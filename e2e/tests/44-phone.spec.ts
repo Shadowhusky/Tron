@@ -4,7 +4,7 @@ import { openPhone } from "../helpers/phone";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
-import { asks, count } from "../helpers/shell";
+import { asks, stream } from "../helpers/shell";
 import { expectTidy } from "../helpers/tidy";
 
 // How much of a phone is left for the terminal, at its lower edge and above a keyboard.
@@ -35,9 +35,9 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
     const terminal = shown(page, ".xterm-screen");
     await expect(terminal).toBeVisible({ timeout: 15_000 });
     const text = shown(page, sel.boxText);
-    await text.fill(count(1, 60));
+    await text.fill(stream("row", 60));
     await shown(page, sel.key).click();
-    await expectScreen(terminal).toMatch(/^60\s*$/m);
+    await expectScreen(terminal, 15_000).toMatch(/^row_60\s*$/m);
 
     // The box keeps clear of the line at the bottom, and no more than that.
     const strip = screen.strip ?? 0;

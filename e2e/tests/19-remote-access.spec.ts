@@ -27,7 +27,8 @@ const answers = (port: number) =>
 
 test("remote access waits until it is turned on, then stays on", async () => {
   const profile = fs.mkdtempSync(path.join(here, "../.test-profile-"));
-  const saved = () => JSON.parse(fs.readFileSync(path.join(profile, "tron.config.json"), "utf-8")).webServer;
+  const config = () => JSON.parse(fs.readFileSync(path.join(profile, "tron.config.json"), "utf-8"));
+  const saved = () => config().webServer;
 
   let running: ElectronApplication | null = null;
   const quit = async () => {
@@ -48,6 +49,8 @@ test("remote access waits until it is turned on, then stays on", async () => {
   try {
     let page = await start();
     await expect.poll(() => fs.existsSync(path.join(profile, "tron.config.json"))).toBe(true);
+    // The last thing a new install saves by itself. Later on this test writes the file.
+    await expect.poll(() => config().lastVersion).toBeTruthy();
     expect(saved().enabled).toBe(false);
     expect((await status(page)).running).toBe(false);
 

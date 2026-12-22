@@ -126,5 +126,7 @@
   .provider-help { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 519px) {
-  .provider-more { flex-basis: 100%; margin-left: calc(-1 * var(--side)); }
+  /* A line of words at the end of the card, as far from its lower edge as the name is from the upper one. */
+  .provider-more { flex-basis: 100%; margin-block-end: -11px; margin-left: calc(-1 * var(--side)); }
 }
+@media (max-width: 519px) and (pointer: coarse) { .provider-more { margin-block-end: -17px; } }
