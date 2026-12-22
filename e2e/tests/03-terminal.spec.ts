@@ -1,9 +1,34 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
+
+/** A PNG of one colour, which zlib makes small however many pixels it has. */
+function flatPng(width: number, height: number, colour: number[]) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const frame = Buffer.alloc(body.length + 8);
+    frame.writeUInt32BE(data.length);
+    body.copy(frame, 4);
+    frame.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return frame;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2], 8);
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set(colour, 1 + x * 3);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", zlib.deflateSync(Buffer.concat(Array(height).fill(row)))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 test.describe("Terminal", () => {
   test.beforeEach(async ({ page }) => {
@@ -156,5 +181,28 @@ test.describe("Terminal", () => {
     // The pictures take Tron's own marks no more than they did before.
     await run("false");
     await expect(page.locator(".failed-mark")).toHaveCount(1);
+  });
+
+  test("a photo from a phone is made smaller, and a picture that cannot be shown leaves a note", async ({
+    page,
+    electronApp,
+  }) => {
+    const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+    const photo = flatPng(4000, 3000, [0, 160, 0]);
+    const sequence = `\x1b]1337;File=inline=1;size=${photo.length};width=20:${photo.toString("base64")}\x07`;
+    fs.writeFileSync(path.join(home, "photo.iterm"), sequence);
+    const textarea = page.locator(sel.boxText);
+    await textarea.fill("cat ~/photo.iterm; echo; printf '\\e]1337;File=inline=1;size=3:AAAA\\a\\n'");
+    await textarea.press("Enter");
+
+    await expectScreen(page.locator(".xterm-screen"), 15_000).toContain("[picture not shown: PNG, JPEG and GIF only]");
+    const green = () =>
+      page.locator(".xterm-image-layer").evaluate((layer: HTMLCanvasElement) => {
+        const pixels = layer.getContext("2d")!.getImageData(0, 0, layer.width, layer.height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 50 && pixels[i + 1] > 120 && pixels[i + 2] < 50) count++;
+        return count;
+      });
+    await expect.poll(green).toBe(160 * 120);
   });
 });
