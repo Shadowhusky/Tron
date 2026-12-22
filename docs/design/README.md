@@ -73,6 +73,8 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 
 iPhone Duo: open landscape puts the gap between the two sheets on the fold, open portrait stacks them with the gap on the fold. The closed phone's status column is respected through `safe-area-inset-right`.
 
+The terminal is drawn by the page or by the graphics processor, and nobody may see which: the same letters on the same pixels. What it cannot show, such as a picture that is too large, leaves one dim line in its place.
+
 ## The key
 
 | Situation | Word | Fill |

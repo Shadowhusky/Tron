@@ -170,11 +170,13 @@ environment:
 - Sessions grouped by machine, with splits in both directions. A split can hold this computer, another machine or a web page
 - **Command palette** (`⌘P`) for every action, and **Find a session** (`⌘⇧P`)
 - **Tab wheel**: hold `⌃Tab` and flick the mouse towards a session
-- Works with zsh, bash, fish and PowerShell. `TRON_SHELL_INTEGRATION=0` turns off what Tron adds to them
+- Works with zsh, bash, fish and PowerShell, on top of your own setup. `TRON_SHELL_INTEGRATION=0` turns off what Tron adds to them
+- However much a program prints, the window keeps up and `⌃C` works at once
 - Completions from your shell, earlier commands, and a suggestion from the model while the box is empty
 - Failed commands get a red mark beside the scrollbar. `⌘↑` and `⌘↓` jump between commands
 - Built-in editor for the files you open from the terminal
-- Pictures in the terminal, from programs that draw them with sixel or the iTerm protocol
+- Pictures in the terminal, from programs that draw them with sixel or the iTerm protocol (`imgcat`)
+- The session list shows whether Claude Code, Codex and other agents work, wait for you or are done. Programs can say so themselves (OSC 7501)
 - Closing asks only when something is still running. **Bring back** (`⌘⇧T`) opens what was closed last, with its output
 - If a shell ends, its pane offers a new one and keeps the output
 

@@ -47,13 +47,16 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
   // its main process modules (app, ipcMain, etc.).
   // ZDOTDIR of a Tron that runs the tests would lead zsh to that Tron's startup files.
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["ELECTRON_RUN_AS_NODE", "ZDOTDIR"].includes(name)));
-  const main = path.resolve(__dirname, "../../dist-electron/main.js");
+  // A finished package instead of the build: TRON_TEST_PACKAGE=release/linux-unpacked/tron
+  const executablePath = process.env.TRON_TEST_PACKAGE;
+  const app = executablePath ? (process.platform === "linux" ? ["--no-sandbox"] : []) : [path.resolve(__dirname, "../../dist-electron/main.js")];
   // Saved sessions, shell files and the keychain belong to whoever runs the tests.
   const home = path.join(profilePath, "home");
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
-    args: ["--mute-audio", "--use-mock-keychain", main, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
+    executablePath,
+    args: ["--mute-audio", "--use-mock-keychain", ...app, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
     env: { ...cleanEnv, ...env, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
   });
 }

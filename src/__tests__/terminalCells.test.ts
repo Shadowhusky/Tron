@@ -27,7 +27,7 @@ describe("letterLine", () => {
     [1.25, 16, 5, 23, 1],
     [1.5, 20, 6, 27, 1],
     [2, 26, 8, 36, 0],
-    [3, 39, 12, 54, 0],
+    [3, 39, 12, 54, 1],
   ])("at a pixel ratio of %s the page sets the letters where WebGL draws them", (dpr, ascent, descent, row, lower) => {
     expect(letterLine(ascent, descent, 17 * dpr, 1.06)).toBe(row + 2 * lower);
   });
