@@ -10,3 +10,6 @@ const ask = inApp ? channel.connect(process, answers) : null;
 export const answerApp = (more: typeof answers) => void Object.assign(answers, more);
 
 export const askApp: channel.Asking = (what, data) => ask?.(what, data) ?? Promise.reject(new Error("There is no app"));
+
+/** Says what needs no answer, like what a device typed. */
+export const tellApp = (what: string, data?: unknown) => void (inApp && channel.tell(process, what, data));

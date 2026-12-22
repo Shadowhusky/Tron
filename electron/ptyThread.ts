@@ -7,6 +7,7 @@ import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { lookUpFolder, ShellFolder } from "../shared/shellFolder.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
+import { Sizes } from "./ipc/sizes";
 import type { Order, ShellSpec } from "./ipc/shells";
 
 let folder = "";
@@ -14,13 +15,15 @@ const histories = new HistoryStore(() => folder);
 const sessions = new Map<string, pty.IPty>();
 const folders = new Map<string, ShellFolder>();
 const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text));
+const sizes = new Sizes((id, cols, rows) => sessions.get(id)?.resize(cols, rows));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
   return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id) };
 });
 
-/** All input goes through here: an Enter can change the folder. */
-function typeInto(id: string, data: string) {
+/** All input goes through here: an Enter can change the folder, and the size follows the screen that types. */
+function typeInto(id: string, data: string, screen?: string) {
+  if (screen) sizes.typed(id, screen);
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }
@@ -48,10 +51,12 @@ function create({ sessionId, shell, args, cols, rows, cwd, env }: ShellSpec) {
     post({ type: "exit", id: sessionId, exitCode });
     post({ type: "ended", id: sessionId });
     sessions.delete(sessionId);
+    sizes.ended(sessionId);
     folders.delete(sessionId);
     histories.remove(sessionId);
   });
   sessions.set(sessionId, ptyProcess);
+  sizes.sized(sessionId, "app", cols, rows);
   return { sessionId, reconnected: false };
 }
 
@@ -60,6 +65,7 @@ function close(id: string) {
   outputs.close(id);
   shell?.kill();
   sessions.delete(id);
+  sizes.ended(id);
   folders.delete(id);
   histories.remove(id);
 }
@@ -108,17 +114,23 @@ async function answer(n: number, method: keyof Calls, args: unknown[]) {
 }
 
 function obey(order: Order) {
-  if (order.type === "write") typeInto(order.id, order.data);
-  else if (order.type === "resize") sessions.get(order.id)?.resize(order.cols, order.rows);
-  else close(order.id);
+  if (order.type === "write") typeInto(order.id, order.data, order.screen);
+  else if (order.type === "resize") sizes.sized(order.id, order.screen ?? "app", order.cols, order.rows);
+  else if (order.type === "left") {
+    outputs.confirm(order.screen, order.id, null);
+    sizes.left(order.screen, order.id);
+  } else if (order.type === "close") close(order.id);
 }
 
 parentPort!.on("message", (data) => {
   try {
     if (data.type === "start") folder = data.folder;
-    else if (data.type === "forget") outputs.forget(data.screen);
+    else if (data.type === "forget") {
+      outputs.forget(data.screen);
+      sizes.left(data.screen);
+    }
     else if (data.type === "call") void answer(data.n, data.method, data.args);
-    else if (data.type === "terminal.write") typeInto(data.id, data.data);
+    else if (data.type === "terminal.write") typeInto(data.id, data.data, data.screen);
     else if (data.type === "terminal.drawn") outputs.confirm(data.screen, data.id, data.at);
     else if (data.type === "terminal.getHistory") post({ type: "history", screen: data.screen, n: data.n, text: historyOf(data.id) });
     else obey(data);

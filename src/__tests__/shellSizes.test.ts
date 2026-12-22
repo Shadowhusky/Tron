@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { ELSEWHERE, Sizes } from "../../electron/ipc/sizes";
+
+const phone = `${ELSEWHERE}phone.1`;
+const tablet = `${ELSEWHERE}tablet.1`;
+
+function shell() {
+  const resized: [number, number][] = [];
+  const sizes = new Sizes((_id, cols, rows) => resized.push([cols, rows]));
+  sizes.sized("s", "app", 120, 40);
+  resized.length = 0;
+  return { sizes, resized };
+}
+
+describe("the size of a shell that several screens show", () => {
+  it("stays the app's while a device only watches", () => {
+    const { sizes, resized } = shell();
+    sizes.sized("s", phone, 40, 20);
+    expect(resized).toEqual([]);
+  });
+
+  it("follows the device that types, and goes back when the app types", () => {
+    const { sizes, resized } = shell();
+    sizes.sized("s", phone, 40, 20);
+    sizes.typed("s", phone);
+    sizes.typed("s", phone);
+    sizes.sized("s", phone, 44, 20);
+    sizes.sized("s", "wc-3-1", 100, 30);
+    sizes.typed("s", "wc-3-1");
+    expect(resized).toEqual([[40, 20], [44, 20], [100, 30]]);
+  });
+
+  it("goes back to the app when the device that typed lets go, but not for another one", () => {
+    const { sizes, resized } = shell();
+    sizes.sized("s", phone, 40, 20);
+    sizes.sized("s", tablet, 90, 30);
+    sizes.typed("s", phone);
+    sizes.left(tablet, "s");
+    sizes.left(phone);
+    expect(resized).toEqual([[40, 20], [120, 40]]);
+    sizes.typed("s", tablet);
+    expect(resized).toEqual([[40, 20], [120, 40]]);
+  });
+
+  it("forgets an ended shell, which may come back under the same id", () => {
+    const { sizes, resized } = shell();
+    sizes.sized("s", phone, 40, 20);
+    sizes.typed("s", phone);
+    sizes.ended("s");
+    sizes.sized("s", "app", 80, 24);
+    expect(resized).toEqual([[40, 20], [80, 24]]);
+  });
+});

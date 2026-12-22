@@ -110,6 +110,7 @@ const ALLOWED_SEND_CHANNELS = [
   "window.closeCancelled",
   "window.themeChanged",
   "trouble.note",
+  "app.names",
 ] as const;
 
 const ALLOWED_RECEIVE_CHANNELS = [

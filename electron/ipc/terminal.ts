@@ -159,7 +159,7 @@ const commands = new VisibleCommands((id) => {
 const activeChildProcesses = new Set<ChildProcess>();
 let getWindow: () => BrowserWindow | null = () => null;
 
-const host = new ShellHost(historyFolder, (ended) => {
+export const host = new ShellHost(historyFolder, (ended) => {
   const page = getWindow()?.webContents;
   for (const id of ended) {
     histories.remove(id);
@@ -207,8 +207,9 @@ function trackedExec(
  *  is rare and the worst case is one stale classification). */
 const commandExistsCache = new Map<string, boolean>();
 
-function typeInto(sessionId: string, data: string) {
-  if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data });
+/** `screen` is who typed, when it was a person: the size follows the screen that typed last. */
+function typeInto(sessionId: string, data: string, screen?: string) {
+  if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data, screen });
   else sessions.get(sessionId)?.write(data);
 }
 
@@ -446,7 +447,7 @@ export function registerTerminalHandlers(
 
   // Terminal Input/Output/Resize
   ipcMain.on("terminal.write", (_event, { id, data }) => {
-    typeInto(id, data);
+    typeInto(id, data, "app");
   });
 
   ipcMain.on("terminal.resize", (_event, { id, cols, rows }) => {
