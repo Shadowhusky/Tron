@@ -21,14 +21,20 @@ describe("wholePixels", () => {
 });
 
 describe("letterLine", () => {
-  // The font's metrics as Chromium rounds them for 13 px, and how many device pixels WebGL draws the letters lower.
+  // The font at 13 px as each engine measures it, and the lines at which the pictures of both renderers were the same.
   it.each([
-    [1, 13, 4, 18, 1],
-    [1.25, 16, 5, 23, 1],
-    [1.5, 20, 6, 27, 1],
-    [2, 26, 8, 36, 0],
-    [3, 39, 12, 54, 1],
-  ])("at a pixel ratio of %s the page sets the letters where WebGL draws them", (dpr, ascent, descent, row, lower) => {
-    expect(letterLine(ascent, descent, 17 * dpr, 1.06)).toBe(row + 2 * lower);
+    ["Chromium", 1, 17, 18, 4, 13, 20],
+    ["Chromium", 1.25, 22, 23, 5, 17, 25],
+    ["Chromium", 1.5, 26, 27, 6, 20, 29],
+    ["Chromium", 2, 34, 36, 8, 27, 36],
+    ["Chromium", 3, 51, 54, 12, 40, 56],
+    ["Safari", 2, 34, 36, 5.9, 27.22, 41.56],
+    ["Safari", 3, 51, 54, 8.85, 40.84, 62.32],
+  ])("%s at a pixel ratio of %s", (_engine, _dpr, letter, row, depth, baseline, line) => {
+    expect(letterLine(letter, row, depth, baseline)).toBeCloseTo(line, 5);
+  });
+
+  it("does not put letters so low that the row cuts them off", () => {
+    expect(letterLine(17, 18, 2.95, 13.61)).toBeCloseTo(18 + 2 * (18 - 2.95 - 13.61), 5);
   });
 });

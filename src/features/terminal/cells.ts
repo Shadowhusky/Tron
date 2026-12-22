@@ -16,25 +16,24 @@ export function wholePixels(width: number, dpr: number) {
 }
 
 /**
- * The line height that puts the letters where WebGL draws them in the row. It rounds the space above them up and the
- * page rounds it down. Everything in device pixels: the font's own `ascent` and `descent`, the measured `height`.
+ * The line height that puts the page's letters where WebGL draws them in a row. All in device pixels: the height of the
+ * letters' box and of the row, how far the font goes below its baseline, and where the page puts the baseline by itself.
  */
-export function letterLine(ascent: number, descent: number, height: number, lineHeight: number) {
-  const letter = Math.ceil(height);
-  const row = Math.floor(letter * lineHeight);
-  const above = lineHeight === 1 ? 0 : Math.round((row - letter) / 2);
-  const lower = above + letter - descent - (ascent + Math.floor((row - ascent - descent) / 2));
-  return row + 2 * lower;
+export function letterLine(letter: number, row: number, depth: number, baseline: number) {
+  const above = Math.round((row - letter) / 2);
+  const drawn = above + letter - Math.floor(depth);
+  // The page would cut off what goes below the row.
+  return row + 2 * (Math.min(drawn, row - depth) - baseline);
 }
 
 let canvas: CanvasRenderingContext2D | null = null;
 
-function fontAt(size: number, family: string) {
+/** How far a font goes below its baseline when it is drawn on a canvas, as WebGL's letters are. */
+function depthOf(font: string) {
   canvas ??= document.createElement("canvas").getContext("2d");
-  if (!canvas) return null;
-  canvas.font = `${size}px ${family}`;
-  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = canvas.measureText("W");
-  return { ascent: fontBoundingBoxAscent, descent: fontBoundingBoxDescent };
+  if (!canvas) return 0;
+  canvas.font = font;
+  return Math.abs(canvas.measureText("W").ideographicBaseline);
 }
 
 const REPEAT = 32;
@@ -43,6 +42,19 @@ const REPEAT = 32;
 function exactWidth(ruler: HTMLElement, text: string) {
   ruler.textContent = text.repeat(REPEAT);
   return (parseFloat(getComputedStyle(ruler).width) || 0) / REPEAT;
+}
+
+/** Where the page puts the baseline in a line that is `line` pixels high. */
+function baselineIn(ruler: HTMLElement, line: number) {
+  ruler.style.lineHeight = `${line}px`;
+  ruler.textContent = "W";
+  // An empty box stands on the baseline.
+  const foot = document.createElement("i");
+  foot.style.display = "inline-block";
+  ruler.append(foot);
+  const box = ruler.getBoundingClientRect();
+  // An animation may zoom both.
+  return ((foot.getBoundingClientRect().bottom - box.top) / box.height) * line;
 }
 
 /** xterm measures 32 letters in whole pixels. What that is off by adds up to several pixels along a wide row. */
@@ -76,10 +88,12 @@ export function alignCells(term: Terminal) {
     const { dpr } = browser;
     const cell = wholePixels(width, dpr);
     const { fontSize = 13, fontFamily = "monospace", lineHeight = 1 } = term.options;
-    const font = fontAt(fontSize * dpr, fontFamily);
     ruler.style.font = `${fontSize}px ${fontFamily}`;
     term.element?.style.setProperty("--letter-spacing", `${cell - exactWidth(ruler, "W")}px`);
-    if (font) term.element?.style.setProperty("--letter-line", `${letterLine(font.ascent, font.descent, height * dpr, lineHeight) / dpr}px`);
+    const letter = Math.ceil(height * dpr);
+    const row = Math.floor(letter * lineHeight);
+    const line = letterLine(letter, row, depthOf(`${fontSize * dpr}px ${fontFamily}`), baselineIn(ruler, row / dpr) * dpr) / dpr;
+    if (line > 0) term.element?.style.setProperty("--letter-line", `${line}px`);
     return { width: cell, height };
   };
   service.measure();
