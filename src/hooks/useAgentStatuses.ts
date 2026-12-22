@@ -470,7 +470,7 @@ export function useAgentStatuses(): AgentStatus[] {
           tabTitle: label,
         }) : label;
         if (event) {
-          window.dispatchEvent(new CustomEvent("tron:externalAgent", { detail: { sessionId: id, kind: event, label: signalLabel } }));
+          window.dispatchEvent(new CustomEvent("tron:externalAgent", { detail: { sessionId: id, kind: event, label: signalLabel, waitsFor: signal.kind } }));
         }
         result.push({
           sessionId: id,

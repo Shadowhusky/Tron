@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
 import { test, expect, launchTron, quitTron } from "../fixtures/app";
-import { expectScreen, screenText } from "../helpers/screen";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 
 // Programs that speak the Program Status Protocol (OSC 7501) say themselves whether they work or wait for someone.
@@ -69,6 +69,26 @@ test("a program is shown as it says it is, and its screen is not guessed at mean
     // A program that says nothing about itself is still read from the screen.
     await say("echo This step needs approval; sleep 30");
     await expect(row.locator(".needs-you")).toBeVisible();
+  } finally {
+    await quitTron(app);
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("who looks at another session is told what a program waits for", async () => {
+  const profile = quietProfile();
+  const app = await launchTron(profile);
+  try {
+    const page = await opened(app);
+    const id = await firstSession(page);
+    await page.locator(".xterm-screen").click();
+    await page.keyboard.type(REPORTER);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate((id) => window.electron!.ipcRenderer.invoke("terminal.foreground", id), id)).toBe("bash");
+    await page.locator(sel.tabCreate).click();
+    await expect(page.locator(sel.session)).toHaveCount(2);
+    await page.evaluate((id) => window.electron!.ipcRenderer.send("terminal.write", { id, data: "state=blocked:kind=question\r" }), id);
+    await expect(page.locator(".notices").getByText("has a question")).toBeVisible();
   } finally {
     await quitTron(app);
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

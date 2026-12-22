@@ -13,6 +13,10 @@ import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
 import { savedSessions } from "../services/savedSessions";
 import { createSaver } from "../utils/saver";
+import type { BlockedKind } from "../features/terminal/programStatus";
+
+/** What a program in a terminal waits for. Without more to go by it is a permission. */
+const WAITS: Record<BlockedKind, string> = { permission: "needs your approval", question: "has a question", auth: "needs you to sign in" };
 
 /** False when the user is in another app — then even visible panes count as unseen. */
 const appFocused = () => typeof document !== "undefined" && document.hasFocus();
@@ -97,11 +101,11 @@ export class AgentStore {
       // Claude Code / Codex panes (detected by the status-bar bridge).
       window.addEventListener("tron:externalAgent", (e: Event) => {
         const d = (e as CustomEvent).detail as
-          | { sessionId: string; kind: "finished" | "needs-approval"; label: string }
+          | { sessionId: string; kind: "finished" | "needs-approval"; label: string; waitsFor?: BlockedKind }
           | undefined;
         if (!d) return;
         if (this.activeSessionIdsForNotifs.has(d.sessionId) && appFocused()) return;
-        if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} needs your approval`);
+        if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
         else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
       });
     }
