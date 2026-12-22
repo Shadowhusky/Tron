@@ -39,6 +39,8 @@ function work(text) {
   });
 }
 
+/** The real ones think before they act, and Tron takes a first look at the folder meanwhile. */
+const think = (then) => setTimeout(then, 600);
 let input = "";
 process.stdin.on("data", (part) => {
   input += part;
@@ -49,16 +51,20 @@ process.stdin.on("data", (part) => {
     if (message.type === "control_request") say({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
     if (message.type !== "user") continue;
     say({ type: "system", subtype: "init", session_id: "11111111-1111-4111-8111-111111111111", model: "fake" });
-    if (!asking) work(message.message.content.map((part) => part.text || "").join("\\n"));
-    say({ type: "result", subtype: "success", is_error: false, result: "That is done.", session_id: "11111111-1111-4111-8111-111111111111" });
+    think(() => {
+      if (!asking) work(message.message.content.map((part) => part.text || "").join("\\n"));
+      say({ type: "result", subtype: "success", is_error: false, result: "That is done.", session_id: "11111111-1111-4111-8111-111111111111" });
+    });
   }
 });
 process.stdin.on("end", () => {
   if (claude) return process.exit(0);
   say({ type: "thread.started", thread_id: "22222222-2222-4222-8222-222222222222" });
-  if (!asking) work(input);
-  say({ type: "item.completed", item: { id: "said", type: "agent_message", text: "That is done." } });
-  say({ type: "turn.completed", usage: {} });
+  think(() => {
+    if (!asking) work(input);
+    say({ type: "item.completed", item: { id: "said", type: "agent_message", text: "That is done." } });
+    say({ type: "turn.completed", usage: {} });
+  });
 });
 `;
 

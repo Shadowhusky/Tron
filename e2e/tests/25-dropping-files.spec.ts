@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
-import { expectScreen } from "../helpers/screen";
+import { expectScreen, screenText } from "../helpers/screen";
 import { onWindows, removeFolder } from "../helpers/shell";
 
 /** Drops a file made in the page onto the terminal, the way a drag from a browser ends. */
@@ -58,7 +58,8 @@ test.describe("Dropping files", () => {
     await terminal.click();
     await page.keyboard.type("cat ");
     await dropMadeFile(terminal);
-    await expectScreen(terminal).toMatch(/tron-images[\\/]paste-\d+-[0-9a-f]{6}\.txt $/m);
+    // Windows breaks a long line itself, so there the rows are put together again.
+    await expect.poll(async () => (await screenText(terminal)).replace(/\n/g, "")).toMatch(/tron-images[\\/]paste-\d+-[0-9a-f]{6}\.txt\s*$/);
     await page.keyboard.press("Enter");
     await expectScreen(terminal).toContain("made in a page");
   });

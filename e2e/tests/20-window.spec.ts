@@ -48,7 +48,7 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
       BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => {
         const { tabs, activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1"));
         const id = tabs.find((t) => t.id === activeTabId).activeSessionId;
-        window.electron.ipcRenderer.send("terminal.write", { id, data: "echo still $KEPT\\r" });
+        window.electron.ipcRenderer.send("terminal.write", { id, data: 'echo "still $KEPT"\\r' });
       })()`),
     );
     await new Promise((done) => setTimeout(done, 700));

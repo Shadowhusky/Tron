@@ -43,6 +43,7 @@ test("a session comes back with the program that runs in it", async ({ page }) =
   await expect(sessions(page)).toHaveCount(2);
   expect(await sleeps()).toBe(true);
   await page.keyboard.press("Control+C");
+  await expect.poll(sleeps).toBe(false);
   await run(page, "echo still-$((1+1))");
   await expect.poll(() => printed(page)).toContain("still-2");
 });

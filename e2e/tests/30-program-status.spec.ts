@@ -24,13 +24,8 @@ const reporter = (profile: string) =>
     String.raw`stty -echo; while read -r s; do case $s in state=*) printf "\e]7501;%s\a" "$s";; *) echo "$s";; esac; done`,
     String.raw`require("node:readline").createInterface({ input: process.stdin }).on("line", (s) => process.stdout.write(s.startsWith("state=") ? "\x1b]7501;" + s + "\x07" : s + "\n"));`,
   );
-const asker = (profile: string) =>
-  program(
-    profile,
-    String.raw`printf "\e]7501;?\a"; IFS= read -rs -d "\\" r; printf "answer:%q\n" "$r"`,
-    String.raw`let r = ""; process.stdin.setRawMode(true).on("data", (d) => { r += d; if (r.endsWith("\\")) { console.log("answer:" + JSON.stringify(r)); process.exit(); } }); process.stdout.write("\x1b]7501;?\x07");`,
-  );
-const ANSWER = "7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth";
+const ASKER = String.raw`bash -c 'printf "\e]7501;?\a"; IFS= read -rs -d "\\" r; printf "answer:%q\n" "$r"'`;
+const ANSWER = String.raw`answer:$'\E]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\E'`;
 
 /** A profile whose notices stay inside the hidden window. */
 function quietProfile() {
@@ -54,10 +49,12 @@ test("a program is shown as it says it is, and its screen is not guessed at mean
     const page = await opened(app);
     const screen = page.locator(".xterm-screen");
     const box = page.locator(sel.boxText);
-    await box.fill(asker(profile));
-    await box.press("Enter");
-    await expectScreen(screen, 15_000).toMatch(/^answer:/m);
-    expect((await screenText(screen)).replace(/\s+/g, "")).toContain(ANSWER);
+    // The console of Windows lets reports through, and keeps the answer to a question.
+    if (!onWindows) {
+      await box.fill(ASKER);
+      await box.press("Enter");
+      await expectScreen(screen, 15_000).toContain(ANSWER);
+    }
 
     const row = page.locator(".session-row").first();
     const say = async (line: string) => {
