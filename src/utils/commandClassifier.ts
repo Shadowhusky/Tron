@@ -500,8 +500,8 @@ export function isCommand(input: string): boolean {
   const words = trimmed.split(/\s+/);
   const firstWord = words[0];
 
-  // Path-based invocations are always commands (Unix and Windows)
-  if (firstWord.startsWith("./") || firstWord.startsWith(".\\") || firstWord.startsWith("/") || /^[a-zA-Z]:[/\\]/.test(firstWord)) return true;
+  // A program given by its path is always a command, in quotes too, and in PowerShell after an &.
+  if (/^(?:&\s*)?["']?(?:~|\.{1,2}|[a-zA-Z]:)?[/\\]/.test(trimmed)) return true;
 
   // Natural language check BEFORE command syntax — inputs like
   // "Find json file under /path" contain paths but are clearly NL requests.

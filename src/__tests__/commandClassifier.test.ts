@@ -234,6 +234,13 @@ describe("isInteractiveCommand", () => {
 // isCommand (regression: commands used in agent context)
 // =============================================================================
 describe("isCommand — agent-relevant commands", () => {
+  it.each([
+    "/usr/bin/env", "./run.sh --all", "../tools/go", "~/bin/thing", ".\\run.ps1", "C:\\tools\\x.exe", '"/usr/local/bin/node" "a b.js"', "'/opt/My Tools/go' now",
+    '& "C:\\Program Files\\nodejs\\node.exe" a.js',
+  ])("takes a program given by its path for a command: %s", (line) => expect(isCommand(line)).toBe(true));
+
+  it.each(['"quoted words" are not a path', "& more of the same"])("takes this for a request: %s", (line) => expect(isCommand(line)).toBe(false));
+
   it("pwd is a command", () => {
     expect(isCommand("pwd")).toBe(true);
   });
