@@ -2,6 +2,7 @@ import { test as base, _electron, type ElectronApplication, type Page } from "@p
 import path from "path";
 import fs from "node:fs";
 import { fileURLToPath } from "url";
+import { plainEnvironment } from "../helpers/environment";
 import { homeAt, programsAt, removeFolder } from "../helpers/shell";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,11 +44,6 @@ async function dismissOnboarding(page: Page): Promise<void> {
 }
 
 export function launchTron(profilePath: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
-  // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
-  // (e.g. from a prior Tron web server fork) and prevents Electron from loading
-  // its main process modules (app, ipcMain, etc.).
-  // ZDOTDIR of a Tron that runs the tests would lead zsh to that Tron's startup files.
-  const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["ELECTRON_RUN_AS_NODE", "ZDOTDIR"].includes(name)));
   // A finished package instead of the build: TRON_TEST_PACKAGE=release/linux-unpacked/tron
   const executablePath = process.env.TRON_TEST_PACKAGE;
   const app = executablePath ? (process.platform === "linux" ? ["--no-sandbox"] : []) : [path.resolve(__dirname, "../../dist-electron/main.js")];
@@ -58,7 +54,7 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
   return _electron.launch({
     executablePath,
     args: ["--mute-audio", "--use-mock-keychain", ...app, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
-    env: { ...cleanEnv, ...env, ...homeAt(home), CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
+    env: { ...plainEnvironment(), ...env, ...homeAt(home), CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "tailscale") },
   });
 }
 

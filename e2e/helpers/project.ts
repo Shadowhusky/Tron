@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { expectScreen } from "./screen";
 import { sel } from "./selectors";
-import { homeAt, removeFolder } from "./shell";
+import { homeAt, quoted, removeFolder } from "./shell";
 
 const CART = `import { priceOf, type Item } from "./price"
 
@@ -55,7 +55,7 @@ export function makeProject(files: Record<string, string> = { "src/cart.ts": CAR
 /** Goes to a folder in the terminal that is on screen, and waits until it is there. */
 export async function goTo(page: Page, folder: string) {
   await expectScreen(page.locator(".xterm-screen").first()).toMatch(/[❯%$#>]\s*$/);
-  await page.locator(sel.boxText).fill(`cd '${folder}'`);
+  await page.locator(sel.boxText).fill(`cd ${quoted(folder)}`);
   await page.locator(sel.boxText).press("Enter");
   await expect(page.locator(sel.cwdDisplay).first()).toContainText(path.basename(folder));
 }

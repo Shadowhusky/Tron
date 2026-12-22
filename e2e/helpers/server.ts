@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
+import { plainEnvironment } from "./environment";
 import { homeAt, removeFolder } from "./shell";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -18,8 +19,6 @@ export const freePort = () =>
     });
   });
 
-const NOT_FOR_TESTS = ["TRON_PASSWORD", "TRON_OPEN", "TRON_MODE", "TRON_SSH_ONLY", "TRON_ORIGINS", "TRON_DESKTOP", "ELECTRON_RUN_AS_NODE", "ZDOTDIR"];
-
 /** A server without the app, with a home of its own. */
 export class TestServer {
   readonly home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-door-test-"));
@@ -30,7 +29,7 @@ export class TestServer {
 
   private constructor(port: number, env: NodeJS.ProcessEnv) {
     this.port = port;
-    this.#env = { ...process.env, ...Object.fromEntries(NOT_FOR_TESTS.map((name) => [name, undefined])), ...homeAt(this.home), TRON_TEST_TAILSCALE: path.join(this.home, "no-tailscale"), TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
+    this.#env = { ...plainEnvironment(), ...homeAt(this.home), TRON_TEST_TAILSCALE: path.join(this.home, "tailscale"), TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
   }
 
   static async start(env: NodeJS.ProcessEnv = {}, port?: number) {

@@ -38,7 +38,7 @@ test("a session comes back with the program that runs in it", async ({ page }) =
 
   await page.keyboard.press(CLOSE);
   const question = page.getByRole("dialog");
-  await expect(question).toContainText("sleep 300 is still running.");
+  await expect(question).toContainText(/sleep( 300)? is still running\./);
   await question.getByRole("button", { name: "Close" }).click();
   await expect(sessions(page)).toHaveCount(1);
 

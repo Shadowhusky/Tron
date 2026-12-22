@@ -11,6 +11,8 @@ export const oldConsole = onWindows && process.env.TRON_CONSOLE === "system";
 /** Variables that give whatever a test starts a home of its own. */
 export const homeAt = (folder: string) => ({ HOME: folder, ...(onWindows && { USERPROFILE: folder }) });
 
+export const quoted = (path: string) => `'${path.replaceAll("'", onWindows ? "''" : "'\\''")}'`;
+
 export const setVariable = (name: string, value: string) => (onWindows ? `$${name}='${value}'` : `${name}=${value}`);
 
 /** Prints a file of the folder the shell is in, with every control character in it. */
