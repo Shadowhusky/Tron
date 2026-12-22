@@ -77,7 +77,7 @@ describe("what is secret", () => {
   it("shows commands and addresses with dots in place of keys", () => {
     const shown = [
       spec({ command: "npx", args: ["-y", "@modelcontextprotocol/server-postgres", "postgresql://ann:s3cr3tpw@db.example.com/shop"] }),
-      spec({ command: "npx", args: ["context7", "--api-key", "ctx7sk-1234"], env: { GITHUB_TOKEN: "ghp_abcdefghijklmnopqrstuvwxyz0123456789", LOG: "debug" } }),
+      spec({ command: "npx", args: ["context7", "--api-key", "ctx7sk-1234"], env: { GITHUB_TOKEN: "not-a-real-token-0123456789", LOG: "debug" } }),
       spec({ command: "docker", args: ["run", "-e", "API_KEY=abc123", "image"] }),
       spec({ url: "https://mcp.zapier.com/api/mcp/s/N2E4ZjQ5YzEtMDFhYi00ZGMz1/mcp?team=core", headers: { Authorization: "Bearer abc.def.ghi", "X-Team": "core" } }),
       spec({ command: "npx", args: ["notion"], env: { OPENAPI_MCP_HEADERS: '{"Authorization": "Bearer ntn_12345678901234", "Notion-Version": "2022-06-28"}' } }),

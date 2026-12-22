@@ -13,7 +13,7 @@ describe("shellPath", () => {
   });
 
   it("quotes what a shell would read otherwise", () => {
-    expect(unix("/Volumes/Husky's SSD/a b.txt")).toBe(`'/Volumes/Husky'\\''s SSD/a b.txt'`);
+    expect(unix("/Volumes/Ana's SSD/a b.txt")).toBe(`'/Volumes/Ana'\\''s SSD/a b.txt'`);
     expect(unix("/tmp/a&b;c|d.txt")).toBe("'/tmp/a&b;c|d.txt'");
     expect(unix("/tmp/$HOME `x` (1) [2] {3} *?~#!.txt")).toBe("'/tmp/$HOME `x` (1) [2] {3} *?~#!.txt'");
     expect(windows("C:\\Users\\Ana Lee\\My File.txt")).toBe('"C:\\Users\\Ana Lee\\My File.txt"');
@@ -34,7 +34,7 @@ describe("typedPaths", () => {
   });
 
   it.runIf(process.platform !== "win32")("gives each path back as one word to a real shell", () => {
-    const paths = ["/tmp/plain.txt", "/Volumes/Husky's SSD/a b.txt", "/tmp/$HOME `id` (1) [2] {3} *?~#!&;|<>^.txt", "/tmp/写真 été/x'y\"z.png", "/tmp/back\\slash"];
+    const paths = ["/tmp/plain.txt", "/Volumes/Ana's SSD/a b.txt", "/tmp/$HOME `id` (1) [2] {3} *?~#!&;|<>^.txt", "/tmp/写真 été/x'y\"z.png", "/tmp/back\\slash"];
     for (const shell of ["/bin/sh", "/bin/bash", "/bin/zsh"]) {
       const out = execFileSync(shell, ["-c", `printf '%s\\0' ${typedPaths(paths, false)}`], { encoding: "utf8" });
       expect(out.split("\0").slice(0, -1), shell).toEqual(paths);
