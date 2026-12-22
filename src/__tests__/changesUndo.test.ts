@@ -279,6 +279,19 @@ describe("requests side by side", () => {
     expect(fs.readFileSync(p.at("hand.txt"), "utf8")).toBe("while nobody worked\n");
   });
 
+  it("keeps the order in which it is told, also when nobody waits for an answer", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const id = randomUUID();
+    await p.changes.begin(id, p.top);
+    const told = [p.changes.start(id)];
+    p.write("a.txt", "a2\n");
+    told.push(p.changes.step(id, [p.at("a.txt")]), p.changes.start(id));
+    p.write("b.txt", "b\n");
+    told.push(p.changes.step(id, [p.at("b.txt")]));
+    expect(await p.changes.end(id)).toMatchObject({ files: 2 });
+    await Promise.all(told);
+  });
+
   it("does not take an undo for the work of another request", async () => {
     const p = start({ files: { "a.txt": "a\n", "b.txt": "b\n" } });
     const first = await request(p, () => p.write("a.txt", "a2\n"));

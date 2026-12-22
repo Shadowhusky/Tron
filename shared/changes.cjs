@@ -30,6 +30,15 @@ function isRunning(pid) {
 
 const sum = (files) => ({ files: files.length, added: files.reduce((n, file) => n + file.added, 0), removed: files.reduce((n, file) => n + file.removed, 0) });
 
+/** Without links in its folder, which whoever named the file may have come through. The file itself can be gone. */
+function realPath(file) {
+  try {
+    return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+  } catch {
+    return file;
+  }
+}
+
 /** Reads what changed in a folder, remembers what every request did, and keeps copies of projects. */
 class Changes {
   constructor({ dir, copies, home = os.homedir(), limits, keptFor, room, patience = 3000 }) {
@@ -254,13 +263,9 @@ class Changes {
   async step(id, files = [], goesOn = false) {
     const folder = this.where.get(id);
     if (!folder) return;
-    const names = await Promise.all(files.map(async (file) => {
-      const at = path.resolve(folder.top, file);
-      // Whoever names the file may have come through a link.
-      const real = await fs.promises.realpath(path.dirname(at)).catch(() => path.dirname(at));
-      return path.relative(folder.top, path.join(real, path.basename(at))).split(path.sep).join("/");
-    }));
-    await folder.step(id, names.filter(isSafeName), goesOn).catch(() => {});
+    // At once, or the end of the request could overtake its last step.
+    const names = files.map((file) => path.relative(folder.top, realPath(path.resolve(folder.top, file))).split(path.sep).join("/")).filter(isSafeName);
+    await folder.step(id, names, goesOn).catch(() => {});
   }
 
   /** The page behind these requests is gone. It may come back and go on. */
