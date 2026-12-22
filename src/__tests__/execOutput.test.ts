@@ -115,9 +115,11 @@ describe("withoutPromptPadding", () => {
   });
 
   it("does the same for fish, which prints its mark again to clear it", () => {
-    const fish = (before: string) => `${before}${END}\x1b[?25h\x1b[2m⏎\x1b[m${" ".repeat(79)}\r⏎ \r\x1b[K${PROMPT}`;
+    const fish = (before: string, end = END) => `${before}${end}\x1b[?25h\x1b[2m⏎\x1b[m${" ".repeat(79)}\r⏎ \r\x1b[K${PROMPT}`;
     expect(withoutPromptPadding(fish("lost"))).toBe(`lost${END}\x1b[?25h\x1b[2m\r\n\x1b[K${PROMPT}`);
     expect(withoutPromptPadding(fish("hi\r\n"))).toBe(`hi\r\n${END}\x1b[?25h\x1b[2m\x1b[K${PROMPT}`);
+    const deep = END.replace("%2Ftmp", "%2Fa".repeat(200));
+    expect(withoutPromptPadding(fish("hi\r\n", deep))).toBe(`hi\r\n${deep}\x1b[?25h\x1b[2m\x1b[K${PROMPT}`);
   });
 
   it("leaves spaces alone that do not come right before a prompt", () => {

@@ -123,7 +123,6 @@ class ExecCapture {
 }
 
 const CONTROLS = "\\x1B\\[[0-?]*[ -/]*[@-~]|\\x1B\\][^\\x07\\x1B]*(?:\\x07|\\x1B\\\\)";
-const CONTROLS_AT_END = new RegExp(`(?:${CONTROLS})+$`);
 
 /**
  * Before each prompt zsh and fish print a mark for a last line without a newline, fill the row with spaces and go back
@@ -133,11 +132,32 @@ const CONTROLS_AT_END = new RegExp(`(?:${CONTROLS})+$`);
  */
 const PROMPT_PADDING = new RegExp(`(?<! )( +)\\r(?:⏎|¶|\\^J)?( *)\\r((?:${CONTROLS}|[\\r\\n])*\\x1B\\]1337;Tron(?:BlockEnd;|Branch;|Prompt\\x07))`, "g");
 
+/** Where the control sequences that end at `end` begin, however long they are. */
+function controlsFrom(text, end) {
+  let at = end;
+  while (at > 0) {
+    const last = text[at - 1];
+    let start = -1;
+    if (last === "\x07" || (last === "\\" && text[at - 2] === "\x1B")) {
+      const close = last === "\x07" ? at - 1 : at - 2;
+      start = text.lastIndexOf("\x1B]", close - 2);
+      if (start >= 0 && /[\x07\x1B]/.test(text.slice(start + 2, close))) start = -1;
+    } else if (last >= "@" && last <= "~") {
+      let i = at - 2;
+      while (i >= 0 && text[i] >= " " && text[i] <= "?") i--;
+      if (i >= 1 && text[i] === "[" && text[i - 1] === "\x1B") start = i - 1;
+    }
+    if (start < 0) break;
+    at = start;
+  }
+  return at;
+}
+
 /** Where the characters printed before `end` in the last `columns` columns of its line begin. */
 function printedFrom(text, end, columns) {
   let at = end;
   while (columns > 0) {
-    const printed = at - (CONTROLS_AT_END.exec(text.slice(Math.max(0, at - 400), at))?.[0].length ?? 0);
+    const printed = controlsFrom(text, at);
     if (printed <= 0 || /[\r\n]/.test(text[printed - 1])) break;
     const pair = printed > 1 && /[\uDC00-\uDFFF]/.test(text[printed - 1]);
     at = printed - (pair ? 2 : 1);
@@ -152,8 +172,8 @@ function withoutPromptPadding(text) {
   let from = 0;
   for (const match of text.matchAll(PROMPT_PADDING)) {
     const mark = Math.max(from, printedFrom(text, match.index, match[2].length));
-    const before = text.slice(Math.max(0, mark - 400), mark).replace(CONTROLS_AT_END, "");
-    out += text.slice(from, mark) + (before === "" || /[\r\n]$/.test(before) ? "" : "\r\n");
+    const line = controlsFrom(text, mark);
+    out += text.slice(from, mark) + (line === 0 || /[\r\n]/.test(text[line - 1]) ? "" : "\r\n");
     from = match.index + match[0].length - match[3].length;
   }
   return out + text.slice(from);
