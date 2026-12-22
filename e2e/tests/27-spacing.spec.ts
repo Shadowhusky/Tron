@@ -1,0 +1,197 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { expect, test } from "../fixtures/app";
+import { expectEvenGaps } from "../helpers/gaps";
+import { startModel } from "../helpers/model";
+import { goTo, makeProject } from "../helpers/project";
+import { firstSession } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
+import { openProvider, openSettings, useServer } from "../helpers/settings";
+
+// What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
+// Every screen that can be opened belongs in here.
+
+const resize = (app: ElectronApplication, width: number, height: number) =>
+  app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), [width, height]);
+const send = (page: Page, event: string, detail?: object) => page.evaluate(([event, detail]) => void window.dispatchEvent(new CustomEvent(event as string, { detail })), [event, detail]);
+const agent = async (page: Page, state: object) => {
+  const id = await firstSession(page);
+  await page.evaluate(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ([id, state]) => (window as any).__agentStore.updateState(id, { ...(state as object), ...("pendingCommand" in (state as object) && { permissionResolve: () => {} }) }),
+    [id, state],
+  );
+};
+
+const asked = (output: string) => ({ step: "separator", output });
+const ran = (command: string, output: string) => ({ step: "executed", output: `${command}\n---\n${output}`, payload: { tool: "execute_command", command } });
+const THREAD = [
+  asked("Why is the cart total wrong?"),
+  ran("npm test", "Exit code 1:\n1 failed, 12 passed\n  expected 955, got 954"),
+  { step: "plan", output: "", payload: { todos: [{ content: "Read how the total is made", status: "completed" }, { content: "Round once, at the end", status: "in_progress" }] } },
+  { step: "executed", output: "Edited file: src/cart.ts (1 replacements)", payload: { tool: "edit_file", path: "src/cart.ts", search: "Math.round(sum)", replace: "sum" } },
+  { step: "done", output: "It was rounded **twice**.\n\n```ts\nreturn Math.round(sum - sum * cart.discount)\n```\n\n| Case | Before | After |\n| --- | --- | --- |\n| 15 % off | 954 | 955 |\n\n- `src/cart.ts` changed\n- All 13 tests pass" },
+];
+const QUESTIONS = {
+  "a command": { pendingCommand: "npm run deploy -- --region eu-west-1", pendingKind: "command" },
+  "a risky command": { pendingCommand: "rm -rf ./build && git push --force origin main", pendingKind: "command" },
+  "a long command": { pendingCommand: Array.from({ length: 14 }, (_, i) => `echo "step ${i}" >> deploy.log`).join("\n"), pendingKind: "command" },
+  "a file": { pendingCommand: "Write file: src/components/checkout/summary/CartSummary.tsx", pendingKind: "file" },
+  "a tool": { pendingCommand: JSON.stringify({ server: "notes", tool: "create_note", args: { text: "Off by one cent when a coupon is used.", labels: ["bug", "cart"] } }), pendingKind: "use" },
+};
+
+test("the box and the conversation", async ({ page, electronApp }) => {
+  test.setTimeout(120_000);
+  const model = await startModel(["qwen3-coder"]);
+  await useServer(page, model.address, "qwen3-coder");
+  model.stop();
+  const text = page.locator(sel.boxText);
+  for (const [width, height] of [[1280, 720], [820, 560]]) {
+    await resize(electronApp, width, height);
+    const at = (what: string) => `${what} at ${width}x${height}`;
+    await expectEvenGaps(page, at("the first screen"));
+    for (const typed of ["git status", "why is the build slow on this machine and what can I do about it?", "one\ntwo\nthree"]) {
+      await text.fill(typed);
+      await expectEvenGaps(page, at(`the box with “${typed}”`));
+    }
+    await text.fill("");
+    for (const opens of [sel.keyMenu, sel.modelSelector, '[data-testid="box-add"]']) {
+      await page.locator(opens).click();
+      await expectEvenGaps(page, at(`the menu of ${opens}`));
+      await page.keyboard.press("Escape");
+    }
+    await agent(page, { agentThread: THREAD, isOverlayVisible: true, isAgentRunning: false, pendingCommand: null });
+    await expectEvenGaps(page, at("the conversation"));
+    for (const [name, question] of Object.entries(QUESTIONS)) {
+      await agent(page, { isAgentRunning: true, ...question });
+      await expect(page.locator(sel.approval)).toBeVisible();
+      await expectEvenGaps(page, at(`the question about ${name}`));
+    }
+    await agent(page, { agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
+  }
+});
+
+test("connecting a machine", async ({ page, electronApp }) => {
+  await resize(electronApp, 1280, 720);
+  await page.evaluate(() =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).electron.ipcRenderer.invoke("ssh.profiles.write", [
+      { id: "a", name: "studio", host: "127.0.0.1", port: 9, username: "dev", authMethod: "password", savedPassword: "x" },
+      { id: "b", name: "shop-production", host: "127.0.0.1", port: 9, username: "deploy", authMethod: "key", privateKeyPath: "~/.ssh/id_ed25519" },
+    ]),
+  );
+  await page.locator(sel.connectMachine).click();
+  const rows = page.locator(".connect-row");
+  await expect(rows).toHaveCount(2);
+  await expectEvenGaps(page, "the list of machines");
+  for (const row of [rows.first(), rows.last()]) {
+    await row.hover();
+    await expectEvenGaps(page, "a machine under the pointer");
+    await row.getByRole("button", { name: /^Options for/ }).click();
+    await expectEvenGaps(page, "the options of a machine");
+    await page.getByRole("button", { name: "More options" }).click();
+    await expectEvenGaps(page, "a machine with fewer options");
+    await page.keyboard.press("Escape");
+  }
+  await page.locator(sel.remoteAddress).fill("http://127.0.0.1:9");
+  await expectEvenGaps(page, "a machine that was typed");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Could not reach Tron there.")).toBeVisible();
+  await expectEvenGaps(page, "a machine that did not answer");
+});
+
+test("the settings", async ({ page, electronApp }) => {
+  test.setTimeout(90_000);
+  await resize(electronApp, 1280, 720);
+  await openSettings(page);
+  const pages = await page.locator('[data-testid^="settings-nav-"]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute("data-testid")!));
+  for (const id of pages) {
+    await page.locator(`[data-testid="${id}"]`).click();
+    await expectEvenGaps(page, id);
+  }
+  await page.locator(sel.settingsNav("models")).click();
+  for (const provider of ["ollama", "anthropic", "openai-compat"]) {
+    await openProvider(page, provider);
+    await expectEvenGaps(page, `the provider ${provider}`);
+  }
+  await page.locator(sel.settingsNav("tools")).click();
+  await page.getByRole("button", { name: "Add a tool" }).click();
+  await expectEvenGaps(page, "adding a tool");
+});
+
+test("sessions, menus and dialogs", async ({ page, electronApp }) => {
+  test.setTimeout(90_000);
+  await resize(electronApp, 1280, 720);
+  await page.keyboard.press("ControlOrMeta+t");
+  await expect(page.locator(sel.session)).toHaveCount(2);
+  await expectEvenGaps(page, "two sessions");
+  await page.locator(sel.session).first().click({ button: "right" });
+  await expectEvenGaps(page, "the menu of a session");
+  await page.keyboard.press("Escape");
+  await page.locator(".xterm-screen:visible").first().click({ button: "right" });
+  await expectEvenGaps(page, "the menu of a pane");
+  await page.keyboard.press("Escape");
+  await send(page, "tron:openCommandPalette");
+  await expectEvenGaps(page, "the search");
+  await page.keyboard.type("nothing is called like this");
+  await expectEvenGaps(page, "a search without results");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+Shift+o");
+  await expectEvenGaps(page, "every session at once");
+  await page.keyboard.press("Escape");
+  await send(page, "tron:toast", { message: "Files over 25 MB are left out." });
+  await expectEvenGaps(page, "a short message");
+
+  await page.locator(".xterm-screen:visible").first().click();
+  await page.keyboard.type("sleep 30");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await page.keyboard.press("ControlOrMeta+w");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectEvenGaps(page, "the question before closing");
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("Bring back")).toBeVisible();
+  await expectEvenGaps(page, "the notice after closing");
+  for (const split of ["ControlOrMeta+d", "ControlOrMeta+Shift+d"]) {
+    await page.keyboard.press(split);
+    await expectEvenGaps(page, `the panes after ${split}`);
+  }
+});
+
+test("setup and the tour", async ({ page, electronApp }) => {
+  await resize(electronApp, 1280, 720);
+  await send(page, "tron:setup");
+  await expect(page.locator(sel.onboardingWizard)).toBeVisible();
+  await expectEvenGaps(page, "choosing a look");
+  await page.locator(sel.onboardingNext).click();
+  await expect(page.locator(sel.setupStep("model"))).toHaveAttribute("data-state", "open");
+  await expectEvenGaps(page, "choosing a model");
+  await page.keyboard.press("Escape");
+  await send(page, "tron:tutorial");
+  await expect(page.locator(sel.tour)).toBeVisible();
+  for (let step = 1; step <= 3; step++) {
+    await expectEvenGaps(page, `step ${step} of the tour`);
+    await page.locator(sel.tourNext).click();
+  }
+});
+
+test("changes and copies", async ({ page, electronApp }) => {
+  const project = makeProject();
+  try {
+    await resize(electronApp, 1280, 720);
+    project.write("src/cart.ts", fs.readFileSync(path.join(project.top, "src/cart.ts"), "utf8").replace("let sum = 0", "let sum = 1"));
+    fs.rmSync(path.join(project.top, "old.txt"));
+    await goTo(page, project.top);
+    await page.getByTestId("change-count").click();
+    await expect(page.getByTestId("changes")).toBeVisible();
+    await expectEvenGaps(page, "the changes");
+    await page.getByTestId("changes-scope").click();
+    await expectEvenGaps(page, "what is compared");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("pane-branch").click();
+    await expectEvenGaps(page, "the menu of the branch");
+  } finally {
+    project.clean();
+  }
+});

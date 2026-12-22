@@ -53,6 +53,7 @@
   line-height: 1.35;
 }
 .provider-result > .problem { margin-right: 2px; }
+.provider-ask-short { display: none; }
 .provider-result[data-state="asking"] { color: var(--ink-2); }
 .provider-result > svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 2.25; }
 .provider-more { display: flex; margin: 0 -14px 0 auto; }
@@ -111,6 +112,11 @@
   .model-rows { height: calc(var(--rows) * 44px); }
   .model-row { height: 44px; }
   .model-star { width: 44px; opacity: 1; }
+}
+@media (max-width: 599px) {
+  /* Short enough to leave the answer room beside it. */
+  .provider-ask-long { position: absolute; opacity: 0; }
+  .provider-ask-short { display: inline; }
 }
 @media (max-width: 719px) {
   .provider-line > .select { flex: 1 1 200px; justify-content: space-between; width: auto; }

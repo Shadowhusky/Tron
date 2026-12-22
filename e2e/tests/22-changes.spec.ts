@@ -188,3 +188,56 @@ test("comments go to a Claude Code in the terminal as one paste", async ({ page,
   expect(sent).toContain("Say why in a comment.");
   expect(sent).not.toContain("\n");
 });
+
+test("work goes on in a copy, comes back all at once or not at all, and the copy can be thrown away", async ({ page }) => {
+  project.write("draft.md", "Not committed.\n");
+  await goTo(page, project.top);
+  const shown = (id: string) => page.locator(`[data-testid="${id}"]:visible`);
+  const branch = shown("pane-branch");
+  await expect(branch).toHaveText("main");
+  await expect(shown("change-count")).toHaveText("+1");
+  await branch.click();
+  await expect(page.getByRole("menu")).toContainText("A second folder on its own branch.");
+  await page.getByTestId("make-copy").click();
+
+  await expect(page.locator(".toast", { hasText: "Changes not yet committed stayed in the original." })).toBeVisible();
+  await expect(shown("pane-name")).toHaveText("checkout copy");
+  await expect(shown("cwd-display")).toHaveText(/^Copy of .+checkout$/);
+  await expect(branch).toHaveText("main-copy");
+  const copy = project.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).find((top) => top !== project.top)!;
+  const cart = path.join(copy, "src/cart.ts");
+  fs.writeFileSync(cart, fs.readFileSync(cart, "utf8").replace("  let sum = 0\n", "  let sum = 0 // cents\n"));
+  fs.writeFileSync(path.join(copy, "new.txt"), "Made in the copy.\n");
+
+  await branch.click();
+  await page.getByTestId("bring-back").click();
+  const brought = page.locator(".notice", { hasText: "brought back" });
+  await expect(brought).toContainText("checkout copy2 files brought back");
+  expect([project.read("new.txt"), project.read("src/cart.ts")?.includes("// cents")]).toEqual(["Made in the copy.\n", true]);
+  await brought.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".toast", { hasText: "2 files taken back." })).toBeVisible();
+  expect([project.read("new.txt"), project.read("src/cart.ts")?.includes("// cents")]).toEqual([null, false]);
+
+  project.write("src/cart.ts", project.read("src/cart.ts")!.replace("  let sum = 0\n", "  let sum = 0 // euros\n"));
+  await branch.click();
+  await page.getByTestId("bring-back").click();
+  await expect(page.locator(".notice", { hasText: "Nothing was brought back." })).toContainText("cart.ts was changed in both places.");
+  expect([project.read("new.txt"), project.read("src/cart.ts")?.includes("// euros")]).toEqual([null, true]);
+
+  await branch.click();
+  await page.getByRole("menuitem", { name: "Go to the original" }).click();
+  await expect(shown("pane-name")).toHaveText("checkout");
+  await branch.click();
+  await page.getByRole("menuitem", { name: /checkout copy/ }).click();
+  await expect(shown("pane-name")).toHaveText("checkout copy");
+
+  await branch.click();
+  await page.getByTestId("throw-away").click();
+  await expect(page.getByRole("dialog")).toContainText(/(cart\.ts and new\.txt|new\.txt and cart\.ts) are only in this copy\./);
+  await page.getByTestId("confirm-throw-away").click();
+  await expect(page.locator(".toast", { hasText: "checkout copy was thrown away." })).toBeVisible();
+  await expect(shown("pane-name")).toHaveText("checkout");
+  await expect.poll(() => fs.existsSync(copy)).toBe(false);
+  expect(project.git("branch", "--list").trim()).toBe("* main");
+  expect(project.read("src/cart.ts")).toContain("// euros");
+});

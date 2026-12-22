@@ -11,6 +11,11 @@
 /* In the head of a terminal: how much changed. */
 .pane-count { height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-app-region: no-drag; }
 .pane-count[aria-pressed="true"] { background: var(--press); color: var(--ink); }
+.pane-branch { -webkit-app-region: no-drag; }
+
+/* The menu of copies, behind the branch. */
+.copy-menu { width: 262px; }
+.notice[data-kind="blocked"] small { white-space: normal; }
 
 /* Changes. What is new is bright on a field, what is gone is faint. They lie over the conversation, which keeps its place. */
 .sheet[data-face="changes"] > .thread { visibility: hidden; }
@@ -27,8 +32,8 @@
   background: var(--bg);
   color: var(--ink);
 }
-.changes-head { display: flex; align-items: center; flex-shrink: 0; gap: 4px; height: var(--head-h); padding: 0 8px 0 calc(var(--inset) - 9px); }
-.changes-scope { display: flex; align-items: center; gap: 5px; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.changes-head { display: flex; align-items: center; flex-shrink: 0; gap: 4px; height: var(--head-h); padding: 0 8px 0 calc(var(--inset) - 14px); }
+.changes-scope { display: flex; align-items: center; gap: 5px; min-width: 0; height: 30px; padding: 0 9px 0 13px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; }
 .changes-scope svg { width: 14px; height: 14px; color: var(--ink-3); }
 .changes-head > .icon-button { margin-left: auto; }
 .changes-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: calc(48px + var(--grow, 0px)); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
@@ -104,7 +109,7 @@
 @media (hover: hover) {
   .changes-scope:hover, .pane-count:hover, .change-note > button:hover { background: var(--hover); color: var(--ink); }
   .change-line:not([data-marked]):hover { background: color-mix(in srgb, var(--ink) 9%, var(--bg)); }
-  .change-gap:hover { color: var(--ink); }
+  .change-gap:hover, .pane-branch:hover { color: var(--ink); }
 }
 
 @media (pointer: coarse) {

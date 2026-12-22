@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
+import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, TestServer } from "../helpers/server";
 import { openSettings } from "../helpers/settings";
@@ -18,11 +19,11 @@ const shell = (page: Page) => page.locator(".xterm-screen:visible").first();
 const alert = (page: Page) => page.getByRole("alert");
 
 async function run(page: Page, command: string, shows: string) {
-  await expect(shell(page).locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(shell(page)).toMatch(/\S/);
   await shell(page).click();
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
-  await expect(shell(page)).toContainText(shows);
+  await expectScreen(shell(page)).toContain(shows);
 }
 
 test("the front door asks for the code, says what is wrong, and lets the device in", async ({ browser }) => {
@@ -92,19 +93,19 @@ test("loading again brings the same sessions back, and a second tab has its own"
 
   await page.reload();
   await signedIn(page);
-  await expect(shell(page)).toContainText("first-tab");
+  await expectScreen(shell(page)).toContain("first-tab");
 
   const second = await page.context().newPage();
   await second.goto(server.url);
   await signedIn(second);
-  await expect(shell(second).locator(".xterm-rows")).not.toHaveText(/^\s*$/);
-  await expect(shell(second)).not.toContainText("first-tab");
+  await expectScreen(shell(second)).toMatch(/\S/);
+  expect(await screenText(shell(second))).not.toContain("first-tab");
   await run(second, "printf 'second-%s\\n' tab", "second-tab");
 
   // Neither took the other's sessions.
   await page.bringToFront();
   await run(page, "printf 'still-%s\\n' here", "still-here");
-  await expect(shell(page)).not.toContainText("second-tab");
+  expect(await screenText(shell(page))).not.toContain("second-tab");
 });
 
 test("a signed-in browser lets the next device in, and can remove it", async ({ browser }) => {

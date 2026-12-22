@@ -9,6 +9,8 @@ const FAKE = `const fs = require("node:fs");
 const { execSync } = require("node:child_process");
 const [name, ...args] = process.argv.slice(2);
 const claude = name === "claude";
+// A title or a piece of advice: the real programs cannot change files then.
+const asking = args.includes("read-only") || args.includes("--tools");
 const say = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 if (args[0] === "--version") { console.log(claude ? "2.1.294 (Claude Code)" : "codex-cli 0.140.0"); process.exit(0); }
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
@@ -46,14 +48,14 @@ process.stdin.on("data", (part) => {
     if (message.type === "control_request") say({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
     if (message.type !== "user") continue;
     say({ type: "system", subtype: "init", session_id: "11111111-1111-4111-8111-111111111111", model: "fake" });
-    work(message.message.content.map((part) => part.text || "").join("\\n"));
+    if (!asking) work(message.message.content.map((part) => part.text || "").join("\\n"));
     say({ type: "result", subtype: "success", is_error: false, result: "That is done.", session_id: "11111111-1111-4111-8111-111111111111" });
   }
 });
 process.stdin.on("end", () => {
   if (claude) return process.exit(0);
   say({ type: "thread.started", thread_id: "22222222-2222-4222-8222-222222222222" });
-  work(input);
+  if (!asking) work(input);
   say({ type: "item.completed", item: { id: "said", type: "agent_message", text: "That is done." } });
   say({ type: "turn.completed", usage: {} });
 });

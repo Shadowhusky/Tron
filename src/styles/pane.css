@@ -103,16 +103,15 @@
   white-space: nowrap;
 }
 .pane-detail > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pane-detail > :nth-child(n + 2) { flex-shrink: 4; }
-/* A long path loses its beginning, not the folder it ends in. */
-.pane-path { direction: rtl; text-align: left; -webkit-app-region: no-drag; }
+.pane-detail > :nth-child(n + 2) { flex-shrink: 0; max-width: 45%; }
+/* A long path gives way first. It loses its beginning, not the folder it ends in. */
+.pane-path { min-width: 44px; direction: rtl; text-align: left; -webkit-app-region: no-drag; }
 .pane-path:hover { color: var(--ink); }
 .pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
 @media (pointer: coarse) {
   .pane-name { font-size: 16px; }
   .pane-detail { margin-block: -12px; font-size: 14px; }
   .pane-detail > * { padding-block: 12px; }
-  .pane-path { min-width: 44px; }
 }
 
 /* A session: the terminal, its conversation, and the box below both. */
@@ -192,7 +191,7 @@
 }
 @media (max-width: 599px) {
   .terminal-pane {
-    --aside: 12px;
+    --aside: calc(var(--inset) - 1px);
     --floor: max(10px, env(safe-area-inset-bottom, 0px));
     --under: max(10px, env(safe-area-inset-bottom, 0px) - var(--kb));
   }

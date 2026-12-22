@@ -7,6 +7,9 @@
 /* xterm measures its cells with what it inherits but draws them without, so nothing may be inherited. */
 .shell .xterm { letter-spacing: 0; height: 100%; padding: 6px calc(var(--inset) - 14px) 8px var(--inset); }
 .shell .xterm-viewport { background: none !important; }
+/* Where WebGL draws them, so that nothing moves when a terminal changes renderer. */
+.shell .xterm-rows span { text-underline-position: under; }
+@media (min-resolution: 2dppx) { .shell .xterm-rows span { text-decoration-thickness: 0.5px; } }
 .shell .xterm-scrollable-element {
   width: calc(100% + 2 * var(--inset) - 14px);
   margin-left: calc(-1 * var(--inset));

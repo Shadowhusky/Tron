@@ -51,7 +51,7 @@ export function launchTron(profilePath: string): Promise<ElectronApplication> {
   fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
     args: ["--mute-audio", "--use-mock-keychain", main, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
-    env: { ...cleanEnv, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath },
+    env: { ...cleanEnv, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
   });
 }
 

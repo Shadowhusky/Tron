@@ -17,6 +17,8 @@ interface MenuProps {
   trigger?: ReactNode;
   side?: "top" | "bottom";
   align?: "start" | "end";
+  /** Moves the menu along its side, to line its items up with the trigger. */
+  alignOffset?: number;
   children: ReactNode;
 }
 
@@ -34,7 +36,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
   items[next]?.focus();
 }
 
-export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom", align = "start", children }: MenuProps) {
+export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom", align = "start", alignOffset, children }: MenuProps) {
   const content = useRef<HTMLDivElement>(null);
   const anchor = useMemo(
     () => ({ current: { getBoundingClientRect: () => new DOMRect(point?.x ?? 0, point?.y ?? 0, 0, 0) } }),
@@ -52,6 +54,7 @@ export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom
           tabIndex={-1}
           side={side}
           align={align}
+          alignOffset={alignOffset}
           sideOffset={6}
           collisionPadding={8}
           className="menu tron-pop"

@@ -159,7 +159,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
               Get a key
             </a>
           </>
-        ) : unsealed)}
+        ) : `The key goes only to this address. ${unsealed}`)}
       </p>
     </div>
   );

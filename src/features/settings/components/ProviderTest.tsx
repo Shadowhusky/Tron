@@ -9,7 +9,10 @@ export function ProviderTest({ config }: { config: AIConfig }) {
   return (
     <>
       <button type="button" className="button provider-ask" data-testid="test-connection-button" onClick={() => (asking ? stop() : void start())}>
-        <span data-shown={!asking || undefined}>Send a test message</span>
+        <span data-shown={!asking || undefined}>
+          <span className="provider-ask-long">Send a test message</span>
+          <span className="provider-ask-short" aria-hidden>Test</span>
+        </span>
         <span data-shown={asking || undefined}>Stop</span>
       </button>
       <p className="provider-result" role="status" data-testid="test-status" data-state={result.state}>

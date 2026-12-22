@@ -65,6 +65,7 @@
 }
 @media (pointer: coarse) {
   .menu { min-width: 240px; font-size: 15px; }
+  :is(.menu-item, .palette-rows) kbd { display: none; }
   .menu-item { min-height: 44px; padding-inline: 12px; }
   .icon-button { width: 40px; height: 40px; }
   .icon-button svg { width: 20px; height: 20px; }
@@ -134,7 +135,8 @@
   flex-direction: column;
   width: 100%;
   max-height: 100%;
-  overflow: hidden;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   border-radius: 16px;
   background: var(--raised);
   color: var(--ink);
@@ -144,7 +146,8 @@
 .dialog-head { padding: 20px 22px 4px; }
 .dialog-head h3 { font-size: 17px; font-weight: 600; line-height: 1.35; text-wrap: balance; }
 .dialog-head p { margin-top: 5px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
-.dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 18px 18px 18px 22px; }
+/* On a low screen the dialog scrolls and its buttons stay in sight. */
+.dialog-foot { position: sticky; bottom: 0; z-index: 1; display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 18px 18px 18px 22px; background: inherit; }
 @media (pointer: coarse) {
   .button { min-height: 46px; padding-inline: 18px; border-radius: 11px; font-size: 16px; }
   .dialog-foot > .button { flex: 1; }
@@ -192,10 +195,13 @@
 
 .toast {
   position: fixed;
-  left: 50%;
+  right: 16px;
   bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  left: 16px;
   z-index: 400;
-  max-width: min(440px, calc(100vw - 32px));
+  width: fit-content;
+  max-width: 440px;
+  margin-inline: auto;
   padding: 9px 15px 10px;
   border-radius: 11px;
   background: var(--ink);
@@ -203,5 +209,5 @@
   font-size: 13.5px;
   line-height: 1.4;
   text-align: center;
-  translate: -50% 0;
+  text-wrap: balance;
 }

@@ -1,6 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
-import { screenText } from "../helpers/screen";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Terminal", () => {
@@ -86,5 +88,73 @@ test.describe("Terminal", () => {
 
     // After clear, the unique marker should no longer be visible
     expect(await screenText(page.locator(".xterm-screen"))).not.toContain("unique_marker_12345");
+  });
+
+  test("a terminal on screen draws with WebGL, hands it back off screen and changes renderer without moving", async ({
+    page,
+  }) => {
+    const fast = await page.evaluate(
+      () => !!document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }),
+    );
+    test.skip(!fast, "WebGL runs in software here, so terminals keep the DOM renderer");
+    // Tabs are not in the page in the order they were opened.
+    const first = page.locator(`[data-pane-session="${await firstSession(page)}"] .shell-screen`);
+    await expect(first).toHaveAttribute("data-renderer", "webgl");
+    const size = () => first.locator(".xterm-screen").evaluate((screen) => [screen.style.width, screen.style.height]);
+    const before = await size();
+
+    await first.locator(".xterm-screen canvas").evaluateAll((canvases) => {
+      for (const canvas of canvases as HTMLCanvasElement[]) {
+        canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+      }
+    });
+    await expect(first).not.toHaveAttribute("data-renderer", /./, { timeout: 10_000 });
+    expect(await size()).toEqual(before);
+    const textarea = page.locator(sel.boxText);
+    await textarea.fill("echo after_the_loss");
+    await textarea.press("Enter");
+    await waitForTerminalOutput(page, "after_the_loss", 15_000);
+
+    await page.locator(sel.tabCreate).click();
+    await expect(page.locator(".workspace-tab")).toHaveCount(2);
+    await expect(page.locator(".workspace-tab[data-active] .shell-screen")).toHaveAttribute("data-renderer", "webgl");
+    await expect(first).not.toHaveAttribute("data-renderer", /./);
+  });
+
+  test("programs learn that pictures show, and a sixel and an iTerm picture appear where they were printed", async ({
+    page,
+    electronApp,
+  }) => {
+    const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+    fs.writeFileSync(path.join(home, "red.sixel"), `\x1bP0;1;0q"1;1;64;36#1;2;100;0;0${Array(6).fill("#1!64~").join("-")}\x1b\\`);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
+    fs.writeFileSync(path.join(home, "blue.iterm"), `\x1b]1337;File=inline=1;size=69;width=8;height=4;preserveAspectRatio=0:${png}\x07`);
+    const textarea = page.locator(sel.boxText);
+    const run = async (command: string) => {
+      await textarea.fill(command);
+      await textarea.press("Enter");
+    };
+
+    await run(`bash -c 'printf "\\e[c"; IFS= read -rs -d c r; printf "answer:%q\\n" "$r"'`);
+    await expectScreen(page.locator(".xterm-screen"), 15_000).toContain("answer:$'\\E[?62;4;9;22'");
+
+    await run("cat ~/red.sixel; echo; cat ~/blue.iterm; echo");
+    const colours = () =>
+      page.locator(".xterm-image-layer").evaluate((layer: HTMLCanvasElement) => {
+        const pixels = layer.getContext("2d")!.getImageData(0, 0, layer.width, layer.height).data;
+        let red = 0;
+        let blue = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 200 && pixels[i + 2] < 50) red++;
+          if (pixels[i] < 50 && pixels[i + 2] > 200) blue++;
+        }
+        return { red, blue };
+      });
+    await expect.poll(async () => (await colours()).red, { timeout: 15_000 }).toBe(64 * 36);
+    await expect.poll(async () => (await colours()).blue).toBeGreaterThan(64 * 18 * 3);
+
+    // The pictures take Tron's own marks no more than they did before.
+    await run("false");
+    await expect(page.locator(".failed-mark")).toHaveCount(1);
   });
 });
