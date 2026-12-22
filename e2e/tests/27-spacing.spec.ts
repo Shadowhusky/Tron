@@ -8,7 +8,8 @@ import { startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
 import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { openProvider, openSettings, useServer } from "../helpers/settings";
+import { Client, freePort, TestServer } from "../helpers/server";
+import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
 
 // What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
 // Every screen that can be opened belongs in here.
@@ -209,4 +210,75 @@ test("the terminals of the app in a browser", async ({ page, browser }) => {
     await expect(row).toHaveCount(0);
     await expectEvenGaps(elsewhere, "a terminal of the app, open");
   });
+});
+
+test("signing in, and the devices", async ({ page, electronApp, browser }) => {
+  test.setTimeout(120_000);
+  await resize(electronApp, 1280, 720);
+  const port = await freePort();
+  await page.evaluate(
+    async (webServer) => {
+      const ipc = window.electron.ipcRenderer;
+      await ipc.writeConfig({ ...(await ipc.readConfig()), webServer });
+    },
+    { enabled: false, port, expose: false },
+  );
+  await page.reload();
+  await openSettings(page, "remote-access");
+  const on = page.getByTestId("toggle-webServer");
+  await on.click();
+  await expect(page.getByText("No device can use this computer yet.")).toBeVisible({ timeout: 15_000 });
+  await page.mouse.move(0, 0);
+  await expectEvenGaps(page, "remote access, on");
+  await page.getByTestId("add-device-open").click();
+  await expect(page.getByRole("dialog")).toContainText("Other devices can’t reach this computer yet");
+  await expectEvenGaps(page, "letting other devices find this computer");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await on.click();
+  await closeSettings(page);
+
+  const server = await TestServer.start();
+  const phone = new Client(server.url);
+  try {
+    const signedIn = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await signedIn.goto(await server.invite("?skip-setup=true"));
+    await openSettings(signedIn, "remote-access");
+    await expect(signedIn.getByTestId("device")).toHaveCount(1);
+    await expectEvenGaps(signedIn, "the devices");
+    await signedIn.getByTestId("add-device-open").click();
+    const shown = signedIn.getByTestId("add-device-code");
+    await expect(shown).toHaveText(/^[A-Z0-9]{4} [A-Z0-9]{4}$/);
+    await expectEvenGaps(signedIn, "adding a device");
+    const next = (await shown.innerText()).replace(" ", "");
+    expect(await phone.signIn({ code: next, page: "main", visit: "phone", device: { name: "Phone", kind: "phone" } })).toMatchObject({ type: "mode" });
+    await expect(signedIn.getByRole("dialog")).toContainText("Phone can use this computer now");
+    await expectEvenGaps(signedIn, "a device that was added");
+    await signedIn.close();
+
+    // A code is waiting, so a wrong one is wrong and not run out.
+    await server.pair();
+    await page.locator(sel.connectMachine).click();
+    await page.locator(sel.remoteAddress).fill(server.url);
+    await page.keyboard.press("Enter");
+    const field = page.locator(sel.connectPage).getByLabel("Code", { exact: true });
+    await expect(field).toBeVisible();
+    await expectEvenGaps(page, "a machine that asks for a code");
+    await field.pressSequentially("AAAAAAAA");
+    await expect(page.locator(sel.connectPage)).toContainText("That is not the code.");
+    await expectEvenGaps(page, "a wrong code for a machine");
+
+    // Just after that wrong code the door waits a moment, then says the same.
+    const front = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await front.goto(server.url);
+    const code = front.getByTestId("sign-in-code");
+    await expect(code).toBeFocused();
+    await expectEvenGaps(front, "the front door");
+    await code.pressSequentially("AAAAAAAA");
+    await expect(front.getByRole("alert")).toHaveText("That is not the code.", { timeout: 15_000 });
+    await expectEvenGaps(front, "a wrong code at the front door");
+    await front.close();
+  } finally {
+    phone.close();
+    await server.end();
+  }
 });

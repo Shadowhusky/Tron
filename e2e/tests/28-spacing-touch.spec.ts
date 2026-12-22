@@ -65,6 +65,10 @@ for (const [name, width, height] of PHONES) {
     await page.keyboard.press("Enter");
     await expect(page.getByText("Could not reach Tron there.")).toBeVisible();
     await expectEvenGaps(page, "a machine that did not answer");
+    await page.locator(sel.remoteAddress).fill(server.url);
+    await page.keyboard.press("Enter");
+    await expect(shown(page, sel.connectPage).getByLabel("Code", { exact: true })).toBeVisible();
+    await expectEvenGaps(page, "a machine that asks for a code");
     await page.getByRole("button", { name: "Back", exact: true }).click();
 
     await sessions(page);
