@@ -157,7 +157,8 @@ test("the window comes back where it was, as large as it was", async ({}, info) 
   let app = await launchTron(profile);
   try {
     await app.firstWindow();
-    const place = { x: 640, y: 150, width: 1010, height: 740 };
+    // Within the smallest screen of the machines that run this. Electron starts afresh when a window does not fit.
+    const place = { x: 60, y: 70, width: 860, height: 560 };
     await app.evaluate(({ BrowserWindow }, place) => BrowserWindow.getAllWindows()[0].setBounds(place), place);
     expect(await placeOf(app)).toEqual(place);
     await quitTron(app);

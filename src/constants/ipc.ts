@@ -112,6 +112,8 @@ export const IPC = {
   APP_TAKE_FOLDERS: "app.takeFolders",
   /** How many sessions wait for somebody. */
   APP_WAITING: "app.waiting",
+  /** The keys that show and hide Tron from any program. */
+  APP_SUMMON: "app.summon",
   WINDOW_SIZE: "window.size",
 
   // Config — invoke

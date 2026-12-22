@@ -74,6 +74,17 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
   const loaded = useRef(false);
   const fallback = useRef(DEFAULT_CONFIG);
   const early = useRef<Partial<TronConfig>>({});
+  /** What is not on the disk yet. A page that goes away sends it at once. */
+  const unsaved = useRef<TronConfig | null>(null);
+  useEffect(() => {
+    const send = () => {
+      if (unsaved.current) void window.electron?.ipcRenderer?.writeConfig?.(unsaved.current as Record<string, unknown>)?.catch(() => {});
+    };
+    const stop = new AbortController();
+    // Phones only tell of the second.
+    for (const event of ["beforeunload", "pagehide"]) window.addEventListener(event, send, { signal: stop.signal });
+    return () => stop.abort();
+  }, []);
 
   const save = useCallback((cfg: TronConfig) => {
     const id = ++revision.current;
@@ -85,6 +96,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch {
         ok = false;
       }
+      if (ok && unsaved.current === cfg) unsaved.current = null;
       if (id === revision.current) setSaveFailed(ok !== true);
       return ok === true;
     });
@@ -99,6 +111,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
       early.current = Object.fromEntries(Object.entries(cfg).filter(([name, value]) => !known.some((own) => own[0] === name && own[1] === value)));
       return;
     }
+    unsaved.current = cfg;
     if (immediate) void save(cfg);
     else writeTimerRef.current = setTimeout(() => void save(cfg), 300);
   }, [save]);

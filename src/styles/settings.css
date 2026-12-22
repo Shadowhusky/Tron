@@ -142,6 +142,7 @@
 .shortcut > small { color: var(--ink-2); font-size: 13px; }
 .shortcut > .keys { margin-left: auto; }
 .keys { display: flex; flex-shrink: 0; gap: 4px; }
+.shortcut > .keys > span { color: var(--ink-3); font-size: 13px; }
 .keys > kbd {
   display: grid;
   place-items: center;

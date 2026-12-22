@@ -54,6 +54,7 @@ test("a session comes back with the program that runs in it", async ({ page }) =
 test("an idle pane closes without a question and returns to its place", async ({ page }) => {
   await page.keyboard.press(SPLIT);
   await expect(panes(page)).toHaveCount(2);
+  await expect.poll(() => drawn(page)).toMatch(/[❯%$#>]\s*$/);
   await run(page, setVariable("SIDE", "right"));
   const id = await activeId(page);
 

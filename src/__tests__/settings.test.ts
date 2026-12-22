@@ -23,8 +23,8 @@ describe("sections", () => {
 describe("shortcuts", () => {
   it.each([true, false])("come without two actions on the same keys (command key: %s)", (command) => {
     const defaults = defaultsFor(command);
-    for (const { id } of SHORTCUT_GROUPS.flatMap((g) => g.shortcuts)) {
-      expect(defaults[id], id).toBeTruthy();
+    for (const { id, optional } of SHORTCUT_GROUPS.flatMap((g) => g.shortcuts)) {
+      expect(!!defaults[id], id).toBe(!optional);
       expect(clashOf(id, defaults[id], defaults), id).toBeUndefined();
     }
   });

@@ -19,6 +19,7 @@ import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { useWindowColour } from "../../hooks/useWindowColour";
 import { useShareSessions } from "../../hooks/useShareSessions";
 import { setAsker } from "../../services/ask";
+import { setSummon } from "../../services/summon";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
@@ -78,7 +79,7 @@ export function AppShell() {
     createSSHTab, resumeSSH, createRemoteTab, resumeRemote, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
   const { resolvedTheme } = useTheme();
-  const { config, updateConfig, isLoaded } = useConfig();
+  const { config, hotkeys, updateConfig, isLoaded } = useConfig();
   const { groups, machineOf } = useMachines();
   const names = useSessionNames();
   const { setActiveSessionForNotifications } = useAgentContext();
@@ -139,6 +140,7 @@ export function AppShell() {
     return () => stops.forEach((stop) => stop());
   }, [revealSession, toggleSidebar]);
 
+  useEffect(() => void (isLoaded && setSummon(hotkeys.summon)), [isLoaded, hotkeys.summon]);
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
 
   useSize();

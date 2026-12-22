@@ -4,6 +4,7 @@ import {
   Menu,
   MenuItemConstructorOptions,
   clipboard,
+  globalShortcut,
   ipcMain,
   nativeTheme,
   shell,
@@ -386,6 +387,22 @@ const showWindow = () => {
   mainWindow.show();
   mainWindow.focus();
 };
+/** Brings Tron over whatever is in front, and puts it away again when it is in front itself. */
+const summon = () => {
+  if (!mainWindow?.isFocused()) return showWindow();
+  if (isMac) app.hide();
+  else mainWindow.minimize();
+};
+ipcMain.handle("app.summon", (event, keys: unknown) => {
+  if (event.sender !== mainWindow?.webContents) return false;
+  globalShortcut.unregisterAll();
+  if (typeof keys !== "string" || !keys) return true;
+  try {
+    return globalShortcut.register(keys, summon);
+  } catch {
+    return false;
+  }
+});
 watchFolders(() => {
   showWindow();
   mainWindow?.webContents.send("app.openFolders");

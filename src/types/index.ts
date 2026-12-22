@@ -72,6 +72,8 @@ export interface AIBehavior {
 export type LineColour = "green" | "blue" | "pink" | "orange" | "teal" | "sky" | "slate" | "red";
 
 export interface HotkeyMap {
+  /** Shows and hides Tron from any program. Empty until somebody chooses keys. */
+  summon: string;
   openSettings: string;
   toggleOverlay: string;
   stopAgent: string;

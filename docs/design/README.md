@@ -103,6 +103,7 @@ Nobody should have to click before they can type.
 - **A program that waits for keys gets them by itself.** That is one that takes the whole screen, the mouse or the arrow keys, asks a question, or asks for a password. When it ends, the box has them again. The empty box says who has them: "What you type goes to vim".
 - **Nobody is interrupted.** With a text begun in the box, or after a click into it, the box keeps the keys until that program ends. Whoever clicked into the terminal stays there.
 - **The box answers as well.** While a program asks something, a line goes to the program, and only a question goes to the agent. A password shows as dots and has no arrow on its key. It is not kept, completed or looked up, and no model can get it.
+- **One key can call Tron** from any other program and put it away again. It has none until somebody chooses it in the settings, since every key belongs to someone already.
 - **Out of sight is not out of mind.** A question or a password in a session that is not on screen gets a notice, and its row says "Needs you". A prompt that only waits for its next line, like that of python, asks nobody.
 - **⌃C, ⌃D, ⌃Z, ⌃\ and ⌃L** mean the terminal from an empty box too. With a text in it, ⌃C still stops the program that runs. When nothing runs it drops the text, as a shell does, and undo brings it back.
 

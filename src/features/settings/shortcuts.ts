@@ -5,6 +5,8 @@ export interface Shortcut {
   label: string;
   /** Browsers do this themselves, so the keys work in the desktop app alone. */
   desktop?: boolean;
+  /** It has no keys until somebody chooses some, and may lose them again. */
+  optional?: boolean;
 }
 
 export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
@@ -53,6 +55,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
   {
     name: "Tron",
     shortcuts: [
+      { id: "summon", label: "Show or hide Tron from any app", desktop: true, optional: true },
       { id: "commandPalette", label: "Find anything" },
       { id: "openSettings", label: "Open or close settings" },
       { id: "toggleSidebar", label: "Show or hide the sidebar" },
@@ -67,7 +70,7 @@ const ALL = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts);
 
 /** The other action that already answers to these keys. */
 export const clashOf = (id: string, combo: string, hotkeys: Record<string, string>): Shortcut | undefined =>
-  ALL.find((other) => other.id !== id && hotkeys[other.id] === combo);
+  ALL.find((other) => combo && other.id !== id && hotkeys[other.id] === combo);
 
 const MODIFIERS = /\b(?:meta|ctrl|alt)\+/;
 /** Why these keys cannot be a shortcut, if they cannot. */

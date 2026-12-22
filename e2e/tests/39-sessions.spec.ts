@@ -133,7 +133,7 @@ test("after a restart everything is where it was", async ({}, info) => { // esli
     await box(page).fill("");
     await run(page, "echo again-$((40+3))");
     await expectScreen(screen(page)).toMatch(/^again-43$/m);
-    expect(await screenText(screen(page))).toMatch(/work.*echo again/);
+    expect((await screenText(screen(page))).replace(/\n/g, "")).toMatch(/work.*echo again/);
 
     await page.locator(sel.session, { hasText: "Left and right" }).click();
     await expect.poll(() => panes(page)).toEqual(split);

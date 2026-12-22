@@ -271,7 +271,7 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
   await closeSettings(page);
 
   const server = await TestServer.start();
-  const phone = new Client(server.url);
+  let phone: Client | undefined;
   try {
     const signedIn = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await signedIn.goto(await server.invite("?skip-setup=true"));
@@ -283,6 +283,8 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
     await expect(shown).toHaveText(/^[A-Z0-9]{4} [A-Z0-9]{4}$/);
     await expectEvenGaps(signedIn, "adding a device");
     const next = (await shown.innerText()).replace(" ", "");
+    // The server does not wait long for somebody to say who they are.
+    phone = new Client(server.url);
     expect(await phone.signIn({ code: next, page: "main", visit: "phone", device: { name: "Phone", kind: "phone" } })).toMatchObject({ type: "mode" });
     await expect(signedIn.getByRole("dialog")).toContainText("Phone can use this computer now");
     await expectEvenGaps(signedIn, "a device that was added");
@@ -311,7 +313,7 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
     await expectEvenGaps(front, "a wrong code at the front door");
     await front.close();
   } finally {
-    phone.close();
+    phone?.close();
     await server.end();
   }
 });

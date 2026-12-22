@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { DEFAULT_HOTKEYS } from "../../../constants/hotkeys";
 import { useConfig } from "../../../contexts/ConfigContext";
+import { useSummonTaken } from "../../../services/summon";
 import { isElectronApp, isMacOS } from "../../../utils/platform";
 import { clashOf, keptByBrowser, type Shortcut } from "../shortcuts";
 import { Keys, Recorder } from "./Recorder";
@@ -15,10 +16,12 @@ export function ShortcutRow({ shortcut }: { shortcut: Shortcut }) {
   const { id, label, desktop } = shortcut;
   const combo = hotkeys[id];
   const clash = clashOf(id, combo, hotkeys);
+  const taken = useSummonTaken() && id === "summon" && !!combo;
 
   const note =
     clash ? `Also used by “${clash.label}”`
     : desktop && !isElectronApp() ? "Only in the desktop app"
+    : taken ? "Another app has these keys"
     : inBrowserTab() && keptByBrowser(combo, isMacOS()) ? "Your browser keeps these keys for itself"
     : "";
 
@@ -29,13 +32,13 @@ export function ShortcutRow({ shortcut }: { shortcut: Shortcut }) {
           <span className="shortcut-name">{label}</span>
           {note && (
             <small>
-              {clash && <i className="problem" aria-hidden />}
+              {(clash || taken) && <i className="problem" aria-hidden />}
               {note}
             </small>
           )}
           <Popover.Anchor asChild>
             <span className="keys">
-              <Keys combo={combo} />
+              {combo ? <Keys combo={combo} /> : <span>None</span>}
             </span>
           </Popover.Anchor>
         </button>

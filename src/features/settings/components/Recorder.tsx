@@ -74,7 +74,7 @@ export function Recorder({ combo, original, clashOf, onChoose, onCancel }: Recor
     <div className="recorder">
       <p className="keys">{pressed ? <Keys combo={pressed} /> : <span>Press the new keys</span>}</p>
       <p className="recorder-note" role="status" data-failed={!!(refused || clash) || undefined}>
-        {refused || (clash ? `Already used by “${clash.label}”.` : `Esc keeps ${formatHotkey(combo)}.`)}
+        {refused || (clash ? `Already used by “${clash.label}”.` : combo ? `Esc keeps ${formatHotkey(combo)}.` : "Esc leaves it without keys.")}
       </p>
       <div className="recorder-end">
         {clash ? (
@@ -84,7 +84,7 @@ export function Recorder({ combo, original, clashOf, onChoose, onCancel }: Recor
         ) : (
           combo !== original && (
             <button type="button" className="button" data-kind="ghost" onClick={goBack}>
-              Back to {formatHotkey(original)}
+              {original ? `Back to ${formatHotkey(original)}` : "No keys"}
             </button>
           )
         )}

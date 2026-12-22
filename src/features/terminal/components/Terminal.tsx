@@ -540,8 +540,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     let onPrompt: (() => void) | undefined;
     let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
+    /** A shell says a moment after its prompt that it takes several lines in one piece. */
+    const pasteMode = async () => {
+      if (!term.modes.bracketedPasteMode && marked && runningCommand(sessionId) === null) await new Promise((done) => setTimeout(done, 150));
+      return term.modes.bracketedPasteMode;
+    };
     const paste = async (text: string) => {
-      const inOnePiece = term.modes.bracketedPasteMode;
+      const inOnePiece = /[\r\n]/.test(text) ? await pasteMode() : term.modes.bracketedPasteMode;
       const atShell = !inOnePiece && term.buffer.active.type === "normal" && runningCommand(sessionId) === null;
       // Without its last line break the text waits for a Return, as it does where it comes in one piece.
       const wanted = atShell ? text.replace(/[\r\n]+$/, "") : text;
@@ -909,7 +914,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         if (!marked) await (started ??= window.electron?.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null));
         await empty();
         // A tab would complete something, and each of several lines would run on its own.
-        press(`${/[\t\r\n]/.test(line) ? asPaste(line, term.modes.bracketedPasteMode) : line}\r`);
+        press(`${/[\t\r\n]/.test(line) ? asPaste(line, await pasteMode()) : line}\r`);
       },
       paste: (text) => void paste(text),
     });

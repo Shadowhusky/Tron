@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eventToCombo, keyNames, matchesHotkey } from "../hooks/useHotkey";
+import { acceleratorOf } from "../services/summon";
 
 const press = (key: string, code = "", held: string[] = []) =>
   ({ key, code, metaKey: held.includes("meta"), ctrlKey: held.includes("ctrl"), shiftKey: held.includes("shift"), altKey: held.includes("alt") }) as KeyboardEvent;
@@ -20,6 +21,11 @@ describe("shortcuts on keyboards of the world", () => {
     expect(matchesHotkey(press("a", "KeyQ", ["meta"]), "meta+q")).toBe(false);
     expect(matchesHotkey(press("t", "KeyT", ["ctrl"]), "meta+t")).toBe(false);
     expect(matchesHotkey(press("ü", "BracketLeft", ["meta"]), "meta+[")).toBe(false);
+  });
+
+  it("can use the space bar with every key", () => {
+    expect(eventToCombo(press("\u00a0", "Space", ["alt"]))).toBe("alt+space");
+    expect(["alt+space", "meta+shift+k", "ctrl+alt+arrowup", "ctrl+plus", "shift+f5"].map(acceleratorOf)).toEqual(["Alt+Space", "Super+Shift+K", "Control+Alt+Up", "Control+Plus", "Shift+F5"]);
   });
 
   it("make things bigger with every plus there is", () => {

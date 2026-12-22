@@ -32,7 +32,8 @@ type Pressed = Pick<KeyboardEvent, "key"> & { code?: string };
  */
 function keyOf({ key, code = "" }: Pressed) {
   const [, printed] = (/^[^ -~]$/.test(key) && /^(?:Key|Digit)(\w)$/.exec(code)) || [null, key];
-  return ({ " ": "space", "+": "plus" })[printed] ?? printed.toLowerCase();
+  // With ⌥ the space bar gives a space that does not break.
+  return ({ " ": "space", "\u00a0": "space", "+": "plus" })[printed] ?? printed.toLowerCase();
 }
 
 /** Bigger is on the key with = and +, with or without Shift, and on the number pad. */

@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 // Channel allowlists — only these channels can be used from the renderer
 const ALLOWED_INVOKE_CHANNELS = [
   "app.takeFolders",
+  "app.summon",
   "terminal.create",
   "terminal.sessionExists",
   "terminal.foreground",

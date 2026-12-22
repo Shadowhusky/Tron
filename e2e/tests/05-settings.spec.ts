@@ -31,6 +31,22 @@ test.describe("Settings", () => {
     }
   });
 
+  test("a change right before the window goes is kept", async ({ page }) => {
+    await openSettings(page, "agent");
+    const names = page.getByTestId("toggle-aiTabTitles");
+    const before = await names.getAttribute("aria-checked");
+    // Sooner than anything is written, which takes a moment in case more changes follow.
+    await Promise.all([
+      page.waitForEvent("load"),
+      names.evaluate((el: HTMLElement) => {
+        el.click();
+        setTimeout(() => location.reload(), 30);
+      }),
+    ]);
+    await openSettings(page, "agent");
+    await expect(names).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+  });
+
   test("a provider that needs a key asks for one, a server asks for its address", async ({ page }) => {
     const anthropic = await openProvider(page, "anthropic");
     await expect(anthropic.locator(sel.apiKeyInput)).toBeVisible();

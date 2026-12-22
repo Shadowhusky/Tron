@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { count, runsNode } from "../helpers/shell";
+import { count, onWindows, runsNode } from "../helpers/shell";
 
 const PROMPT = /[❯%$#>]\s*$/;
 const screen = (page: Page) => page.locator(".xterm-screen").locator("visible=true").first();
@@ -30,18 +30,19 @@ async function rowWith(page: Page, text: string) {
 }
 
 test("while somebody reads back, the head names the command and leads to where it begins", async ({ page }) => {
-  await run(page, count(1, 400));
+  const command = onWindows ? "foreach ($n in 1..400) { $n }" : count(1, 400);
+  await run(page, command);
   await expectScreen(screen(page)).toMatch(/^400$/m);
   await expect(page.locator('[data-testid="cwd-display"]')).toBeVisible();
   await expect(head(page)).toHaveCount(0);
 
   await screen(page).hover();
   await page.mouse.wheel(0, -2400);
-  await expect(head(page)).toHaveText(count(1, 400));
+  await expect(head(page)).toHaveText(command);
   await expect(page.locator('[data-testid="cwd-display"]')).toBeHidden();
   await head(page).click();
   await expectScreen(screen(page)).toMatch(/^1$/m);
-  expect((await screenText(screen(page))).split("\n")[0]).toContain(count(1, 400));
+  expect((await screenText(screen(page))).split("\n")[0]).toContain(command);
   // Its own row is on screen now, so the folder is back.
   await expect(head(page)).toHaveCount(0);
 

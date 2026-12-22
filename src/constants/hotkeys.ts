@@ -3,6 +3,7 @@ import type { HotkeyMap } from "../types";
 export const hasCommandKey = /Mac|iPhone|iPad|iPod/.test(globalThis.navigator?.platform ?? "");
 
 const MAC: HotkeyMap = {
+  summon: "",
   newTab: "meta+t",
   closeTab: "meta+w",
   bringBack: "meta+shift+t",
@@ -48,6 +49,7 @@ const MAC: HotkeyMap = {
 
 /** Plain Ctrl belongs to the shell, so letters take Shift with it, as in other terminals. */
 const ELSEWHERE: HotkeyMap = {
+  summon: "",
   newTab: "ctrl+shift+t",
   closeTab: "ctrl+shift+w",
   bringBack: "ctrl+shift+z",
