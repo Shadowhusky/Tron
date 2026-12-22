@@ -4,6 +4,7 @@ import { Reveal } from "../../../components/ui/Reveal";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIProvider } from "../../../types";
 import { arrowFocus } from "../../../utils/arrowFocus";
+import { bringIntoView } from "../../../utils/bringIntoView";
 import { allProviders, COMMON, kindOf } from "../providers";
 import { useModelConfig, type ModelConfig } from "../useModelConfig";
 import { useSettingsTab } from "../useSettingsTab";
@@ -75,7 +76,7 @@ export function Models() {
                 <ChevronRight aria-hidden />
               </span>
             </header>
-            <Reveal open={more} onOpened={() => moreRows.current?.scrollIntoView({ block: "nearest", behavior: "smooth" })}>
+            <Reveal open={more} onOpened={() => bringIntoView(moreRows.current)}>
               {far.map(row)}
             </Reveal>
           </section>

@@ -123,10 +123,22 @@ test("the window opens in the size that was chosen", async () => {
   const app = await launchTron(profile);
   try {
     const page = await app.firstWindow();
+    const terminal = page.locator(".xterm-screen").first();
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
     const { width } = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds());
-    expect(Math.round(width / (await page.evaluate(() => innerWidth)) * 100)).toBe(150);
-    await expect(page.locator(".xterm-screen").first()).toBeVisible({ timeout: 15_000 });
-    expect(Math.round(width / (await page.evaluate(() => innerWidth)) * 100)).toBe(150);
+    const ratio = async () => Math.round((width / (await page.evaluate(() => innerWidth))) * 100);
+    expect(await ratio()).toBe(150);
+    // The page must not name another size while it still reads the settings, or everything jumps.
+    await app.evaluate(({ ipcMain }) => {
+      const told: unknown[] = ((globalThis as unknown as { told: unknown[] }).told = []);
+      ipcMain.on("window.size", (_, size) => told.push(size));
+    });
+    await page.reload();
+    await expect(terminal).toBeVisible({ timeout: 15_000 });
+    const told = () => app.evaluate(() => (globalThis as unknown as { told: unknown[] }).told);
+    await expect.poll(told).toContain(1.5);
+    expect(new Set(await told())).toEqual(new Set([1.5]));
+    expect(await ratio()).toBe(150);
   } finally {
     await quitTron(app);
     await removeFolder(profile);

@@ -5,6 +5,7 @@ import { Reveal } from "../../../components/ui/Reveal";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { pauseHotkeys } from "../../../hooks/useHotkey";
+import { bringIntoView } from "../../../utils/bringIntoView";
 import { fadeIn } from "../../../utils/motion";
 import { Looks } from "../../settings/components/Looks";
 import { LOOKS } from "../../settings/looks";
@@ -39,7 +40,7 @@ function Step({ id, name, answer, current, furthest, onOpen, children }: StepPro
   const arrive = () => {
     const el = content.current;
     if (!el) return;
-    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    bringIntoView(el);
     if (el.contains(document.activeElement)) return;
     (el.querySelector<HTMLElement>("[data-kind='primary']") ?? el).focus({ preventScroll: true });
   };

@@ -57,6 +57,21 @@ test.describe("Settings", () => {
     await expect(server.locator(sel.apiKeyInput)).toBeVisible();
   });
 
+  test("nothing moves away from under a press while a list opens", async ({ page, electronApp }) => {
+    await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000, 620));
+    const row = page.locator(sel.provider("anthropic")).locator("button.provider-name");
+    const last = page.locator(sel.provider("anthropic-compat"));
+    const { x, y, height } = (await row.boundingBox())!;
+    await page.mouse.move(x + 60, y + height / 2);
+    await page.mouse.down();
+    await page.locator(sel.moreProviders).evaluate((el: HTMLElement) => el.click());
+    await expect(last).toBeVisible();
+    await page.waitForTimeout(1500); // it opens, and would scroll after that
+    expect(Math.abs((await row.boundingBox())!.y - y)).toBeLessThan(2); // a pressed row shrinks a little
+    await page.mouse.up();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("what was typed stays when another row is opened, and is not saved", async ({ page }) => {
     const stored = () => page.evaluate(() => localStorage.getItem("tron_ai_config"));
     const before = await stored();

@@ -12,7 +12,7 @@ export const placeOf = (size: number) => SIZES.reduce((best, one, i) => (Math.ab
 
 /** The size of everything in the window, with its keys. A browser has a zoom of its own, and keeps the keys for it. */
 export function useSize() {
-  const { config, updateConfig } = useConfig();
+  const { config, isLoaded, updateConfig } = useConfig();
   const size = config.size ?? 1;
   const mine = isElectronApp();
   const step = useCallback(
@@ -26,8 +26,9 @@ export function useSize() {
   useHotkey(mine ? "smaller" : "", () => step(-1), [step]);
   useHotkey(mine ? "normalSize" : "", () => step(0), [step]);
   useEffect(() => {
-    if (!mine) return;
+    // The window opens in the right size by itself. Before the settings are read this would set it back for a moment.
+    if (!mine || !isLoaded) return;
     window.electron.ipcRenderer.send(IPC.WINDOW_SIZE, size);
     return window.electron.ipcRenderer.on(IPC.MENU_SIZE, step);
-  }, [mine, size, step]);
+  }, [mine, isLoaded, size, step]);
 }

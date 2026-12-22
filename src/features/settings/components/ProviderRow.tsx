@@ -5,6 +5,7 @@ import { useMachines } from "../../../contexts/MachineContext";
 import { useSlow } from "../../../hooks/useSlow";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIProvider } from "../../../types";
+import { bringIntoView } from "../../../utils/bringIntoView";
 import { isTouchDevice } from "../../../utils/platform";
 import { hereName, kindOf, startingModel } from "../providers";
 import type { ModelConfig } from "../useModelConfig";
@@ -80,7 +81,7 @@ export function ProviderRow({ id, models, looking, open, current, onToggle, onUs
   };
 
   const onOpened = () => {
-    row.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    bringIntoView(row.current);
     // Somebody who opens this came to paste a key.
     if (kindOf(id) === "local" || isTouchDevice() || !row.current?.contains(document.activeElement)) return;
     row.current.querySelector<HTMLElement>(".connection input")?.focus({ preventScroll: true });
