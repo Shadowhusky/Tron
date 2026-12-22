@@ -404,7 +404,7 @@ class Folder {
       top: this.top,
       state,
       files: Object.fromEntries(clear.map(([name, { before, after }]) => [name, { before: plain(before), after: plain(after) }])),
-      left: [...new Set([...mine.map(([name]) => name), ...unclear])].filter((name) => !known.has(name)),
+      left: [...new Set([...mine.map(([name]) => name), ...unclear])].filter((name) => !known.has(name)).sort(),
       repositories: (this.last?.repositories ?? []).filter((name) => !covers(hidden, name)),
     };
   }
