@@ -2,6 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import { test, expect } from "@playwright/test";
 import { Client, freePort, TestServer } from "../helpers/server";
+import { onWindows } from "../helpers/shell";
 
 /** What somebody who reaches the port can do. No browser: each test speaks to a real server. */
 
@@ -183,7 +184,7 @@ test.describe("The front door", () => {
       if (!name.endsWith(".json")) continue;
       expect(fs.readFileSync(server.file(name), "utf8")).not.toContain(token);
       expect(fs.readFileSync(server.file(name), "utf8")).not.toContain(code);
-      expect(fs.statSync(server.file(name)).mode & 0o777).toBe(0o600);
+      if (!onWindows) expect(fs.statSync(server.file(name)).mode & 0o777).toBe(0o600);
     }
     const [device] = await client.invoke("devices.list");
     expect(device.kind).toBe("computer");
@@ -195,7 +196,7 @@ test.describe("The front door", () => {
     const owner = await letIn();
     const other = await letIn({ device: { name: "Safari on a Mac", kind: "computer" } });
     const { sessionId } = await owner.client.invoke("terminal.create", { cols: 80, rows: 24 });
-    owner.client.send({ type: "send", channel: "terminal.write", data: { id: sessionId, data: "printf 'SEC%s\\n' RET\r" } });
+    owner.client.send({ type: "send", channel: "terminal.write", data: { id: sessionId, data: `${onWindows ? "echo ('SEC' + 'RET')" : "printf 'SEC%s\\n' RET"}\r` } });
     await expect.poll(() => owner.client.invoke("terminal.getHistory", sessionId)).toContain("SECRET");
 
     const tryEverything = async (client: Client) => {
@@ -227,6 +228,8 @@ test.describe("The front door", () => {
     expect(await owner.client.invoke("terminal.sessionExists", sessionId)).toBe(true);
     expect(await owner.client.invoke("terminal.getHistory", sessionId)).not.toContain("INTRUDER");
 
+    // A program that is stopped on Windows does not get to say goodbye.
+    await expect.poll(() => fs.readFileSync(server.file("terminal-history", `${sessionId}.txt`), "utf8")).toContain("SECRET");
     await server.stop();
     await server.start();
     const otherAgain = connect();
@@ -261,7 +264,7 @@ test.describe("The front door", () => {
     await lost.client.invoke("config.write", { theme: "light" });
     const { sessionId } = await lost.client.invoke("terminal.create", {});
     const mark = server.file("still-running");
-    lost.client.send({ type: "send", channel: "terminal.write", data: { id: sessionId, data: `while sleep 0.2; do date > '${mark}'; done\r` } });
+    lost.client.send({ type: "send", channel: "terminal.write", data: { id: sessionId, data: `${onWindows ? `while (1) { sleep -m 200; Get-Date > '${mark}' }` : `while sleep 0.2; do date > '${mark}'; done`}\r` } });
     await expect.poll(() => fs.existsSync(mark), { timeout: 10_000 }).toBe(true);
 
     const upstream = await freePort();

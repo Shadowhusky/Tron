@@ -1,8 +1,10 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { expectScreen } from "../helpers/screen";
+import { onWindows, removeFolder } from "../helpers/shell";
 
 /** Drops a file made in the page onto the terminal, the way a drag from a browser ends. */
 const dropMadeFile = (terminal: Locator) =>
@@ -16,9 +18,9 @@ const dropMadeFile = (terminal: Locator) =>
 test.describe("Dropping files", () => {
   let folder: string;
   test.beforeEach(() => {
-    folder = fs.mkdtempSync("/tmp/tron-drop-");
+    folder = fs.mkdtempSync(path.join(onWindows ? fs.realpathSync.native(os.tmpdir()) : "/tmp", "tron-drop-"));
   });
-  test.afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+  test.afterEach(() => removeFolder(folder));
 
   test("a file from the disk is typed as its own path, quoted for the shell", async ({ page }) => {
     fs.mkdirSync(path.join(folder, "it's"));
@@ -27,7 +29,11 @@ test.describe("Dropping files", () => {
     const terminal = page.locator(".xterm-screen").first();
     await expect(terminal).toBeVisible({ timeout: 15_000 });
     await terminal.click();
-    await page.keyboard.type("printf '[%s]\\n' ");
+    if (onWindows) {
+      await page.keyboard.type("function show { $args | % { \"[$_]\" } }");
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.type(onWindows ? "show " : "printf '[%s]\\n' ");
 
     const input = await page.evaluateHandle(() => {
       const element = Object.assign(document.createElement("input"), { type: "file", multiple: true });
@@ -52,7 +58,7 @@ test.describe("Dropping files", () => {
     await terminal.click();
     await page.keyboard.type("cat ");
     await dropMadeFile(terminal);
-    await expectScreen(terminal).toMatch(/tron-images\/paste-\d+-[0-9a-f]{6}\.txt $/m);
+    await expectScreen(terminal).toMatch(/tron-images[\\/]paste-\d+-[0-9a-f]{6}\.txt $/m);
     await page.keyboard.press("Enter");
     await expectScreen(terminal).toContain("made in a page");
   });

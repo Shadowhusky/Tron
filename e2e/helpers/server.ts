@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
+import { homeAt, removeFolder } from "./shell";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -29,7 +30,7 @@ export class TestServer {
 
   private constructor(port: number, env: NodeJS.ProcessEnv) {
     this.port = port;
-    this.#env = { ...process.env, ...Object.fromEntries(NOT_FOR_TESTS.map((name) => [name, undefined])), HOME: this.home, TRON_TEST_TAILSCALE: path.join(this.home, "no-tailscale"), TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
+    this.#env = { ...process.env, ...Object.fromEntries(NOT_FOR_TESTS.map((name) => [name, undefined])), ...homeAt(this.home), TRON_TEST_TAILSCALE: path.join(this.home, "no-tailscale"), TRON_HOST: "127.0.0.1", TRON_PORT: String(port), ...env };
   }
 
   static async start(env: NodeJS.ProcessEnv = {}, port?: number) {
@@ -87,7 +88,7 @@ export class TestServer {
 
   async end() {
     await this.stop();
-    fs.rmSync(this.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    removeFolder(this.home);
   }
 }
 

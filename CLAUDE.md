@@ -50,7 +50,7 @@ electron/
   ptyHost.ts          # The shells' own process, and in it ptyThread.ts: node-pty, histories, output brake
   webPages.ts         # What a site shown in a pane may ask for (almost nothing)
   ipc/
-    terminal.ts       # Sessions, exec, execInTerminal (sentinel-based), completions, history, /log handler
+    terminal.ts       # Sessions, exec, execInTerminal, completions, history, /log handler
     shells.ts         # The main process's end of the shells' process (`ShellHost`)
     changes.ts        # The changes of a project, undo and copies (`shared/changes*.cjs`)
     mcp.ts            # Tools from MCP servers (`shared/mcp*.cjs`)
@@ -169,7 +169,7 @@ The spec is `docs/design/README.md`; prototypes are next to it. Read it before c
 ### The box
 
 - **Command or request** (`readAs.ts` + `commandClassifier.ts`): natural-language check → known commands → scanned programs → `terminal.checkCommand` for the first word. `checkCommand` uses the login shell (`$SHELL -lic 'command -v <cmd>'`), since a GUI app has a short PATH. Enter reads the text again synchronously, so a late answer never changes what was sent.
-- **Completion never runs what was typed.** `completionCommand()` (`electron/ipc/completions.ts`, mirrored in `server/handlers/`) passes the word as `"$1"`.
+- **What the shell knows** (`shared/shellWords.cjs`): its commands from one question to the login shell (`loginShell.cjs`) and the folders of its PATH, learned a second after the start and again after each agent run; files for later words, read directly and written so that the shell takes them as one word; and what was typed before, out of the history of zsh, bash, fish or PowerShell. Over SSH the same comes from the folder of that shell. What was typed is only ever data, never run.
 - **Approvals** (`approval.ts`, `Decision.tsx`): the request becomes a sentence with the machine's name. Dangerous commands ask twice and can never be allowed for good.
 - **Up and Down** walk through earlier input only on the first and last line. ⌃R searches it. `/log` exports the conversation, `/clear` starts over.
 
@@ -236,7 +236,7 @@ route through the stubbable exec callback). These were **mutation-tested** —
 deliberately breaking each fold and guard fails at least one test.
 
 ### Tool Dispatch
-- `execute_command` — sentinel-based exec via `execInTerminal` IPC, returns output. Rejects interactive/scaffold commands.
+- `execute_command` — runs in the person's terminal via `execInTerminal` IPC (see Agent commands), returns output. Rejects interactive/scaffold commands.
 - `run_in_terminal` — writes to PTY directly, sets `terminalBusy`. Agent must poll with `read_terminal`.
 - `send_text` — sends keystrokes (arrow keys, Enter, Ctrl+C).
 - `read_terminal` — reads last N lines. Classifies terminal state (idle/busy/server/input_needed). Uses exponential backoff (500ms→4s). Consecutive reads merge into single UI entry via `"read_terminal"` step type.
@@ -260,7 +260,7 @@ deliberately breaking each fold and guard fails at least one test.
 - **`read_history` tool**: recalls earlier turns verbatim, filtered by an optional `query`, capped at 8KB. `useAgentRunner` passes the full untruncated thread to `runAgent` via `options.conversation`. The prompt tells the model to call it FIRST when a short follow-up ("continue", "again", "more") is ambiguous, instead of guessing.
 - **Progress reflection**: Every 8 steps, if no progress in 6+ steps, injects reflection prompt.
 - **Context compaction**: Old tool results compressed after history exceeds 30 messages.
-- **Auto-cd**: Platform-aware (`&&` on Unix, `;` on Windows). Skips scaffold commands.
+- **Auto-cd**: `&&`, or `;` for a folder on Windows. Skips scaffold commands.
 - **Smarter TUI detection**: Pre-flight TUI checks in `run_in_terminal` and `execute_command` skip `detectTuiProgram()` when terminal is idle (`classifyTerminalOutput` returns `"idle"`). Prevents false positives from stale TUI artifacts (box-drawing chars, "claude", vim tildes) in scrollback after TUI has exited. Same gate in `read_terminal` handler.
 - **Agent task focus**: Prior interactions truncated to 80 chars each (6 most recent, not 10) in `useAgentRunner.ts`. Task boundary header strengthened: `[CURRENT TASK — focus ONLY on this, ignore all prior tasks above]`. `agent.md` includes `TASK FOCUS` directive.
 - **Agent environment context**: `useAgentRunner` injects `[ENVIRONMENT]` block with current date (dynamic via `toLocaleDateString`), CWD, and system paths. `rawUserTask` is passed separately to `runAgent` options to keep guard evaluation clean (not polluted by environment text).
@@ -350,15 +350,17 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Geist for people, Geist Mono for commands, paths, output and keys (`src/assets/fonts`). No purple, gradients, glow or glass.
 - Icons are drawn by `python3 scripts/icon/make.py` (macOS, Blender, Pillow) from the husky in `TronMark.tsx`. Do not edit the files in `build/` and `public/` by hand.
 - `agent.md` is appended to the agent system prompt — keep it compact since it's sent every LLM call.
-- Agent exec uses `execInTerminal` IPC with sentinel-based completion detection.
+- **Agent commands** (`shared/visibleCommands.cjs`): at the prompt of a shell that prints Tron's marks the agent types nothing but its command, several lines as one paste, and `BlockCapture` reads output and exit code between the marks. Everywhere else (SSH, a shell inside a program, marks turned off) a marker of our own follows the command and `SessionOutput` takes it out of what the screens show. `running: true` in the answer means that the command goes on or waits for input; 124 alone is an exit code like any other.
 - Console output stripped in production builds via Vite esbuild `drop: ['console', 'debugger']`.
 - Shortcuts: defaults in `src/constants/hotkeys.ts`, one set for keyboards with ⌘ and one for the rest, where plain Ctrl belongs to the shell. Saved changes live in the config. Show them with `formatHotkey()`.
 
 ## Cross-Platform (Windows) Support
 
 - **Shell detection** (`detectShell` in `shared/shellIntegration.cjs`, cached): Windows tries `pwsh.exe` → `powershell.exe` → `cmd.exe`.
-- **Sentinels**: Unix uses `printf`, Windows uses `Write-Host`. All stripping handles both.
-- **Command chaining**: `autoCdCommand()` uses `;` on Windows, `&&` on Unix.
+- **Which system counts** is the one the shell runs on, not the one that shows the page: `isWindowsPath()` (`src/utils/platform.ts`) reads it from a path or the session's folder. `isWindows()` is only for the page's own computer.
+- **ConPTY** draws the terminal itself: it clears the screen as a shell starts, repaints on every resize, answers programs in the terminal's place and keeps pictures to itself. `suitWindows()` (`src/features/terminal/windows.ts`) sets what xterm needs for it, and history is replayed with its cursor positions.
+- **Helper programs** are started with `windowsHide`, or each one opens a console window. node-pty cannot say which program has a terminal there (`programIn`).
+- **Line ends**: git usually checks out CRLF, agents write LF. Work that comes back from a copy keeps the line ends a file has, where git stores all of them alike (`View.converted`).
 - **Prompt detection**: Recognizes `PS C:\path>` (PowerShell) and `C:\path>` (cmd).
 - **Path handling**: Recognizes Windows paths (`C:\`, `.\\`). `abbreviateHome()` handles all OS patterns.
 - **Window chrome**: `hiddenInset` on macOS, `titleBarOverlay` on Windows. `useWindowColour` sends the desk colour to the main process, which also uses it before the page has loaded.
@@ -371,7 +373,8 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - `TRON_TEST_TAILSCALE` names a program in place of Tailscale. Fixtures set one that does not exist, so tests never see or call the machines of whoever runs them. Set it in every script that starts the app or the server.
 - `ZDOTDIR` of a Tron that runs the tests leads zsh to that Tron's files, so fixtures drop it; scripts start with `env -u ZDOTDIR`. `TRON_TEST_SHELLS=/a/bash:/b/fish` adds real shells to `shellMarkers.test.ts`.
 - `SHOW_UI=true` shows the window. Linux needs it (under `xvfb-run`): a hidden window gets one frame a second there. `TRON_TEST_PACKAGE=release/linux-unpacked/tron` runs the suite against a finished package
-- Press shortcuts with `keyOf("newTab")` (`e2e/helpers/keys.ts`), they differ between systems
+- Press shortcuts with `keyOf("newTab")` (`e2e/helpers/keys.ts`) and type into shells with the words in `e2e/helpers/shell.ts`: Windows starts PowerShell, and programs of Git for Windows between two commands disturb what is typed ahead
+- Every push to `next/**` runs all tests on Linux and Windows (`.github/workflows/tests.yml`). Pictures and traces of failed app tests are kept there for three days: `gh run download <id>`
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.

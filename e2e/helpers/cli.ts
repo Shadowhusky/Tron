@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { onWindows } from "./shell";
 
 /**
  * Speaks as much of both protocols as a turn needs, and does what stands behind DO: in the request.
@@ -61,11 +62,22 @@ process.stdin.on("end", () => {
 });
 `;
 
-/** Puts a `claude` and a `codex` that cost nothing first in the path of this home. */
+/**
+ * Puts a `claude` and a `codex` that cost nothing first in the path of this home. Gives the variables that the app needs for
+ * it, and the line that starts one in a terminal.
+ */
 export function installClis(home: string) {
   const bin = path.join(home, "bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, "fake.cjs"), FAKE);
-  for (const name of ["claude", "codex"]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${bin}/fake.cjs" ${name} "$@"\n`, { mode: 0o755 });
+  for (const name of ["claude", "codex"]) {
+    // Like npm installs them.
+    if (onWindows) fs.writeFileSync(path.join(bin, `${name}.cmd`), `@"${process.execPath}" "${bin}\\fake.cjs" ${name} %*\r\n`);
+    else fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${bin}/fake.cjs" ${name} "$@"\n`, { mode: 0o755 });
+  }
   fs.appendFileSync(path.join(home, ".zshrc"), `\nexport PATH="${bin}:$PATH"\n`);
+  return {
+    env: (onWindows ? { PATH: `${bin};${process.env.PATH}` } : {}) as Record<string, string>,
+    start: (name: "claude" | "codex") => (onWindows ? `& "${path.join(bin, name)}.cmd"` : `"${path.join(bin, name)}"`),
+  };
 }

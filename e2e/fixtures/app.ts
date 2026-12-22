@@ -2,6 +2,7 @@ import { test as base, _electron, type ElectronApplication, type Page } from "@p
 import path from "path";
 import fs from "node:fs";
 import { fileURLToPath } from "url";
+import { homeAt, programsAt, removeFolder } from "../helpers/shell";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,17 +58,19 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
   return _electron.launch({
     executablePath,
     args: ["--mute-audio", "--use-mock-keychain", ...app, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
-    env: { ...cleanEnv, ...env, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
+    env: { ...cleanEnv, ...env, ...homeAt(home), CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
   });
 }
 
 /** Dirty shells ask before they are discarded. Only the isolated test profile can skip that. */
 export async function quitTron(app: ElectronApplication): Promise<void> {
   if (app.process().exitCode !== null) return;
-  await app.evaluate(({ BrowserWindow }) => {
+  const profile = await app.evaluate(({ app, BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.destroy();
+    return app.getPath("userData");
   });
-  await app.close();
+  const slow = setTimeout(() => console.log(`Tron takes long to quit. Still running:\n${programsAt(path.basename(profile))}`), 10_000);
+  await app.close().finally(() => clearTimeout(slow));
 }
 
 export const test = base.extend<AppFixture>({
@@ -91,7 +94,7 @@ export const test = base.extend<AppFixture>({
     } finally {
       await quitTron(app);
       // A shell that is just ending may still write its history.
-      fs.rmSync(profilePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      removeFolder(profilePath);
     }
   },
 

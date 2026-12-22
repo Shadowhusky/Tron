@@ -5,6 +5,7 @@ import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { expectScreen } from "./screen";
 import { sel } from "./selectors";
+import { homeAt, removeFolder } from "./shell";
 
 const CART = `import { priceOf, type Item } from "./price"
 
@@ -28,7 +29,7 @@ export function isEmpty(cart: Cart): boolean {
 
 /** A small project with a repository, in a folder of its own. */
 export function makeProject(files: Record<string, string> = { "src/cart.ts": CART, "notes.md": "Prices are in euros.\n", "old.txt": "Not needed\n" }) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-project-")));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-project-")));
   const top = path.join(base, "checkout");
   const at = (name: string) => path.join(top, name);
   const write = (name: string, content: string) => {
@@ -36,7 +37,7 @@ export function makeProject(files: Record<string, string> = { "src/cart.ts": CAR
     fs.writeFileSync(at(name), content);
   };
   const env = {
-    PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: "1",
+    PATH: process.env.PATH, ...homeAt(base), GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org",
   };
   const git = (...args: string[]) => execFileSync("git", args, { cwd: top, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -47,7 +48,7 @@ export function makeProject(files: Record<string, string> = { "src/cart.ts": CAR
   return {
     top, at, write, git,
     read: (name: string) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), "utf8") : null),
-    clean: () => fs.rmSync(base, { recursive: true, force: true }),
+    clean: () => removeFolder(base),
   };
 }
 

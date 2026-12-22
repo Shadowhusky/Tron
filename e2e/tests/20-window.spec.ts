@@ -2,6 +2,8 @@ import net from "node:net";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
+import { setVariable } from "../helpers/shell";
 
 const shell = async (page: Page, data: string) =>
   page.evaluate(
@@ -32,7 +34,7 @@ test("the question before closing waits for as long as it takes", async ({ elect
 });
 
 test("shells outlive a page that crashes", async ({ electronApp, page }) => {
-  await shell(page, "KEPT=yes\r");
+  await shell(page, `${setVariable("KEPT", "yes")}\r`);
   await page.waitForTimeout(500);
 
   await electronApp.evaluate(({ BrowserWindow }) => {
@@ -119,7 +121,10 @@ test("a conversation that cannot be drawn leaves the window and its terminal wor
   await box.press("Enter");
   await screen(page).toContain("still-working");
 
-  await page.getByRole("button", { name: "New conversation" }).click();
+  // A low window shows one sheet at a time, and the command has brought the terminal to the front.
+  const again = page.getByRole("button", { name: "New conversation" });
+  if (!(await again.evaluate((el) => el.getBoundingClientRect().top < innerHeight && !el.closest("[inert]")))) await page.locator(sel.toggleConversation).click();
+  await again.click();
   await expect(trouble).toHaveCount(0);
 });
 

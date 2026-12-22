@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
+import { setVariable } from "../helpers/shell";
+import { runsIn } from "../helpers/terminal";
 
 const [CLOSE, BACK, SPLIT] = [keyOf("closeTab"), keyOf("bringBack"), keyOf("splitHorizontal")];
 
@@ -28,8 +30,8 @@ test.beforeEach(async ({ page }) => {
 
 test("a session comes back with the program that runs in it", async ({ page }) => {
   await run(page, "sleep 300");
-  const program = async () => ask(page, "terminal.foreground", await activeId(page));
-  await expect.poll(program).toBe("sleep");
+  const sleeps = async () => runsIn(page, await activeId(page), "sleep");
+  await expect.poll(sleeps).toBe(true);
 
   await page.keyboard.press(CLOSE);
   const question = page.getByRole("dialog");
@@ -39,7 +41,7 @@ test("a session comes back with the program that runs in it", async ({ page }) =
 
   await page.getByRole("button", { name: "Bring back" }).click();
   await expect(sessions(page)).toHaveCount(2);
-  expect(await program()).toBe("sleep");
+  expect(await sleeps()).toBe(true);
   await page.keyboard.press("Control+C");
   await run(page, "echo still-$((1+1))");
   await expect.poll(() => printed(page)).toContain("still-2");
@@ -48,7 +50,7 @@ test("a session comes back with the program that runs in it", async ({ page }) =
 test("an idle pane closes without a question and returns to its place", async ({ page }) => {
   await page.keyboard.press(SPLIT);
   await expect(panes(page)).toHaveCount(2);
-  await run(page, "SIDE=right");
+  await run(page, setVariable("SIDE", "right"));
   const id = await activeId(page);
 
   await page.keyboard.press(CLOSE);

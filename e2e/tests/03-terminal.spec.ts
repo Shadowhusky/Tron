@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
+import { onWindows } from "../helpers/shell";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
@@ -59,6 +60,8 @@ function flatPng(width: number, height: number, colour: number[]) {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+const NO_PICTURES = "The console of Windows answers programs itself and keeps pictures to itself.";
 
 test.describe("Terminal", () => {
   test.beforeEach(async ({ page }) => {
@@ -227,6 +230,7 @@ test.describe("Terminal", () => {
     page,
     electronApp,
   }) => {
+    test.skip(onWindows, NO_PICTURES);
     const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
     fs.writeFileSync(path.join(home, "red.sixel"), `\x1bP0;1;0q"1;1;64;36#1;2;100;0;0${Array(6).fill("#1!64~").join("-")}\x1b\\`);
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC";
@@ -264,6 +268,7 @@ test.describe("Terminal", () => {
     page,
     electronApp,
   }) => {
+    test.skip(onWindows, NO_PICTURES);
     const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
     const photo = flatPng(4000, 3000, [0, 160, 0]);
     const sequence = `\x1b]1337;File=inline=1;size=${photo.length};width=20:${photo.toString("base64")}\x07`;

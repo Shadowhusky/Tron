@@ -4,9 +4,11 @@ import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { expectScreen, screenText } from "../helpers/screen";
 import { useServer } from "../helpers/settings";
+import { onWindows } from "../helpers/shell";
 import { typeInTerminal } from "../helpers/terminal";
 
 test.use({ appEnv: { SHELL: "/bin/bash", BASH_SILENCE_DEPRECATION_WARNING: "1" } });
+test.skip(onWindows, "Tron starts PowerShell on Windows.");
 
 test("bash tells Tron about each command: a failure is offered to the model and ⌘↑ goes back to it", async ({ page }) => {
   const model = await startModel(["project-test"], (request) =>

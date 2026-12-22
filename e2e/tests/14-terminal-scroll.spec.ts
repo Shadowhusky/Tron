@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
+import { count, stream } from "../helpers/shell";
 
 /** Write a command to the PTY and press Enter */
 async function ptyWrite(page: Page, sid: string, cmd: string) {
@@ -9,8 +10,9 @@ async function ptyWrite(page: Page, sid: string, cmd: string) {
   }, { sid, cmd });
 }
 
+/** On a line of its own, so not in the command that prints it. */
 const waitForRows = (page: Page, text: string, timeout = 60_000) =>
-  expectScreen(page.locator(".xterm-screen").first(), timeout).toContain(text);
+  expectScreen(page.locator(".xterm-screen").first(), timeout).toMatch(new RegExp(`^${text}\\s*$`, "m"));
 
 const linesUp = (page: Page, sid: string) =>
   page.evaluate((sid) => {
@@ -44,13 +46,13 @@ test.describe("Terminal scroll stability", () => {
     const sid = await firstSession(page);
 
     // Fill terminal with 10,000 lines of scrollback
-    await ptyWrite(page, sid, "seq 10000");
+    await ptyWrite(page, sid, count(1, 10_000));
     await waitForRows(page, "10000");
     await page.waitForTimeout(500);
 
     // Stream 2000 lines at high speed (no sleep — as fast as possible)
-    await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo stream_$i; done");
-    await waitForRows(page, "stream_1", 15_000);
+    await ptyWrite(page, sid, stream("stream", 2000));
+    await waitForRows(page, "stream_\\d+", 15_000);
 
     const jumpCount = await monitorScrollJumps(page, sid, 5000);
     expect(jumpCount, `Jumped to top ${jumpCount} times with 10k history`).toBeLessThan(3);
@@ -63,13 +65,13 @@ test.describe("Terminal scroll stability", () => {
     await page.waitForTimeout(500);
 
     // Fill 10k lines
-    await ptyWrite(page, sid, "seq 10000");
+    await ptyWrite(page, sid, count(1, 10_000));
     await waitForRows(page, "10000");
     await page.waitForTimeout(500);
 
     // Slow stream — triggers more ResizeObserver cycles per line
-    await ptyWrite(page, sid, "for i in $(seq 1 1000); do echo sm_$i; sleep 0.01; done");
-    await waitForRows(page, "sm_1", 15_000);
+    await ptyWrite(page, sid, stream("sm", 1000, 10));
+    await waitForRows(page, "sm_\\d+", 15_000);
 
     const jumpCount = await monitorScrollJumps(page, sid, 8000);
     expect(jumpCount, `Small viewport: ${jumpCount} jumps with 10k history`).toBeLessThan(3);
@@ -79,13 +81,13 @@ test.describe("Terminal scroll stability", () => {
     const sid = await firstSession(page);
 
     // Fill 10k lines
-    await ptyWrite(page, sid, "seq 10000");
+    await ptyWrite(page, sid, count(1, 10_000));
     await waitForRows(page, "10000");
     await page.waitForTimeout(500);
 
     // Stream with small delay so output overlaps with resize events
-    await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo rz_$i; sleep 0.005; done");
-    await waitForRows(page, "rz_1", 15_000);
+    await ptyWrite(page, sid, stream("rz", 2000, 5));
+    await waitForRows(page, "rz_\\d+", 15_000);
 
     // Aggressive resizing while output streams
     const watching = monitorScrollJumps(page, sid, 4500);
@@ -105,17 +107,17 @@ test.describe("Terminal scroll stability", () => {
     const sid = await firstSession(page);
 
     // Fill 50,000 lines — really stress the scrollback
-    await ptyWrite(page, sid, "seq 50000");
+    await ptyWrite(page, sid, count(1, 50_000));
     await waitForRows(page, "50000");
     await page.waitForTimeout(1000);
 
     // Burst output — 5000 lines as fast as possible
-    await ptyWrite(page, sid, "seq 50001 55000");
+    await ptyWrite(page, sid, count(50_001, 55_000));
     await waitForRows(page, "55000", 30_000);
 
     // Then slow stream to keep output going while we monitor
-    await ptyWrite(page, sid, "for i in $(seq 1 500); do echo burst_$i; sleep 0.02; done");
-    await waitForRows(page, "burst_1", 15_000);
+    await ptyWrite(page, sid, stream("burst", 500, 20));
+    await waitForRows(page, "burst_\\d+", 15_000);
 
     const jumpCount = await monitorScrollJumps(page, sid, 6000);
     expect(jumpCount, `50k history burst: ${jumpCount} jumps`).toBeLessThan(3);
@@ -125,13 +127,13 @@ test.describe("Terminal scroll stability", () => {
     const sid = await firstSession(page);
 
     // Fill 10k lines
-    await ptyWrite(page, sid, "seq 10000");
+    await ptyWrite(page, sid, count(1, 10_000));
     await waitForRows(page, "10000");
     await page.waitForTimeout(500);
 
     // Start slow stream so output is ongoing
-    await ptyWrite(page, sid, "for i in $(seq 1 2000); do echo up_$i; sleep 0.01; done");
-    await waitForRows(page, "up_1", 15_000);
+    await ptyWrite(page, sid, stream("up", 2000, 10));
+    await waitForRows(page, "up_\\d+", 15_000);
 
     // The person scrolls up to read while output streams
     await page.locator(".xterm-screen").first().hover();
@@ -147,7 +149,7 @@ test.describe("Terminal scroll stability", () => {
     const sid = await firstSession(page);
 
     // Fill 10k lines at normal size
-    await ptyWrite(page, sid, "seq 10000");
+    await ptyWrite(page, sid, count(1, 10_000));
     await waitForRows(page, "10000");
     await page.waitForTimeout(500);
 
@@ -156,8 +158,8 @@ test.describe("Terminal scroll stability", () => {
     await page.waitForTimeout(500);
 
     // Stream output while container is tiny
-    await ptyWrite(page, sid, "for i in $(seq 1 1000); do echo tiny_$i; sleep 0.01; done");
-    await waitForRows(page, "tiny_1", 15_000);
+    await ptyWrite(page, sid, stream("tiny", 1000, 10));
+    await waitForRows(page, "tiny_\\d+", 15_000);
 
     const jumpCount = await monitorScrollJumps(page, sid, 6000);
     expect(jumpCount, `Tiny viewport (keyboard): ${jumpCount} jumps`).toBeLessThan(3);

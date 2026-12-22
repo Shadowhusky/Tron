@@ -9,13 +9,40 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  units:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - &shells
+        name: Shells
+        if: runner.os == 'Linux'
+        # GitHub leaves /usr/share writable for everybody, and zsh stops at its start to ask about that.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q zsh fish
+          sudo chmod -R go-w /usr/share/zsh /usr/local/share
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx vitest run
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     env:
       # Linux gives a hidden window one frame a second.
       SHOW_UI: "true"
@@ -27,19 +54,24 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Shells
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q zsh fish
+      - *shells
+      - name: Screen
+        if: runner.os == 'Windows'
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host $_ }
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - run: npx vitest run
       - run: npx playwright install --with-deps chromium-headless-shell
-        if: success() || failure()
       - name: The app on Linux
-        if: (success() || failure()) && runner.os == 'Linux'
-        run: xvfb-run -a npx playwright test --config e2e/playwright.config.ts --reporter=list
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test --config e2e/playwright.config.ts --reporter=list --shard=${{ matrix.part }}/4
         env:
           SHELL: /usr/bin/zsh
       - name: The app on Windows
-        if: (success() || failure()) && runner.os == 'Windows'
-        run: npx playwright test --config e2e/playwright.config.ts --reporter=list
+        if: runner.os == 'Windows'
+        run: npx playwright test --config e2e/playwright.config.ts --reporter=list --shard=${{ matrix.part }}/4
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: results-${{ runner.os }}-${{ matrix.part }}
+          path: test-results/
+          retention-days: 3

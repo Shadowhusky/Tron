@@ -9,6 +9,8 @@ import { goTo, makeProject } from "../helpers/project";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
+import { onWindows, removeFolder } from "../helpers/shell";
+import { typeInTerminal } from "../helpers/terminal";
 
 let model: Awaited<ReturnType<typeof startModel>> | undefined;
 let project: ReturnType<typeof makeProject>;
@@ -34,7 +36,7 @@ async function startAgent(steps: object[]) {
 test("a request that changed files can be taken back and brought again", async ({ page }) => {
   const steps = [
     { tool: "write_file", path: project.at("src/total.ts"), content: "export const total = 1\n" },
-    { tool: "execute_command", command: "rm old.txt && printf 'Prices are in cents.\\n' > notes.md" },
+    { tool: "execute_command", command: onWindows ? 'rm old.txt; [IO.File]::WriteAllText("$PWD\\notes.md", "Prices are in cents.`n")' : "rm old.txt && printf 'Prices are in cents.\\n' > notes.md" },
   ];
   await useServer(page, await startAgent(steps), "changes-test");
   await goTo(page, project.top);
@@ -73,16 +75,16 @@ test("a request that changed files can be taken back and brought again", async (
 for (const provider of ["claude-code", "codex-cli"]) {
   test(`what ${provider} did can be taken back`, async () => {
     const profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
-    installClis(path.join(profile, "home"));
+    const { env } = installClis(path.join(profile, "home"));
     const ai = { provider, model: "default" };
     fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
       configured: true, tutorialCompleted: true, webServer: { enabled: false }, autoUpdate: false, ai, providerConfigs: { [provider]: ai },
     }));
-    const app = await launchTron(profile);
+    const app = await launchTron(profile, env);
     try {
       const page = await app.firstWindow();
       await goTo(page, project.top);
-      const steps = [{ write: project.at("src/total.ts"), content: "export const total = 1" }, { run: "rm old.txt" }];
+      const steps = [{ write: project.at("src/total.ts"), content: "export const total = 1" }, { run: onWindows ? "del old.txt" : "rm old.txt" }];
       const conversation = await submit(page, `Tidy up. DO:${JSON.stringify(steps)}`);
       await expect(conversation).toContainText("That is done.");
       await expect(conversation.locator(".made")).toContainText("2 files changed+1 −1");
@@ -93,7 +95,7 @@ for (const provider of ["claude-code", "codex-cli"]) {
       expect([project.read("src/total.ts"), project.read("old.txt")]).toEqual([null, "Not needed\n"]);
     } finally {
       await quitTron(app);
-      fs.rmSync(profile, { recursive: true, force: true });
+      removeFolder(profile);
     }
   });
 }
@@ -106,13 +108,6 @@ function change() {
   project.write("wide.txt", `${"a long line, ".repeat(60)}end\n`);
   project.write("notes.md", "Prices are in cents.");
 }
-
-const typeInTerminal = (page: Page, line: string) =>
-  page.evaluate((data) => {
-    const { tabs, activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1")!);
-    const id = tabs.find((t: { id: string }) => t.id === activeTabId).activeSessionId;
-    window.electron!.ipcRenderer.send("terminal.write", { id, data: `${data}\r` });
-  }, line);
 
 /** Opens the changes from the number in the head and marks the line with this text. */
 async function comment(page: Page, line: string, text: string) {
@@ -170,10 +165,10 @@ test("changes are read in the place of the conversation, and a comment goes to t
 
 test("comments go to a Claude Code in the terminal as one paste", async ({ page, electronApp }) => {
   const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
-  installClis(home);
+  const { start } = installClis(home);
   change();
   await goTo(page, project.top);
-  await typeInTerminal(page, `"${path.join(home, "bin", "claude")}"`);
+  await typeInTerminal(page, start("claude"));
   await expectScreen(page.locator(".xterm-screen").first()).toContain("Welcome to Claude Code");
 
   await comment(page, "let sum = 0 // cents", "Say why in a comment.");
@@ -206,7 +201,7 @@ test("work goes on in a copy, comes back all at once or not at all, and the copy
   await expect(shown("pane-name")).toHaveText("checkout copy");
   await expect(shown("cwd-display")).toHaveText(/^Copy of .+checkout$/);
   await expect(branch).toHaveText("main-copy");
-  const copy = project.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).find((top) => top !== project.top)!;
+  const copy = project.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).map((top) => path.normalize(top)).find((top) => top !== project.top)!;
   const cart = path.join(copy, "src/cart.ts");
   fs.writeFileSync(cart, fs.readFileSync(cart, "utf8").replace("  let sum = 0\n", "  let sum = 0 // cents\n"));
   fs.writeFileSync(path.join(copy, "new.txt"), "Made in the copy.\n");

@@ -7,6 +7,7 @@ import { launchTron, quitTron } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 import { Client } from "../helpers/server";
 import { openSettings } from "../helpers/settings";
+import { removeFolder } from "../helpers/shell";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -129,6 +130,6 @@ test("remote access waits until it is turned on, then stays on", async () => {
     await expect.poll(() => saved().signInTold).toBe(true);
   } finally {
     await quit();
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeFolder(profile);
   }
 });
