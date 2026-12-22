@@ -107,7 +107,7 @@
   font-size: 13.5px;
   white-space: nowrap;
 }
-.pane-detail > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane-detail > * { min-width: 0; overflow: hidden; border-radius: 5px; text-overflow: ellipsis; }
 .pane-detail > :nth-child(n + 2) { flex-shrink: 0; max-width: 45%; }
 /* A long path gives way first. It loses its beginning, not the folder it ends in. */
 .pane-path { min-width: 44px; direction: rtl; text-align: left; -webkit-app-region: no-drag; }
