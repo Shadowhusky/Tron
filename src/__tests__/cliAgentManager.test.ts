@@ -59,9 +59,11 @@ let fake = "";
 let savedConfigDir: string | undefined;
 let savedApiKey: string | undefined;
 
+const windows = process.platform === "win32";
+
 const env = (): LoginEnv => ({
   path: process.env.PATH || "",
-  bins: { claude: { path: fake, viaShell: false }, codex: { path: fake, viaShell: false } },
+  bins: { claude: { path: fake, viaShell: windows }, codex: { path: fake, viaShell: windows } },
 });
 
 /** Start a run and collect its events until exit. */
@@ -80,9 +82,11 @@ function runToExit(m: CliAgentManager, opts: Record<string, unknown>, owner?: st
 const readLog = () => JSON.parse(fs.readFileSync(path.join(dir, "fake-log.json"), "utf8"));
 
 beforeAll(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "tron-cli-test-"));
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron cli test ")));
   fake = path.join(dir, "fake-cli");
-  fs.writeFileSync(fake, FAKE_CLI, { mode: 0o755 });
+  fs.writeFileSync(windows ? `${fake}.cjs` : fake, FAKE_CLI, { mode: 0o755 });
+  // What npm puts beside the script, with a folder that has spaces in its name.
+  if (windows) fs.writeFileSync((fake += ".cmd"), `@"${process.execPath}" "%~dp0fake-cli.cjs" %*\r\n`);
   savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
   savedApiKey = process.env.ANTHROPIC_API_KEY;
   process.env.CLAUDE_CONFIG_DIR = dir; // no .claude.json → nothing is trusted
@@ -94,7 +98,7 @@ afterAll(() => {
   else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
   if (savedApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
   else process.env.ANTHROPIC_API_KEY = savedApiKey;
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("CliAgentManager with a fake CLI", () => {
@@ -173,7 +177,7 @@ describe("CliAgentManager with a fake CLI", () => {
     await runToExit(m, { runId: "x1", kind: "codex", mode: "read-only", prompt: "look", images: [img] });
     const [image] = readLog().images;
     expect(image.exists).toBe(true);
-    expect(image.mode).toBe(0o600);
+    if (!windows) expect(image.mode).toBe(0o600);
     expect(fs.existsSync(path.dirname(image.p))).toBe(false);
   });
 

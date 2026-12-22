@@ -17,8 +17,8 @@ type Marker =
   | { kind: "prompt" };
 
 const windows = process.platform === "win32";
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron shells ")));
-afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron shells ")));
+afterAll(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** The percent-encoding every shell has to match. */
 const encode = (text: string) =>

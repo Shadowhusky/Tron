@@ -9,6 +9,7 @@ import {
   shell,
 } from "electron";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
@@ -43,6 +44,8 @@ if (process.env.TRON_TEST_PROFILE) {
     fs.mkdirSync(process.env.TRON_TEST_PROFILE, { recursive: true });
   }
   app.setPath("userData", process.env.TRON_TEST_PROFILE);
+  // On Windows, Electron does not ask the environment for it, as everything else does.
+  app.setPath("home", os.homedir());
   // A hidden test run must not take the focus from whoever is at the computer.
   if (process.platform === "darwin" && process.argv.includes("--hidden")) app.setActivationPolicy("accessory");
 }

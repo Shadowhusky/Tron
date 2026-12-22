@@ -24,7 +24,7 @@ function pickShell(platform, preferred, exists) {
 
 function onPath(program) {
   try {
-    execSync(`where ${program}`, { stdio: "ignore" });
+    execSync(`where ${program}`, { stdio: "ignore", windowsHide: true });
     return true;
   } catch {
     return false;

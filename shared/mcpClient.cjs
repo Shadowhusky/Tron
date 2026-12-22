@@ -61,6 +61,8 @@ class Program {
   tail = "";
   /** Why it ended, when it was not asked to. */
   problem = "";
+  /** Why it did not start. On Windows that comes out only after cmd.exe has looked for it. */
+  error;
 
   constructor(start) {
     this.#start = start;
@@ -75,6 +77,7 @@ class Program {
     if (cwd && !fs.existsSync(cwd)) throw Object.assign(new Error(`The folder ${cwd} is not there.`), { plain: true });
     const child = run(command, args, { cwd, env, stdio: "pipe", detached: !WINDOWS, windowsHide: true });
     this.#child = child;
+    child.on("error", (error) => (this.error ??= error));
     for (const pipe of [child.stdin, child.stdout, child.stderr]) pipe?.on("error", () => {});
     child.stdout?.on("data", (chunk) => this.#read(chunk));
     child.stderr?.on("data", (chunk) => {

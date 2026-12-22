@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { foldersOf, within } = require("./project.cjs");
 
+const WINDOWS = process.platform === "win32";
 const MOST = 100;
 const LARGEST = 64 * 1024 * 1024;
 const TEN_MINUTES = 600_000;
@@ -159,7 +160,10 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0]/gu;
 /** On one line, without characters that hide or turn around what follows. */
 const oneLine = (value, limit) => value.replace(/\s+/g, " ").replace(HIDDEN, "").trim().slice(0, limit);
 const seen = (value) => value.replace(HIDDEN, (sign) => `\\u{${sign.codePointAt(0).toString(16)}}`);
-const quoted = (value) => (value && !/[\s"'`\\]/.test(value) ? value : JSON.stringify(value));
+/** On Windows a backslash stands in nearly every path, and nobody types two. */
+const quoted = WINDOWS
+  ? (value) => (value && !/[\s"'`]/.test(value) ? value : `"${value.replaceAll('"', '\\"')}"`)
+  : (value) => (value && !/[\s"'`\\]/.test(value) ? value : JSON.stringify(value));
 
 /**
  * All of what would be started or reached, the way people would type it. Keys are dots. A project could use a
@@ -249,11 +253,13 @@ async function load(file, pick) {
   return found;
 }
 
+/** One name for a folder, however it is written: Windows takes either slash and any capitals. */
+const nameOf = (folder) => (WINDOWS ? path.normalize(folder).toLowerCase() : path.normalize(folder));
 const inFile = (written) => (isMap(written.mcpServers) ? written.mcpServers : {});
 const pickClaude = (written) => {
   const { projects, ...all } = JSON.parse(written);
   const own = Object.entries(isMap(projects) ? projects : {}).filter(([, one]) => isMap(one) && Object.keys(inFile(one)).length);
-  return { all: inFile(all), projects: new Map(own.map(([folder, one]) => [path.normalize(folder), inFile(one)])) };
+  return { all: inFile(all), projects: new Map(own.map(([folder, one]) => [nameOf(folder), inFile(one)])) };
 };
 
 /**
@@ -284,7 +290,7 @@ async function readServers({ home, folder, own = {}, env = process.env, parseTom
   await read("~/.claude.json", async () => {
     const { all, projects } = await load(claude, pickClaude);
     add("claude", "", all);
-    for (const at of [...folders].reverse()) add("claude", at, projects.get(at) ?? {});
+    for (const at of [...folders].reverse()) add("claude", at, projects.get(nameOf(at)) ?? {});
   });
 
   const codex = path.join(env.CODEX_HOME || path.join(home, ".codex"), "config.toml");

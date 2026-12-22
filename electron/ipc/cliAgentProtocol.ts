@@ -98,15 +98,17 @@ export function buildClaudeArgs(o: { mode: string; model?: string; resumeId?: st
 /** Claude Code trusts a folder once its trust dialog was accepted there or in a parent. */
 export function isTrustedDir(projects: unknown, dir: string): boolean {
   if (!projects || typeof projects !== "object") return false;
-  const p = projects as Record<string, { hasTrustDialogAccepted?: unknown } | undefined>;
-  let d = dir.replace(/[\\/]+$/, "");
-  while (d) {
-    if (p[d]?.hasTrustDialogAccepted === true) return true;
-    const parent = d.replace(/[\\/][^\\/]*$/, "");
-    if (parent === d) break;
-    d = parent;
+  // Windows takes either slash and any capitals, and Claude Code has written both.
+  const nameOf = (folder: string) => (/^[a-z]:/i.test(folder) ? folder.replace(/\\/g, "/").toLowerCase() : folder).replace(/[\\/]+$/, "");
+  const trusted = new Set<string>();
+  for (const [folder, one] of Object.entries(projects as Record<string, { hasTrustDialogAccepted?: unknown } | undefined>))
+    if (one?.hasTrustDialogAccepted === true) trusted.add(nameOf(folder));
+  for (let at = nameOf(dir); ; ) {
+    if (trusted.has(at)) return true;
+    const up = at.replace(/[\\/][^\\/]*$/, "");
+    if (up === at) return false;
+    at = up;
   }
-  return false;
 }
 
 /** `command -v` output → an absolute binary path (handles the legacy `alias claude=…` install). */

@@ -140,16 +140,16 @@ function spawnCli(bin: CliBin, args: string[], opts: { cwd?: string; env: NodeJS
     // windowsVerbatimArguments: we quoted every argument for cmd.exe ourselves.
     const line = [bin.path, ...args].map(quoteCmdArg).join(" ");
     return spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
-      cwd: opts.cwd, env: opts.env, stdio, windowsVerbatimArguments: true,
+      cwd: opts.cwd, env: opts.env, stdio, windowsVerbatimArguments: true, windowsHide: true,
     });
   }
-  return spawn(bin.path, args, { cwd: opts.cwd, env: opts.env, stdio });
+  return spawn(bin.path, args, { cwd: opts.cwd, env: opts.env, stdio, windowsHide: true });
 }
 
 /** Signal the CLI and everything it started (Windows: taskkill /T /F). */
 function killTree(child: ChildProcess, signal: NodeJS.Signals) {
   if (isWin && child.pid) {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).on("error", () => {});
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
     return;
   }
   try { child.kill(signal); } catch { /* already gone */ }
@@ -177,7 +177,7 @@ function run(
     const stdin = opts.input === undefined ? "ignore" : "pipe";
     const child = bin
       ? spawnCli(bin, args, { cwd: opts.cwd, env, stdin })
-      : spawn(cmd, args, { cwd: opts.cwd, env, stdio: [stdin, "pipe", "pipe"] });
+      : spawn(cmd, args, { cwd: opts.cwd, env, stdio: [stdin, "pipe", "pipe"], windowsHide: true });
     // Interactive shells ignore SIGTERM, and a grandchild can hold stdout open
     // — settle on the timer instead of waiting for "close".
     const timer = setTimeout(() => {

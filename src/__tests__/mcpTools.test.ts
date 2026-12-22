@@ -11,7 +11,8 @@ import stores from "../../shared/stores.cjs";
 const FIXTURES = path.join(__dirname, "fixtures/mcp");
 const PROGRAM = path.join(FIXTURES, "program.mjs");
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const shown = (word: string) => (/[\s'"]/.test(word) ? JSON.stringify(word) : word);
+const windows = process.platform === "win32";
+const shown = (word: string) => (/[\s'"]/.test(word) ? (windows ? `"${word}"` : JSON.stringify(word)) : word);
 const RUNS = `${shown(process.execPath)} ${shown(PROGRAM)}`;
 
 const running: Array<{ tools: InstanceType<typeof mcp.Tools>; dir: string }> = [];
@@ -19,13 +20,13 @@ const started: ChildProcess[] = [];
 afterEach(() => {
   for (const { tools, dir } of running.splice(0)) {
     tools.stopAll();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   started.splice(0).forEach((child) => child.kill());
 });
 
 function setUp(files: Record<string, unknown> = {}, more: { patience?: { answer?: number; forgotten?: number }; variables?: Record<string, string> } = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-tools-")));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-tools-")));
   const home = path.join(dir, "home");
   for (const [name, value] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(home, name)), { recursive: true });
@@ -159,11 +160,14 @@ describe("servers that are programs", () => {
   });
 
   it("leaves no program behind when Tron ends, also what a server started itself", async () => {
-    const mark = String(4000 + Math.floor(Math.random() * 1000));
-    const t = setUp(cursor({ test: { command: "/bin/sh", args: ["-c", `sleep ${mark} & exec ${JSON.stringify(process.execPath)} ${JSON.stringify(PROGRAM)} good`] } }));
+    const mark = `family-${randomBytes(6).toString("hex")}`;
+    const t = setUp(cursor({ test: { command: process.execPath, args: [PROGRAM, "family", mark] } }));
     await t.ask("switch", { id: "cursor:test", on: true });
     expect((await t.row("cursor:test")).state).toBe("ready");
-    const left = () => spawnSync("pgrep", ["-f", `sleep ${mark}|${PROGRAM} good`], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+    const [list, args] = windows
+      ? ["powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"]]
+      : ["ps", ["-axo", "pid,command"]];
+    const left = () => spawnSync(list as string, args as string[], { encoding: "utf8", maxBuffer: 1 << 26 }).stdout.split("\n").filter((line) => line.includes(mark));
     expect(left()).toHaveLength(2);
     t.tools.stopAll();
     for (let n = 0; n < 40 && left().length; n++) await wait(100);
@@ -208,7 +212,7 @@ describe("servers at an address", () => {
     const file = path.join(t.home, ".tron/mcp-keys.json");
     expect(fs.readFileSync(file, "utf8")).not.toContain(token);
     expect(fs.readFileSync(file, "utf8")).toContain("tron-sealed:1:");
-    expect(fs.statSync(file).mode & 0o077).toBe(0);
+    if (!windows) expect(fs.statSync(file).mode & 0o077).toBe(0);
 
     await fetch(`http://127.0.0.1:4455/forget`, { method: "POST" });
     expect(await t.call("cursor:remote", "echo", { text: "still here" })).toMatchObject({ text: "still here" });

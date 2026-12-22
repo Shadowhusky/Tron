@@ -96,18 +96,22 @@ describe("isTrustedDir", () => {
     "/Users/me/code/tron": { hasTrustDialogAccepted: true },
     "/Users/me/scratch": { hasTrustDialogAccepted: false },
     "C:\\code": { hasTrustDialogAccepted: true },
+    "C:/Users/me/web": { hasTrustDialogAccepted: true },
   };
 
   it("trusts an accepted folder and anything inside it", () => {
     expect(isTrustedDir(projects, "/Users/me/code/tron")).toBe(true);
     expect(isTrustedDir(projects, "/Users/me/code/tron/src/")).toBe(true);
     expect(isTrustedDir(projects, "C:\\code\\api")).toBe(true);
+    expect(isTrustedDir(projects, "c:\\Users\\me\\Web\\src")).toBe(true);
   });
 
   it("does not trust unknown, declined or sibling folders", () => {
     expect(isTrustedDir(projects, "/Users/me/scratch/x")).toBe(false);
     expect(isTrustedDir(projects, "/Users/me/code/tron-website")).toBe(false);
     expect(isTrustedDir(projects, "/tmp")).toBe(false);
+    expect(isTrustedDir(projects, "/users/me/code/tron")).toBe(false);
+    expect(isTrustedDir(projects, "C:\\Users\\me")).toBe(false);
     expect(isTrustedDir(undefined, "/Users/me/code/tron")).toBe(false);
   });
 });

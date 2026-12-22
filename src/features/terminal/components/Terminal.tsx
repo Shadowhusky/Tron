@@ -44,6 +44,7 @@ import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
+import { suitWindows } from "../windows";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
 
@@ -68,6 +69,8 @@ interface TerminalProps {
   onScrolledUpChange?: (scrolledUp: boolean) => void;
   /** When true, touch events are handled by the native text overlay instead of scrolling. */
   selectionMode?: boolean;
+  /** Its shell runs on Windows. */
+  onWindows?: boolean;
   /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
   covered: MotionValue<number>;
 }
@@ -87,7 +90,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode, onWindows = false }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -111,6 +114,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   // Ref for onScrolledUpChange to avoid re-creating the main effect
   const onScrolledUpChangeRef = useRef(onScrolledUpChange);
   useEffect(() => { onScrolledUpChangeRef.current = onScrolledUpChange; }, [onScrolledUpChange]);
+
+  // Known at the start for a session that comes back, and otherwise once its shell has said where it is
+  const onWindowsRef = useRef(onWindows);
+  useEffect(() => {
+    if (onWindows && !onWindowsRef.current && xtermRef.current) suitWindows(xtermRef.current, sessionId);
+    onWindowsRef.current = onWindows;
+  }, [onWindows, sessionId]);
 
   // Refs for selection mode (touch-to-select) — accessed inside stable closures
   const selectionModeRef = useRef(selectionMode);
@@ -166,6 +176,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         }
       }
     }
+    // The console of Windows places nearly everything it prints this way.
+    if (onWindowsRef.current) return result;
     // Strip cursor save/restore (ESC7/ESC8, ESC[s/ESC[u) and absolute cursor
     // positioning (ESC[H, ESC[<row>;<col>H/f) that TUI programs emit during
     // setup/teardown in the normal buffer.
@@ -207,6 +219,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       // macOS Option key → Meta so Alt+Arrow sends proper escape sequences
       ...(isMacOS() ? { macOptionIsMeta: true } : {}),
     });
+
+    if (onWindowsRef.current) suitWindows(term, sessionId);
 
     const fitAddon = new FitAddon();
 

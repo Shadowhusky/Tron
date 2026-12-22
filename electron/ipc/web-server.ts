@@ -96,11 +96,11 @@ async function holdersOf(port: number): Promise<Holder[]> {
 }
 
 async function windowsHoldersOf(port: number): Promise<Holder[]> {
-  const { stdout } = await run("netstat", ["-ano", "-p", "TCP"], { timeout: 5000 });
+  const { stdout } = await run("netstat", ["-ano", "-p", "TCP"], { timeout: 5000, windowsHide: true });
   // The state column is translated. A socket that listens has no peer.
   const pids = [...stdout.matchAll(/^\s*TCP\s+\S+:(\d+)\s+\S+:0\s+\S+\s+(\d+)/gm)].filter((m) => Number(m[1]) === port).map((m) => Number(m[2]));
   return Promise.all([...new Set(pids)].map(async (pid) => {
-    const { stdout: row } = await run("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 5000 });
+    const { stdout: row } = await run("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 5000, windowsHide: true });
     return { pid, ppid: 0, command: /^"([^"]+)"/m.exec(row)?.[1] ?? "" };
   }));
 }

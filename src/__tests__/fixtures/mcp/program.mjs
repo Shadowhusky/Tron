@@ -1,4 +1,5 @@
 // A small server with tools (MCP) that runs as a program. Its first argument says what it does wrong.
+import { spawn } from "node:child_process";
 import readline from "node:readline";
 
 const mode = process.argv[2] ?? "good";
@@ -22,6 +23,8 @@ function flood() {
   go();
 }
 
+// A program it starts itself, with the same word in its command as its own.
+if (mode === "family") spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", process.argv[3]], { stdio: "ignore" });
 if (mode === "nonsense") process.stdout.write("Hello. This is not the protocol.\n");
 if (mode === "noise") console.error("starting\nsk-test-000000000000000000000000123456 is my key");
 if (mode === "early") {

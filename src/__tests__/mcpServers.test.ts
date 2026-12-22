@@ -9,7 +9,7 @@ const made: string[] = [];
 afterEach(() => made.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 
 function home(files: Record<string, string>) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-mcp-")));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-mcp-")));
   made.push(dir);
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
@@ -35,20 +35,20 @@ describe("finding servers", () => {
       "shop/.mcp.json": JSON.stringify({ mcpServers: { playwright: { command: "npx", args: ["@playwright/mcp@latest"] } } }),
       "shop/web/.cursor/mcp.json": JSON.stringify({ mcpServers: { playwright: { command: "npx", args: ["other"] } } }),
     });
-    fs.writeFileSync(path.join(at, ".claude.json"), claude.replace("@P", at));
+    fs.writeFileSync(path.join(at, ".claude.json"), claude.replace("@P", JSON.stringify(at).slice(1, -1)));
     const before = fs.readFileSync(path.join(at, ".claude.json"), "utf8");
 
     const { servers: found, unread } = await read(at, { folder: path.join(at, "shop/web"), own: { weather: { command: "uvx", args: ["weather"] } } });
 
     expect(found.map((s) => s.id)).toEqual([
       "claude:linear",
-      `claude:${at}/shop:db`,
+      `claude:${path.join(at, "shop")}:db`,
       "codex:docs",
       "codex:remote",
       "cursor:Framelink Figma",
       "own:weather",
-      `project:${at}/shop/web:playwright`,
-      `project:${at}/shop:playwright`,
+      `project:${path.join(at, "shop/web")}:playwright`,
+      `project:${path.join(at, "shop")}:playwright`,
     ]);
     expect(unread).toEqual([]);
     expect(found.find((s) => s.id === "codex:docs")!.spec).toMatchObject({ needs: ["DOCS_KEY"], startMs: 5000 });

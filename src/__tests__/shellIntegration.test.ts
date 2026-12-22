@@ -18,7 +18,7 @@ const posix = process.platform !== "win32";
 let base: string;
 let folder: string;
 beforeEach(() => {
-  base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron shell ")));
+  base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron shell ")));
   folder = path.join(base, "shell-init");
 });
 afterEach(() => {
@@ -85,14 +85,14 @@ describe("detectShell", () => {
 describe("integrate", () => {
   const env = { HOME: "/home/someone", PATH: "/usr/bin" };
 
-  it("starts bash with our rc file, which loads theirs", () => {
+  it.skipIf(!posix)("starts bash with our rc file, which loads theirs", () => {
     const started = fresh().integrate("/bin/bash", [], env, folder);
     expect(started.args).toEqual(["--rcfile", path.join(folder, "tron.bash")]);
     expect(started.env).toEqual({ ...env, TRON_SHELL_INTEGRATION: "1" });
     expect(fs.readFileSync(path.join(folder, "tron.bash"), "utf8")).toContain('builtin . "$HOME/.bashrc"');
   });
 
-  it("plays the login part itself for a login bash, which ignores --rcfile", () => {
+  it.skipIf(!posix)("plays the login part itself for a login bash, which ignores --rcfile", () => {
     const shells = fresh();
     for (const args of [["-l"], ["--login"], ["-il"], ["-li"]]) {
       const started = shells.integrate("/bin/bash", args, env, folder);
@@ -109,7 +109,7 @@ describe("integrate", () => {
     }
   });
 
-  it("points zsh at our startup files and remembers the person's own folder", () => {
+  it.skipIf(!posix)("points zsh at our startup files and remembers the person's own folder", () => {
     const shells = fresh();
     expect(shells.integrate("/bin/zsh", [], env, folder)).toEqual({
       tells: true,
@@ -123,7 +123,7 @@ describe("integrate", () => {
     for (const name of [".zshenv", ".zprofile", ".zshrc"]) expect(fs.existsSync(path.join(folder, name))).toBe(true);
   });
 
-  it("does not let a nested Tron's zsh source its own startup files", () => {
+  it.skipIf(!posix)("does not let a nested Tron's zsh source its own startup files", () => {
     const outer = path.join(base, "outer");
     fresh().integrate("/bin/zsh", [], env, outer);
     const nested = { ...env, ZDOTDIR: outer, TRON_USER_ZDOTDIR: "/home/someone/.config/zsh" };
@@ -182,14 +182,15 @@ describe("integrate", () => {
   });
 
   it("writes a script once per version and puts back one that was changed", () => {
-    const file = path.join(folder, "tron.bash");
-    fresh().integrate("/bin/bash", [], env, folder);
+    const shell = posix ? "/bin/bash" : "powershell.exe";
+    const file = path.join(folder, posix ? "tron.bash" : "tron.ps1");
+    fresh().integrate(shell, [], env, folder);
     const written = fs.readFileSync(file, "utf8");
     const inode = fs.statSync(file).ino;
-    fresh().integrate("/bin/bash", [], env, folder);
+    fresh().integrate(shell, [], env, folder);
     expect(fs.statSync(file).ino).toBe(inode);
     fs.writeFileSync(file, "edited");
-    fresh().integrate("/bin/bash", [], env, folder);
+    fresh().integrate(shell, [], env, folder);
     expect(fs.readFileSync(file, "utf8")).toBe(written);
   });
 
@@ -197,6 +198,6 @@ describe("integrate", () => {
     fs.writeFileSync(path.join(base, "file"), "");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const blocked = path.join(base, "file", "shell-init");
-    expect(fresh().integrate("/bin/bash", [], env, blocked)).toEqual({ args: [], env });
+    expect(fresh().integrate(posix ? "/bin/bash" : "powershell.exe", [], env, blocked)).toEqual({ args: [], env });
   });
 });
