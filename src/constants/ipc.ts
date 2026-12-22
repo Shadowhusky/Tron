@@ -28,6 +28,8 @@ export const IPC = {
   FILE_WRITE: "file.writeFile",
   FILE_READ: "file.readFile",
   FILE_EDIT: "file.editFile",
+  FILE_LIST: "file.listDir",
+  FILE_SEARCH: "file.searchDir",
 
   // Terminal — main→renderer events
   TERMINAL_INCOMING_DATA: "terminal.incomingData",

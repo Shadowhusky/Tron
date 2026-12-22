@@ -3,6 +3,7 @@ import http from "node:http";
 import { test, expect } from "@playwright/test";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { onWindows } from "../helpers/shell";
+import { startMachine } from "../helpers/ssh";
 
 /** What somebody who reaches the port can do. No browser: each test speaks to a real server. */
 
@@ -442,7 +443,9 @@ test.describe("Other ways in", () => {
     expect(devices).toBe(true);
     // A terminal does not tell it.
     const { sessionId } = await phone.invoke("terminal.create", {});
-    expect((await phone.invoke("terminal.exec", { sessionId, command: "env" })).stdout).not.toContain("correct horse");
+    const { stdout } = await phone.invoke("terminal.execInTerminal", { sessionId, command: onWindows ? "dir env: | Out-String -Width 4096" : "env" });
+    expect(stdout).toMatch(/PATH/i);
+    expect(stdout).not.toContain("correct horse");
     // Somebody who is in can let in the next one without telling the password.
     const { code } = await phone.invoke("devices.code");
     const byCode = connect();
@@ -495,6 +498,30 @@ test.describe("Other ways in", () => {
     expect(await answer(guest, "devices.list")).toContain("refused:");
     expect(await answer(guest, "devices.remove", "x")).toContain("refused:");
     expect((await server.pair()).code).toBe("");
+  });
+
+  test("a gateway opens files where its SSH sessions are, and none of its own", async () => {
+    test.skip(onWindows, "The other computer needs a Unix shell, and it is this one");
+    await startWith({ TRON_MODE: "gateway" });
+    const machine = await startMachine("$ ");
+    machine.write("notes.txt", "far away");
+    const client = connect();
+    await client.signIn({ visit: "1" });
+    const file = { filePath: machine.at("notes.txt") };
+    expect(await answer(client, "file.readFile", file)).toContain("refused: Only SSH sessions");
+    expect(await answer(client, "file.readFile", { ...file, sessionId: "someone" })).toContain("refused: Only SSH sessions");
+    const host = { host: "127.0.0.1", port: Number(machine.address.split(":")[1]), username: "sam" };
+    const fingerprint = await client.invoke("ssh.inspectHost", host);
+    const { sessionId } = await client.invoke("ssh.connect", { ...host, id: "far", name: "", authMethod: "agent", fingerprint });
+    expect(await client.invoke("file.readFile", { ...file, sessionId })).toEqual({ success: true, content: "far away" });
+    expect(await client.invoke("file.listDir", { dirPath: "~", sessionId })).toMatchObject({ path: machine.home, contents: [{ name: "notes.txt" }] });
+    // Another user of the gateway does not get there.
+    const other = connect();
+    await other.signIn({ visit: "2" });
+    expect(await answer(other, "file.readFile", { ...file, sessionId })).toContain("refused:");
+    await machine.leave();
+    expect(await answer(client, "file.readFile", { ...file, sessionId })).toContain("refused: Only SSH sessions");
+    await machine.stop();
   });
 
   test("no signing in at all, when somebody wants that", async () => {

@@ -61,11 +61,16 @@ export function buildActionKey(action: Record<string, any>): string {
     search: hashContent(action.search),
     replace: hashContent(action.replace),
     content: hashContent(action.content),
+    offset: action.offset,
+    limit: action.limit,
+    replace_all: action.replace_all,
   });
 }
 
 /** The leading argument used for coarse grouping and arbiter context. */
 export function coarseArgsOf(action: Record<string, any>): string {
+  // Reading on in a long file is no repetition.
+  if (action.tool === "read_file" && action.offset) return `${action.offset} ${action.path}`;
   return action.command || action.query || action.path || action.url || (action.tool === "use_tool" ? `${action.name} ${JSON.stringify(action.arguments ?? {})}` : action.name) || "";
 }
 

@@ -196,4 +196,4 @@ async function listFilesOver(exec) {
   return names.sort((a, b) => depthOf(a) - depthOf(b) || (a < b ? -1 : 1)).slice(0, MOST_FILES);
 }
 
-module.exports = { listFiles, listFilesOver, inFolderOfShell, foldersOf, readRules, readRulesOver, folderCommand, within };
+module.exports = { NOT_LISTED, listFiles, listFilesOver, inFolderOfShell, foldersOf, readRules, readRulesOver, folderCommand, within };

@@ -15,10 +15,6 @@ interface Window {
       getCompletions: (prefix: string, cwd?: string, sessionId?: string) => Promise<string[]>;
       getHistory: (sessionId: string) => Promise<string>;
       scanCommands: () => Promise<string[]>;
-      exec: (
-        sessionId: string,
-        command: string,
-      ) => Promise<{ stdout: string; stderr: string; exitCode: number; timedOut?: boolean }>;
       execInTerminal: (
         sessionId: string,
         command: string,

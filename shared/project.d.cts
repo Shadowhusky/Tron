@@ -9,6 +9,8 @@ interface RuleFile {
   own?: boolean;
 }
 declare const project: {
+  /** Names that say nothing about a project. */
+  NOT_LISTED: string[];
   readRules(from?: { cwd?: string; home?: string }): Promise<RuleFile[]>;
   readRulesOver(exec: (command: string) => Promise<{ stdout: string }>): Promise<RuleFile[]>;
   /** What lies in a folder, nearest first, folders with a slash. */

@@ -1,116 +1,52 @@
-import { describe, it, expect } from "vitest";
-import { findEditableMatch, applyEdit } from "../utils/fileEdit";
+import { describe, expect, it } from "vitest";
+import { applyEdit, nearest } from "../../shared/fileEdit.cjs";
 
-// =============================================================================
-// findEditableMatch — locates a search string in content, with progressive
-// fallbacks for the kinds of near-misses LLMs commonly produce.
-// =============================================================================
+const edited = (text: string, search: string, replace: string) => applyEdit(text, search, replace)?.content;
 
-describe("findEditableMatch", () => {
-  it("returns 'exact' mode for a clean direct hit", () => {
-    const out = findEditableMatch("hello world", "world");
-    expect(out).not.toBeNull();
-    expect(out!.mode).toBe("exact");
-    expect(out!.count).toBe(1);
+describe("applyEdit", () => {
+  it("replaces what matches, and says how often and where", () => {
+    expect(applyEdit("a\nfoo\nb foo\n", "foo", "qux")).toEqual({ content: "a\nqux\nb qux\n", replacements: 2, lines: [2, 3] });
+    expect(applyEdit("fn = () => 1;", "1;", "$& $1")?.content).toBe("fn = () => $& $1");
   });
 
-  it("counts every non-overlapping occurrence in exact mode", () => {
-    const out = findEditableMatch("foo bar foo bar foo", "foo");
-    expect(out!.count).toBe(3);
+  it("finds nothing for a text that is not there, or for none", () => {
+    expect(applyEdit("hello world", "absent", "x")).toBeNull();
+    expect(applyEdit("hello world", "", "x")).toBeNull();
   });
 
-  it("returns null when the search string is empty", () => {
-    expect(findEditableMatch("hello", "")).toBeNull();
+  it.each([
+    ["curly quotes", "say(“hello”)", `say("hello")`, `say("hi")`, "say(“hi”)"],
+    ["each pair of them", "“one” and “one”", `"one"`, `"two"`, "“two” and “two”"],
+    ["single ones, but not in a word", "‘a’, he said", "'a'", "'don't'", "‘don’t’, he said"],
+    ["spaces that do not break", "alpha\u00A0beta gamma", "alpha beta", "X Y", "X Y gamma"],
+  ])("finds what a model writes with plain signs: %s", (_, text, search, replace, result) => {
+    expect(edited(text, search, replace)).toBe(result);
   });
 
-  it("returns null when nothing matches under any normalization", () => {
-    expect(findEditableMatch("hello world", "absent")).toBeNull();
+  it("leaves the signs alone that were quoted exactly", () => {
+    expect(edited("say(“hello”)", "“hello”", `"hello"`)).toBe(`say("hello")`);
   });
 
-  it("matches when the file uses curly quotes but the LLM wrote straight quotes", () => {
-    const file = `const greeting = “hello”;`; // curly double quotes
-    const out = findEditableMatch(file, `const greeting = "hello";`);
-    expect(out).not.toBeNull();
-    expect(out!.mode).toBe("normalized");
-    expect(out!.count).toBe(1);
-  });
-
-  it("matches when the LLM wrote curly quotes but the file has straight quotes", () => {
-    const file = `const x = 'a';`;
-    const search = `const x = ‘a’;`; // curly single quotes
-    const out = findEditableMatch(file, search);
-    expect(out).not.toBeNull();
-    expect(out!.mode).toBe("normalized");
-  });
-
-  it("tolerates CRLF in the file when the search uses LF (or vice versa)", () => {
-    const file = "line1\r\nline2\r\nline3\r\n";
-    const out = findEditableMatch(file, "line1\nline2\n");
-    expect(out).not.toBeNull();
-    expect(out!.mode).toBe("normalized");
-  });
-
-  it("tolerates non-breaking spaces in the file", () => {
-    const file = `hello world`;
-    const out = findEditableMatch(file, "hello world");
-    expect(out!.mode).toBe("normalized");
-  });
-
-  it("prefers exact-mode count even when normalized would also match", () => {
-    const file = `"x"“x”"x"`;
-    const out = findEditableMatch(file, `"x"`);
-    expect(out!.mode).toBe("exact");
-    expect(out!.count).toBe(2); // exact-only counts the two straight pairs
+  it.each([
+    ["a\r\nb\r\nc\r\n", "a\nb", "AA\nBB", "AA\r\nBB\r\nc\r\n"],
+    ["a\r\nb\r\nc\r\n", "\nb\n", "\nB\n", "a\r\nB\r\nc\r\n"],
+    ["a\r\nb\r\nc\r\n", "b", "b\nand more", "a\r\nb\r\nand more\r\nc\r\n"],
+    ["a\r\nb\nc", "b", "b\nand more", "a\r\nb\nand more\nc"],
+  ])("keeps the line ends of the file: %j", (text, search, replace, result) => {
+    expect(edited(text, search, replace)).toBe(result);
   });
 });
 
-// =============================================================================
-// applyEdit — performs the substitution, preserving the file's original
-// quote / line-ending style so the result doesn't drift.
-// =============================================================================
+describe("nearest", () => {
+  const text = "import a;\n\nfunction total() {\n\treturn 1;\n}\n";
 
-describe("applyEdit", () => {
-  it("returns null when no match exists", () => {
-    expect(applyEdit("hello world", "absent", "x")).toBeNull();
+  it("shows the lines that were probably meant", () => {
+    expect(nearest(text, "function total() {\n  return 2;\n}")).toEqual({ line: 3, text: "function total() {\n\treturn 1;\n}" });
   });
 
-  it("replaces all exact matches", () => {
-    const out = applyEdit("foo bar foo", "foo", "qux");
-    expect(out!.content).toBe("qux bar qux");
-    expect(out!.replacements).toBe(2);
-  });
-
-  it("preserves the file's curly quotes when the search used straight quotes", () => {
-    const file = `say(“hello”)`;
-    const out = applyEdit(file, `say("hello")`, `say("hi")`);
-    expect(out!.content).toBe(`say(“hi”)`);
-    expect(out!.replacements).toBe(1);
-  });
-
-  it("preserves CRLF endings if the file used CRLF", () => {
-    const file = "a\r\nb\r\nc\r\n";
-    const out = applyEdit(file, "a\nb", "AA\nBB");
-    expect(out!.content).toBe("AA\r\nBB\r\nc\r\n");
-  });
-
-  it("matches across NBSP boundaries even when inserted text uses ASCII spaces", () => {
-    const file = "alpha beta gamma";
-    const out = applyEdit(file, "alpha beta", "X Y");
-    expect(out!.content).toBe("X Y gamma");
-    expect(out!.replacements).toBe(1);
-  });
-
-  it("returns the count of normalized matches", () => {
-    const file = `“one” and “one”`;
-    const out = applyEdit(file, `"one"`, `"two"`);
-    expect(out!.replacements).toBe(2);
-    expect(out!.content).toBe(`“two” and “two”`);
-  });
-
-  it("only swaps the matched span — surrounding text is untouched", () => {
-    const file = `// note: do not edit\nfn = () => 1;\n// end`;
-    const out = applyEdit(file, "fn = () => 1;", "fn = () => 2;");
-    expect(out!.content).toBe(`// note: do not edit\nfn = () => 2;\n// end`);
-    expect(out!.replacements).toBe(1);
+  it("says nothing when that is a guess", () => {
+    expect(nearest("x = 10;\ny = 2;\nx = 10;\n", "x = 10;\nz = 3;")).toBeNull();
+    expect(nearest(text, "}")).toBeNull();
+    expect(nearest(text, "nothing like it")).toBeNull();
   });
 });

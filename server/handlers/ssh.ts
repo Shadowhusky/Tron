@@ -1,9 +1,11 @@
 import connections from "../../shared/connections.cjs";
 import project from "../../shared/project.cjs";
 import { Client, ClientChannel, ConnectConfig } from "ssh2";
+import { randomUUID } from "crypto";
 import path from "path";
 import { completeOver } from "../../shared/shellWords.cjs";
 import { tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
+import { execOver } from "../../shared/sshExec.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { EventPusher, openOutput } from "./terminal.js";
 import {
@@ -280,41 +282,9 @@ export class SSHSession implements PtyLike {
     this._connected = false;
   }
 
-  /** Execute a command over SSH and return stdout/stderr. Uses client.exec(), not the shell channel. */
-  async exec(command: string, timeout = 30000): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-    return new Promise((resolve, reject) => {
-      let running: ClientChannel | undefined;
-      const timer = setTimeout(() => {
-        running?.destroy();
-        reject(new Error("SSH exec timed out"));
-      }, timeout);
-
-      this.client.exec(command, (err, stream) => {
-        if (err) {
-          clearTimeout(timer);
-          reject(err);
-          return;
-        }
-
-        running = stream;
-        let stdout = "";
-        let stderr = "";
-
-        // A letter can arrive in two halves.
-        stream.setEncoding("utf-8").on("data", (data: string) => {
-          stdout += data;
-        });
-
-        stream.stderr.setEncoding("utf-8").on("data", (data: string) => {
-          stderr += data;
-        });
-
-        stream.on("close", (code: number) => {
-          clearTimeout(timer);
-          resolve({ stdout, stderr, exitCode: code ?? 0 });
-        });
-      });
-    });
+  /** Runs a command where nobody sees it, and hands `input` to it. */
+  exec(command: string, timeout?: number, input?: string) {
+    return execOver(this.client, command, timeout, input);
   }
 
   async getCwd(): Promise<string | null> {
@@ -495,7 +465,7 @@ export async function createSSHSession(
     }
   }
   const session = new SSHSession();
-  const sessionId = config.sessionId || `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const sessionId = config.sessionId || `ssh-${randomUUID()}`;
 
   connecting.set(sessionId, session);
   try {

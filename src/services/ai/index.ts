@@ -31,6 +31,7 @@ import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { smartQuotePaths } from "../../utils/commandClassifier";
 import { extractDirectory, isAbsolutePath, pathFrom } from "../../utils/platform";
+import { IPC } from "../../constants/ipc";
 import { contextCharsFor, conversationBudgetChars } from "../../utils/modelContext";
 import { getRecentCompletedBlocks } from "../blocks";
 import { isRemoteSession } from "../remote-bridge";
@@ -44,6 +45,7 @@ import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/derive";
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
 import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
+import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
 import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
 import {
@@ -2197,6 +2199,11 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       return now || getRecentCompletedBlocks(options.sessionId, 1)[0]?.cwd || options.lastFolder?.() || undefined;
     };
 
+    /** Files are where the session is. `ssh` keeps them from being looked for on this computer once its connection is gone. */
+    const askFiles = (channel: string, data: object) =>
+      window.electron.ipcRenderer.invoke(channel, { ...data, sessionId: options?.sessionId, ssh: options?.isSSH });
+    const windowChars = contextCharsFor(model, cfg.contextWindow || this.config.contextWindow);
+
     const away = !!options?.isSSH || (!!options?.sessionId && isRemoteSession(options.sessionId));
     // Project servers are read from this computer, so a terminal elsewhere gets only the person's own.
     const toolsFolder = async () => (away ? undefined : await sessionFolder());
@@ -2236,7 +2243,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       } catch {
         /* skill discovery is best-effort — never block agent startup */
       }
-      const rules = fitRules(await reading, conversationBudgetChars(contextCharsFor(model, cfg.contextWindow || this.config.contextWindow)));
+      const rules = fitRules(await reading, conversationBudgetChars(windowChars));
       if (rules.length) onUpdate("following", rulesStep(rules));
       offered = await tooling;
 
@@ -2244,7 +2251,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
         {
           role: "system",
           content: `Terminal agent. Respond ONLY with one valid JSON tool call per turn.
-${skillsBlock}${toolsPrompt(offered, contextCharsFor(model, cfg.contextWindow || this.config.contextWindow), away)}
+${skillsBlock}${toolsPrompt(offered, windowChars, away)}
 ═══ TOOLS ═══
 
 {"tool":"execute_command","command":"..."}
@@ -2273,7 +2280,9 @@ ${skillsBlock}${toolsPrompt(offered, contextCharsFor(model, cfg.contextWindow ||
   CRITICAL unresolved choices — defaults are usually fine.
 
 {"tool":"read_file","path":"/absolute/path"}
-  Read a file. Returns up to ~50KB of content. Use instead of 'cat'.
+  Read a text file. Use instead of 'cat'. Of a long file you get both ends and the line
+  to read on from. Read a part of it with "offset" (first line) and "limit" (lines):
+  {"tool":"read_file","path":"/absolute/path","offset":120,"limit":80}. "offset":-100 is the end of a log.
   Always use ABSOLUTE paths. If unsure where a file lives, list_dir or search_dir first.
   REQUIRED before edit_file on a file you haven't already seen this session — without
   reading first you'll guess at the contents and edit_file's search will fail.
@@ -2287,7 +2296,8 @@ ${skillsBlock}${toolsPrompt(offered, contextCharsFor(model, cfg.contextWindow ||
 {"tool":"edit_file","path":"/absolute/path","search":"...","replace":"..."}
   Targeted search-and-replace inside an existing file. Tron tolerates curly quotes
   ('"' vs '"'/'"'), CRLF vs LF, and NBSP — you don't have to match those exactly.
-  But search must include enough surrounding context to be unique in the file.
+  But search must be unique in the file: if it is there more than once, nothing is changed.
+  Include enough surrounding lines, or add "replace_all":true to change every place (a rename).
   GOOD search: 'function foo() {\\n  return 1;\\n}' (the whole function)
   BAD search: 'return 1;' (likely matches many places)
   When the same edit applies to several files, call edit_file once per file rather
@@ -4051,7 +4061,7 @@ ${rulesPrompt(rules)}`,
           role: "user",
           content: answer.failed
             ? `<tool_use_error>${named} failed: ${answer.text.slice(0, 4000)}</tool_use_error>`
-            : toolAnswer(named, answer.text, !!answer.cut, conversationBudgetChars(contextCharsFor(model, cfg.contextWindow || this.config.contextWindow))),
+            : toolAnswer(named, answer.text, !!answer.cut, conversationBudgetChars(windowChars)),
         });
         continue;
       }
@@ -4836,23 +4846,7 @@ ${rulesPrompt(rules)}`,
           }
           signal?.throwIfAborted();
           onUpdate("executing", `Writing file: ${filePath}`, action);
-          let result: any;
-          if (options?.isSSH && options.sessionId) {
-            // SSH: use shell commands to write file
-            const escaped = content.replace(/\\/g, "\\\\").replace(/'/g, "'\\''");
-            const cmd = `mkdir -p "$(dirname '${filePath}')" && cat > '${filePath}' << 'TRON_SSH_EOF'\n${escaped}\nTRON_SSH_EOF`;
-            const execResult = await (window as any).electron.ipcRenderer.invoke("terminal.exec", { sessionId: options.sessionId, command: cmd });
-            result = execResult.exitCode === 0 ? { success: true, existed: false } : { success: false, error: execResult.stderr || "Write failed" };
-          } else {
-            result = await (window as any).electron.ipcRenderer.invoke(
-              "file.writeFile",
-              {
-                filePath,
-                content,
-                ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
-              },
-            );
-          }
+          const result = await askFiles(IPC.FILE_WRITE, { filePath, content });
           if (result.success) {
             const MAX_PREVIEW = 5000;
             const preview =
@@ -4894,28 +4888,10 @@ ${rulesPrompt(rules)}`,
             throw new Error("read_file requires 'path' (string)");
           }
           onUpdate("executing", `Reading file: ${filePath}`, action);
-          let result: any;
-          if (options?.isSSH && options.sessionId) {
-            const execResult = await (window as any).electron.ipcRenderer.invoke("terminal.exec", { sessionId: options.sessionId, command: `cat '${filePath}'` });
-            result = execResult.exitCode === 0 ? { success: true, content: execResult.stdout } : { success: false, error: execResult.stderr || "File not found" };
-          } else {
-            result = await (window as any).electron.ipcRenderer.invoke(
-              "file.readFile",
-              {
-                filePath,
-                ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
-              },
-            );
-          }
+          const result = await askFiles(IPC.FILE_READ, { filePath, most: MOST_FETCHED });
           if (result.success) {
-            const content = result.content || "(empty file)";
-            // Truncate very large files
-            const truncated =
-              content.length > 10000
-                ? content.slice(0, 5000) +
-                "\n...(truncated)...\n" +
-                content.slice(-5000)
-                : content;
+            const content: string = result.content ?? "";
+            if (content.includes("\0")) throw new Error(`${filePath} is not a text file.`);
             onUpdate(
               "executed",
               `Read file: ${filePath} (${content.length} chars)`,
@@ -4923,7 +4899,7 @@ ${rulesPrompt(rules)}`,
             );
             history.push({
               role: "user",
-              content: truncated,
+              content: excerpt(content, { offset: action.offset, limit: action.limit, room: readingRoom(windowChars) }),
             });
           } else {
             throw new Error(result.error || "Unknown read error");
@@ -4935,8 +4911,8 @@ ${rulesPrompt(rules)}`,
           history.push({
             role: "user",
             content: isNotFound
-              ? `File does not exist: ${filePath}. Do NOT retry reading it. If you need this file, create it with write_file instead.`
-              : `Read File Failed: ${errMsg}`,
+              ? `${errMsg} Do NOT retry the same path. If you need this file, create it with write_file instead.`
+              : `Read File Failed: ${errMsg}${/too big/.test(errMsg) ? " Use a command that shows a part of it, such as grep, head, tail or sed -n." : ""}`,
           });
         }
         continue;
@@ -4961,25 +4937,7 @@ ${rulesPrompt(rules)}`,
           }
           signal?.throwIfAborted();
           onUpdate("executing", `Editing file: ${filePath}`, action);
-          let result: any;
-          if (options?.isSSH && options.sessionId) {
-            // SSH: use sed for simple edits, or cat+write for complex ones
-            const escapedSearch = search.replace(/[/&\\]/g, "\\$&").replace(/\n/g, "\\n");
-            const escapedReplace = replace.replace(/[/&\\]/g, "\\$&").replace(/\n/g, "\\n");
-            const sedCmd = `sed -i 's/${escapedSearch}/${escapedReplace}/g' '${filePath}'`;
-            const execResult = await (window as any).electron.ipcRenderer.invoke("terminal.exec", { sessionId: options.sessionId, command: sedCmd });
-            result = execResult.exitCode === 0 ? { success: true, replacements: 1 } : { success: false, error: execResult.stderr || "Edit failed" };
-          } else {
-            result = await (window as any).electron.ipcRenderer.invoke(
-              "file.editFile",
-              {
-                filePath,
-                search,
-                replace,
-                ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
-              },
-            );
-          }
+          const result = await askFiles(IPC.FILE_EDIT, { filePath, search, replace, all: action.replace_all === true });
           if (result.success) {
             // Build a compact diff preview for the overlay
             const diffPreview = `--- search\n${search}\n+++ replace\n${replace}`;
@@ -5018,26 +4976,9 @@ ${rulesPrompt(rules)}`,
           const dirPath = action.path || action.dirPath;
           if (!dirPath) throw new Error("list_dir requires 'path' (string)");
           onUpdate("executing", `Listing directory: ${dirPath}`, action);
-          let contents: string;
-          if (options?.isSSH && options.sessionId) {
-            // SSH: use ls command on remote host
-            const execResult = await (window as any).electron.ipcRenderer.invoke("terminal.exec", { sessionId: options.sessionId, command: `ls -1aF '${dirPath}'` });
-            if (execResult.exitCode !== 0) throw new Error(execResult.stderr || "Directory not found");
-            // Parse ls -1aF output: dirs end with /, skip . and ..
-            contents = execResult.stdout.trim().split("\n")
-              .filter((l: string) => l && l !== "./" && l !== "../")
-              .map((l: string) => l.endsWith("/") ? `[DIR] \t${l.slice(0, -1)}` : `[FILE]\t${l.replace(/[*@|=]$/, "")}`)
-              .join("\n");
-          } else {
-            const result = await (window as any).electron.ipcRenderer.invoke(
-              "file.listDir",
-              { dirPath, ...(options?.sessionId ? { sessionId: options.sessionId } : {}) },
-            );
-            if (!result.success) throw new Error(result.error || "Unknown list error");
-            contents = result.contents
-              .map((c: any) => `${c.isDirectory ? "[DIR] " : "[FILE]"}\t${c.name}`)
-              .join("\n");
-          }
+          const result = await askFiles(IPC.FILE_LIST, { dirPath });
+          if (!result.success) throw new Error(result.error || "Unknown list error");
+          const contents = listing(result.contents);
           onUpdate(
             "executed",
             `Listed directory: ${dirPath}\n---\n${contents.slice(0, 500)}${contents.length > 500 ? "..." : ""}`,
@@ -5066,33 +5007,10 @@ ${rulesPrompt(rules)}`,
             throw new Error("search_dir requires 'path' and 'query' (strings)");
           }
           onUpdate("executing", `Searching '${query}' in: ${dirPath}`, action);
-          let summary: string;
-          let lines: string;
-          if (options?.isSSH && options.sessionId) {
-            // SSH: use grep on remote host
-            const escaped = query.replace(/'/g, "'\\''");
-            const execResult = await (window as any).electron.ipcRenderer.invoke("terminal.exec", { sessionId: options.sessionId, command: `grep -rn --include='*' '${escaped}' '${dirPath}' 2>/dev/null | head -100` });
-            // grep returns exit code 1 when no matches — not an error
-            const output = (execResult.stdout || "").trim();
-            if (!output) {
-              summary = "Found 0 matches.";
-              lines = "";
-            } else {
-              const matchLines = output.split("\n");
-              summary = `Found ${matchLines.length} matches.`;
-              lines = output;
-            }
-          } else {
-            const result = await (window as any).electron.ipcRenderer.invoke(
-              "file.searchDir",
-              { dirPath, query, ...(options?.sessionId ? { sessionId: options.sessionId } : {}) },
-            );
-            if (!result.success) throw new Error(result.error || "Unknown search error");
-            lines = result.results
-              .map((r: any) => `${r.file}:${r.line}: ${r.content}`)
-              .join("\n");
-            summary = `Found ${result.results.length} matches.`;
-          }
+          const result = await askFiles(IPC.FILE_SEARCH, { dirPath, query });
+          if (!result.success) throw new Error(result.error || "Unknown search error");
+          const lines = result.results.map((r: any) => `${r.file}:${r.line}: ${r.content}`).join("\n");
+          const summary = `Found ${result.results.length} matches.${result.cut ? " The search took too long and is not complete. Search a smaller folder for the rest." : ""}`;
           onUpdate(
             "executed",
             `Searched directory: ${dirPath}\n---\n${summary}`,

@@ -513,9 +513,13 @@ export async function connectRemote(serverUrl: string,signal?:AbortSignal): Prom
   return connectionId;
 }
 
+/** Every session that has been on another computer, also after it was disconnected. */
+const elsewhere = new Set<string>();
+
 /** Register a session ID as belonging to a remote connection. */
 export function registerRemoteSession(sessionId: string, connectionId: string): void {
   sessionRoutes.set(sessionId, connectionId);
+  elsewhere.add(sessionId);
 }
 
 /** Check if a session ID belongs to a remote server. */
@@ -724,7 +728,6 @@ export function installRemoteRouting(): void {
     on: ipc.on.bind(ipc),
     getHistory: ipc.getHistory?.bind(ipc),
     getCwd: ipc.getCwd?.bind(ipc),
-    exec: ipc.exec?.bind(ipc),
     execInTerminal: ipc.execInTerminal?.bind(ipc),
     getCompletions: ipc.getCompletions?.bind(ipc),
     getSystemInfo: ipc.getSystemInfo?.bind(ipc),
@@ -745,6 +748,10 @@ export function installRemoteRouting(): void {
     if (sessionId) {
       const conn = getRemoteConnection(sessionId);
       if (conn) return conn.invoke(channel, data);
+      // On this computer the same path is another file.
+      if (channel.startsWith("file.") && elsewhere.has(sessionId)) {
+        return Promise.resolve({ success: false, error: "The computer this file is on is not connected." });
+      }
     }
     return original.invoke(channel, data);
   };
@@ -787,13 +794,6 @@ export function installRemoteRouting(): void {
       const conn = getRemoteConnection(sessionId);
       if (conn) return conn.invoke("terminal.getCwd", sessionId);
       return original.getCwd!(sessionId);
-    };
-  }
-  if (original.exec) {
-    wrapped.exec = (sessionId: string, command: string) => {
-      const conn = getRemoteConnection(sessionId);
-      if (conn) return conn.invoke("terminal.exec", { sessionId, command });
-      return original.exec!(sessionId, command);
     };
   }
   if (original.execInTerminal) {

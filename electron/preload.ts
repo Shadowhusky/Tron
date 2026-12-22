@@ -236,8 +236,6 @@ const electronAPI = {
       ipcRenderer.invoke("terminal.scanCommands") as Promise<string[]>,
     getShellHistory: () =>
       ipcRenderer.invoke("terminal.getShellHistory") as Promise<string[]>,
-    exec: (sessionId: string, command: string) =>
-      ipcRenderer.invoke("terminal.exec", { sessionId, command }),
     execInTerminal: (sessionId: string, command: string) =>
       ipcRenderer.invoke("terminal.execInTerminal", { sessionId, command }),
     // Config
@@ -273,18 +271,6 @@ const electronAPI = {
       ipcRenderer.invoke("system.selectFolder", defaultPath) as Promise<string | null>,
     openExternal: (url: string) =>
       ipcRenderer.invoke("shell.openExternal", url) as Promise<void>,
-    listDir: (dirPath: string) =>
-      ipcRenderer.invoke("file.listDir", { dirPath }) as Promise<{
-        success: boolean;
-        contents?: { name: string; isDirectory: boolean }[];
-        error?: string;
-      }>,
-    searchDir: (dirPath: string, query: string) =>
-      ipcRenderer.invoke("file.searchDir", { dirPath, query }) as Promise<{
-        success: boolean;
-        results?: { file: string; line: number; content: string }[];
-        error?: string;
-      }>,
     openPath: (filePath: string) =>
       ipcRenderer.invoke("shell.openPath", filePath) as Promise<string>,
     showItemInFolder: (filePath: string) =>

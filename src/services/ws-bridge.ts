@@ -520,8 +520,6 @@ export function initWebSocketBridge() {
       scanCommands: () => invoke("terminal.scanCommands") as Promise<string[]>,
       getShellHistory: () =>
         invoke("terminal.getShellHistory") as Promise<string[]>,
-      exec: (sessionId: string, command: string) =>
-        invoke("terminal.exec", { sessionId, command }),
       testAIConnection: (config: {
         provider: string;
         model: string;
@@ -576,18 +574,6 @@ export function initWebSocketBridge() {
       showItemInFolder: (_filePath: string) =>
         Promise.resolve() as Promise<void>,
       flushStorage: () => Promise.resolve() as Promise<void>,
-      listDir: (dirPath: string) =>
-        invoke("file.listDir", { dirPath }) as Promise<{
-          success: boolean;
-          contents?: { name: string; isDirectory: boolean }[];
-          error?: string;
-        }>,
-      searchDir: (dirPath: string, query: string) =>
-        invoke("file.searchDir", { dirPath, query }) as Promise<{
-          success: boolean;
-          results?: { file: string; line: number; content: string }[];
-          error?: string;
-        }>,
       saveSessionLog: (data: {
         sessionId: string;
         session: Record<string, unknown>;

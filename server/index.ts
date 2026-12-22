@@ -15,6 +15,7 @@ import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
 import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
+import * as fileTools from "../shared/fileTools.cjs";
 import pasted from "../shared/pasted.cjs";
 import project from "../shared/project.cjs";
 import * as shellWords from "../shared/shellWords.cjs";
@@ -75,6 +76,8 @@ const changes = createChanges(dataDir);
 
 const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName() };
 const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
+/** What one device opened is no other's: where they sign in, and in a gateway, which several people use. */
+const keepsApart = !!door.gate.needs || serverMode === "gateway";
 for (const note of door.gate.notes) console.log(`[Tron Web] ${note}`);
 
 /** Nobody is served before the files of older versions are in their new places. */
@@ -787,11 +790,6 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   // Fetches arbitrary URLs from the gateway host — would reach its internal network.
   "browser.probe",
   "terminal.scanCommands",
-  "file.writeFile",
-  "file.readFile",
-  "file.editFile",
-  "file.listDir",
-  "file.searchDir",
   "log.saveSessionLog",
   "cliAgent.detect",
   "cliAgent.start",
@@ -809,6 +807,7 @@ if (sshOnly) ssh.disableForwarding();
 
 // Terminal channels that take a sessionId — in SSH-only mode, must be an SSH session
 const SSH_ONLY_SESSION_CHANNELS = new Set([
+  ...fileTools.CHANNELS,
   "terminal.exec",
   "terminal.getCwd",
   "terminal.getCompletions",
@@ -850,7 +849,7 @@ async function handleInvoke(
 ): Promise<any> {
   const [device, page] = partsOf(clientId);
   if (!areSessionIds(channel, data)) throw new Error("That is not a session.");
-  if (door.gate.needs && !mayReach(device, data)) throw new Error("That belongs to another device.");
+  if (keepsApart && !mayReach(device, data)) throw new Error("That belongs to another device.");
   const own = <T extends { sessionId: string }>(made: T) => {
     claim(made.sessionId, device);
     // Connecting takes a while. Whoever asked may have been removed since.
@@ -877,6 +876,7 @@ async function handleInvoke(
   if (channel === "terminal.create" && data?.reconnectId && !terminal.sessionExists(data.reconnectId)) await appListed();
   const aboutApp = sshOnly ? undefined : askAboutApp(channel, data, clientId, pushEvent);
   if (aboutApp) return aboutApp;
+  if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, data, ssh.sshSessions, sshOnly);
   if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
     case "terminal.create":
@@ -951,9 +951,9 @@ async function handleInvoke(
     case "remote.profiles.write":
       return remoteProfiles.write(data);
     case "terminal.history.getStats":
-      return terminal.getPersistedHistoryStats(door.gate.needs ? (id) => isOwn(device, id) : undefined);
+      return terminal.getPersistedHistoryStats(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.history.clearAll":
-      return terminal.clearAllPersistedHistory(door.gate.needs ? (id) => isOwn(device, id) : undefined);
+      return terminal.clearAllPersistedHistory(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.readHistory":
       return terminal.readHistory(data?.sessionId || data, data?.lines);
     case "terminal.clearHistory":
@@ -997,16 +997,6 @@ async function handleInvoke(
       return readSkill(data?.path || "");
     case "file.saveTempImage":
       return pasted.savePasted(data);
-    case "file.writeFile":
-      return terminal.writeFile(data.filePath, data.content);
-    case "file.readFile":
-      return terminal.readFile(data.filePath);
-    case "file.editFile":
-      return terminal.editFile(data.filePath, data.search, data.replace);
-    case "file.listDir":
-      return terminal.listDir(data.dirPath, data.sessionId);
-    case "file.searchDir":
-      return terminal.searchDir(data.dirPath, data.query);
     case "log.saveSessionLog":
       return terminal.saveSessionLog(data);
     case "sessions.read":
@@ -1107,7 +1097,7 @@ async function handleInvoke(
 }
 
 function handleSend(channel: string, data: any, clientId: string) {
-  if (door.gate.needs && !mayReach(partsOf(clientId)[0], data)) return;
+  if (keepsApart && !mayReach(partsOf(clientId)[0], data)) return;
   // SSH-only mode: only allow send channels for SSH sessions
   if (sshOnly) {
     const sid = data?.id || (typeof data === "string" ? data : undefined);

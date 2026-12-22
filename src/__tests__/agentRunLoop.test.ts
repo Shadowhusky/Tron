@@ -927,6 +927,65 @@ describe("runAgent — file tools only get full paths", () => {
   });
 });
 
+describe("runAgent — files", () => {
+  const read = (more: object) => JSON.stringify({ tool: "read_file", path: "/srv/app.log", ...more });
+  const DONE = '{"tool":"final_answer","content":"The last line says it is ready."}';
+  const LOG = Array.from({ length: 5000 }, (_, i) => `entry ${i + 1}`).join("\n");
+
+  async function work(replies: string[], answer: (channel: string, data: { filePath: string }) => object, options = {}) {
+    const asked: [string, object][] = [];
+    vi.stubGlobal("window", {
+      electron: {
+        ipcRenderer: {
+          invoke: async (channel: string, data: { filePath: string }) => {
+            if (!channel.startsWith("file.")) return null;
+            asked.push([channel, data]);
+            return answer(channel, data);
+          },
+        },
+      },
+    });
+    const told: string[] = [];
+    let turn = 0;
+    svc.streamOpenAIChat = async (_p, _m, _k, messages) => {
+      told.push(String(messages.at(-1)?.content));
+      return { content: replies[turn++] ?? DONE, thinking: "" };
+    };
+    await aiService.runAgent(
+      "What does the log say?", async () => "", () => {}, async () => "", () => {}, CFG,
+      undefined, false, undefined, undefined, { rawUserTask: "What does the log say?", sessionId: "files", ...options },
+    );
+    return { asked, told };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("go to where the session is, and over SSH never to this computer", async () => {
+    const far = await work([read({})], () => ({ success: true, content: "ready" }), { isSSH: true });
+    expect(far.asked).toEqual([["file.readFile", { filePath: "/srv/app.log", most: 2 * 1024 * 1024, sessionId: "files", ssh: true }]]);
+    expect(far.told[1]).toBe("ready");
+  });
+
+  it("can be read on, part by part, without being taken for a loop", async () => {
+    const parts = [900, 1800, 2700, 3600, 4500].map((offset) => read({ offset, limit: 900 }));
+    const { told, asked } = await work([read({}), ...parts], () => ({ success: true, content: LOG }));
+    expect(told[1]).toMatch(/^entry 1\n[\s\S]*are left out\. To read them: "offset": \d+\][\s\S]*entry 5000$/);
+    expect(told[2]).toMatch(/^entry 900\n/);
+    expect(told[6]).toMatch(/entry 5000\n\n\[Lines 4,500 to 5,000 of 5,000\.\]$/);
+    expect(asked).toHaveLength(6);
+  });
+
+  it("tell the model what went wrong, and what it may have meant", async () => {
+    const { told } = await work([read({}), read({ path: "/srv/old.log" }), read({ path: "/srv/a.png" })], (_, { filePath }) =>
+      filePath.endsWith("app.log") ? { success: false, error: "File not found: /srv/app.log. Did you mean: app.log.1?" }
+        : filePath.endsWith("old.log") ? { success: false, error: "/srv/old.log is too big to open: 3.1 GB, and the limit is 2 MB." }
+          : { success: true, content: "\x89PNG\0\0" });
+    expect(told[1]).toContain("Did you mean: app.log.1?");
+    expect(told[2]).toMatch(/3\.1 GB.*Use a command that shows a part of it/);
+    expect(told[3]).toContain("/srv/a.png is not a text file.");
+  });
+});
+
 describe("runAgent — only looking", () => {
   const READ = '{"tool":"read_file","path":"/work/shop/src/cart.ts"}';
   const EXPORTS = "It exports the type `CartItem` and the function `total`.";

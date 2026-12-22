@@ -53,16 +53,21 @@ export const AGENT_TOOLS: OpenAITool[] = [
     path: str("Absolute path"),
     content: str("Full file content"),
   }),
-  tool("read_file", "Read a file.", { path: str("Absolute path") }),
-  tool("edit_file", "Replace an exact text span in a file.", {
+  tool("read_file", "Read a text file, or a part of a long one.", {
+    path: str("Absolute path"),
+    offset: { type: "integer", description: "First line to read, from 1. Negative counts from the end" },
+    limit: { type: "integer", description: "How many lines" },
+  }, ["path"]),
+  tool("edit_file", "Replace an exact text span in a file. It has to be unique in there.", {
     path: str("Absolute path"),
     search: str("Exact text to find"),
     replace: str("Replacement text"),
-  }),
+    replace_all: { type: "boolean", description: "Change every place it is found in" },
+  }, ["path", "search", "replace"]),
   tool("list_dir", "List a directory.", { path: str("Absolute path") }),
   tool("search_dir", "Search file contents under a directory.", {
     path: str("Absolute path"),
-    query: str("Text or regex to search for"),
+    query: str("Text to search for, not a pattern"),
   }),
   tool("web_search", "Search the web.", { query: str("Search query") }),
   tool("web_fetch", "Fetch a web page as plain text.", { url: str("Page URL") }),

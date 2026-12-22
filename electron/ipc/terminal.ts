@@ -1,98 +1,3 @@
-// =============================================================================
-// fileEdit — tolerant search-and-replace
-// Mirrors src/utils/fileEdit.ts (kept in sync manually because electron/
-// tsconfig has rootDir "./", preventing direct import from src/).
-// Source of truth + unit tests live in src/__tests__/fileEdit.test.ts.
-// =============================================================================
-function _normalizeForEdit(s: string): string {
-  return s
-    .replace(/\r\n/g, "\n")
-    .replace(/[“”‟″❝❞＂]/g, '"')
-    .replace(/[‘’‚‛′❛❜＇]/g, "'")
-    .replace(/[   ]/g, " ");
-}
-function _indexOfAll(hay: string, needle: string): number[] {
-  if (!needle) return [];
-  const out: number[] = [];
-  let i = 0;
-  while (i <= hay.length - needle.length) {
-    const j = hay.indexOf(needle, i);
-    if (j < 0) break;
-    out.push(j);
-    i = j + needle.length;
-  }
-  return out;
-}
-function _restyleEdit(replace: string, originalSpan: string): string {
-  const hasCurlyDouble = /[“”]/.test(originalSpan);
-  const hasCurlySingle = /[‘’]/.test(originalSpan);
-  const hasCRLF = originalSpan.includes("\r\n");
-  let out = replace;
-  if (hasCurlyDouble) {
-    let openNext = true;
-    out = out.replace(/"/g, () => {
-      const ch = openNext ? "“" : "”";
-      openNext = !openNext;
-      return ch;
-    });
-  }
-  if (hasCurlySingle) {
-    let openNext = true;
-    out = out.replace(/'/g, () => {
-      const ch = openNext ? "‘" : "’";
-      openNext = !openNext;
-      return ch;
-    });
-  }
-  if (hasCRLF) out = out.replace(/\r?\n/g, "\r\n");
-  return out;
-}
-/** Try strict match, then a normalized (curly→straight, CRLF→LF, NBSP→space)
- * fallback. Returns the new content + replacement count, or null on miss. */
-function applyTolerantEdit(content: string, search: string, replace: string): { content: string; replacements: number; mode: "exact" | "normalized" } | null {
-  if (!search) return null;
-  const exact = _indexOfAll(content, search);
-  if (exact.length > 0) {
-    let updated = "";
-    let cursor = 0;
-    for (const idx of exact) {
-      updated += content.slice(cursor, idx) + replace;
-      cursor = idx + search.length;
-    }
-    updated += content.slice(cursor);
-    return { content: updated, replacements: exact.length, mode: "exact" };
-  }
-  const nContent = _normalizeForEdit(content);
-  const nSearch = _normalizeForEdit(search);
-  if (nSearch === search && nContent === content) return null;
-  const matches = _indexOfAll(nContent, nSearch);
-  if (matches.length === 0) return null;
-  const map: number[] = new Array(nContent.length);
-  let oi = 0, ni = 0;
-  while (oi < content.length && ni < nContent.length) {
-    if (content[oi] === "\r" && content[oi + 1] === "\n") {
-      map[ni] = oi + 1;
-      oi += 2; ni += 1;
-      continue;
-    }
-    map[ni] = oi;
-    oi += 1; ni += 1;
-  }
-  let updated = "";
-  let cursor = 0;
-  for (const nIdx of matches) {
-    const startOrig = map[nIdx];
-    const endOrigInclusive = map[nIdx + nSearch.length - 1];
-    if (startOrig == null || endOrigInclusive == null) continue;
-    const endOrig = endOrigInclusive + 1;
-    const span = content.slice(startOrig, endOrig);
-    updated += content.slice(cursor, startOrig) + _restyleEdit(replace, span);
-    cursor = endOrig;
-  }
-  updated += content.slice(cursor);
-  return { content: updated, replacements: matches.length, mode: "normalized" };
-}
-
 import { ipcMain, BrowserWindow, app, powerMonitor } from "electron";
 import type { IPty } from "node-pty";
 import os from "os";
@@ -100,6 +5,7 @@ import fs from "fs";
 import path from "path";
 import { randomUUID, randomBytes } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh";
+import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
@@ -321,27 +227,12 @@ export function registerTerminalHandlers(
     return shellWords.exists(command);
   });
 
-  // Agent Execution (with 30s timeout to prevent blocking on long-running commands)
-  ipcMain.handle(
-    "terminal.exec",
-    async (
-      _event,
-      { sessionId, command }: { sessionId: string; command: string },
-    ) => {
-      // SSH session: exec on remote
-      if (sshSessionIds.has(sessionId)) {
-        const sshSession = sshSessions.get(sessionId);
-        if (!sshSession) return { stdout: "", stderr: "SSH session not found", exitCode: 1 };
-        try {
-          return await sshSession.exec(command, 30000);
-        } catch (e: any) {
-          return { stdout: "", stderr: e.message, exitCode: 1 };
-        }
-      }
-
-      return shellWords.runHidden(command, { cwd: (await getCwd(sessionId)) || os.homedir() });
-    },
-  );
+  // At the other end of an SSH connection. What runs on this computer runs in the open.
+  ipcMain.handle("terminal.exec", async (_event, { sessionId, command }: { sessionId: string; command: string }) => {
+    const session = sshSessions.get(sessionId);
+    if (!session) return { stdout: "", stderr: "SSH session not found", exitCode: 1 };
+    return session.exec(command).catch((error: Error) => ({ stdout: "", stderr: error.message, exitCode: 1 }));
+  });
 
   ipcMain.handle("terminal.getCwd", (_event, sessionId: string) => getCwd(sessionId));
 
@@ -424,78 +315,9 @@ export function registerTerminalHandlers(
 
   ipcMain.handle("file.saveTempImage", (_event, data: { base64: string; ext?: string }) => savePasted(data));
 
-  // Write a file directly via Node.js fs (bypasses terminal/PTY).
-  // This avoids heredoc corruption for large files.
-  ipcMain.handle(
-    "file.writeFile",
-    async (
-      _event,
-      { filePath, content }: { filePath: string; content: string },
-    ) => {
-      try {
-        // Create parent directories if they don't exist
-        const dir = require("path").dirname(filePath);
-        if (!fs.existsSync(dir)) {
-          fs.mkdirSync(dir, { recursive: true });
-        }
-        const existed = fs.existsSync(filePath);
-        fs.writeFileSync(filePath, content, "utf-8");
-        return { success: true, existed };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
-    },
-  );
-
-  // Helper to provide intelligent file suggestions when the agent hallucinates paths
-  function getFuzzySuggestions(targetPath: string): string[] {
-    try {
-      const dir = path.dirname(targetPath);
-      const base = path.basename(targetPath).toLowerCase();
-      if (!base || !fs.existsSync(dir)) return [];
-
-      const files = fs.readdirSync(dir);
-      const matches = files.filter(f => {
-        const fLower = f.toLowerCase();
-        // Exact prefix (e.g. package. -> package.json)
-        if (fLower.startsWith(base)) return true;
-        // Truncated or slight typo (packa -> package.json)
-        if (base.length > 3 && fLower.startsWith(base.substring(0, 4))) return true;
-        // Missing extension (App -> App.tsx)
-        const parsed = path.parse(f);
-        if (parsed.name.toLowerCase() === base) return true;
-        return false;
-      });
-
-      // Return top 5 matches sorted by closest length
-      return matches
-        .sort((a, b) => Math.abs(a.length - base.length) - Math.abs(b.length - base.length))
-        .slice(0, 5);
-    } catch {
-      return [];
-    }
+  for (const channel of fileTools.CHANNELS) {
+    ipcMain.handle(channel, (_event, data) => fileTools.answer(channel, data, sshSessions));
   }
-
-  // Read a file directly via Node.js fs (bypasses terminal/PTY).
-  ipcMain.handle(
-    "file.readFile",
-    async (
-      _event,
-      { filePath }: { filePath: string },
-    ) => {
-      try {
-        if (!fs.existsSync(filePath)) {
-          const suggestions = getFuzzySuggestions(filePath);
-          const sugStr = suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : "";
-          return { success: false, error: `File not found: ${filePath}.${sugStr}` };
-        }
-        const content = fs.readFileSync(filePath, "utf-8");
-        return { success: true, content };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
-    },
-  );
 
   // Save a session log to disk for debugging / sharing
   ipcMain.handle(
@@ -570,148 +392,6 @@ export function registerTerminalHandlers(
 
         fs.writeFileSync(filePath, JSON.stringify(logData, null, 2), "utf-8");
         return { success: true, logId, filePath };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
-    },
-  );
-
-  // Edit a file: targeted search-and-replace (much more efficient than rewriting).
-  ipcMain.handle(
-    "file.editFile",
-    async (
-      _event,
-      {
-        filePath,
-        search,
-        replace,
-      }: { filePath: string; search: string; replace: string },
-    ) => {
-      try {
-        if (!fs.existsSync(filePath)) {
-          const suggestions = getFuzzySuggestions(filePath);
-          const sugStr = suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : "";
-          return { success: false, error: `File not found: ${filePath}.${sugStr}` };
-        }
-        const content = fs.readFileSync(filePath, "utf-8");
-        const edit = applyTolerantEdit(content, search, replace);
-        if (!edit) {
-          return {
-            success: false,
-            error: `Search string not found in file. Make sure the search text matches exactly (including whitespace and newlines). Curly quotes, CRLF endings and NBSP are tolerated.`,
-          };
-        }
-        fs.writeFileSync(filePath, edit.content, "utf-8");
-        return { success: true, replacements: edit.replacements, mode: edit.mode };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
-    },
-  );
-
-  // List directory structure safely without OS-specific commands (ls/dir)
-  ipcMain.handle(
-    "file.listDir",
-    async (_event, { dirPath, sessionId }: { dirPath: string; sessionId?: string }) => {
-      try {
-        // SSH session — list remote directory via SSH exec
-        if (sessionId && sshSessionIds.has(sessionId)) {
-          const sshSession = sshSessions.get(sessionId);
-          if (!sshSession) return { success: false, error: "SSH session not found" };
-          const result = await sshSession.exec(
-            `ls -1ap '${dirPath.replace(/'/g, "'\\''")}'`,
-            5000,
-          );
-          if (result.exitCode !== 0) {
-            return { success: false, error: result.stderr.trim() || `Failed to list: ${dirPath}` };
-          }
-          const lines = result.stdout.split("\n").filter((l: string) => l && l !== "./" && l !== "../");
-          const contents = lines.map((line: string) => {
-            const isDir = line.endsWith("/");
-            return { name: isDir ? line.slice(0, -1) : line, isDirectory: isDir };
-          });
-          contents.sort((a: any, b: any) => {
-            if (a.isDirectory === b.isDirectory) return a.name.localeCompare(b.name);
-            return a.isDirectory ? -1 : 1;
-          });
-          return { success: true, contents };
-        }
-
-        if (!fs.existsSync(dirPath)) {
-          return { success: false, error: `Directory not found: ${dirPath}` };
-        }
-        const stats = fs.statSync(dirPath);
-        if (!stats.isDirectory()) {
-          return { success: false, error: `Path is not a directory: ${dirPath}` };
-        }
-        const items = fs.readdirSync(dirPath, { withFileTypes: true });
-        const contents = items.map((item) => ({
-          name: item.name,
-          isDirectory: item.isDirectory(),
-        }));
-        // Sort directories first, then alphabetically
-        contents.sort((a, b) => {
-          if (a.isDirectory === b.isDirectory) return a.name.localeCompare(b.name);
-          return a.isDirectory ? -1 : 1;
-        });
-        return { success: true, contents };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
-    },
-  );
-
-  // Search directory contents recursively (ripgrep/grep equivalent) avoiding regex issues
-  ipcMain.handle(
-    "file.searchDir",
-    async (
-      _event,
-      { dirPath, query }: { dirPath: string; query: string },
-    ) => {
-      try {
-        if (!fs.existsSync(dirPath)) {
-          return { success: false, error: `Directory not found: ${dirPath}` };
-        }
-        const results: { file: string; line: number; content: string }[] = [];
-        const maxResults = 50;
-
-        function walk(dir: string) {
-          if (results.length >= maxResults) return;
-          const items = fs.readdirSync(dir, { withFileTypes: true });
-          for (const item of items) {
-            if (results.length >= maxResults) break;
-            if (item.name === "node_modules" || item.name === ".git" || item.name === "dist" || item.name === "build") {
-              continue;
-            }
-            const fullPath = path.join(dir, item.name);
-            if (item.isDirectory()) {
-              walk(fullPath);
-            } else {
-              try {
-                const stat = fs.statSync(fullPath);
-                if (stat.size > 2 * 1024 * 1024) continue; // Skip files > 2MB
-                const content = fs.readFileSync(fullPath, "utf-8");
-                if (content.includes("\0")) continue; // Skip binary files
-                const lines = content.split("\n");
-                for (let i = 0; i < lines.length; i++) {
-                  if (lines[i].includes(query)) {
-                    results.push({
-                      file: fullPath,
-                      line: i + 1,
-                      content: lines[i].trim().slice(0, 150),
-                    });
-                    if (results.length >= maxResults) break;
-                  }
-                }
-              } catch {
-                // Ignore read errors for individual files
-              }
-            }
-          }
-        }
-
-        walk(dirPath);
-        return { success: true, results };
       } catch (err: any) {
         return { success: false, error: err.message };
       }

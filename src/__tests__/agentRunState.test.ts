@@ -30,7 +30,7 @@ const CFG: AIConfig = {
 const prevWindow = (globalThis as Record<string, unknown>).window;
 afterEach(() => { (globalThis as Record<string, unknown>).window = prevWindow; });
 
-/** Stub the IPC surface the SSH file path and web tools use. */
+/** Stub the IPC surface that the file and web tools use. */
 function stubWindow(overrides: Record<string, (arg: any) => any> = {}) {
   (globalThis as Record<string, unknown>).window = {
     dispatchEvent() {},
@@ -38,7 +38,7 @@ function stubWindow(overrides: Record<string, (arg: any) => any> = {}) {
       ipcRenderer: {
         invoke: async (channel: string, arg: any) => {
           if (overrides[channel]) return overrides[channel](arg);
-          if (channel === "terminal.exec") return { exitCode: 0, stdout: "", stderr: "" };
+          if (channel.startsWith("file.")) return { success: true, content: "", contents: [], results: [], replacements: 1 };
           if (channel === "terminal.getCwd") return "/proj";
           if (channel === "web.search") return { results: [{ title: "t", url: "u", snippet: "s" }] };
           if (channel === "web.fetch") return { content: "a".repeat(200) };
