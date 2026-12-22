@@ -1,0 +1,22 @@
+/** Nobody waits longer than this for a shell that reads its startup files. */
+const LONGEST_MS = 20_000;
+/** One that has printed something and falls silent waits for somebody. Where Tron's mark is still to come it may only be slow. */
+const SILENT_MS = 800;
+const SILENT_WITHOUT_MARK_MS = 5000;
+const LOOK_MS = 30;
+
+function isStarting({ openedAt, printedAt }, prompt) {
+  const now = Date.now();
+  if (prompt?.speaks || now - openedAt > LONGEST_MS) return false;
+  return !printedAt || now - printedAt < (prompt?.tells ? SILENT_WITHOUT_MARK_MS : SILENT_MS);
+}
+
+/**
+ * Settles when a shell has read its startup files and waits at its first prompt. To an agent they would look like a
+ * program that runs, and its Ctrl+C would break them off.
+ */
+async function whenStarted(output, prompt) {
+  while (output && isStarting(output, prompt)) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+}
+
+module.exports = { whenStarted };

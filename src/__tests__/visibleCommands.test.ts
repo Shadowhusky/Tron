@@ -22,7 +22,7 @@ function fakeSession() {
         },
       },
       type: (data: string) => typed.push(data),
-      output: { hideMarkers: (on: boolean) => hidden.push(on) },
+      output: { hideMarkers: (on: boolean) => void hidden.push(on), openedAt: 0, printedAt: 1 },
     },
   };
 }
@@ -74,6 +74,18 @@ describe("VisibleCommands", () => {
     expect(fake.typed.at(-1)).toMatch(/^dir; Write-Host "__TRON_DONE_[a-z0-9]+__\$\(.*\)"\r$/);
     fake.print(`PS C:\\> dir\x1b[37m; \x1b[93mWrite-Host \x1b[36m"${fake.marker()}$(\x1b[92mif\x1b[37m($?){0})"\x1b[m\r\nfile.txt\r\n${fake.marker()}0\r\n`);
     await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 0, running: false });
+  });
+
+  it("types nothing into a shell that still reads its startup files", async () => {
+    const fake = fakeSession();
+    const output = { ...fake.session.output, openedAt: Date.now(), printedAt: 0 };
+    const prompt = { atPrompt: false, takesPastes: false, tells: true, speaks: false };
+    void new VisibleCommands(() => ({ ...fake.session, output, prompt })).run("a", "ls");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fake.typed).toEqual([]);
+    Object.assign(prompt, { atPrompt: true, speaks: true });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(fake.typed.at(-1)).toBe("ls\r");
   });
 
   it("types one that every shell understands where something else runs in PowerShell, like ssh", async () => {

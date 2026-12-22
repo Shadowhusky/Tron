@@ -16,6 +16,9 @@ const LARGE = 32_768;
 const ECHO = /^[^\x1b]{1,16}$/;
 
 class SessionOutput {
+  openedAt = Date.now();
+  /** When the shell printed last, or 0. */
+  printedAt = 0;
   #send;
   #held = "";
   #heldSince = 0;
@@ -33,6 +36,7 @@ class SessionOutput {
 
   push(data) {
     const now = Date.now();
+    this.printedAt = now;
     if (!this.#held) this.#heldSince = now;
     this.#held += data;
     this.#total = this.brake.add(data.length);

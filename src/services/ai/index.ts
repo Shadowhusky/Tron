@@ -2152,6 +2152,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       sessionId?: string;
       rawUserTask?: string;
       isAlternateBuffer?: () => boolean;
+      /** Settles when the shell shows its first prompt. Before that it looks busy. */
+      whenStarted?: () => Promise<void>;
       conversation?: Array<{ role: string; content: string }>;
       /** The folder the session was in when it was last seen. */
       lastFolder?: () => string | undefined;
@@ -4242,6 +4244,7 @@ ${rulesPrompt(rules)}`,
         try {
           // Pre-flight check — catch running servers/TUI programs before writing to terminal
           if (!terminalBusy) {
+            await options?.whenStarted?.();
             const pfOutput = await readTerminal(30);
             if (options?.isAlternateBuffer?.()) {
             onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
@@ -5289,6 +5292,7 @@ ${rulesPrompt(rules)}`,
         // Pre-flight check — catch running servers/TUI programs before sentinel-based exec
         let stoppedServerForExec = false;
         if (!terminalBusy) {
+          await options?.whenStarted?.();
           const pfOutput = await readTerminal(30);
           if (options?.isAlternateBuffer?.()) {
             onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);

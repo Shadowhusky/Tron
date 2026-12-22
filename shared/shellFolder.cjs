@@ -20,6 +20,8 @@ class ShellFolder {
   takesPastes = false;
   /** Whether it has said so once, so that its silence means that something else runs there. */
   speaks = false;
+  /** Whether it was started to do so. */
+  tells;
   #blockEnd;
   #lookUp;
   #known = null;
@@ -38,6 +40,7 @@ class ShellFolder {
     // Text that only looks like a message of the shell does not know its process id.
     this.#blockEnd = `\x1b]1337;TronBlockEnd;${pid};`;
     this.#lookUp = lookUp;
+    this.tells = tells;
     this.#tells = tells && "starting";
     this.#last = startedIn;
     this.powershell = powershell;

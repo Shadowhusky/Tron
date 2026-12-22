@@ -1,9 +1,9 @@
 export interface VisibleSession {
   shell: { onData(listener: (data: string) => void): { dispose(): void } };
   type(data: string): void;
-  output?: { hideMarkers(on: boolean): void };
+  output?: { hideMarkers(on: boolean): void; openedAt: number; printedAt: number };
   /** Of a shell on this computer, see `ShellFolder`. */
-  prompt?: { atPrompt: boolean; takesPastes: boolean; speaks?: boolean; powershell?: boolean };
+  prompt?: { atPrompt: boolean; takesPastes: boolean; speaks?: boolean; tells?: boolean; powershell?: boolean };
 }
 export class VisibleCommands {
   constructor(find: (sessionId: string) => VisibleSession | undefined);

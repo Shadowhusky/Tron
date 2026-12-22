@@ -105,6 +105,7 @@ import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } f
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
+import { whenStarted } from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -219,6 +220,9 @@ export function registerTerminalHandlers(
   // The program that has the terminal, or null when nobody can tell
   ipcMain.handle("terminal.foreground", (_event, sessionId: string) =>
     host.sessions.has(sessionId) ? host.call("foreground", sessionId).catch(() => null) : null);
+
+  ipcMain.handle("terminal.whenStarted", (_event, sessionId: string) =>
+    host.sessions.has(sessionId) ? host.call("started", sessionId).catch(() => {}) : whenStarted(outputs.get(sessionId)));
 
   // Create Session (or reconnect to existing one)
   ipcMain.handle(

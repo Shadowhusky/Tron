@@ -3,6 +3,7 @@
 // At the prompt of a shell that prints Tron's markers it types nothing but the command. Anywhere else, like over SSH,
 // it adds a marker of its own behind it, which the screen does not show.
 const { BlockCapture, ExecCapture, WAITS } = require("./execOutput.cjs");
+const { whenStarted } = require("./shellStart.cjs");
 
 /** Without new output for this long the program waits for input, and the agent can answer it. */
 const QUIET_MS = 8_000;
@@ -42,6 +43,7 @@ class VisibleCommands {
     const session = this.#find(sessionId);
     if (!session) return { stdout: "", exitCode: 1, running: false, error: "No PTY session found" };
     const { shell, type, prompt } = session;
+    await whenStarted(session.output, prompt);
     if (this.#occupied.delete(sessionId) && !prompt?.atPrompt) {
       type(INTERRUPT);
       await wait(500);
