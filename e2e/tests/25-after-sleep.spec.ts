@@ -3,6 +3,7 @@ import net, { type AddressInfo } from "node:net";
 import type { ElectronApplication } from "@playwright/test";
 import ssh2 from "ssh2";
 import { test, expect } from "../fixtures/app";
+import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 
@@ -59,7 +60,7 @@ test("after waking up, a terminal on another Tron that stopped answering reconne
     await connect.getByLabel("Code", { exact: true }).pressSequentially((await tron.pair()).code);
     await expect(connect).toBeHidden();
     const shell = page.locator(".xterm-screen:visible").last();
-    await expect(shell.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+    await expectScreen(shell).toMatch(/\S/);
 
     line.quiet();
     await wakeUp(electronApp);
@@ -70,7 +71,7 @@ test("after waking up, a terminal on another Tron that stopped answering reconne
     await shell.click();
     await page.keyboard.type("echo BACK_$((6*7))");
     await page.keyboard.press("Enter");
-    await expect(shell).toContainText("BACK_42");
+    await expectScreen(shell).toContain("BACK_42");
   } finally {
     line.close();
     await tron.end();
@@ -128,7 +129,7 @@ test("after waking up, an SSH terminal whose host stopped answering says so and 
     await connect.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(connect).toBeHidden();
     const shell = page.locator(".xterm-screen:visible").last();
-    await expect(shell).toContainText("TRON_TEST_SHELL_1");
+    await expectScreen(shell).toContain("TRON_TEST_SHELL_1");
 
     line.quiet();
     await wakeUp(electronApp);
@@ -137,8 +138,8 @@ test("after waking up, an SSH terminal whose host stopped answering says so and 
     await expect(banner).toContainText("Reconnecting to ", { timeout: 9000 });
     await expect(banner).toBeHidden({ timeout: 15_000 });
     // The same pane, with what it showed before, and a new shell.
-    await expect(shell).toContainText("TRON_TEST_SHELL_2");
-    await expect(shell).toContainText("TRON_TEST_SHELL_1");
+    await expectScreen(shell).toContain("TRON_TEST_SHELL_2");
+    await expectScreen(shell).toContain("TRON_TEST_SHELL_1");
     expect(host.shells()).toBe(2);
   } finally {
     line.close();

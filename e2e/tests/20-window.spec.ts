@@ -1,15 +1,14 @@
 import net from "node:net";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
-import { expectScreen } from "../helpers/screen";
+import { expectScreen, firstSession } from "../helpers/screen";
 
-const shell = (page: Page, data: string) =>
-  page.evaluate((data) => {
-    const { tabs, activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1")!);
-    const id = tabs.find((t: { id: string }) => t.id === activeTabId).activeSessionId;
+const shell = async (page: Page, data: string) =>
+  page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).electron.ipcRenderer.send("terminal.write", { id, data });
-  }, data);
+    ([id, data]) => (window as any).electron.ipcRenderer.send("terminal.write", { id, data }),
+    [await firstSession(page), data],
+  );
 
 const screen = (page: Page) => expectScreen(page.locator(".xterm-screen").first());
 const openWindows = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
