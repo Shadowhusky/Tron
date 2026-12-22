@@ -101,7 +101,7 @@ describe("how a line could go on", () => {
       await words.complete(`cat ${word}`, folder);
     }
     expect(fs.existsSync(path.join(folder, "ran"))).toBe(false);
-  });
+  }, 60_000); // It starts some thirty shells.
 });
 
 describe.skipIf(windows)("what a shell remembers", () => {
