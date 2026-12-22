@@ -107,6 +107,9 @@ export const IPC = {
   MENU_CLOSE_TAB: "menu.closeTab",
   MENU_BRING_BACK: "menu.bringBack",
   MENU_SIZE: "menu.size",
+  /** The system handed Tron folders to open, and the page takes them. */
+  APP_OPEN_FOLDERS: "app.openFolders",
+  APP_TAKE_FOLDERS: "app.takeFolders",
   WINDOW_SIZE: "window.size",
 
   // Config — invoke

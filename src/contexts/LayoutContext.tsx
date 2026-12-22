@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useCallback } from "react";
 import type {
   LayoutNode,
   Tab,
@@ -83,7 +83,7 @@ interface LayoutContextType {
   activeTabId: string;
   sessions: Map<string, TerminalSession>;
   activeSessionId: string | null;
-  createTab: () => Promise<void>;
+  createTab: (cwd?: string) => Promise<void>;
   /** A new tab on whichever machine this session runs on. */
   createTabOnMachineOf: (sessionId: string) => Promise<void>;
   /** A terminal of the app on this computer, the same shell. Closing it here only lets go of it. */
@@ -647,7 +647,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTab.id);
   };
 
-  const createTab = async () => {
+  const createTab = async (cwd?: string) => {
     // In SSH-only mode, create a connect tab instead of a local PTY
     if (isSshOnly()) {
       const tabId = uuid();
@@ -662,7 +662,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
-    const sessionId = await createPTY();
+    const sessionId = await createPTY(cwd);
     const newTabId = uuid();
 
     // Register session with default AI config
@@ -672,6 +672,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         id: sessionId,
         title: "Terminal",
         aiConfig: defaultConfig,
+        cwd,
       }),
     );
 
@@ -2095,6 +2096,16 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [tabs, activeTabId, sessions, closeActivePane, createTab, hotkeys]);
+
+  const openFolders = useEffectEvent(async () => {
+    const folders = (await window.electron?.ipcRenderer.invoke(IPC.APP_TAKE_FOLDERS).catch(() => [])) as string[];
+    for (const folder of folders ?? []) await createTab(folder);
+  });
+  useEffect(() => {
+    if (!isHydrated || !isElectronApp()) return;
+    void openFolders();
+    return window.electron!.ipcRenderer.on(IPC.APP_OPEN_FOLDERS, () => void openFolders());
+  }, [isHydrated]);
 
   return (
     <LayoutContext.Provider

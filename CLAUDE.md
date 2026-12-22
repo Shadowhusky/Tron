@@ -46,6 +46,7 @@ src/
 
 electron/
   main.ts             # Window creation, app lifecycle, close interception
+  openFolder.ts       # Folders from the Dock, "Open With" and the command line; the page takes them once its sessions are back
   keepAlive.ts        # Reloads a crashed page, offers a way out of one that hangs
   trouble.ts          # logs/trouble.log and uncaught errors of the main process
   modelProxy.ts       # The page's only way to model providers (tron://<key>/), streams and stops with it

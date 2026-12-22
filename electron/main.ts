@@ -16,6 +16,7 @@ import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
 import { watchPower } from "./power";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
+import { watchFolders } from "./openFolder";
 import { noteTrouble, watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
@@ -368,10 +369,16 @@ ipcMain.on("window.size", (event, wanted: unknown) => {
 // --- App lifecycle ---
 const showWindow = () => {
   if (!mainWindow || mainWindow.isDestroyed()) return createWindow();
+  // A test must not take the focus from whoever is at the computer.
+  if (process.argv.includes("--hidden")) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
 };
+watchFolders(() => {
+  showWindow();
+  mainWindow?.webContents.send("app.openFolders");
+});
 
 app.whenReady().then(async () => {
   if (!firstCopy) return;
