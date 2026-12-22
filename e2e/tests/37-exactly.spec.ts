@@ -55,6 +55,17 @@ test("lines that are sent right after each other run in that order", async ({ pa
     await box(page).press("Enter");
   }
   await expectScreen(screen(page)).toMatch(/^the-first\s*$[^]*^the-second\s*$[^]*^the-third\s*$/m);
+
+  // A line that was just sent is no line that was begun: nothing is given up, and no command is stopped.
+  await prompt(page);
+  const given = () => screenText(screen(page)).then((text) => text.split("^C").length);
+  const before = await given();
+  for (const word of ["fourth", "fifth", "sixth"]) {
+    await box(page).fill(`sleep 1; echo the-${word}`);
+    await box(page).press("Enter");
+  }
+  await expectScreen(screen(page), 15_000).toMatch(/^the-fourth\s*$[^]*^the-fifth\s*$[^]*^the-sixth\s*$/m);
+  expect(await given()).toBe(before);
 });
 
 test("several lines and tabs arrive as they are", async ({ page, electronApp }) => {

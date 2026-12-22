@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTypedLine } from "../features/terminal/typedLine";
 import { asPaste } from "../utils/pasteToTerminal";
 
@@ -30,6 +30,26 @@ describe("what stands at the prompt", () => {
     expect(after("echo 'open", "\r")).toBe(GIVE_UP);
     expect(after("echo 'open", "\r", "more")).toBe(GIVE_UP);
     expect(after("echo 'open", "\r", "more'\r", null)).toBeNull();
+  });
+
+  it("is not clear for a moment after a line was sent", () => {
+    vi.useFakeTimers();
+    try {
+      const line = createTypedLine();
+      expect(line.unsure()).toBe(0);
+      line.typed("sleep 5\r", true);
+      expect(line.unsure()).toBe(2000);
+      vi.advanceTimersByTime(300);
+      expect(line.unsure()).toBe(1700);
+      line.taken();
+      expect(line.unsure()).toBe(0);
+      line.typed("echo 'open\r", true);
+      vi.advanceTimersByTime(5000);
+      expect(line.unsure()).toBe(0);
+      expect(line.clearing(true, false)).toBe(GIVE_UP);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is taken back where a program reads it, which must not end", () => {

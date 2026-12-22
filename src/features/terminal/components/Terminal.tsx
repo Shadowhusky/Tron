@@ -538,6 +538,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const typedLine = createTypedLine();
     let marked = false;
     let onPrompt: (() => void) | undefined;
+    let onTaken: (() => void) | undefined;
     let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
     /** A shell says a moment after its prompt that it takes several lines in one piece. */
@@ -565,6 +566,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         if (data === "TronPrompt" || data.startsWith("TronBlockStart;")) {
           marked = true;
           typedLine.taken();
+          onTaken?.();
         }
         if (data === "TronPrompt") {
           onPrompt?.();
@@ -910,6 +912,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
     };
     const empty = async () => {
+      // Given up now, a line that was just sent would be a program that is stopped.
+      const unsure = typedLine.unsure();
+      if (unsure) await new Promise<void>((done) => {
+        onTaken = done;
+        setTimeout(done, unsure);
+      });
       const keys = typedLine.clearing(shellTells(), onWindowsRef.current);
       if (!keys) return;
       const settled = new Promise<void>((done) => {
