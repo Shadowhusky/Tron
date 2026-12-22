@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useMachines } from "../../contexts/MachineContext";
+import { isGatewayMode, isSshOnly } from "../../services/mode";
 import { getRemoteHostName } from "../../services/remote-bridge";
 import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
@@ -12,11 +13,13 @@ import { searchMachines, typedMachine, type Listed, type Source } from "./machin
 import { MachineRow } from "./MachineRow";
 import { noteFor } from "./note";
 import { parseTarget } from "./target";
+import { TroubleCard } from "./TroubleCard";
 import { useAccount } from "./useAccount";
 import { keyOf, useConnect } from "./useConnect";
 import { useLatency } from "./useLatency";
-import { useMachineList } from "./useMachineList";
+import { useMachineList, type Why } from "./useMachineList";
 import { usePointed } from "./usePointed";
+import { WaysCard } from "./WaysCard";
 
 interface ConnectPageProps extends Ways {
   /** Open straight on a saved machine, to change it or, with `resume`, to sign in to it again. */
@@ -28,6 +31,8 @@ interface ConnectPageProps extends Ways {
 interface Section {
   label: string;
   machines: Listed[];
+  /** Trouble with where they come from. */
+  why?: Why & { source: Source };
 }
 
 const LABELS: Record<Source, string> = {
@@ -45,8 +50,8 @@ const asks = ({ source, ssh, saved }: Listed, draft: Draft) =>
 
 export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPageProps) {
   const straight = machine?.ssh || machine?.remote ? machine : undefined;
-  const { groups, ready, fresh, looking, problems, lookAgain } = useMachineList();
-  const { groups: opened, setColour } = useMachines();
+  const { groups, ready, fresh, looking, lookAgain } = useMachineList();
+  const { groups: opened, setColour, here: { name: computer } } = useMachines();
   const { config } = useConfig();
   const account = useAccount();
   const page = useRef<HTMLElement>(null);
@@ -61,7 +66,11 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   const target = useMemo(() => parseTarget(text), [text]);
   const typed = useMemo(() => typedMachine(target, all), [target, all]);
   const sections = useMemo<Section[]>(() => {
-    if (!text.trim()) return groups.map(({ source, machines }) => ({ label: LABELS[source], machines }));
+    // A computer without Tailscale is no trouble, only one more thing to say on an empty page.
+    if (!text.trim())
+      return groups
+        .map(({ source, machines, why }) => ({ label: LABELS[source], machines, ...(why && why.trouble !== "missing" && { why: { ...why, source } }) }))
+        .filter((s) => s.machines.length || s.why);
     const matches = searchMachines(all, text).filter((m) => m.key !== typed?.key);
     if (typed && typed.source !== "typed") return [{ label: "Matches", machines: [typed, ...matches] }];
     return [
@@ -172,6 +181,9 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     } else if (e.key.length === 1 && e.key !== " " && at !== field.current) field.current?.focus();
   };
 
+  const tailscale = groups.find((g) => g.source === "tailscale")?.why?.trouble;
+  const empty = ready && !looking && !text.trim() && !all.length;
+
   const note = noteFor(target, { refused, nothing: !!text.trim() && ready && !rows.length });
 
   return (
@@ -224,9 +236,10 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
             <p id="connect-note" className="connect-note" role="status" data-failed={note.failed || undefined}>{note.text}</p>
           </form>
           <div {...follow}>
-            {sections.map(({ label, machines }) => (
+            {sections.map(({ label, machines, why }) => (
               <section key={label} className="connect-group" aria-label={label}>
                 <h2>{label}</h2>
+                {why && <TroubleCard {...why} computer={computer} onLookAgain={() => void lookAgain(why.source)} />}
                 <ul>
                   {machines.map((m) => (
                     <MachineRow
@@ -247,24 +260,16 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
                 </ul>
               </section>
             ))}
+            {empty && <WaysCard tailscale={isSshOnly() || isGatewayMode() ? "unknown" : (tailscale ?? "alone")} computer={computer} />}
           </div>
-          {!text.trim() && (
-            <>
-              {Object.entries(problems).map(([source, problem]) => (
-                <p key={source} className="connect-quiet">
-                  {problem}
-                  <button type="button" onClick={() => void lookAgain(source as Source)}>Look again</button>
-                </p>
-              ))}
-              {looking && (
-                <p className="connect-quiet"><i className="spinner" aria-hidden />Looking for more machines</p>
-              )}
-              {ready && !looking && !all.length && <p className="connect-quiet">Machines you connect to are kept here.</p>}
-            </>
+          {looking && !text.trim() && (
+            <p className="connect-quiet"><i className="spinner" aria-hidden />Looking for more machines</p>
           )}
-          <p className="connect-foot">
-            To connect to Tron on another computer, open Remote access in its Settings and press Add a device there.
-          </p>
+          {!empty && (
+            <p className="connect-foot">
+              To connect to Tron on another computer, open Remote access in its Settings and press Add a device there.
+            </p>
+          )}
         </div>
       </div>
     </section>

@@ -12,6 +12,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | `ask-dark` | A command that waits for a yes |
 | `states` | Every state of the box and its key |
 | `connect`, `settings` | Connect a machine, settings |
+| `connect-empty`, `connect-trouble` | Connect a machine when Tron knows none, and when Tailscale has something to say |
 | `phones`, `duo` | Phone, iPhone Duo open both ways |
 | `colour` | The Colour theme |
 | `overview` | Every session at once |
@@ -101,6 +102,10 @@ The overview shows each session as a small live sheet, grouped by machine. The s
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
 
 What was closed leaves a notice at the bottom, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
+
+## Nothing here, or something wrong
+
+A page never shows a lone sentence where its list would be. A list without entries is one card with the ways to fill it: an icon, what it is, one sentence that says what to do, and a button where one press is enough. When a source of the list has trouble, its card stands under the heading of that source, in the place and with the edges of a row: a red dot, what is wrong, what to do about it, and the button that does it. On a narrow page the buttons fill the card.
 
 ## Machines that do not answer
 

@@ -11,6 +11,8 @@ export interface Found extends SshAddress {
   name: string;
   dns?: string;
   online?: boolean;
+  /** It has to sign in to its network again before anybody can reach it. */
+  expired?: boolean;
 }
 
 export interface Listed {
@@ -29,6 +31,7 @@ export interface Listed {
   saved?: { ssh: SshProfile } | { tron: RemoteServerProfile };
   /** Its network already knows that it is not there. */
   offline?: boolean;
+  expired?: boolean;
 }
 
 export interface Sources {
@@ -102,6 +105,7 @@ export function listMachines({ tailscale, openssh, ssh, tron }: Sources): Record
       also: device.dns,
       ssh: { host: device.host },
       offline: device.online === false || undefined,
+      expired: device.expired,
     }));
 
   return {

@@ -4,9 +4,11 @@ const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const net = require("node:net");
 const { createHash } = require("node:crypto");
+const { existsSync } = require("node:fs");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { loginVariables } = require("./loginShell.cjs");
 /** Takes a while to load, so it is not loaded before somebody connects. */
 const newClient = () => new (require("ssh2").Client)();
 const run = promisify(execFile);
@@ -19,77 +21,70 @@ const clean = (s) =>
     : "";
 const byName = (a, b) =>
   a.name.localeCompare(b.name, undefined, { numeric: true });
-/** Tailscale's own relays for Funnel. They are listed as peers, but nobody can sign in to them. */
-const FUNNEL = "funnel-ingress-node";
+/** Neither machines of the person nor anything to sign in to: relays for Funnel, people a machine is shared with, and the exits of a VPN. */
+const isMachine = (peer) =>
+  peer.HostName !== "funnel-ingress-node" && !peer.ShareeNode && !(peer.ExitNodeOption && peer.Location);
+/** Everything on the network, those that answer first and last those that have to sign in again. */
 function devices(status) {
-  if (status?.BackendState !== "Running")
-    throw Error(
-      status?.BackendState === "NeedsLogin"
-        ? "Tailscale is signed out."
-        : "Tailscale is not running.",
-    );
   const rows = [];
   for (const peer of Object.values(status.Peer || {})) {
-    if (
-      !peer ||
-      peer.Expired ||
-      peer.HostName === FUNNEL ||
-      (peer.ID && peer.ID === status.Self?.ID) ||
-      !Array.isArray(peer.TailscaleIPs)
-    )
-      continue;
-    const ips = peer.TailscaleIPs.filter(
-      (ip) => typeof ip === "string" && net.isIP(ip),
-    );
+    if (!peer || !isMachine(peer) || (peer.ID && peer.ID === status.Self?.ID) || !Array.isArray(peer.TailscaleIPs)) continue;
+    const ips = peer.TailscaleIPs.filter((ip) => typeof ip === "string" && net.isIP(ip));
     const host = ips.find((ip) => net.isIP(ip) === 4) || ips[0];
     if (!host) continue;
     const dns = clean(peer.DNSName).replace(/\.$/, "");
-    const name = clean(peer.HostName) || dns.split(".")[0] || host;
-    rows.push({ name, host, dns, online: peer.Online === true });
+    // The name it goes by in Tailscale, which somebody may have changed there. A phone calls itself localhost.
+    const name = dns.split(".")[0] || clean(peer.HostName) || host;
+    rows.push({ name, host, dns, online: peer.Online === true && !peer.Expired, ...(peer.Expired && { expired: true }) });
   }
-  return rows.sort(
-    (a, b) => Number(b.online) - Number(a.online) || byName(a, b),
-  );
+  const rank = ({ online, expired }) => (online ? 0 : expired ? 2 : 1);
+  return rows.sort((a, b) => rank(a) - rank(b) || byName(a, b));
 }
+
+const { env, platform } = process;
+const WINDOWS_FOLDER = path.join(env.ProgramFiles || "C:\\Program Files", "Tailscale");
+/** Where its command is. On a Mac that is the same file as the app. */
+const COMMANDS = {
+  darwin: ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", path.join(os.homedir(), "Applications/Tailscale.app/Contents/MacOS/Tailscale"), "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"],
+  win32: [path.join(WINDOWS_FOLDER, "tailscale.exe")],
+  linux: ["/usr/bin/tailscale", "/usr/local/bin/tailscale", "/snap/bin/tailscale", "/run/current-system/sw/bin/tailscale"],
+};
+/** What a person opens to sign in or to start it. */
+const APPS = { darwin: ["/Applications/Tailscale.app"], win32: [path.join(WINDOWS_FOLDER, "tailscale-ipn.exe")] };
+const TROUBLES = { NeedsLogin: "signed-out", NeedsMachineAuth: "waiting" };
+
+/** Null when there is no such command. */
+async function askTailscale(command) {
+  try {
+    const { stdout } = await run(command, ["status", "--json"], {
+      timeout: 4000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+      // Without a terminal around it, the one file on a Mac takes itself for the app and refuses.
+      env: { ...env, TAILSCALE_BE_CLI: "1" },
+    });
+    const status = JSON.parse(stdout);
+    if (status.BackendState === "Running") return { machines: devices(status) };
+    return { machines: [], trouble: TROUBLES[status.BackendState] ?? "stopped" };
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    return { machines: [], trouble: error.killed ? "silent" : "stopped" };
+  }
+}
+
+/** The machines, or why there are none and what to open about it. */
 async function tailscale() {
   // Tests name another program, so that they never see the machines of whoever runs them.
-  const binaries = process.env.TRON_TEST_TAILSCALE
-    ? [process.env.TRON_TEST_TAILSCALE]
-    : process.platform === "darwin"
-      ? [
-          "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-          "/opt/homebrew/bin/tailscale",
-          "/usr/local/bin/tailscale",
-        ]
-      : process.platform === "win32"
-        ? [
-            path.join(
-              process.env.ProgramFiles || "C:\\Program Files",
-              "Tailscale",
-              "tailscale.exe",
-            ),
-          ]
-        : [
-            "/usr/bin/tailscale",
-            "/usr/local/bin/tailscale",
-            "/snap/bin/tailscale",
-          ];
-  for (const file of binaries) {
-    let data;
-    try {
-      const { stdout } = await run(file, ["status", "--json"], {
-        timeout: 4000,
-        maxBuffer: 8 * 1024 * 1024,
-        windowsHide: true,
-      });
-      data = JSON.parse(stdout);
-    } catch (error) {
-      if (error.code === "ENOENT") continue;
-      throw Error("Tailscale did not answer. Check that it is running.");
-    }
-    return devices(data);
+  const commands = env.TRON_TEST_TAILSCALE ? [env.TRON_TEST_TAILSCALE] : (COMMANDS[platform] ?? []);
+  let found = null;
+  for (const command of commands) {
+    const answer = await askTailscale(command);
+    if (answer && !answer.trouble) return answer;
+    found ??= answer;
   }
-  return [];
+  if (!found) return { machines: [], trouble: "missing" };
+  const app = (APPS[platform] ?? []).find((file) => existsSync(file));
+  return { ...found, ...(app && { app }) };
 }
 
 // Static, direct aliases only. Never evaluate Match exec, Include, ProxyCommand
@@ -163,32 +158,29 @@ async function openSSH() {
     file = await fs.open(path.join(os.homedir(), ".ssh", "config"), "r");
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > 1024 * 1024) throw Error();
-    return aliases(await file.readFile("utf8"));
+    return { machines: aliases(await file.readFile("utf8")) };
   } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw Error("Could not read ~/.ssh/config. Check its permissions.");
+    return { machines: [], ...(error.code !== "ENOENT" && { trouble: "unreadable" }) };
   } finally {
     await file?.close();
   }
 }
 const cache = new Map();
 async function discover(source, refresh = false) {
+  // Whoever looks for machines signs in to one soon, and a slow startup file should not be waited for then.
+  void loginVariables();
   const load =
     source === "tailscale" ? tailscale : source === "openssh" ? openSSH : null;
   if (!load) throw Error("Unknown connection source");
   const old = cache.get(source);
   if (old && (old.pending || (!refresh && Date.now() < old.expires)))
-    return old.pending || old.rows;
-  const pending = load().then(
-    (rows) => {
-      cache.set(source, { rows, expires: Date.now() + 30000 });
-      return rows;
-    },
-    (err) => {
-      cache.delete(source);
-      throw err;
-    },
-  );
+    return old.pending || old.found;
+  const pending = load().then((found) => {
+    // Whoever has just started Tailscale wants to see its machines now.
+    if (found.trouble) cache.delete(source);
+    else cache.set(source, { found, expires: Date.now() + 30000 });
+    return found;
+  });
   cache.set(source, { pending });
   return pending;
 }

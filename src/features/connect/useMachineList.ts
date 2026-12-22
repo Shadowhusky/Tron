@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useReducer } from "react";
 import { IPC } from "../../constants/ipc";
 import { isGatewayMode, isSshOnly } from "../../services/mode";
-import { cleanConnectError } from "../../utils/reconnect";
 import { listMachines, type Found, type Listed, type Source, type Sources } from "./machineList";
 import { readSsh, readTron } from "./profiles";
+import type { Trouble } from "./troubles";
 
 const ORDER: Source[] = ["tailscale", "openssh", "saved"];
 /** Sources that answer later than this are added at the end, so nothing on screen moves. */
@@ -11,9 +11,15 @@ const SETTLE_MS = 600;
 
 type Rows = Partial<Sources>;
 
+/** Why there is nothing, and the program to open about it. */
+export interface Why {
+  trouble: Trouble;
+  app?: string;
+}
+
 interface State {
   rows: Rows;
-  problems: Partial<Record<Source, string>>;
+  whys: Partial<Record<Source, Why>>;
   /** Empty until the list is first drawn. */
   shown: Source[];
   known: Source[];
@@ -21,34 +27,32 @@ interface State {
   fresh: boolean;
 }
 
-type Action = { source: Source; rows: Rows } | { source: Source; problem: string } | "settle";
+type Action = { source: Source; rows?: Rows; why?: Why } | "settle";
 
 let cached: Rows = {};
 
-const nothing: State = { rows: {}, problems: {}, shown: [], known: [], fresh: false };
+const nothing: State = { rows: {}, whys: {}, shown: [], known: [], fresh: false };
 const start = (): State => (cached.ssh ? { ...nothing, rows: cached, shown: ORDER, known: ORDER } : nothing);
 
 function reduce(state: State, action: Action): State {
   if (action === "settle") return state.shown.length ? state : { ...state, shown: ORDER.filter((s) => state.known.includes(s)) };
-  const { source } = action;
-  const next = { ...state, problems: { ...state.problems }, known: [...new Set([...state.known, source])], fresh: state.fresh || source === "saved" };
-  delete next.problems[source];
-  if ("problem" in action) next.problems[source] = action.problem;
-  else next.rows = cached = { ...state.rows, ...action.rows };
+  const { source, rows, why } = action;
+  const next = { ...state, whys: { ...state.whys, [source]: why }, known: [...new Set([...state.known, source])], fresh: state.fresh || source === "saved" };
+  if (rows) next.rows = cached = { ...state.rows, ...rows };
   if (state.shown.length) next.shown = [...new Set([...state.shown, source])];
   else if (next.known.length === ORDER.length) next.shown = ORDER;
   return next;
 }
 
-async function discover(source: "tailscale" | "openssh", refresh: boolean): Promise<Found[]> {
-  if (isSshOnly() || isGatewayMode()) return [];
-  const found = await window.electron.ipcRenderer.invoke(IPC.CONNECTIONS_DISCOVER, { source, refresh });
-  return Array.isArray(found) ? found : [];
+async function discover(source: "tailscale" | "openssh", refresh: boolean): Promise<{ machines: Found[]; trouble?: Trouble; app?: string }> {
+  if (isSshOnly() || isGatewayMode()) return { machines: [] };
+  return window.electron.ipcRenderer.invoke(IPC.CONNECTIONS_DISCOVER, { source, refresh });
 }
 
 export interface MachineGroupOf {
   source: Source;
   machines: Listed[];
+  why?: Why;
 }
 
 /** Every machine Tron knows about, grouped by where it was found. */
@@ -60,10 +64,13 @@ export function useMachineList() {
       if (source === "saved") {
         const [ssh, tron] = await Promise.all([readSsh(), readTron()]);
         dispatch({ source, rows: { ssh, tron } });
-      } else dispatch({ source, rows: { [source]: await discover(source, refresh) } });
-    } catch (e) {
-      const problem = source === "saved" ? "Could not read your saved machines." : cleanConnectError((e as Error).message);
-      dispatch({ source, problem });
+      } else {
+        const { machines, trouble, app } = await discover(source, refresh);
+        dispatch({ source, rows: { [source]: machines }, why: trouble && { trouble, app } });
+      }
+    } catch {
+      // What was there a moment ago stays.
+      dispatch({ source, why: { trouble: source === "tailscale" ? "silent" : "unreadable" } });
     }
   }, []);
 
@@ -83,11 +90,11 @@ export function useMachineList() {
     };
   }, [load]);
 
-  const { rows, shown, known, problems, fresh } = state;
+  const { rows, shown, known, whys, fresh } = state;
   const groups = useMemo<MachineGroupOf[]>(() => {
     const found = listMachines({ tailscale: [], openssh: [], ssh: [], tron: [], ...rows });
-    return shown.map((source) => ({ source, machines: found[source] })).filter((g) => g.machines.length);
-  }, [rows, shown]);
+    return shown.map((source) => ({ source, machines: found[source], why: whys[source] }));
+  }, [rows, shown, whys]);
 
   return {
     groups,
@@ -96,7 +103,6 @@ export function useMachineList() {
     ready: shown.length > 0,
     fresh,
     looking: shown.length > 0 && known.length < ORDER.length,
-    problems,
     lookAgain: (source: Source) => load(source, true),
   };
 }

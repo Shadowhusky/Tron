@@ -144,7 +144,7 @@
 
 /* What went wrong, in plain ink behind a red dot. */
 :is(.connect-note, .connect-end > p, .ports p)[data-failed] { color: var(--ink); }
-:is(.connect-note, .connect-end > p, .ports p, .ports small, .saved-note)[data-failed]::before, .head-button[data-failed]::after {
+:is(.connect-note, .connect-end > p, .ports p, .ports small, .saved-note)[data-failed]::before, .head-button[data-failed]::after, .connect-trouble > .state-slot::before {
   content: "";
   display: inline-block;
   flex-shrink: 0;
@@ -155,7 +155,7 @@
   background: var(--danger);
   vertical-align: .16em;
 }
-.head-button[data-failed]::after { margin: 0; }
+.head-button[data-failed]::after, .connect-trouble > .state-slot::before { margin: 0; }
 
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .check > input { width: 15px; height: 15px; accent-color: var(--ink); }
@@ -202,8 +202,22 @@
 .connect-key dt { color: var(--ink-2); font-size: 13px; }
 .connect-key dd code { margin: 3px 0 10px; }
 
+/* Where machines would be: a card with the lines and the edges of a row. */
+.connect-trouble, .connect-ways { border-radius: 12px; background: var(--here); box-shadow: var(--here-shadow); }
+.connect-trouble { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 12px 10px calc(var(--pad) - 3px); }
+.connect-trouble > p { flex: 1 1 260px; min-width: 0; margin-left: 1px; }
+.connect-trouble > span:last-child { display: flex; gap: 8px; }
+.connect-trouble .button, .connect-ways .button { min-height: 32px; padding: 5px 13px; font-size: 13px; }
+:is(.connect-trouble, .connect-ways) :is(b, small) { display: block; text-wrap: pretty; }
+:is(.connect-trouble, .connect-ways) b { font-size: 14px; font-weight: 600; line-height: 19px; }
+:is(.connect-trouble, .connect-ways) small { color: var(--ink-2); font-size: 13px; line-height: 18px; }
+.connect-trouble + ul { margin-top: 6px; }
+.connect-group .connect-ways { gap: 18px; padding: 14px var(--pad) 15px; }
+.connect-ways > li { display: flex; align-items: center; gap: 14px; }
+.connect-ways svg { flex-shrink: 0; width: 20px; height: 20px; color: var(--ink-2); stroke-width: 1.5; }
+.connect-ways p { flex: 1; min-width: 0; }
+
 .connect-quiet { display: flex; align-items: center; gap: 10px; margin-top: 22px; padding: 0 var(--pad); color: var(--ink-2); font-size: 13.5px; }
-.connect-quiet button { min-height: 30px; color: var(--ink); font-weight: 500; }
 .connect-foot { margin-top: 28px; padding: 0 var(--pad); color: var(--ink-3); font-size: 13px; }
 
 /* A quiet button with a word or a number, for the right end of a pane header. */
@@ -291,6 +305,12 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-key .connect-end > p { min-height: 20px; }
   .connect-extras { flex: 1 0 100%; gap: 8px; }
   .connect-extras > .button { flex: 1; }
+  .connect-trouble { padding-bottom: 12px; }
+  .connect-trouble > span:last-child { flex: 1 0 100%; margin-left: calc(15px - var(--pad)); }
+  .connect-trouble .button { flex: 1; }
+  .connect-ways > li { flex-wrap: wrap; }
+  .connect-ways p { flex-basis: calc(100% - 34px); }
+  .connect-ways .button { margin-left: 34px; }
 }
 
 @container saved (max-width: 420px) {
@@ -341,7 +361,9 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-key .connect-end > .button[data-kind="primary"] { min-width: 186px; }
   .connect-key h3 { font-size: 17px; }
   .connect-quiet { font-size: 15px; }
-  .connect-quiet button { min-height: 44px; }
+  :is(.connect-trouble, .connect-ways) b { font-size: 16px; line-height: 21px; }
+  :is(.connect-trouble, .connect-ways) small { font-size: 14px; line-height: 19px; }
+  :is(.connect-trouble, .connect-ways) .button { min-height: 44px; padding: 8px 15px; border-radius: 10px; font-size: 15px; }
   .connect-foot { font-size: 14px; }
 }
 

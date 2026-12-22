@@ -1,42 +1,59 @@
-import { it, expect, describe, vi } from "vitest";
+import { it, expect, describe, vi, afterAll, afterEach } from "vitest";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
 import { OutputJournal } from "../../server/handlers/replay";
 import { StreamCursor } from "../services/streamCursor";
 import { isPermanentConnectError } from "../utils/reconnect";
-const { devices, aliases, verify, fingerprint, check } = createRequire(
+const { devices, discover, aliases, verify, fingerprint, check } = createRequire(
   import.meta.url,
 )("../../shared/connections.cjs");
 describe("host discovery", () => {
-  it("returns only named peers, prefers v4, skips expired entries and handles missing state", () => {
-    expect(
-      devices({
-        BackendState: "Running",
-        Peer: {
-          a: {
-            HostName: "B",
-            TailscaleIPs: ["fd7a:115c:a1e0::1", "100.64.1.1"],
-            Online: true,
-            PublicKey: "other",
-          },
-          b: {
-            DNSName: "alpha.tail.ts.net.",
-            TailscaleIPs: ["fd7a:115c:a1e0::2"],
-          },
-          c: { TailscaleIPs: ["example.org"] },
-          d: { TailscaleIPs: ["100.64.1.4"], Expired: true },
-          e: { HostName: "funnel-ingress-node", TailscaleIPs: ["fd7a:115c:a1e0::5"], Online: true },
-        },
-      }),
-    ).toEqual([
+  it("lists every machine by its name on the network, first those that answer and last those that have to sign in again", () => {
+    const Peer = {
+      a: { HostName: "B", TailscaleIPs: ["fd7a:115c:a1e0::1", "100.64.1.1"], Online: true, PublicKey: "other" },
+      b: { DNSName: "alpha.tail.ts.net.", TailscaleIPs: ["fd7a:115c:a1e0::2"] },
+      c: { TailscaleIPs: ["example.org"] },
+      d: { HostName: "Old Laptop", DNSName: "attic.tail.ts.net.", TailscaleIPs: ["100.64.1.4"], Expired: true, Online: true },
+      phone: { HostName: "localhost", DNSName: "my-phone.tail.ts.net.", TailscaleIPs: ["100.64.1.6"] },
+      relay: { HostName: "funnel-ingress-node", TailscaleIPs: ["fd7a:115c:a1e0::5"], Online: true },
+      friend: { HostName: "theirs", TailscaleIPs: ["100.64.1.7"], ShareeNode: true },
+      exit: { HostName: "se-sto-wg-001", TailscaleIPs: ["100.64.1.8"], ExitNodeOption: true, Location: { City: "Stockholm" } },
+    };
+    expect(devices({ Peer })).toEqual([
       { name: "B", host: "100.64.1.1", dns: "", online: true },
-      {
-        name: "alpha",
-        host: "fd7a:115c:a1e0::2",
-        dns: "alpha.tail.ts.net",
-        online: false,
-      },
+      { name: "alpha", host: "fd7a:115c:a1e0::2", dns: "alpha.tail.ts.net", online: false },
+      { name: "my-phone", host: "100.64.1.6", dns: "my-phone.tail.ts.net", online: false },
+      { name: "attic", host: "100.64.1.4", dns: "attic.tail.ts.net", online: false, expired: true },
     ]);
-    expect(() => devices({ BackendState: "Stopped" })).toThrow();
+  });
+  describe.skipIf(process.platform === "win32")("asking Tailscale", () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tron-tailscale-"));
+    const command = path.join(folder, "tailscale");
+    const answers = (script: string) => {
+      vi.stubEnv("TRON_TEST_TAILSCALE", command);
+      // The one file on a Mac is the app too, and refuses when it takes itself for that.
+      fs.writeFileSync(command, `#!/bin/sh\n[ "$TAILSCALE_BE_CLI" = 1 ] || exit 1\n${script}\n`, { mode: 0o755 });
+      return discover("tailscale", true);
+    };
+    afterEach(() => vi.unstubAllEnvs());
+    afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+    it.each([
+      ["signed-out", `echo '{"BackendState":"NeedsLogin"}'`],
+      ["waiting", `echo '{"BackendState":"NeedsMachineAuth"}'`],
+      ["stopped", `echo '{"BackendState":"Stopped"}'`],
+      ["stopped", "echo failed to connect to local Tailscale service >&2; exit 1"],
+    ])("knows when it is %s", async (trouble, script) => expect(await answers(script)).toMatchObject({ machines: [], trouble }));
+
+    it("sees at once that it runs again, and says when there is none", async () => {
+      await answers(`echo '{"BackendState":"Stopped"}'`);
+      fs.writeFileSync(command, `#!/bin/sh\necho '{"BackendState":"Running","Peer":{"a":{"HostName":"B","TailscaleIPs":["100.64.1.1"]}}}'\n`);
+      expect(await discover("tailscale")).toEqual({ machines: [{ name: "B", host: "100.64.1.1", dns: "", online: false }] });
+      fs.rmSync(command);
+      expect(await discover("tailscale", true)).toEqual({ machines: [], trouble: "missing" });
+    });
   });
   it("extracts direct aliases, excluding wildcard, Match and proxy instructions", () => {
     const hosts = aliases(

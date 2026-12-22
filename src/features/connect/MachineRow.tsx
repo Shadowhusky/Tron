@@ -24,13 +24,13 @@ interface MachineRowProps {
 }
 
 export function MachineRow({ machine, colour, health, here, active, connect, onPick, onOptions, onBack, onSave, onRemove }: MachineRowProps) {
-  const { key, name, address, source, saved, ssh } = machine;
+  const { key, name, address, source, saved, ssh, expired } = machine;
   const attempt = active?.attempt ?? null;
   const asking = attempt?.step === "key" || (attempt?.step === "busy" && !!attempt.pin);
   const open = !!active?.open || asking;
   const busy = attempt?.step === "busy" ? attempt : null;
   const off = health ? health.ms === null : source === "typed";
-  const result = !health ? "" : health.ms === null ? "Offline" : `${health.ms} ms`;
+  const result = expired ? "Signed out" : !health ? "" : health.ms === null ? "Offline" : `${health.ms} ms`;
   const typed = source === "typed" || (busy && !open);
   const row = useGrow(open, [open, active?.more, active?.draft.via, active?.draft.useKey, attempt?.step].join(" "));
 
@@ -65,7 +65,7 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
             >
               {open ? <X /> : <Ellipsis />}
             </button>
-            <span className="connect-slot">
+            <span className="connect-slot" title={expired ? "It has to sign in to Tailscale again" : undefined}>
               <span>{result}</span>
               <i className="button" data-kind="primary" aria-hidden>Connect</i>
             </span>
