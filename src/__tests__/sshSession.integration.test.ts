@@ -13,6 +13,7 @@ interface Session {
   pause(): void;
   resume(): void;
   kill(): void;
+  exec(command: string, timeout?: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
 }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-ssh-"));
@@ -20,6 +21,9 @@ const hostKey = utils.generateKeyPairSync("ed25519");
 let server: Server;
 let shell: ServerChannel;
 let connection: Connection;
+let ended = false;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeAll(async () => {
   vi.spyOn(os, "homedir").mockReturnValue(home);
@@ -33,6 +37,20 @@ beforeAll(async () => {
       session.on("shell", (ok) => {
         shell = ok();
         shell.write("Welcome\r\n$ ");
+      });
+      session.on("exec", async (ok, _reject, { command }) => {
+        const channel = ok();
+        channel.on("error", () => {});
+        channel.on("close", () => (ended = true)).resume();
+        if (command === "forever") return void channel.write("still here");
+        const text = Buffer.from("价格 é");
+        for (const [stream, at] of [[channel, 1], [channel.stderr, 8]] as const) {
+          stream.write(text.subarray(0, at));
+          await pause(20);
+          stream.write(text.subarray(at));
+        }
+        channel.exit(3);
+        channel.end();
       });
     });
   });
@@ -66,8 +84,6 @@ async function connect(): Promise<Session> {
   );
   return session;
 }
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 it("keeps what a machine says before anyone listens", async () => {
   const session = await connect();
@@ -114,4 +130,18 @@ it("makes the other machine wait, and still delivers everything when the connect
   await vi.waitFor(() => expect(ended).toBe(true));
   expect(seen).toBe(before + 200_009);
   expect(last).toBe("last word");
+});
+
+it("puts letters that arrive in two halves back together", async () => {
+  const session = await connect();
+  expect(await session.exec("cat prices.txt")).toEqual({ stdout: "价格 é", stderr: "价格 é", exitCode: 3 });
+  session.kill();
+});
+
+it("ends a command that takes too long, also on the machine", async () => {
+  const session = await connect();
+  ended = false;
+  await expect(session.exec("forever", 150)).rejects.toThrow("timed out");
+  await vi.waitFor(() => expect(ended).toBe(true));
+  session.kill();
 });
