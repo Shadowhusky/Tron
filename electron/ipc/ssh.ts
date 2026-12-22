@@ -3,6 +3,7 @@ import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import type { Client, ClientChannel, ConnectConfig } from "ssh2";
 import { completeOver } from "../../shared/shellWords.cjs";
+import { tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { openOutput } from "./terminal";
 import { keptFile } from "../storage";
@@ -17,7 +18,6 @@ import {
   type ForwardRecord,
   type ForwardSpec,
 } from "./sshForward";
-import fs from "fs";
 import path from "path";
 import os from "os";
 
@@ -125,6 +125,7 @@ class SSHSession implements PtyLike {
   private unheard = "";
   private exitListeners: ((info: Ending) => void)[] = [];
   private _connected = false;
+  private abandoned = false;
   private cachedCwd: string | null = null;
   private cachedSystemInfo: { platform: string; arch: string; shell: string; release: string } | null = null;
 
@@ -136,7 +137,10 @@ class SSHSession implements PtyLike {
   get connected() { return this._connected; }
   get sshClient() { return this.client; }
   /** Gives up at once, also while the host has not answered yet. */
-  abandon() { this.client.destroy(); }
+  abandon() {
+    this.abandoned = true;
+    this.client.destroy();
+  }
   /** Asks the host for an answer now. Without one in time the connection is lost. */
   check(within: number) {
     if (this._connected) connections.check(this.client, within);
@@ -145,10 +149,10 @@ class SSHSession implements PtyLike {
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
     const trust = connections.verify(config, readProfiles());
     config.fingerprint = trust.pin;
-    if (config.authMethod === "agent" && !process.env.SSH_AUTH_SOCK)
-      throw new Error("SSH agent not available on the Tron host. Select a key file or password.");
     if (config.authMethod === "password" && !config.password)
       throw new Error("No saved password. Open SSH Connection and enter a password.");
+    const way = await waysIn(config);
+    if (this.abandoned) throw new Error("SSH connection closed before the shell opened.");
     const connectConfig: ConnectConfig = {
       ...trust.options,
       host: config.host,
@@ -157,21 +161,8 @@ class SSHSession implements PtyLike {
       readyTimeout: 10000,
       keepaliveInterval: 15000,
       keepaliveCountMax: 3,
+      ...way.options,
     };
-
-    if (config.authMethod === "password") {
-      connectConfig.password = config.password;
-    } else if (config.authMethod === "key") {
-      if (config.privateKeyPath) {
-        const keyPath = config.privateKeyPath.replace(/^~/, os.homedir());
-        connectConfig.privateKey = fs.readFileSync(keyPath);
-      }
-      if (config.passphrase) {
-        connectConfig.passphrase = config.passphrase;
-      }
-    } else if (config.authMethod === "agent") {
-      connectConfig.agent = process.env.SSH_AUTH_SOCK;
-    }
 
     return new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -215,9 +206,11 @@ class SSHSession implements PtyLike {
       });
 
       this.client.on("error", (err: Error) => {
+        const why = way.whyNot(err);
+        if (!why) return;
         clearTimeout(timeout);
         this._connected = false;
-        reject(new Error(trust.error() || friendlySSHError(err, config)));
+        reject(new Error(trust.error() || friendlySSHError(why, config)));
       });
 
       this.client.on("close", () => {
@@ -520,56 +513,8 @@ export function registerSSHHandlers(
 
   ipcMain.handle("ssh.forward.list", (_event, sessionId: string) => forwardManager.list(sessionId));
 
-  ipcMain.handle("ssh.testConnection", async (_event, config: any) => {
-    const trust = connections.verify(config, readProfiles());
-    const client = connections.newClient();
-    const connectConfig: ConnectConfig = {
-      ...trust.options,
-      host: config.host,
-      port: config.port || 22,
-      username: config.username,
-      readyTimeout: 10000,
-    };
-
-    if (config.authMethod === "password") {
-      connectConfig.password = config.password;
-    } else if (config.authMethod === "key") {
-      if (config.privateKeyPath) {
-        try {
-          const keyPath = config.privateKeyPath.replace(/^~/, os.homedir());
-          connectConfig.privateKey = fs.readFileSync(keyPath);
-        } catch (e: any) {
-          return { success: false, error: `Cannot read key file: ${e.message}` };
-        }
-      }
-      if (config.passphrase) connectConfig.passphrase = config.passphrase;
-    } else if (config.authMethod === "agent") {
-      connectConfig.agent = process.env.SSH_AUTH_SOCK;
-      if (!connectConfig.agent) {
-        return { success: false, error: "SSH_AUTH_SOCK not set — SSH agent not available" };
-      }
-    }
-
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        client.end();
-        resolve({ success: false, error: "Connection timed out" });
-      }, 10000);
-
-      client.on("ready", () => {
-        clearTimeout(timeout);
-        client.end();
-        resolve({ success: true });
-      });
-
-      client.on("error", (err: Error) => {
-        clearTimeout(timeout);
-        resolve({ success: false, error: trust.error() || err.message });
-      });
-
-      client.connect(connectConfig);
-    });
-  });
+  ipcMain.handle("ssh.testConnection", (_event, config: SSHConnectionConfig) =>
+    tryToSignIn(config, connections.verify(config, readProfiles())));
 
   ipcMain.handle("ssh.disconnect", (_event, sessionId: string) => {
     connecting.get(sessionId)?.abandon();

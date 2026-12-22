@@ -17,7 +17,9 @@ const noKeys = (d: Draft): Failure => ({
 const badKey = (d: Draft): Failure => ({ text: `${d.host} did not accept that key for ${d.username}.`, need: "key" });
 const badPassword = (): Failure => ({ text: "The password was not accepted.", need: "password" });
 
-const SSH: [RegExp, (d: Draft) => Failure][] = [
+const SSH: [RegExp, (d: Draft, found: string) => Failure][] = [
+  [/key is locked: (\S+)/i, (d, key) => ({ text: `${d.host} wants a key, and yours at ${key} is locked. Type its passphrase.`, need: "passphrase", changes: { useKey: true, keyPath: key } })],
+  [/more than a password/i, (d) => ({ text: `${d.host} asks for a second step after the password, which Tron cannot answer. Sign in with a key instead.`, need: "key", changes: { useKey: true } })],
   [/too many authentication failures/i, (d) => ({ text: `${d.host} stopped listening after too many attempts. Type the password, or use a key file.`, need: "password" })],
   [/no passphrase given/i, () => ({ text: "That key is locked. Type its passphrase.", need: "passphrase" })],
   [/bad passphrase|bad decrypt|integrity check/i, () => ({ text: "That passphrase does not open the key.", need: "passphrase" })],
@@ -49,5 +51,9 @@ export function explain(error: unknown, draft: Draft): Failure {
   }
   const message = cleanConnectError(error instanceof Error ? error.message : String(error));
   if (draft.via === "tron") return { text: TRON.find(([pattern]) => pattern.test(message))?.[1] ?? message };
-  return SSH.find(([pattern]) => pattern.test(message))?.[1](draft) ?? { text: message };
+  for (const [pattern, say] of SSH) {
+    const found = pattern.exec(message);
+    if (found) return say(draft, found[1]);
+  }
+  return { text: message };
 }
