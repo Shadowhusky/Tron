@@ -122,7 +122,10 @@ test("after a restart everything is where it was", async ({}, info) => { // esli
 
     app = await launchTron(profile);
     page = await app.firstWindow();
-    await expectScreen(screen(page), 20_000).toMatch(/^remember-42$/m);
+    await expectScreen(screen(page), 20_000).toMatch(PROMPT);
+    // On Windows the console clears the screen as the shell starts, and what was there is one scroll up.
+    const shown = () => page.locator(".workspace-tab[data-active] [data-pane-session]").evaluate((el: HTMLElement) => window.__tronScreen!(el.dataset.paneSession!, 200));
+    await expect.poll(shown).toMatch(/^remember-42\s*$/m);
     await expect.poll(() => names(page)).toEqual(before);
     await expect(inFront(page)).toHaveText(before.at(-1)!);
     await expect(box(page)).toHaveValue("half a request");

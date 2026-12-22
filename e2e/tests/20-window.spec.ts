@@ -1,9 +1,9 @@
 import net from "node:net";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { expect, test } from "../fixtures/app";
+import { expect, launchTron, quitTron, test } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { setVariable } from "../helpers/shell";
+import { removeFolder, setVariable } from "../helpers/shell";
 
 const shell = async (page: Page, data: string) =>
   page.evaluate(
@@ -149,4 +149,23 @@ test("what somebody opens before the first shell is there stays open", async ({ 
   await expect(page.locator(sel.session)).toHaveCount(1);
   await page.waitForTimeout(300);
   await expect(page.locator(sel.remoteAddress)).toHaveValue("sam@example.invalid");
+});
+
+test("the window comes back where it was, as large as it was", async ({}, info) => { // eslint-disable-line no-empty-pattern
+  const profile = info.outputPath("profile");
+  const placeOf = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+  let app = await launchTron(profile);
+  try {
+    await app.firstWindow();
+    const place = { x: 640, y: 150, width: 1010, height: 740 };
+    await app.evaluate(({ BrowserWindow }, place) => BrowserWindow.getAllWindows()[0].setBounds(place), place);
+    expect(await placeOf(app)).toEqual(place);
+    await quitTron(app);
+    app = await launchTron(profile);
+    await app.firstWindow();
+    expect(await placeOf(app)).toEqual(place);
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
 });

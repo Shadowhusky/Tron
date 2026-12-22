@@ -159,13 +159,25 @@ test("nobody is interrupted: a text that is begun keeps the keys, and so does th
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
 });
 
-test("a question in a session out of sight is noticed, and the notice leads to it", async ({ page }) => {
+test("a question in a session out of sight is noticed, and the notice leads to it", async ({ page, electronApp }) => {
+  // A hidden test has no icon in the Dock. The number would stand there, unless the person wants no notices.
+  await page.evaluate(async () => {
+    const { readConfig, writeConfig } = window.electron!.ipcRenderer;
+    await writeConfig({ ...(await readConfig()), desktopNotifications: true });
+  });
+  await electronApp.evaluate(({ app }) => {
+    if (app.dock) app.dock.setBadge = (text) => void Object.assign(globalThis, { badge: text });
+  });
+  const badge = () => electronApp.evaluate(() => (globalThis as { badge?: string }).badge);
+  await page.reload();
   await runFromBox(page, program(`setTimeout(() => { ${PASSWORD} }, 1500);`));
   await page.keyboard.press(keysFor("Meta+t", "Control+Shift+T"));
   await expect(page.locator("[data-pane-session]")).toHaveCount(2);
   const notice = page.locator(".notice");
   await expect(notice).toContainText("node asks for a password");
   await expect(page.locator(".session-row").first()).toContainText("Needs you");
+  await expect(page).toHaveTitle(/^\(1\) .+ — Tron$/);
+  if (isMac) await expect.poll(badge).toBe("1");
 
   await notice.getByRole("button").first().click();
   await expectScreen(screen(page)).toMatch(/^Password:/m);
@@ -173,6 +185,8 @@ test("a question in a session out of sight is noticed, and the notice leads to i
   await page.keyboard.type("abc\r");
   await expectScreen(screen(page)).toContain("letters: 3");
   await expect(page.locator(".session-row").first()).not.toContainText("Needs you");
+  await expect(page).toHaveTitle(/^[^(].* — Tron$/);
+  if (isMac) await expect.poll(badge).toBe("");
   await expect(notice).toHaveCount(0);
 });
 

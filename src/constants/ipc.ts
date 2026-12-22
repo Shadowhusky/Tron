@@ -110,6 +110,8 @@ export const IPC = {
   /** The system handed Tron folders to open, and the page takes them. */
   APP_OPEN_FOLDERS: "app.openFolders",
   APP_TAKE_FOLDERS: "app.takeFolders",
+  /** How many sessions wait for somebody. */
+  APP_WAITING: "app.waiting",
   WINDOW_SIZE: "window.size",
 
   // Config — invoke

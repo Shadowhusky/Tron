@@ -8,6 +8,7 @@ import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { SettingsNav } from "../../features/settings/components/SettingsNav";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
+import { useAttention } from "../../hooks/useAttention";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
@@ -81,6 +82,7 @@ export function AppShell() {
   const names = useSessionNames();
   const { setActiveSessionForNotifications } = useAgentContext();
   useAppHeight();
+  useAttention();
   useShareSessions();
 
   const { confirm, dialog: confirmDialog } = useConfirm();

@@ -233,6 +233,11 @@ const createWindow = () => {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    minWidth: 400,
+    minHeight: 320,
+    // Electron keeps where the window was and how large, and brings it back on a screen that is still there.
+    name: "main",
+    windowStatePersistence: true,
     show: false, // Defer show until ready-to-show for faster perceived launch
     webPreferences: {
       preload: preloadPath,
@@ -364,6 +369,12 @@ ipcMain.on("window.size", (event, wanted: unknown) => {
   mainWindow.webContents.setZoomFactor(size);
   if (isMac) mainWindow.setWindowButtonPosition(lightsAt(size));
   else mainWindow.setTitleBarOverlay({ height: stripOf(size) });
+});
+
+ipcMain.on("app.waiting", (_, count: unknown) => {
+  const waiting = Number.isInteger(count) && (count as number) > 0 ? (count as number) : 0;
+  if (isMac) app.dock?.setBadge(waiting ? String(waiting) : "");
+  else if (process.platform === "linux") app.setBadgeCount(waiting);
 });
 
 // --- App lifecycle ---
