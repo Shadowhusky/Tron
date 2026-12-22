@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { Server, utils, type AuthContext } from "ssh2";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentInConfig, tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
+import { agentInConfig, tryToSignIn } from "../../shared/sshAuth.cjs";
 
 // A machine of our own that takes only the ways in a test gives it.
 
@@ -76,8 +76,11 @@ describe("signing in with one's own keys", () => {
     expect(await signIn({ authMethod: "key", privateKeyPath: "~/.ssh/id_ed25519", passphrase: "open sesame" })).toEqual({ success: true });
   });
 
-  it("says when there is nothing to try", async () => {
-    await expect(waysIn({ authMethod: "agent", host: "127.0.0.1", username: "sam" })).rejects.toThrow("SSH agent not available");
+  it("asks a machine also without any key, since one with Tailscale SSH needs none", async () => {
+    decide = (ctx) => ctx.accept();
+    expect(await signIn({})).toEqual({ success: true });
+    decide = takesKey(mine);
+    expect((await signIn({})).error).toMatch("SSH agent not available");
   });
 });
 

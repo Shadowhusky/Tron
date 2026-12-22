@@ -61,7 +61,7 @@ function usualKeys() {
   return { keys, locked };
 }
 
-/** Asks which ways the machine takes, and tries those of them that there are. */
+/** Asks which ways the machine takes, and tries those of them that there are. With Tailscale SSH, asking is enough. */
 function oneByOne(username, ways) {
   const left = [{ type: "none" }, ...ways];
   return (taken, _partly, next) => {
@@ -72,6 +72,7 @@ function oneByOne(username, ways) {
 }
 
 const LOCKED = "SSH key is locked";
+const NO_KEYS = "SSH agent not available on the Tron host. Select a key file or password.";
 const SECOND_STEP = "The machine asks for more than a password";
 
 /**
@@ -97,12 +98,13 @@ async function waysIn({ authMethod, host, username, password, privateKeyPath, pa
 
   const agent = await agentFor(host);
   const { keys, locked } = usualKeys();
-  if (!agent && !keys.length) throw new Error(locked ? `${LOCKED}: ${locked}` : "SSH agent not available on the Tron host. Select a key file or password.");
   return {
     options: { authHandler: oneByOne(username, [...(agent ? [{ type: "agent", agent }] : []), ...keys.map((key) => ({ type: "publickey", key }))]) },
     whyNot: (error) => {
       if (error.level === "agent") return null;
-      return locked && error.level === "client-authentication" ? new Error(`${LOCKED}: ${locked}`) : error;
+      if (error.level !== "client-authentication") return error;
+      if (locked) return new Error(`${LOCKED}: ${locked}`);
+      return agent || keys.length ? error : new Error(NO_KEYS);
     },
   };
 }
