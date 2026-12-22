@@ -111,6 +111,8 @@ e2e/                  # Playwright E2E test suite
   - `ForwardManager.add` shares one listener between identical in-flight requests and re-reads the session's list after each await; a record's `requestedLocalPort` is what gets persisted.
   - SSH-only (gateway) mode blocks `ssh.forward.*` and `disableForwarding()` stops remembered forwards from re-applying — a `-R` forward would otherwise reach the gateway host's loopback. The "Forward a Port…" menu/palette entries are hidden there.
 - **The shells' own process** (`electron/ptyHost.ts` + `ptyThread.ts`, `ShellHost` in `ipc/shells.ts`): a utility process that passes messages, with node-pty, the histories, the output brake and the agent's visible commands on a worker thread in it (on its main thread every kilobyte read would go through Chromium's loop). Output goes to the page over a `MessagePort` and never through the main process; pages may send only `terminal.write`, `terminal.drawn` and `terminal.getHistory` that way. The main process creates, closes, resizes and asks. When the process dies, every pane says that its shell has ended and offers a new one, and the window stays. SSH and web mode do not use it.
+- **Shell integration** (`shared/shellIntegration.cjs`, `shellScripts.cjs`): zsh, bash, fish and PowerShell print the same marks (`TronBlockStart`, `TronBlockEnd`, `TronPrompt`, `TronBranch`), the app and the server alike; cmd.exe has none. The person's own setup is loaded first and wins. `TRON_SHELL_INTEGRATION=0` turns it off. Never start zsh with `+o PROMPT_SP`: that wipes the last line of output without a new line. Its padding is only right at the width it was printed for, so what is drawn again goes through `drawableHistory`, and what an agent reads through `readableHistory`.
+- **A new shell starts with the size of its pane** (`src/services/terminalSize.ts`), so it is not told another one while its setup runs.
 - **Drawing** (`src/features/terminal/webgl.ts`, `cells.ts`): a terminal on screen draws with WebGL, all others and every terminal without real WebGL use the DOM; at most 12 contexts per page. `alignCells` rounds the cell to whole device pixels so both draw the same cells. WebGL leaves no text in the page: read a screen with `readLastRows`, in tests with `expectScreen`.
 - **Pictures** (`pictures.ts`): sixel and iTerm, through the image addon, which is loaded with the first picture. Its OSC 1337 handler passes on everything that is not `File=`, since Tron's own marks use that number.
 - **Broken data costs only itself**: `readLayout` leaves out a tab it cannot read, conversations drop steps they cannot read, and `ErrorBoundary` + `Trouble` keep a pane, a conversation or the changes from taking the window along. Only `WindowTrouble` replaces everything. What went wrong goes to `trouble.log`.
@@ -348,7 +350,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 
 ## Cross-Platform (Windows) Support
 
-- **Shell detection**: Windows tries `pwsh.exe` → `powershell.exe` → `cmd.exe` fallback chain.
+- **Shell detection** (`detectShell` in `shared/shellIntegration.cjs`, cached): Windows tries `pwsh.exe` → `powershell.exe` → `cmd.exe`.
 - **Sentinels**: Unix uses `printf`, Windows uses `Write-Host`. All stripping handles both.
 - **Command chaining**: `autoCdCommand()` uses `;` on Windows, `&&` on Unix.
 - **Prompt detection**: Recognizes `PS C:\path>` (PowerShell) and `C:\path>` (cmd).
@@ -361,6 +363,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Test isolation via unique `TRON_TEST_PROFILE` directories, each with its own home folder. Tests must never see the real one: saved sessions live in `~/.tron`
 - A fake model is a real server (`e2e/helpers/model.ts`). `page.route` does not see model requests, they leave through the main process
 - `TRON_TEST_TAILSCALE` names a program in place of Tailscale. Fixtures set one that does not exist, so tests never see or call the machines of whoever runs them. Set it in every script that starts the app or the server.
+- `ZDOTDIR` of a Tron that runs the tests leads zsh to that Tron's files, so fixtures drop it; scripts start with `env -u ZDOTDIR`. `TRON_TEST_SHELLS=/a/bash:/b/fish` adds real shells to `shellMarkers.test.ts`.
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
