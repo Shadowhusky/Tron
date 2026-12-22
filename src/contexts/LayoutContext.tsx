@@ -312,6 +312,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   // Disconnected SSH/remote panes: consecutive failures + when the next auto-retry is due
   const reconnectFailuresRef = useRef(new Map<string, { failures: number; nextAt: number }>());
   const reconnectInFlightRef = useRef(new Set<string>());
+  const reconnectedAtRef = useRef(new Map<string, number>());
 
   /** Count a failed connect for a disconnected pane and return its new `disconnected` state. */
   const recordConnectFailure = (sessionId: string, err: unknown, overSsh = false): NonNullable<TerminalSession["disconnected"]> => {
@@ -1819,6 +1820,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         "Reconnect",
       );
       reconnectFailuresRef.current.delete(sessionId);
+      reconnectedAtRef.current.set(liveId, Date.now());
       if (liveId === sessionId) {
         updateSession(sessionId, { disconnected: null });
         window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
@@ -1903,11 +1905,18 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Reconnect an SSH session using its stored profile (same session id). */
   const reconnectSSH = useCallback(async (sessionId: string) => {
     if (sessionsRef.current.get(sessionId)?.disconnected) return attemptReconnect(sessionId, true);
+    if (reconnectInFlightRef.current.has(sessionId)) return;
+    reconnectInFlightRef.current.add(sessionId);
     try {
       await connectSSHInPlace(sessionId);
+      reconnectedAtRef.current.set(sessionId, Date.now());
+      // The main process may have said meanwhile that the old connection is gone.
+      updateSession(sessionId, { disconnected: null });
       window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
     } catch (err) {
       updateSession(sessionId, { disconnected: recordConnectFailure(sessionId, err, true) });
+    } finally {
+      reconnectInFlightRef.current.delete(sessionId);
     }
   }, [attemptReconnect]);
 
@@ -1926,6 +1935,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (now - last < 5000 || responsiveCheckInFlightRef.current.has(sid)) return;
     responsiveCheckLastAtRef.current.set(sid, now);
     responsiveCheckInFlightRef.current.add(sid);
+    /** An answer about the connection from before a reconnect says nothing about the new one. */
+    const reconnect = async () => {
+      if ((reconnectedAtRef.current.get(sid) ?? 0) < now) await reconnectSSH(sid);
+    };
 
     try {
       if (session.remoteUrl) {
@@ -1941,10 +1954,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           2500,
           "SSH session check",
         ).catch(() => false);
-        if (!exists) {
-          await reconnectSSH(sid);
-          return;
-        }
+        if (!exists) return void (await reconnect());
 
         const ping = await withTimeout(
           ipc.invoke(IPC.TERMINAL_EXEC, {
@@ -1954,9 +1964,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           6000,
           "SSH ping",
         ).catch(() => null);
-        if (!ping || ping.exitCode !== 0 || !String(ping.stdout || "").includes("__TRON_PING__")) {
-          await reconnectSSH(sid);
-        }
+        if (!ping || ping.exitCode !== 0 || !String(ping.stdout || "").includes("__TRON_PING__")) await reconnect();
       }
     } finally {
       responsiveCheckInFlightRef.current.delete(sid);
