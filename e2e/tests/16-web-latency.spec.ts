@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type WebSocketRoute } from "@playwright/test";
 import { countOnScreen, expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
@@ -14,6 +16,8 @@ test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 test("local feedback precedes remote echo, and reconnect never replays a draft", async ({
   page,
 }) => {
+  // As in Debian's zsh and oh-my-zsh.
+  fs.writeFileSync(path.join(server.home, ".zshrc"), "zle-line-init() { printf '\\e[?1h\\e=' }\nzle-line-finish() { printf '\\e[?1l\\e>' }\nzle -N zle-line-init\nzle -N zle-line-finish\n");
   let delay = 0,
     connected = true,
     peer: WebSocketRoute | undefined;

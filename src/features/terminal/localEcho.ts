@@ -68,12 +68,8 @@ export function installLocalEcho(term: Terminal) {
   function type(data: string) {
     if (!atPrompt) return;
     const buf = term.buffer.active;
-    if (
-      buf.type !== "normal" ||
-      term.modes.applicationCursorKeysMode ||
-      buf.viewportY !== buf.baseY
-    )
-      return suspend();
+    // Application cursor keys say nothing here: Debian's zsh and oh-my-zsh turn them on at every prompt.
+    if (buf.type !== "normal" || buf.viewportY !== buf.baseY) return suspend();
     if (!/^[ -~]{1,128}$/.test(data) && data !== "\x7f") {
       // Never guess at the contents of a password prompt, REPL, pasted text,
       // alternate screen, shell history or completion menu.
