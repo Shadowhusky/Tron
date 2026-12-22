@@ -41,6 +41,7 @@ import { registerReaders } from "../readers";
 import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
+import { watchProgramStatus } from "../statusSignal";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -589,6 +590,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
     const pictures = createPictureGate(term);
+    const programStatus = watchProgramStatus(term, sessionId);
     const receive = (data: string, at?: number) => {
       captureBlocks(data);
       pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
@@ -1155,7 +1157,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
               );
               if (safeHistory) {
                 captureBlocks(safeHistory);
-                term.write(safeHistory);
+                programStatus.replay(() => term.write(safeHistory));
               }
             }
           }
@@ -1414,6 +1416,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
       pictures.dispose();
+      programStatus.dispose();
       stopWebgl();
       stopAligning();
       term.dispose();

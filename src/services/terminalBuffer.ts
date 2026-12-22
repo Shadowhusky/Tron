@@ -9,6 +9,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Run } from "../features/terminal/miniScreen";
+import type { ProgramStatus } from "../features/terminal/programStatus";
 import { isAgentTitle } from "../utils/agentStatusDisplay";
 
 export type ScreenBufferReader = (lines: number) => string;
@@ -157,4 +158,16 @@ export function clearAgentTitle(sessionId: string) {
 
 export function readAgentTitle(sessionId: string): string | null {
   return agentTitles.get(sessionId) ?? null;
+}
+
+// What a program running in the pane says about itself (OSC 7501), while it runs.
+const programStatuses = new Map<string, ProgramStatus>();
+
+export function recordProgramStatus(sessionId: string, status: ProgramStatus | null) {
+  if (status) programStatuses.set(sessionId, status);
+  else programStatuses.delete(sessionId);
+}
+
+export function readProgramStatus(sessionId: string): ProgramStatus | null {
+  return programStatuses.get(sessionId) ?? null;
 }
