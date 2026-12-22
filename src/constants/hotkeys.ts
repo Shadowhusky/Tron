@@ -18,6 +18,7 @@ const MAC: HotkeyMap = {
   toggleOverlay: "meta+.",
   stopAgent: "ctrl+c",
   clearTerminal: "meta+k",
+  find: "meta+f",
   clearAgent: "meta+shift+k",
   cycleMode: "ctrl+shift+m",
   forceAgent: "meta+enter",
@@ -39,6 +40,9 @@ const MAC: HotkeyMap = {
   jumpNextCommand: "meta+arrowdown",
   maximizePane: "meta+shift+m",
   toggleSidebar: "meta+shift+b",
+  bigger: "meta+=",
+  smaller: "meta+-",
+  normalSize: "meta+alt+0",
   overview: "meta+shift+o",
 };
 
@@ -59,6 +63,7 @@ const ELSEWHERE: HotkeyMap = {
   toggleOverlay: "ctrl+.",
   stopAgent: "ctrl+c",
   clearTerminal: "ctrl+shift+k",
+  find: "ctrl+shift+f",
   clearAgent: "ctrl+alt+k",
   cycleMode: "ctrl+shift+m",
   forceAgent: "ctrl+enter",
@@ -80,6 +85,9 @@ const ELSEWHERE: HotkeyMap = {
   jumpNextCommand: "ctrl+shift+arrowdown",
   maximizePane: "ctrl+shift+x",
   toggleSidebar: "ctrl+shift+b",
+  bigger: "ctrl+=",
+  smaller: "ctrl+-",
+  normalSize: "ctrl+0",
   overview: "ctrl+shift+o",
 };
 

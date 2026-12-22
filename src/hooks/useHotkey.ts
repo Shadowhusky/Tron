@@ -24,8 +24,19 @@ function parseCombo(combo: string): {
   };
 }
 
-/** Space and plus cannot stand for themselves in a combo that is joined with a plus. */
-const keyOf = (key: string) => ({ " ": "space", "+": "plus" })[key] ?? key.toLowerCase();
+type Pressed = Pick<KeyboardEvent, "key"> & { code?: string };
+
+/**
+ * The key as a combo calls it. Space and plus cannot stand for themselves in one that is joined with a plus. A keyboard
+ * with other letters, like a Russian one, is read by where the key is.
+ */
+function keyOf({ key, code = "" }: Pressed) {
+  const [, printed] = (/^[^ -~]$/.test(key) && /^(?:Key|Digit)(\w)$/.exec(code)) || [null, key];
+  return ({ " ": "space", "+": "plus" })[printed] ?? printed.toLowerCase();
+}
+
+/** Bigger is on the key with = and +, with or without Shift, and on the number pad. */
+const same = (pressed: string, wanted: string) => pressed === wanted || (wanted === "=" && pressed === "plus");
 
 let paused = false;
 
@@ -47,10 +58,11 @@ function matchesCombo(
   if (paused) return false;
   if (combo.meta !== e.metaKey) return false;
   if (combo.ctrl !== e.ctrlKey) return false;
-  if (combo.shift !== e.shiftKey) return false;
   if (combo.alt !== e.altKey) return false;
+  const key = keyOf(e);
+  if (combo.shift !== e.shiftKey && !(key === "plus" && combo.key === "=")) return false;
 
-  return keyOf(e.key) === combo.key;
+  return same(key, combo.key);
 }
 
 /**
@@ -96,7 +108,7 @@ export function useHotkeyBinding(action: string) {
  * Check if a React keyboard event matches a hotkey action binding.
  */
 export function matchesHotkey(
-  e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; key: string },
+  e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean } & Pressed,
   comboStr: string | undefined,
 ): boolean {
   return !!comboStr && matchesCombo(e as KeyboardEvent, parseCombo(comboStr));
@@ -119,7 +131,8 @@ export function keyNames(combo: string, isMac = hasCommandKey): string[] {
       if (p === "arrowdown") return "↓";
       if (p === "arrowleft") return "←";
       if (p === "arrowright") return "→";
-      if (p === "plus") return "+";
+      if (p === "plus" || p === "=") return "+";
+      if (p === "-") return "−";
       if (p.length > 1 && !/^f\d+$/.test(p)) return p[0].toUpperCase() + p.slice(1);
       return p.toUpperCase();
     });
@@ -142,7 +155,7 @@ export function eventToCombo(e: KeyboardEvent): string | null {
   if (e.shiftKey) parts.push("shift");
   if (e.altKey) parts.push("alt");
 
-  parts.push(keyOf(e.key));
+  parts.push(keyOf(e));
 
   return parts.join("+");
 }

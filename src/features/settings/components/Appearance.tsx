@@ -1,7 +1,10 @@
+import { SliderRow } from "../../../components/ui/SliderRow";
 import { SwitchRow } from "../../../components/ui/Switch";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { formatHotkey } from "../../../hooks/useHotkey";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
+import { placeOf, SIZES } from "../../../hooks/useSize";
+import { isElectronApp } from "../../../utils/platform";
 import { Looks } from "./Looks";
 
 export function Appearance() {
@@ -12,6 +15,20 @@ export function Appearance() {
       <Looks />
       <p className="look-note">In Colour, the window takes the colour of the machine you are on.</p>
       <section className="settings-group">
+        {isElectronApp() && (
+          <SliderRow
+            label="Size"
+            note={`Of the text and everything else. ${formatHotkey(hotkeys.bigger)} and ${formatHotkey(hotkeys.smaller)} change it from anywhere.`}
+            min={0}
+            max={SIZES.length - 1}
+            value={placeOf(config.size ?? 1)}
+            format={(i) => `${Math.round(SIZES[i] * 100)}%`}
+            testId="size-slider"
+            resetLabel="Back to the normal size"
+            onReset={config.size ? () => updateConfig({ size: undefined }) : undefined}
+            onCommit={(i) => updateConfig({ size: SIZES[i] === 1 ? undefined : SIZES[i] })}
+          />
+        )}
         {docks && (
           <SwitchRow
             label="Show the sidebar"

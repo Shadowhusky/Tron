@@ -363,6 +363,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - `agent.md` is appended to the agent system prompt — keep it compact since it's sent every LLM call.
 - **Agent commands** (`shared/visibleCommands.cjs`): at the prompt of a shell that prints Tron's marks the agent types nothing but its command, several lines as one paste, and `BlockCapture` reads output and exit code between the marks. Everywhere else (SSH, a shell inside a program, marks turned off) a marker of our own follows the command and `SessionOutput` takes it out of what the screens show. `running: true` in the answer means that the command goes on or waits for input; 124 alone is an exit code like any other.
 - Console output stripped in production builds via Vite esbuild `drop: ['console', 'debugger']`.
+- Size: `config.size` zooms the whole window (`useSize`), and the main process moves what the system draws with it (`window.size`: traffic lights, or the overlay with the buttons on Windows and Linux, `--strip` in `shell.css`). Browsers have their own zoom and keep its keys.
 - Shortcuts: defaults in `src/constants/hotkeys.ts`, one set for keyboards with ⌘ and one for the rest, where plain Ctrl belongs to the shell. Saved changes live in the config. Show them with `formatHotkey()`.
 
 ## Cross-Platform (Windows) Support
@@ -375,7 +376,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - **Line ends**: git usually checks out CRLF, agents write LF. Work that comes back from a copy keeps the line ends a file has, where git stores all of them alike (`View.converted`).
 - **Prompt detection**: Recognizes `PS C:\path>` (PowerShell) and `C:\path>` (cmd).
 - **Path handling**: Recognizes Windows paths (`C:\`, `.\\`). `abbreviateHome()` handles all OS patterns.
-- **Window chrome**: `hiddenInset` on macOS, `titleBarOverlay` on Windows. `useWindowColour` sends the desk colour to the main process, which also uses it before the page has loaded.
+- **Window chrome**: `hiddenInset` on macOS, `titleBarOverlay` everywhere else. Without it a Linux window has no buttons at all. `useWindowColour` sends the desk colour to the main process, which also uses it before the page has loaded.
 
 ## E2E Testing
 

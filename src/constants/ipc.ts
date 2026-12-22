@@ -106,6 +106,8 @@ export const IPC = {
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
   MENU_BRING_BACK: "menu.bringBack",
+  MENU_SIZE: "menu.size",
+  WINDOW_SIZE: "window.size",
 
   // Config — invoke
   CONFIG_READ: "config.read",

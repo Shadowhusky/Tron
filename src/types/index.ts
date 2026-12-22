@@ -76,6 +76,7 @@ export interface HotkeyMap {
   toggleOverlay: string;
   stopAgent: string;
   clearTerminal: string;
+  find: string;
   clearAgent: string;
   cycleMode: string;
   forceAgent: string;
@@ -108,6 +109,9 @@ export interface HotkeyMap {
   jumpNextCommand: string;
   maximizePane: string;
   toggleSidebar: string;
+  bigger: string;
+  smaller: string;
+  normalSize: string;
   overview: string;
   [key: string]: string;
 }
@@ -135,6 +139,8 @@ export interface TronConfig {
   /** Line colour per machine, keyed by `machineKey`. */
   machineColours?: Record<string, LineColour>;
   hideSidebar?: boolean;
+  /** How big everything in the window is, 1 as designed. In a browser its own zoom does this. */
+  size?: number;
   /** Without the box, typing goes straight to the terminal. */
   hidePanelInput?: boolean;
 }

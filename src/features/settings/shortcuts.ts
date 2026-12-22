@@ -43,6 +43,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
   {
     name: "Terminal",
     shortcuts: [
+      { id: "find", label: "Find in the terminal" },
       { id: "clearTerminal", label: "Clear the terminal" },
       { id: "jumpPrevCommand", label: "Go to the previous command" },
       { id: "jumpNextCommand", label: "Go to the next command" },
@@ -55,6 +56,9 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
       { id: "commandPalette", label: "Find anything" },
       { id: "openSettings", label: "Open or close settings" },
       { id: "toggleSidebar", label: "Show or hide the sidebar" },
+      { id: "bigger", label: "Make everything bigger", desktop: true },
+      { id: "smaller", label: "Make everything smaller", desktop: true },
+      { id: "normalSize", label: "Back to the normal size", desktop: true },
     ],
   },
 ];

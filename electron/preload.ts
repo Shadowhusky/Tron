@@ -111,6 +111,7 @@ const ALLOWED_SEND_CHANNELS = [
   "window.closeConfirmed",
   "window.closeCancelled",
   "window.themeChanged",
+  "window.size",
   "trouble.note",
   "app.names",
 ] as const;
@@ -121,6 +122,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "menu.createTab",
   "menu.closeTab",
   "menu.bringBack",
+  "menu.size",
   "window.confirmClose",
   "ssh.statusChange",
   "ssh.forwardsChanged",

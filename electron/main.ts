@@ -60,6 +60,8 @@ watchForTrouble(() => !!mainWindow);
 // Chromium into a very slow CPU-only rendering path. The macOS
 // SharedImageManager console warnings are harmless.
 
+const isMac = process.platform === "darwin";
+
 // --- Global State ---
 let mainWindow: BrowserWindow | null = null;
 let forceQuit = false;
@@ -89,8 +91,6 @@ function leave() {
 
 // --- Menu Helper ---
 const createMenu = (win: BrowserWindow) => {
-  const isMac = process.platform === "darwin";
-
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? ([
@@ -139,7 +139,20 @@ const createMenu = (win: BrowserWindow) => {
       ],
     },
     { role: "editMenu" },
-    { role: "viewMenu" },
+    {
+      label: "View",
+      submenu: [
+        { label: "Bigger", accelerator: "CmdOrCtrl+Plus", click: () => win.webContents.send("menu.size", 1) },
+        { label: "Smaller", accelerator: "CmdOrCtrl+-", click: () => win.webContents.send("menu.size", -1) },
+        { label: "Normal Size", accelerator: isMac ? "Cmd+Alt+0" : "Ctrl+0", click: () => win.webContents.send("menu.size", 0) },
+        { type: "separator" },
+        // Without keys: Ctrl+R belongs to the shell, and nobody wants to load a terminal again by accident.
+        { label: "Reload Window", click: () => win.webContents.reload() },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "togglefullscreen" },
+      ],
+    },
     { role: "windowMenu" },
     {
       role: "help",
@@ -186,22 +199,28 @@ const createMenu = (win: BrowserWindow) => {
 /** The desk before the page has drawn it: `--side` in src/styles/tokens.css. */
 const DESK = { dark: "#101113", light: "#eceef1", modern: "#0f482d" };
 
-function savedLook(): keyof typeof DESK {
-  let theme = "dark";
+/** What the window needs of the settings before there is a page. */
+function saved(): { look: keyof typeof DESK; size: number } {
+  let config: { theme?: string; size?: number } = {};
   try {
-    theme = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "tron.config.json"), "utf-8")).theme ?? theme;
+    config = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "tron.config.json"), "utf-8"));
   } catch { /* first run */ }
-  if (theme === "system") return nativeTheme.shouldUseDarkColors ? "dark" : "light";
-  return theme in DESK ? (theme as keyof typeof DESK) : "dark";
+  const { theme = "dark" } = config;
+  const system = nativeTheme.shouldUseDarkColors ? "dark" : "light";
+  return { look: theme === "system" ? system : theme in DESK ? (theme as keyof typeof DESK) : "dark", size: sizeIn(config.size) };
 }
 
+const sizeIn = (size: unknown) => (typeof size === "number" && size >= 0.5 && size <= 3 ? size : 1);
+
 const overlayColours = (color: string, light: boolean) => ({ color, symbolColor: light ? "#14171a" : "#eceef0" });
+/** The buttons of the window are drawn by the system, so they have to follow when the page gets bigger: `--strip` in src/styles/shell.css. */
+const stripOf = (size: number) => Math.round(36 * size);
+const lightsAt = (size: number) => ({ x: Math.round(19 * size), y: Math.round(31 * size - 7) });
 
 const createWindow = () => {
   const preloadPath = path.join(__dirname, "preload.js");
 
-  const isMacOS = process.platform === "darwin";
-  const look = savedLook();
+  const { look, size } = saved();
 
   const shouldHide = process.argv.includes("--hidden");
   forceQuit = false;
@@ -215,16 +234,12 @@ const createWindow = () => {
       nodeIntegration: false,
       contextIsolation: true,
       additionalArguments: [`--model-proxy=${MODEL_PROXY}`],
+      zoomFactor: size,
     },
     backgroundColor: DESK[look],
-    ...(isMacOS
-      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 19, y: 24 } }
-      : {
-        titleBarStyle: "hidden" as const,
-        ...(process.platform === "win32"
-          ? { titleBarOverlay: { ...overlayColours(DESK[look], look === "light"), height: 36 } }
-          : {}),
-      }),
+    ...(isMac
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: lightsAt(size) }
+      : { titleBarStyle: "hidden", titleBarOverlay: { ...overlayColours(DESK[look], look === "light"), height: stripOf(size) } }),
   });
 
   createMenu(mainWindow);
@@ -335,7 +350,15 @@ ipcMain.on("trouble.note", (event, text: unknown) => {
 ipcMain.on("window.themeChanged", (_, { colour, light }: { colour: string; light: boolean }) => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setBackgroundColor(colour);
-  if (process.platform === "win32") mainWindow.setTitleBarOverlay(overlayColours(colour, light));
+  if (!isMac) mainWindow.setTitleBarOverlay(overlayColours(colour, light));
+});
+
+ipcMain.on("window.size", (event, wanted: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  const size = sizeIn(wanted);
+  mainWindow.webContents.setZoomFactor(size);
+  if (isMac) mainWindow.setWindowButtonPosition(lightsAt(size));
+  else mainWindow.setTitleBarOverlay({ height: stripOf(size) });
 });
 
 // --- App lifecycle ---

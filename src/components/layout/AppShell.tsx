@@ -11,6 +11,7 @@ import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
+import { useSize } from "../../hooks/useSize";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
@@ -20,7 +21,7 @@ import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { loadWhenIdle, onDemand } from "../../utils/onDemand";
-import { isElectronApp, isMacOS, isTouchDevice, isWindows } from "../../utils/platform";
+import { isElectronApp, isMacOS, isTouchDevice } from "../../utils/platform";
 import { Drawer } from "../ui/Drawer";
 import { Once } from "../ui/Once";
 import { TabWheel, type WheelItem } from "../ui/TabWheel";
@@ -133,6 +134,7 @@ export function AppShell() {
 
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
 
+  useSize();
   const settings = useSettingsTab();
   useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);
@@ -217,7 +219,7 @@ export function AppShell() {
       className="app"
       data-line={colour}
       data-sidebar={docked ? (hideSidebar ? "hidden" : "docked") : "drawer"}
-      data-strip={(isElectronApp() && isWindows()) || undefined}
+      data-strip={(isElectronApp() && !isMacOS()) || undefined}
       data-lights={(isElectronApp() && isMacOS()) || undefined}
     >
       {docked ? (
