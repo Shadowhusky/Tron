@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
+import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
@@ -68,6 +69,7 @@ interface ModelMenuProps extends ModelsProps {
 export const ModelMenu = memo(function ModelMenu({ sessionId, thinks, open, onOpenChange }: ModelMenuProps) {
   const { openSettingsTab } = useLayout();
   const { models, label, current } = useCurrentModel(sessionId);
+  const focus = useFocusReturn((e) => isTouchDevice() && e.preventDefault());
   const queries = useQueryClient();
 
   if (!models.length)
@@ -99,7 +101,7 @@ export const ModelMenu = memo(function ModelMenu({ sessionId, thinks, open, onOp
           sideOffset={8}
           collisionPadding={8}
           className="menu session-models tron-pop"
-          onOpenAutoFocus={(e) => isTouchDevice() && e.preventDefault()}
+          {...focus}
         >
           <Models sessionId={sessionId} thinks={thinks} onDone={() => onOpenChange(false)} />
         </Popover.Content>

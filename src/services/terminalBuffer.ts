@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import type { Run } from "../features/terminal/miniScreen";
 import type { ProgramStatus } from "../features/terminal/programStatus";
+import type { Wait } from "../features/terminal/waiting";
 import { isAgentTitle } from "../utils/agentStatusDisplay";
 
 export type ScreenBufferReader = (lines: number) => string;
@@ -94,6 +95,26 @@ const onAlternateChange = (listener: () => void) => {
 
 export const useAlternateBuffer = (sessionId: string) =>
   useSyncExternalStore(onAlternateChange, () => alternate.has(sessionId));
+
+// --- What the program in front waits for ---
+
+const waits = new Map<string, Wait>();
+const waitListeners = new Set<() => void>();
+
+export function recordWait(sessionId: string, wait: Wait | null) {
+  if ((waits.get(sessionId) ?? null) === wait) return;
+  if (wait) waits.set(sessionId, wait);
+  else waits.delete(sessionId);
+  waitListeners.forEach((listener) => listener());
+}
+
+const onWaitChange = (listener: () => void) => {
+  waitListeners.add(listener);
+  return () => { waitListeners.delete(listener); };
+};
+
+export const readWait = (sessionId: string): Wait | null => waits.get(sessionId) ?? null;
+export const useWait = (sessionId: string) => useSyncExternalStore(onWaitChange, () => readWait(sessionId));
 
 // --- How far a terminal is scrolled up ---
 

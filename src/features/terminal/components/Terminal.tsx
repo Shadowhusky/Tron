@@ -1,5 +1,6 @@
 import { installLocalEcho } from "../localEcho";
 import { noteSize } from "../../../services/terminalSize";
+import { giveKeysBack } from "../../../services/keys";
 import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -42,6 +43,7 @@ import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
+import { watchWaiting } from "../waitSignal";
 import { FAILURE_TICK, findColours, terminalColours } from "../theme";
 import { suitWindows } from "../windows";
 import { TerminalFind, type Matches } from "./TerminalFind";
@@ -58,7 +60,6 @@ interface TerminalProps {
   isActive?: boolean;
   isAgentRunning?: boolean;
   stopAgent?: () => void;
-  focusTarget?: "input" | "terminal";
   isReconnected?: boolean;
   /** Restored pane whose SSH/remote backend is unreachable — show its last snapshot. */
   isDisconnected?: boolean;
@@ -89,7 +90,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, focusTarget, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode, onWindows = false }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode, onWindows = false }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -102,7 +103,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const isFinding = finding !== null;
   const [matches, setMatches] = useState<Matches | null>(null);
   /** What was looked for last, and what had the focus before. */
-  const lastFind = useRef({ query: "", from: null as Element | null });
+  const lastQuery = useRef("");
 
   // Loading overlay — for web mode reconnected/restored sessions to mask
   // flicker from history replay / TUI redraw. Electron restores instantly.
@@ -133,8 +134,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const isAgentRunningRef = useRef(isAgentRunning);
   useEffect(() => { isAgentRunningRef.current = isAgentRunning; }, [isAgentRunning]);
   const stopAgentRef = useRef(stopAgent);
-  const focusTargetRef = useRef(focusTarget);
-  useEffect(() => { focusTargetRef.current = focusTarget; }, [focusTarget]);
   const isActiveRef = useRef(isActive);
   useEffect(() => { isActiveRef.current = isActive; }, [isActive]);
   useEffect(() => { stopAgentRef.current = stopAgent; }, [stopAgent]);
@@ -605,6 +604,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
     const pictures = createPictureGate(term);
     const programStatus = watchProgramStatus(term, sessionId);
+    const waiting = watchWaiting(term, sessionId);
     const receive = (data: string, at?: number) => {
       captureBlocks(data);
       pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
@@ -615,9 +615,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // the PTY causes the shell to re-render its prompt, which appends a duplicate
     // prompt to the backend history buffer.
     try { fitAddon.fit(); } catch (e) { console.warn("Initial fit failed", e); }
-
-    // Skip initial focus on mobile — prevents keyboard from opening on mount
-    if (!isTouch) term.focus();
 
     // Guard against double image paste (capture listener + xterm internal handler)
     let lastImagePasteTime = 0;
@@ -860,6 +857,15 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       }
     };
     window.addEventListener("tron:scrollTermToBottom", handleScrollToBottom);
+
+    // An answer for the program in front. A text of several lines arrives in one piece where the program can take that.
+    const handleTypeIn = (e: Event) => {
+      const { sessionId: id, text } = (e as CustomEvent).detail;
+      if (id !== sessionId) return;
+      if (text) term.paste(text);
+      term.input("\r");
+    };
+    window.addEventListener("tron:typeIn", handleTypeIn);
 
     // A remote pane reconnected under the same id — its new SSH channel /
     // remote PTY starts at 80x30, so push the real size.
@@ -1264,9 +1270,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
           // The cover may have taken the focus. By now someone may also be typing elsewhere.
           setTimeout(() => {
-            if (document.activeElement === document.body && isActiveRef.current && focusTargetRef.current === "terminal") {
-              xtermRef.current?.focus();
-            }
+            if (document.activeElement === document.body && isActiveRef.current) giveKeysBack();
           }, 350);
       };
 
@@ -1430,6 +1434,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       clearBlocks(sessionId);
       pictures.dispose();
       programStatus.dispose();
+      waiting.dispose();
       stopWebgl();
       stopAligning();
       term.dispose();
@@ -1450,6 +1455,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       disposableOnRender.dispose();
       disposableOnScroll.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
+      window.removeEventListener("tron:typeIn", handleTypeIn);
       window.removeEventListener("tron:terminalReattached", handleReattached);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);
       el.removeEventListener("dragover", onDragOver);
@@ -1487,9 +1493,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const stops = [
       on("tron:terminalSearch", () => {
         const [selected] = (xtermRef.current?.getSelection() ?? "").split("\n");
-        if (!document.activeElement?.closest(".find")) lastFind.current.from = document.activeElement;
         // At once, or the first letter that follows would go to the box.
-        flushSync(() => setFinding((was) => ({ query: selected || lastFind.current.query, round: (was?.round ?? 0) + 1 })));
+        flushSync(() => setFinding((was) => ({ query: selected || lastQuery.current, round: (was?.round ?? 0) + 1 })));
       }),
       on("tron:terminalSearchClose", () => {
         setFinding(null);
@@ -1506,17 +1511,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     }
   }, [resolvedTheme, isFinding]);
 
-  // ---- Focus when tab becomes active (only if user last focused terminal) ----
-  // ALWAYS repaint when becoming active or focusTarget changes. Without this,
-  // switching to a sibling tab and back (or focus-cycling between split panes)
-  // leaves stale/garbled cells that don't repaint until the container resizes.
+  // Switching to a sibling tab and back leaves stale cells that don't repaint until the container resizes.
   useEffect(() => {
-    if (!isActive || !xtermRef.current) return;
-    repaint(xtermRef.current);
-    if (focusTarget === "terminal") {
-      xtermRef.current.focus();
-    }
-  }, [isActive, focusTarget]);
+    if (isActive && xtermRef.current) repaint(xtermRef.current);
+  }, [isActive]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -1561,7 +1559,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   const find = (query: string, back = false) => {
     const search = searchAddonRef.current;
-    lastFind.current.query = query;
+    lastQuery.current = query;
     if (!query) return search?.clearDecorations();
     const options = { regex: false, caseSensitive: false, incremental: !back, decorations: findColours(resolvedTheme) };
     if (back) search?.findPrevious(query, options);
@@ -1570,9 +1568,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const closeFind = () => {
     setFinding(null);
     searchAddonRef.current?.clearDecorations();
-    const { from } = lastFind.current;
-    if (from instanceof HTMLTextAreaElement && from.isConnected) from.focus();
-    else xtermRef.current?.focus();
+    (document.activeElement as HTMLElement | null)?.blur();
+    giveKeysBack();
   };
 
   return (

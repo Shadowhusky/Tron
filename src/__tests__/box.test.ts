@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeApproval } from "../features/box/approval";
 import { keyState } from "../features/box/keyState";
-import { readAs } from "../features/box/readAs";
+import { asksAboutIt, readAs } from "../features/box/readAs";
 import { rememberProgram } from "../utils/commandClassifier";
 import { completeLine, fromHistory, withCompletions } from "../features/box/suggest";
 
@@ -20,9 +20,25 @@ describe("keyState", () => {
     expect(keyState({ ...quiet, working: true }).does).toBe("stop");
   });
 
+  it("does not promise to run anything while a program has the terminal", () => {
+    expect(keyState({ ...quiet, act: "run", filled: true, taken: true }).word).toBe("Send");
+    expect(keyState({ ...quiet, filled: true, taken: true }).word).toBe("Ask");
+    expect(keyState({ ...quiet, act: "run", fixed: true, taken: true })).toEqual({ word: "Send", does: "focus", strong: false });
+    // Return alone is an answer as well.
+    expect(keyState({ ...quiet, act: "run", taken: true, asked: true })).toEqual({ word: "Send", does: "send", strong: true });
+    expect(keyState({ ...quiet, act: "run", taken: true, asked: true, here: false })).toEqual({ word: "", does: "focus", strong: false });
+  });
+
   it("is not filled while Enter goes to the terminal", () => {
     expect(keyState({ ...quiet, act: "run", filled: true, here: false }).strong).toBe(false);
   });
+});
+
+describe("asksAboutIt", () => {
+  it.each(["what does this do?", "why is it asking", "is this safe?", "how long does it take", "为什么要安装这个", "解释一下"])("tells that %j is meant for the agent", (text) =>
+    expect(asksAboutIt(text)).toBe(true),
+  );
+  it.each(["y", "?", "Ada", "my-app", "whatever", "1+41", "print(1)", "a todo app for my team", "SELECT 1;", "how"])("takes %j for an answer", (text) => expect(asksAboutIt(text)).toBe(false));
 });
 
 describe("readAs", () => {

@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import Modal from "../../components/ui/Modal";
+import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { keepFocus } from "./Key";
 import { useCurrentModel } from "./ModelMenu";
 import { useSessionContext } from "./useSessionContext";
@@ -22,6 +23,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
   const { models, label } = useCurrentModel(sessionId);
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState("");
+  const focus = useFocusReturn();
   if (hidden || managed || !models.length) return null;
 
   return (
@@ -36,7 +38,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label="What the model can see" data-testid="context-sheet">
+          <Popover.Content side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label="What the model can see" data-testid="context-sheet" {...focus}>
             <header>
               <b>What the model can see</b>
               <span>{percent}%</span>

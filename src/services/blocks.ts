@@ -13,6 +13,7 @@
  * any future sidebar UI can all observe the same data without prop
  * drilling. State is in-memory only; blocks are evicted on PTY close.
  */
+import { useSyncExternalStore } from "react";
 
 export interface Block {
   /** Stable ID composed of (PTY pid, sequence). Unique within a session. */
@@ -160,6 +161,21 @@ export function getRecentCompletedBlocks(sessionId: string, n: number): Block[] 
   return completed.slice(-n);
 }
 
+/** The command that runs in the foreground, as far as the shell says. */
+export function runningCommand(sessionId: string): string | null {
+  return openBlock.get(sessionId)?.command ?? null;
+}
+
+/** A shell that shows its prompt again, or has ended, runs nothing, also when it did not say how the command went. */
+export function forgetRunning(sessionId: string): void {
+  const block = openBlock.get(sessionId);
+  if (!block) return;
+  block.open = false;
+  block.finishedAt = Date.now();
+  openBlock.delete(sessionId);
+  notify(sessionId);
+}
+
 export function clearBlocks(sessionId: string): void {
   sessionBlocks.delete(sessionId);
   openBlock.delete(sessionId);
@@ -173,13 +189,19 @@ export function subscribeBlocks(listener: Listener): () => void {
   };
 }
 
+export const useRunningCommand = (sessionId: string): string | null =>
+  useSyncExternalStore(
+    (changed) => subscribeBlocks((id) => id === sessionId && changed()),
+    () => runningCommand(sessionId),
+  );
+
 /**
  * Parse before xterm batches writes. A command and its output can arrive in
  * the same PTY chunk, and a marker can straddle any two chunks. Decorations
  * still use xterm's OSC handlers so they follow the rendered cursor.
  */
 export function createBlockCapture(sessionId: string) {
-  const prefix = "\x1b]1337;TronBlock";
+  const prefix = "\x1b]1337;Tron";
   let carry = "";
   return (chunk: string) => {
     const data = carry + chunk;
@@ -205,12 +227,13 @@ export function createBlockCapture(sessionId: string) {
       }
       pos = start + prefix.length + end.index + end[0].length;
       const [kind, pid, index, ...fields] = rest.slice(0, end.index).split(";");
+      if (kind === "Prompt") forgetRunning(sessionId);
       if (!/^\d+$/.test(pid) || !/^\d+$/.test(index)) continue;
       const id = pid + "-" + index;
       try {
-        if (kind === "Start" && fields.length) {
+        if (kind === "BlockStart" && fields.length) {
           startBlock(sessionId, id, decodeURIComponent(fields.join(";")));
-        } else if (kind === "End" && fields.length >= 2) {
+        } else if (kind === "BlockEnd" && fields.length >= 2) {
           const code = Number(fields.shift());
           endBlock(sessionId, id, Number.isInteger(code) ? code : -1, decodeURIComponent(fields.join(";")));
         }

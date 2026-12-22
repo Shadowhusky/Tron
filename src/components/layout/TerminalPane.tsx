@@ -17,6 +17,7 @@ import { useAgentRunner } from "../../hooks/useAgentRunner";
 import { useHandler } from "../../hooks/useHandler";
 import { formatHotkey, matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
+import { usePaneKeys } from "../../hooks/usePaneKeys";
 import { usePromptQueue } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
 import { useCovered, useOneResize, useThreadWidth } from "../../hooks/useSheets";
@@ -93,7 +94,8 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd) : null),
     [pendingCommand, agent.pendingKind, away, session?.cwd],
   );
-  const hidden = !!config.hidePanelInput && !approval;
+  const boxOff = !!config.hidePanelInput;
+  const hidden = boxOff && !approval;
   const rest = short ? REST.short : REST.full;
 
   const root = useRef<HTMLDivElement>(null);
@@ -118,6 +120,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const [selecting, setSelecting] = useState<string | null>(null);
   const offerMenu = (point: MenuPoint) => setAsked({ at: point, selection: getTerminalSelection(sessionId) || window.getSelection()?.toString() || "" });
   const { press } = useLongPress(offerMenu);
+  const offering = useRef(false);
 
   const run = useHandler((command: string) => {
     const line = smartQuotePaths(command);
@@ -198,7 +201,13 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const changes = useChangesSheet(sessionId, open, setOpen);
   const focusBox = useHandler(() => box.current?.focus());
   const onAskAgain = useHandler((prompt: string) => void ask(prompt, { mode: "agent", images: [], attachment: null }));
-  const onBoxFocus = useHandler(() => agent.setFocusTarget("input"));
+  const keys = usePaneKeys({
+    sessionId, active, root, box, boxOff, working,
+    asking: !!approval,
+    covered: single && open,
+    target: agent.focusTarget,
+    onTarget: agent.setFocusTarget,
+  });
   const onDraft = useHandler((text: string | undefined) => agent.setDraftInput(text));
   const onStop = useHandler(() => agent.stopAgent());
   const onAnswer = useHandler(runner.handlePermission);
@@ -324,8 +333,14 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
           {hidden && trouble}
           <div
             className="terminal-area"
-            onFocus={(e) => e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
-            onPointerDown={(e) => { agent.setFocusTarget("terminal"); press(e); }}
+            // A menu leaves the keys where they are, but xterm takes the focus at any press.
+            onContextMenuCapture={() => setTimeout(() => (offering.current = false))}
+            onFocus={(e) => !offering.current && e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
+            onPointerDown={(e) => {
+              offering.current = e.button === 2 || e.ctrlKey;
+              if (!offering.current) agent.setFocusTarget("terminal");
+              press(e);
+            }}
           >
             <Terminal
               sessionId={sessionId}
@@ -335,7 +350,6 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
               isActive={active}
               isAgentRunning={working}
               stopAgent={onStop}
-              focusTarget={agent.focusTarget}
               isReconnected={session?.reconnected}
               isDisconnected={!!session?.disconnected}
               pendingHistory={session?.pendingHistory}
@@ -408,7 +422,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         hidden={hidden}
         short={short}
         active={active}
-        terminalFocused={agent.focusTarget === "terminal"}
+        terminalFocused={keys.inTerminal}
         draft={agent.draftInput}
         working={working}
         replying={runner.awaitingAnswer}
@@ -419,7 +433,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
         approval={approval}
         queue={queue}
         onDraft={onDraft}
-        onFocus={onBoxFocus}
+        onFocus={keys.onBoxFocus}
         onRun={run}
         onAsk={ask}
         onSteer={steer}

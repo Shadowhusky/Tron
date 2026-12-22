@@ -167,13 +167,21 @@ e2e/                  # Playwright E2E test suite
 The spec is `docs/design/README.md`; prototypes are next to it. Read it before changing anything people see. In short:
 
 - **You read above and act below.** The terminal and the conversation are sheets. Typing, asking, approving, answering, queueing and stopping all happen in the box (`src/features/box/Box.tsx`).
-- **The key says what Enter does** (`keyState.ts`, tested): Run, Ask, Answer, Plan, Suggest, Reply, Queue. "Stop" is the exception: it takes a press or ⌃C, never Enter. It is filled with the machine's colour only while Enter goes to the box.
+- **The key says what Enter does** (`keyState.ts`, tested): Run, Send, Ask, Answer, Plan, Suggest, Reply, Queue. "Stop" is the exception: it takes a press or ⌃C, never Enter. It is filled with the machine's colour only while Enter goes to the box.
 - **Nothing touches or crosses the box**, and nothing is connected with drawn lines.
 - **The same room on every side** ("Room" in the spec). `expectEvenGaps` (`e2e/helpers/gaps.ts`) measures a screen from the ink of its text to every visible edge; specs 27 and 28 run it over every screen. Add new screens, menus and dialogs there, and run them after any change to styles.
 - **Colour means machine** (`src/utils/machines.ts`, `MachineContext`): a dot beside its name and the fill of the key. `assignColours` keeps saved colours, makes production red and gives the others the next free one.
 - **Nothing shifts.** State sits in a fixed slot at the left, results at the right. Affordances that come and go never change a height.
 - **The terminal never resizes for the box.** The box grows over the sheets and `useCovered` slides the terminal up just far enough. A new way to move a sheet has to be seen by the observer in `useSheets.ts`.
 - **⌘⇧H hides the box** (`config.hidePanelInput`) for people who type in the terminal.
+
+### Who has the keys
+
+`usePaneKeys` is the one place that moves the focus between the box and the terminal of a pane. Nothing else calls `focus()` on either of them; what closes calls `returnFocus` / `giveKeysBack` (`services/keys.ts`), popovers use `useFocusReturn`.
+
+- `watchWaiting` (`features/terminal/waitSignal.ts`) tells what the program in front waits for: `keys`, `answer`, `secret`, or `shell` for a shell inside the shell (ssh, docker). It reads the line with the cursor, the modes that were switched on since the command began (mouse, arrow keys, pasted text), the alternate screen and a hidden cursor. `waiting.ts` holds the rules and is pure; a prompt that was misread goes into `waiting.test.ts`. A password and `[y/n]` count at once, everything else after 150 ms without output.
+- The terminal gets the keys when a program waits and the box is empty, and gives them back when the command ends (`runningCommand` in `blocks.ts`). Shells without marks only have the alternate screen and passwords.
+- While a program has the terminal, "Run" is "Send" and goes through `tron:typeIn` (one paste, then Return), not into the history. A password has a field of its own (`Secret.tsx`): it must never touch the draft, the history, completion, `checkCommand` or a model. `36-keys.spec.ts` looks for it in every file of the profile.
 
 ### The box
 

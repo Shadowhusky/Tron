@@ -1,6 +1,7 @@
 import { useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, type LucideIcon } from "lucide-react";
+import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { isTouchDevice } from "../../utils/platform";
 
 export interface MenuPoint {
@@ -38,6 +39,11 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 
 export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom", align = "start", alignOffset, children }: MenuProps) {
   const content = useRef<HTMLDivElement>(null);
+  const focus = useFocusReturn((e) => {
+    e.preventDefault();
+    // Taking focus on a phone would close the keyboard and resize the terminal.
+    if (!isTouchDevice()) content.current?.focus();
+  }, !trigger);
   const anchor = useMemo(
     () => ({ current: { getBoundingClientRect: () => new DOMRect(point?.x ?? 0, point?.y ?? 0, 0, 0) } }),
     [point?.x, point?.y],
@@ -60,11 +66,7 @@ export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom
           className="menu tron-pop"
           onKeyDown={moveFocus}
           onContextMenu={(e) => e.preventDefault()}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            // Taking focus on a phone would close the keyboard and resize the terminal.
-            if (!isTouchDevice()) content.current?.focus();
-          }}
+          {...focus}
         >
           {children}
         </Popover.Content>

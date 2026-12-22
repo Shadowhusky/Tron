@@ -18,12 +18,7 @@ export function usePaneFocus(): (direction: FocusDirection) => void {
         return { sessionId: el.dataset.paneSession!, left, top, right, bottom };
       });
       const target = nearestPaneInDirection(activeSessionId, boxes, direction);
-      if (!target) return;
-      focusSession(target);
-      panes
-        .find((el) => el.dataset.paneSession === target)
-        ?.querySelector<HTMLElement>(".xterm-helper-textarea")
-        ?.focus();
+      if (target) focusSession(target);
     },
     [activeSessionId, focusSession],
   );

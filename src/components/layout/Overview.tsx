@@ -4,6 +4,7 @@ import { FileText, Globe, Search, X } from "lucide-react";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, useStatuses, type MachineGroup } from "../../contexts/MachineContext";
 import type { Run } from "../../features/terminal/miniScreen";
+import { giveKeysBack } from "../../services/keys";
 import { readLastRows } from "../../services/terminalBuffer";
 import { leaves } from "../../utils/machines";
 import { springGentle } from "../../utils/motion";
@@ -176,6 +177,7 @@ export function Overview({ onClose, onSearch }: OverviewProps) {
     page.dataset.moving = "";
     const run = animate(open, present ? 1 : 0, still ? { duration: 0.15 } : springGentle);
     void run.then(() => (present ? delete page.dataset.moving : remove?.()));
+    if (!present) giveKeysBack();
     return () => run.stop();
     // Only opening and closing move it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -223,6 +225,7 @@ export function Overview({ onClose, onSearch }: OverviewProps) {
       ref={root}
       className="overview"
       role="dialog"
+      inert={!present}
       aria-label="Every session"
       data-testid="overview"
       style={{ opacity, pointerEvents: present ? "auto" : "none" }}

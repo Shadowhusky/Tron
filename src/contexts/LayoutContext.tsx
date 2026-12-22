@@ -12,6 +12,7 @@ import { usualSize } from "../services/terminalSize";
 import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
 import { IPC } from "../constants/ipc";
+import { giveKeysBack } from "../services/keys";
 import { isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { onServerReconnect } from "../services/ws-bridge";
@@ -1362,6 +1363,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       );
     }
     setActiveTabId(tab.id);
+    giveKeysBack();
   };
 
   // A shell process died mid-session (crash, kill, memory pressure). Mark the

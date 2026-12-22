@@ -1,5 +1,6 @@
-import { memo, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { memo, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { motion, type MotionValue } from "framer-motion";
+import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useHistory } from "../../contexts/HistoryContext";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -9,12 +10,14 @@ import { matchesHotkey } from "../../hooks/useHotkey";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
-import type { Block } from "../../services/blocks";
-import { useAlternateBuffer } from "../../services/terminalBuffer";
+import { useRunningCommand, type Block } from "../../services/blocks";
+import { answerProgram, pressKeys } from "../../services/keys";
+import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
 import { useNotes } from "../changes/notes";
 import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { isTouchDevice } from "../../utils/platform";
+import { programIn } from "../terminal/waiting";
 import { commandSnapshot, type AssistantMode, type Attachment } from "../agent/assistant";
 import { AddMenu } from "./AddMenu";
 import type { Approval } from "./approval";
@@ -23,12 +26,14 @@ import { BoxNote } from "./BoxNote";
 import { Composer } from "./Composer";
 import { ContextRing } from "./ContextRing";
 import { Decision, useDecision, type Answer } from "./Decision";
-import { atEnd, onFirstLine, onLastLine, shellEditing } from "./editing";
+import { atEnd, onFirstLine, onLastLine, replaceText, shellEditing } from "./editing";
 import { whyRequest } from "./fix";
 import { keepFocus, Key } from "./Key";
-import { keyState, type Act } from "./keyState";
+import { keyState, type Act, type KeyState } from "./keyState";
 import { ModelMenu } from "./ModelMenu";
 import { Queue, type QueueActions, type QueueItem } from "./Queue";
+import { asksAboutIt } from "./readAs";
+import { Secret } from "./Secret";
 import { SuggestionList } from "./SuggestionList";
 import { TerminalKeys } from "./TerminalKeys";
 import { useAct } from "./useAct";
@@ -44,6 +49,9 @@ import { Working } from "./Working";
 const ORDER: (Act | null)[] = [null, "run", "agent", "ask", "plan", "suggest"];
 const CHIPS = 3;
 const NO_MODEL = "Add a model to ask questions. Commands work without one.";
+/** What an empty line passes on, as in any shell: stop, end of input, set aside, quit. */
+const CONTROL: Record<string, string> = { c: "\x03", d: "\x04", z: "\x1a", "\\": "\x1c" };
+const CLEAR = "\x0c";
 
 export interface AskOptions {
   mode: AssistantMode;
@@ -57,6 +65,7 @@ export interface BoxHandle {
   /** Gives back what was sent, unless something else has been typed since. */
   giveBack: (text: string) => void;
   focus: () => void;
+  isFilled: () => boolean;
 }
 
 export interface BoxQueue {
@@ -108,20 +117,24 @@ const together = (texts: Attachment[]): Attachment | null =>
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
   const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, trouble, sees, thinks, approval, queue } = props;
-  const { onRun, onAsk, onSteer, onStop, onSlash } = props;
+  const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys } = useConfig();
   const { sessions, openSettingsTab } = useLayout();
   const { addToHistory } = useHistory();
   const { machineOf, here: thisComputer } = useMachines();
   const models = useAllConfiguredModels();
   const fullScreen = useAlternateBuffer(sessionId);
+  const wait = useWait(sessionId);
+  const running = useRunningCommand(sessionId);
   const listId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
+  const secretField = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   const [text, setText] = useDraft(props.draft, props.onDraft);
   const [choice, setChoice] = useState<Act | null>(null);
   const [texts, setTexts] = useState<Attachment[]>([]);
+  const [secret, setSecret] = useState("");
   const [problem, setProblem] = useState("");
   const [choosingModel, setChoosingModel] = useState(false);
   /** A command found for a description: it runs as it is, and Esc brings the description back. */
@@ -140,23 +153,36 @@ export const Box = memo(function Box(props: BoxProps) {
   const shown = lines.picked && !searching ? lines.picked.line : text;
   const along = images.images.length > 0 || texts.length > 0;
   const filled = !!shown.trim() || images.images.length > 0;
-  const { act: read, decide } = useAct(shown, choice);
+
+  /** A program has the terminal. What waits there for a command is a shell like any other. */
+  const taken = (running !== null || fullScreen) && wait !== "shell";
+  const program = programIn(running ?? "", wait) ?? "the program";
+  const asked = wait === "answer" && !working;
+  const hiding = wait === "secret" && !approval && !text && !along;
+  if (!hiding && secret) setSecret("");
+
+  // No answer is looked up as if it were a command.
+  const { act: read, decide } = useAct(asked ? "" : shown, choice);
   // The first letters of a command are not a question yet.
   const begun = !choice && lines.items.length > 0 && /^[^\sA-Z]+$/.test(shown) && !isDefinitelyNaturalLanguage(shown);
   const settle = (value: string, by: (text: string) => Act = decide): Act => {
     if (found) return "run";
-    const act = replying || (along && !choice) ? "agent" : begun ? "run" : by(value);
+    const act = replying || (along && !choice) ? "agent" : begun || (asked && !choice && !asksAboutIt(value)) ? "run" : by(value);
     return act === "suggest" && working ? "agent" : act;
   };
-  const act = settle(shown, () => read);
+  const act = settle(shown, asked ? decide : () => read);
   const decision = useDecision(approval, props.onAnswer);
-  const said = usePlaceholder({ sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy });
+  const said = usePlaceholder({
+    sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy,
+    taken: taken || wait ? { name: program, here: terminalFocused, asks: asked, hides: hiding, open: wait === "keys" } : null,
+  });
   const placeholder = notes.hint ?? said.text;
   const offer = notes.hint ? null : said.offer;
   const inner = useBoxHeight(height, text);
 
+  const inUse = () => secretField.current ?? field.current;
   const focus = () => {
-    if (!isTouchDevice()) field.current?.focus({ preventScroll: true });
+    if (!isTouchDevice()) inUse()?.focus({ preventScroll: true });
   };
   const write = (value: string) => {
     setText(value);
@@ -171,7 +197,8 @@ export const Box = memo(function Box(props: BoxProps) {
     recall.forget();
     setProblem("");
     if (!value.trim()) setFound(null);
-    lines.typed(value, decide(value) === "run");
+    if (taken) lines.clear();
+    else lines.typed(value, decide(value) === "run");
   };
   const empty = () => {
     write("");
@@ -231,7 +258,7 @@ export const Box = memo(function Box(props: BoxProps) {
       return field.current?.focus();
     }
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
-    if (!value && !images.images.length) return field.current?.focus();
+    if (!value && !images.images.length) return asked && online ? answerProgram(sessionId, "") : field.current?.focus();
     if (!online) return;
     if (value === "/clear" || value === "/log") {
       empty();
@@ -240,6 +267,10 @@ export const Box = memo(function Box(props: BoxProps) {
     const next = forced ?? settle(value);
     if (next === "suggest") return void find(value);
     if (next !== "run") return void ask(value, next, steer);
+    if (taken && !working) {
+      empty();
+      return answerProgram(sessionId, command);
+    }
     addToHistory(value);
     empty();
     if (working) queue.add({ type: "command", content: value });
@@ -250,7 +281,13 @@ export const Box = memo(function Box(props: BoxProps) {
     write(line);
     field.current?.focus();
   };
+  const sendSecret = () => {
+    if (!online) return;
+    answerProgram(sessionId, secret);
+    setSecret("");
+  };
   const press = () => {
+    if (hiding && (secret || !working)) return sendSecret();
     if (lookup.busy) return lookup.stop();
     if (searching) return lines.picked && accept(lines.picked.line);
     if (working && !filled && !notes.waiting) return onStop();
@@ -308,6 +345,23 @@ export const Box = memo(function Box(props: BoxProps) {
     return line !== null || lines.items.length > 0;
   };
 
+  /** The keys of a shell reach the terminal from here too, as long as they would not change what is typed. */
+  const control = (key: string, holds: boolean): boolean => {
+    if (key === "l") pressKeys(sessionId, CLEAR);
+    else if (CONTROL[key] && !holds && (key === "c" || taken || wait)) pressKeys(sessionId, CONTROL[key]);
+    else if (key === "c" && taken) pressKeys(sessionId, CONTROL.c);
+    else return false;
+    return true;
+  };
+
+  const onSecretKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    const ctrl = e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const sends = e.key === "Enter" && !e.nativeEvent.isComposing;
+    if (!sends && !(ctrl && e.key === "c" && control("c", false))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (sends && !e.repeat) sendSecret();
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -341,6 +395,17 @@ export const Box = memo(function Box(props: BoxProps) {
       return searching ? lines.move(1) : search();
     }
     if (ctrl && shellEditing(e.currentTarget, e.key)) return done();
+    if (ctrl && !working && online) {
+      const { selectionStart, selectionEnd } = e.currentTarget;
+      // Where Ctrl+C copies, it does so first.
+      if (e.key === "c" && selectionStart !== selectionEnd && !hasCommandKey) return;
+      if (control(e.key, !!text)) return done();
+      // A shell drops the line. Here it can be brought back.
+      if (e.key === "c" && text) {
+        done();
+        return replaceText(e.currentTarget, 0, text.length, "");
+      }
+    }
 
     if (e.key === "Enter") {
       if (matchesHotkey(e, hotkeys.forceCommand)) {
@@ -355,7 +420,7 @@ export const Box = memo(function Box(props: BoxProps) {
       done();
       if (e.repeat) return;
       if (e.altKey && filled) return send(undefined, true);
-      if (filled || searching || notes.waiting) press();
+      if (filled || searching || notes.waiting || asked) press();
       return;
     }
     if (e.key === "Tab" && plain) {
@@ -400,20 +465,13 @@ export const Box = memo(function Box(props: BoxProps) {
     },
     giveBack: (sent) => setText((now) => now || sent),
     focus,
+    isFilled: () => !!text.trim() || along,
   }));
 
-  useEffect(() => {
-    if (!active || terminalFocused) return;
-    const timer = setTimeout(() => {
-      const at = document.activeElement;
-      if (at?.closest("[role=dialog], [role=menu], .xterm") || (at?.matches("input, textarea") && at !== field.current)) return;
-      focus();
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [active, approval, terminalFocused]);
-
   const here = active && !terminalFocused && online;
-  const state = keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, marking: !!notes.marked, notes: notes.waiting > 0 });
+  const state: KeyState = hiding && (secret || !working)
+    ? { word: secret ? "Send" : "", does: secret ? "send" : "focus", strong: here && !!secret, plain: true }
+    : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0 });
   const keys = touch && (terminalFocused || fullScreen);
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
@@ -441,7 +499,7 @@ export const Box = memo(function Box(props: BoxProps) {
         void images.add(e.dataTransfer.files);
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget.querySelector(".box-fields")) field.current?.focus();
+        if (e.target === e.currentTarget.querySelector(".box-fields")) inUse()?.focus();
       }}
     >
       <div ref={inner} className="box-inner">
@@ -463,7 +521,9 @@ export const Box = memo(function Box(props: BoxProps) {
           />
         )}
         <div className="box-fields" data-away={!!approval || undefined}>
-          <Composer
+          {hiding ? (
+            <Secret ref={secretField} placeholder={said.text} value={secret} autoFocus={touch && here} onText={setSecret} onKeyDown={onSecretKeyDown} onFocus={onFocus} />
+          ) : <Composer
             field={field}
             text={shown}
             ghost={lines.ghost}
@@ -476,8 +536,8 @@ export const Box = memo(function Box(props: BoxProps) {
             onText={type}
             onKeyDown={onKeyDown}
             onPaste={(e) => sees && images.paste(e)}
-            onFocus={props.onFocus}
-          />
+            onFocus={onFocus}
+          />}
           {!approval && (
             <div className="box-row">
               {keys ? <TerminalKeys sessionId={sessionId} /> : (
@@ -492,7 +552,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     </div>
                   ) : (
                     <>
-                      <AddMenu sessionId={sessionId} sees={sees} onImages={onImages} onText={onAddText} onHistory={onSearch} />
+                      {!hiding && <AddMenu sessionId={sessionId} sees={sees} onImages={onImages} onText={onAddText} onHistory={onSearch} />}
                       <button
                         type="button"
                         className="box-machine"
@@ -507,12 +567,14 @@ export const Box = memo(function Box(props: BoxProps) {
                   )}
                   <span className="box-end">
                     {working ? <Working onShow={props.onShowThread} />
+                      : hiding ? null
                       : notes.to ? <span className="box-model"><span>{notes.to}</span></span>
                       : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
-                    <ContextRing sessionId={sessionId} hidden={working} onModel={onModel} onNew={props.onNew} />
+                    <ContextRing sessionId={sessionId} hidden={working || hiding} onModel={onModel} onNew={props.onNew} />
                     <Key
                       state={state}
                       choice={choice}
+                      to={taken ? program : null}
                       managed={managed}
                       filled={filled}
                       working={working}

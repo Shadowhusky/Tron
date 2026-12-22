@@ -22,3 +22,7 @@ export function readAs(text: string): "run" | "agent" | null {
   if (exists) return isLikelyImperative(value) ? "agent" : "run";
   return exists === undefined ? null : "agent";
 }
+
+/** While a program waits for an answer, only a question is meant for the agent. */
+export const asksAboutIt = (text: string) =>
+  /^\S+\s.*[?？]$|^(?:why|what|how|who|when|where|which|explain)\s\S|^(?:为什么|为何|怎么|如何|什么|是什么|解释)/i.test(text.trim());

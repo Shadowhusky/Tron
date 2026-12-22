@@ -90,8 +90,20 @@ The terminal is drawn by the page or by the graphics processor, and nobody may s
 | A command waits for a yes | Run | machine |
 | A choice fixed by hand, nothing typed | the word of that choice | neutral |
 | The terminal has the focus | the word stays | neutral |
+| A program has the terminal | Send, where it would say Run. Nothing runs while something else does | machine |
+| That program asks something, nothing typed | Send, since Return alone is an answer too | machine |
 
 Text reads as a request until it is recognised as a command. Then the typed text turns monospaced and the key turns from Ask to Run. The small arrow on the key fixes the choice by hand.
+
+## Who has the keys
+
+Nobody should have to click before they can type.
+
+- **The box has them** from the start, in every new session and split, and again after anything that was opened over it: a menu, a dialog, the overview, another page. A letter typed while nothing has the focus goes there too.
+- **A program that waits for keys gets them by itself.** That is one that takes the whole screen, the mouse or the arrow keys, asks a question, or asks for a password. When it ends, the box has them again. The empty box says who has them: "What you type goes to vim".
+- **Nobody is interrupted.** With a text begun in the box, or after a click into it, the box keeps the keys until that program ends. Whoever clicked into the terminal stays there.
+- **The box answers as well.** While a program asks something, a line goes to the program, and only a question goes to the agent. A password shows as dots and has no arrow on its key. It is not kept, completed or looked up, and no model can get it.
+- **⌃C, ⌃D, ⌃Z, ⌃\ and ⌃L** mean the terminal from an empty box too. With a text in it, ⌃C still stops the program that runs. When nothing runs it drops the text, as a shell does, and undo brings it back.
 
 ## Every session at once
 

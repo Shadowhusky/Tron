@@ -24,6 +24,18 @@ const FIXED: Record<Act, string> = {
 /** Tab puts the words in the box, puts a command there to run, or asks the model for one. */
 export type Offer = { does: "write" | "run" } | { does: "fix"; failed: Block };
 
+/** The program that has the terminal. */
+export interface Taken {
+  name: string;
+  /** What is typed goes to it now. */
+  here: boolean;
+  asks: boolean;
+  /** It asks for a password. */
+  hides: boolean;
+  /** It stands in the way of commands. */
+  open: boolean;
+}
+
 interface Situation {
   sessionId: string;
   config: AIConfig | undefined;
@@ -33,7 +45,15 @@ interface Situation {
   working: boolean;
   replying: boolean;
   looking: boolean;
+  taken: Taken | null;
 }
+
+const aboutProgram = ({ name, here, asks, hides, open }: Taken) =>
+  here ? `What you type goes to ${name}`
+  : hides ? `Only ${name} gets what you type here`
+  : asks ? `Answer ${name}, or ask about it`
+  : open ? `Say what you want. ${name[0].toUpperCase()}${name.slice(1)} is open`
+  : null;
 
 /** The command that ran last. None while one is running. */
 function lastBlock(sessionId: string): Block | undefined {
@@ -49,7 +69,7 @@ function useLastBlock(sessionId: string) {
 }
 
 /** What the empty box says. An offer can be taken with Tab. */
-export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying, looking }: Situation): { text: string; offer: Offer | null } {
+export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying, looking, taken }: Situation): { text: string; offer: Offer | null } {
   const { aiBehavior } = useConfig();
   const { models, current, label } = useCurrentModel(sessionId);
   const block = useLastBlock(sessionId);
@@ -81,6 +101,8 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
   if (replying) return { text: "Type your answer", offer: null };
   if (working) return { text: "Add something for when it’s done", offer: null };
   if (choice) return { text: FIXED[choice], offer: null };
+  const program = taken && aboutProgram(taken);
+  if (program) return { text: program, offer: null };
   if (looking) return NEUTRAL;
   if (failed && fix) return { text: fix, offer: { does: "run" } };
   if (failed && fix === null && models.length && current.name) return { text: `Have ${label} fix it`, offer: { does: "fix", failed } };

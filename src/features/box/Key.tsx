@@ -26,6 +26,8 @@ const CHOICES: { act: Act | null; label: string }[] = [
 interface KeyProps {
   state: KeyState;
   choice: Act | null;
+  /** The program that gets a line instead of the shell. */
+  to: string | null;
   /** Claude Code and Codex have their own ways to plan and to only answer. */
   managed: boolean;
   filled: boolean;
@@ -37,7 +39,7 @@ interface KeyProps {
 }
 
 /** Says what happens next and does it. The small key beside it changes what that is. */
-export const Key = memo(function Key({ state, choice, managed, filled, working, onPress, onChoose, onSteer, onStop }: KeyProps) {
+export const Key = memo(function Key({ state, choice, to, managed, filled, working, onPress, onChoose, onSteer, onStop }: KeyProps) {
   const { hotkeys } = useConfig();
   const hints: Partial<Record<Act, string>> = {
     run: formatHotkey(hotkeys.forceCommand),
@@ -80,7 +82,7 @@ export const Key = memo(function Key({ state, choice, managed, filled, working, 
         ) : (
           CHOICES.filter(({ act }) => !managed || (act !== "ask" && act !== "plan")).map(({ act, label }) => (
             <MenuItem key={label} checked={choice === act} hint={act ? hints[act] : undefined} testId={`key-option-${act ?? "auto"}`} onSelect={() => onChoose(act)}>
-              {label}
+              {act === "run" && to ? `Send it to ${to}` : label}
             </MenuItem>
           ))
         )}

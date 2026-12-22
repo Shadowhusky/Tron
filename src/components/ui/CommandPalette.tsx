@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { LineColour } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { returnFocus } from "../../services/keys";
 import { readScreenBuffer } from "../../services/terminalBuffer";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
@@ -59,12 +60,10 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = document.activeElement;
     input.current?.focus();
     input.current?.select();
-    return () => {
-      if (before?.isConnected) before.focus({ preventScroll: true });
-    };
+    return () => returnFocus(before);
   }, []);
 
   const places = useMemo(
