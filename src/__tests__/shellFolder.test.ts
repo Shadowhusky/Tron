@@ -109,11 +109,12 @@ describe.runIf(process.platform !== "win32")("the folder right after a cd", () =
     vi.stubEnv("HOME", home);
     terminals = await vi.importActual<Terminals>("../../server/handlers/terminal");
   });
-  afterAll(() => {
+  afterAll(async () => {
     terminals.cleanupAllServerSessions();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
+    // The shells may still write into it.
+    await vi.waitFor(() => fs.rmSync(home, { recursive: true, force: true }), 5000);
   });
 
   for (const shell of ["/bin/zsh", "/bin/bash", "/bin/sh"]) {

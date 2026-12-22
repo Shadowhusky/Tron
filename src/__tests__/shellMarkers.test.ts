@@ -162,7 +162,7 @@ const PROMPTS: Record<Kind, Record<string, string>> = {
   powershell: {},
 };
 
-/** The person's own setup: PATH, an alias, a prompt with the status and their own hooks. */
+/** The person's own setup: PATH, an alias, a prompt with the status, their own hooks and a trap for errors. */
 const SETUPS: Record<Kind, Record<string, string>> = {
   bash: {
     ".bashrc": [
@@ -173,6 +173,7 @@ const SETUPS: Record<Kind, Record<string, string>> = {
       "trap '__mine_dbg' DEBUG",
       "__mine_pc() { __mine_last=$?; printf '<pc:%s>' \"$__mine_last\"; }",
       "PROMPT_COMMAND=__mine_pc",
+      "trap 'printf \"<err:%s>\" \"$?\"' ERR",
       `PS1='[mine $?] ${READY}$ '`,
       "HISTCONTROL=ignoreboth",
       "set -u",
@@ -183,7 +184,11 @@ const SETUPS: Record<Kind, Record<string, string>> = {
       "path=($HOME/bin $path)",
       "alias hello='echo hello-from-alias'",
       'mine_precmd() { print -n "<pc:$?>"; }',
-      "precmd_functions+=(mine_precmd)",
+      'late_precmd() { print -n "<late:$?>"; }',
+      "first_precmd() { precmd_functions=(${precmd_functions:#first_precmd} late_precmd); }",
+      "precmd_functions+=(mine_precmd first_precmd)",
+      'TRAPZERR() { print -n "<err:$?>"; }',
+      "setopt no_unset",
       `PROMPT='[mine %?] ${READY}%# '`,
     ].join("\n"),
   },
@@ -310,9 +315,11 @@ for (const kind of KINDS) {
           await session.ready();
           const from = session.out.length;
           expect(ended(await session.run("mytool"))?.code).toBe(4);
-          expect(session.out.slice(from)).toContain("mytool-ran");
-          expect(session.out.slice(from)).toContain("<pc:");
-          expect(session.out.slice(from)).toMatch(/\[mine (4|False)\]/);
+          const said = session.out.slice(from);
+          expect(said).toContain("mytool-ran");
+          expect(said).toContain("<pc:");
+          expect(said).toMatch(/\[mine (4|False)\]/);
+          if (kind === "zsh" || kind === "bash") expect(said.match(/<(?:err|pc|late):.*?>/g)).toEqual(["<err:4>", "<pc:4>", ...(kind === "zsh" ? ["<late:4>"] : [])]);
 
           const hello = session.out.length;
           expect(ended(await session.run("hello"))?.code).toBe(0);
@@ -332,8 +339,13 @@ for (const kind of KINDS) {
             const count = session.out.length;
             await session.run("echo count=$__mine_count");
             expect(Number(/count=(\d+)/.exec(session.out.slice(count))?.[1])).toBeGreaterThan(3);
-            expect(session.out).not.toMatch(/unbound variable|command not found|syntax error/);
+
+            await session.run("set -o posix");
+            const posixMode = session.out.length;
+            expect(startedWith(await session.run("echo in posix mode"))?.command).toBe("echo in posix mode");
+            expect(session.out.slice(posixMode)).not.toContain("attempted assignment");
           }
+          expect(session.out).not.toMatch(/unbound variable|parameter not set|command not found|syntax error/);
         } finally {
           session.close();
         }
