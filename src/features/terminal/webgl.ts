@@ -1,6 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 import type { WebglAddon } from "@xterm/addon-webgl";
 import { whenIdle } from "../../utils/whenIdle";
+import { forgetWidths } from "./cells";
 
 /** Chromium keeps about 16 WebGL contexts in a page and takes the oldest away beyond that. */
 const MOST = 12;
@@ -153,7 +154,10 @@ export function drawWithWebgl(term: Terminal, element: HTMLElement) {
     whenIdle(() => releaseHidden(KEEP_HIDDEN));
   };
 
-  const fontsChanged = () => term.clearTextureAtlas();
+  const fontsChanged = () => {
+    forgetWidths(term);
+    term.clearTextureAtlas();
+  };
   document.fonts.addEventListener("loadingdone", fontsChanged);
   const stopWatching = watchOnScreen(element, (now) => {
     if (now === holder.onScreen) return;

@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "../fixtures/web";
 import { sel } from "../helpers/selectors";
 import { expectScreen } from "../helpers/screen";
+import { print } from "../helpers/shell";
 import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Web Mode", () => {
@@ -66,6 +69,31 @@ test.describe("Web Mode", () => {
 
     // Wait for the command output to appear in terminal
     await waitForTerminalOutput(page, "TRON_WEB_TEST_OK", 15_000);
+  });
+
+  test("the icons that prompts print are there, and what follows them stays in its column", async ({ page, server }) => {
+    // A browser without a graphics processor draws with letters of the page. A folder, Node, a file and a round end.
+    fs.writeFileSync(path.join(server.home, "icons"), "a\uf07bb\ue718c\udb80\ude19d\ue0b4 Z\na b c d  Z\n");
+    await page.locator(sel.boxText).fill(print("icons"));
+    await page.locator(sel.boxText).press("Enter");
+    const symbols = () => page.evaluate(() => [...document.fonts].find((font) => font.unicodeRange.includes("F0001"))?.status);
+    await expect.poll(symbols, { timeout: 15_000 }).toBe("loaded");
+    const columns = () =>
+      page.locator(".xterm-rows").first().evaluate((rows) =>
+        [...rows.children].filter((row) => /^a.b.+Z\s*$/.test(row.textContent!)).map((row) => {
+          const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+            const at = text.textContent!.indexOf("Z");
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(text, at);
+            range.setEnd(text, at + 1);
+            return Math.round(range.getBoundingClientRect().left);
+          }
+        }),
+      );
+    await expect.poll(async () => new Set(await columns()).size).toBe(1);
+    expect(await columns()).toHaveLength(2);
   });
 
   test("loading time is acceptable", async ({ page }) => {

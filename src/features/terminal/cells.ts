@@ -1,7 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 
 type Size = { width: number; height: number };
-type WidthCache = { _measureElements: HTMLElement[]; _measure(text: string, variant: number): number };
+type WidthCache = { _measureElements: HTMLElement[]; _measure(text: string, variant: number): number; clear(): void };
 type Core = {
   _renderService?: { _renderer?: { value?: { _widthCache?: WidthCache } } };
   _charSizeService?: { measure(): void; _measureStrategy?: { measure(): Readonly<Size> } };
@@ -63,6 +63,10 @@ function measureExactly(cache: WidthCache) {
     return exactWidth(this._measureElements[variant], text);
   };
 }
+
+/** A font that has just arrived draws its letters wider or narrower than the one that stood in for it. */
+export const forgetWidths = (term: Terminal) =>
+  (term as unknown as { _core?: Core })._core?._renderService?._renderer?.value?._widthCache?.clear();
 
 /**
  * WebGL draws a character on whole device pixels and drops the fraction of its width, the DOM renderer keeps it. With the

@@ -17,7 +17,15 @@
   src: url("../assets/fonts/tron-box.woff2") format("woff2");
   font-weight: 100 900;
   font-display: block;
-  unicode-range: U+2500-259F, U+E0A0-E0B3;
+  unicode-range: U+2500-259F, U+E0A0-E0BF;
+}
+/* A megabyte that is only fetched when a prompt or a program prints one of these. */
+@font-face {
+  font-family: "Tron Mono";
+  src: url("../assets/fonts/tron-symbols.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+E000-E00A, U+E0C0-E0D7, U+E200-F533, U+F0001-F1AF0;
 }
 
 @theme inline {
