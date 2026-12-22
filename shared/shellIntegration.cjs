@@ -19,8 +19,7 @@ function pickShell(platform, preferred, exists) {
     return { shell, args: shell === "cmd.exe" ? [] : ["-NoLogo"] };
   }
   const candidates = [preferred, "/bin/zsh", "/usr/bin/zsh", "/bin/bash", "/usr/bin/bash", "/bin/sh"];
-  const shell = candidates.find((candidate) => candidate && exists(candidate)) || "/bin/sh";
-  return { shell, args: shell.endsWith("/zsh") ? ["+o", "PROMPT_SP"] : [] };
+  return { shell: candidates.find((candidate) => candidate && exists(candidate)) || "/bin/sh", args: [] };
 }
 
 function onPath(program) {

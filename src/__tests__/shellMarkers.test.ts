@@ -75,9 +75,10 @@ class Session {
           BASH_SILENCE_DEPRECATION_WARNING: "1",
           POWERSHELL_TELEMETRY_OPTOUT: "1",
           POWERSHELL_UPDATECHECK: "Off",
+          PROMPT_EOL_MARK: "",
           ...envExtra,
         };
-    const args = kind === "zsh" ? ["+o", "PROMPT_SP"] : kind === "bash" ? [] : kind === "fish" ? [] : ["-NoLogo"];
+    const args = posix(kind) ? [] : ["-NoLogo"];
     const started = shellIntegration.integrate(shell, args, env, path.join(home, "shell-init"));
     this.term = pty.spawn(shell, started.args, { name: "xterm-256color", cols: 120, rows: 40, cwd: home, env: started.env });
     this.term.onData((data) => {

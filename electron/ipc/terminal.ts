@@ -102,7 +102,7 @@ import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
 import shellIntegration from "../../shared/shellIntegration.cjs";
-import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
@@ -605,7 +605,7 @@ export function registerTerminalHandlers(
     outputs.get(sessionId)?.flush();
     // A restored pane whose SSH host is unreachable has no live session yet —
     // show its output from the previous run.
-    return stripSentinels(histories.text(sessionId));
+    return drawableHistory(histories.text(sessionId));
   });
 
   // Inject saved terminal history into a session (used when loading sync tabs)

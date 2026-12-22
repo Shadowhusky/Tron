@@ -91,6 +91,14 @@ __tron_branch() {
 
 # One end marker per command: a bare Enter or Ctrl+C at the prompt ran none.
 typeset -gi __TRON_BLOCK_ID __TRON_BLOCK_OPEN
+
+# Before each prompt zsh moves an unfinished last line out of its way with a row of spaces (PROMPT_SP). The first
+# prompt may come before the shell knows the width of its pane, and a row that is too wide leaves an empty one.
+typeset -gi __TRON_PROMPT_SP
+if [[ "$TRON_SHELL_INTEGRATION" != 0 ]] && [[ -o prompt_sp ]]; then
+  unsetopt prompt_sp
+  __TRON_PROMPT_SP=1
+fi
 __tron_preexec() {
   __TRON_BLOCK_ID=$((__TRON_BLOCK_ID + 1))
   __TRON_BLOCK_OPEN=$__TRON_BLOCK_ID
@@ -106,6 +114,10 @@ __tron_precmd() {
   fi
   __tron_branch
   printf '\\x1b]1337;TronPrompt\\x07'
+  if (( __TRON_PROMPT_SP )); then
+    setopt prompt_sp
+    __TRON_PROMPT_SP=0
+  fi
   return $exit_code
 }
 
@@ -120,10 +132,6 @@ fi
 if [[ "$TRON_SHELL_INTEGRATION" != 0 ]] && (( \${precmd_functions[(Ie)__tron_precmd]} == 0 )); then
   precmd_functions+=(__tron_precmd)
 fi
-
-# Reset PROMPT_EOL_MARK so zsh doesn't print a stray % when output
-# lacks a trailing newline (already set in env, but belt-and-suspenders).
-export PROMPT_EOL_MARK=""
 `;
 
 const bash = `# Tron shell integration for bash. Written by Tron; rewritten when Tron updates.

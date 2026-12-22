@@ -122,15 +122,57 @@ class ExecCapture {
   }
 }
 
+const CONTROLS = "\\x1B\\[[0-?]*[ -/]*[@-~]|\\x1B\\][^\\x07\\x1B]*(?:\\x07|\\x1B\\\\)";
+const CONTROLS_AT_END = new RegExp(`(?:${CONTROLS})+$`);
+
+/**
+ * Before each prompt zsh and fish print a mark for a last line without a newline, fill the row with spaces and go back
+ * (zsh's PROMPT_SP): after such a line, the spaces wrap and the prompt starts on a row of its own; after a whole line,
+ * the mark is drawn over. That holds at the width it was printed for only. It comes right before Tron's prompt markers,
+ * and the spaces that clear the mark are as many as it is wide.
+ */
+const PROMPT_PADDING = new RegExp(`(?<! )( +)\\r(?:⏎|¶|\\^J)?( *)\\r((?:${CONTROLS}|[\\r\\n])*\\x1B\\]1337;Tron(?:BlockEnd;|Branch;|Prompt\\x07))`, "g");
+
+/** Where the characters printed before `end` in the last `columns` columns of its line begin. */
+function printedFrom(text, end, columns) {
+  let at = end;
+  while (columns > 0) {
+    const printed = at - (CONTROLS_AT_END.exec(text.slice(Math.max(0, at - 400), at))?.[0].length ?? 0);
+    if (printed <= 0 || /[\r\n]/.test(text[printed - 1])) break;
+    const pair = printed > 1 && /[\uDC00-\uDFFF]/.test(text[printed - 1]);
+    at = printed - (pair ? 2 : 1);
+    columns -= pair ? 2 : 1;
+  }
+  return at;
+}
+
+/** The text with the padding before each prompt turned into what it showed: a line break after an unfinished line. */
+function withoutPromptPadding(text) {
+  let out = "";
+  let from = 0;
+  for (const match of text.matchAll(PROMPT_PADDING)) {
+    const mark = Math.max(from, printedFrom(text, match.index, match[2].length));
+    const before = text.slice(Math.max(0, mark - 400), mark).replace(CONTROLS_AT_END, "");
+    out += text.slice(from, mark) + (before === "" || /[\r\n]$/.test(before) ? "" : "\r\n");
+    from = match.index + match[0].length - match[3].length;
+  }
+  return out + text.slice(from);
+}
+
+/** A terminal's history to draw again, in a terminal of any width. */
+function drawableHistory(history) {
+  return stripSentinels(withoutPromptPadding(history));
+}
+
 /** The last `lines` lines of a terminal's history as plain text, for the agent. */
 function readableHistory(history, lines = 100) {
   if (!history) return "(No terminal output yet)";
   const clean = stripSentinels(
-    stripOscSequences(history)
+    stripOscSequences(withoutPromptPadding(history))
       .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
       .replace(/[^\n]*\r(?!\n)/g, ""),
   ).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
   return clean.split("\n").filter((line) => line.trim() !== "").slice(-lines).join("\n") || "(No output)";
 }
 
-module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, readableHistory };
+module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, readableHistory, drawableHistory, withoutPromptPadding };

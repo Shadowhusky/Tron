@@ -100,6 +100,27 @@ export function appendBlockOutput(sessionId: string, chunk: string): void {
  *  "alert on long-running job" behavior). Listeners decide visibility. */
 const LONG_COMMAND_MS = 15_000;
 
+/* eslint-disable no-control-regex */
+const CONTROLS_AT_END = /(?:\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
+/** zsh's mark and row of spaces before each prompt (PROMPT_SP), and what other prompt hooks print after them. */
+const PROMPT_PADDING = /(?<! )( +)\r( *)\r(?:\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\r\n])*$/;
+/* eslint-enable no-control-regex */
+
+/** The output without what zsh prints before the next prompt. The mark is as wide as the spaces that clear it. */
+function withoutPromptPadding(output: string) {
+  const padding = PROMPT_PADDING.exec(output);
+  if (!padding) return output;
+  let text = output.slice(0, padding.index);
+  for (let columns = padding[2].length; columns > 0; ) {
+    text = text.replace(CONTROLS_AT_END, "");
+    if (!text || /[\r\n]$/.test(text)) break;
+    const pair = /[\udc00-\udfff]$/.test(text);
+    text = text.slice(0, pair ? -2 : -1);
+    columns -= pair ? 2 : 1;
+  }
+  return padding[2] ? text.replace(CONTROLS_AT_END, "") : text;
+}
+
 export function endBlock(
   sessionId: string,
   blockId: string,
@@ -109,6 +130,7 @@ export function endBlock(
   const block = openBlock.get(sessionId);
   if (!block || block.id !== blockId) return null;
   block.open = false;
+  block.output = withoutPromptPadding(block.output);
   block.exitCode = exitCode;
   block.cwd = cwd;
   block.finishedAt = Date.now();

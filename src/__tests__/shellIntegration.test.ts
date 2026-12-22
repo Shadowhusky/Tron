@@ -57,7 +57,7 @@ describe("pickShell", () => {
   it("takes the person's SHELL first, then zsh, bash and sh", () => {
     const { pickShell } = fresh();
     expect(pickShell("darwin", "/opt/homebrew/bin/fish", only("/opt/homebrew/bin/fish", "/bin/zsh"))).toEqual({ shell: "/opt/homebrew/bin/fish", args: [] });
-    expect(pickShell("linux", "/gone/zsh", only("/usr/bin/zsh", "/bin/bash"))).toEqual({ shell: "/usr/bin/zsh", args: ["+o", "PROMPT_SP"] });
+    expect(pickShell("linux", "/gone/zsh", only("/usr/bin/zsh", "/bin/bash"))).toEqual({ shell: "/usr/bin/zsh", args: [] });
     expect(pickShell("linux", undefined, only("/usr/bin/bash"))).toEqual({ shell: "/usr/bin/bash", args: [] });
     expect(pickShell("linux", undefined, only())).toEqual({ shell: "/bin/sh", args: [] });
   });
@@ -109,8 +109,8 @@ describe("integrate", () => {
 
   it("points zsh at our startup files and remembers the person's own folder", () => {
     const shells = fresh();
-    expect(shells.integrate("/bin/zsh", ["+o", "PROMPT_SP"], env, folder)).toEqual({
-      args: ["+o", "PROMPT_SP"],
+    expect(shells.integrate("/bin/zsh", [], env, folder)).toEqual({
+      args: [],
       env: { ...env, ZDOTDIR: folder, TRON_SHELL_INTEGRATION: "1" },
     });
     expect(shells.integrate("/bin/zsh", [], { ...env, ZDOTDIR: "/home/someone/.config/zsh" }, folder).env).toMatchObject({

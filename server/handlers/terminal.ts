@@ -6,7 +6,7 @@ import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
 import shellIntegration from "../../shared/shellIntegration.cjs";
-import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { SessionOutput } from "../../shared/sessionOutput.cjs";
@@ -496,7 +496,7 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 export function getHistory(sessionId: string): string {
   // The page draws the history first: what is in it must not arrive again afterwards.
   outputs.get(sessionId)?.flush();
-  return stripSentinels(histories.text(sessionId));
+  return drawableHistory(histories.text(sessionId));
 }
 
 export function setHistory(sessionId: string, history: string): void {

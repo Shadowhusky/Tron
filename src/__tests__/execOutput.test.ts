@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
 
-const { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels }: typeof import("../../shared/execOutput.cjs") =
+const { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels, withoutPromptPadding }: typeof import("../../shared/execOutput.cjs") =
   createRequire(import.meta.url)("../../shared/execOutput.cjs");
 
 const SENTINEL = "__TRON_DONE_abc123__";
@@ -92,5 +92,36 @@ describe("endsInsideSentinel", () => {
     expect(endsInsideSentinel(echo)).toBe(false);
     expect(endsInsideSentinel("hello\r\n$ ")).toBe(false);
     expect(endsInsideSentinel("snake_case")).toBe(false);
+  });
+});
+
+describe("withoutPromptPadding", () => {
+  // What zsh prints before a prompt in a terminal 80 columns wide: its mark, spaces up to the edge, and back.
+  const padding = (mark = "", width = 0) => `${mark}${" ".repeat(80 - width)}\r${" ".repeat(width)}\r`;
+  const END = "\x1b]1337;TronBlockEnd;42;1;0;%2Ftmp\x07";
+  const PROMPT = "\x1b]1337;TronPrompt\x07\r\x1b[0m\x1b[J~ ❯ ";
+
+  it("shows what the padding did at its width: a line break after an unfinished line, nothing after a whole one", () => {
+    expect(withoutPromptPadding(`lost${padding()}${END}${PROMPT}`)).toBe(`lost\r\n${END}${PROMPT}`);
+    expect(withoutPromptPadding(`hi\r\n${padding()}${END}${PROMPT}`)).toBe(`hi\r\n${END}${PROMPT}`);
+    expect(withoutPromptPadding(`~ ❯ \r\r\n${padding()}${PROMPT}`)).toBe(`~ ❯ \r\r\n${PROMPT}`);
+    expect(withoutPromptPadding(`lost\x1b[0m${padding()}\x1b]2;title\x07${END}`)).toBe(`lost\x1b[0m\r\n\x1b]2;title\x07${END}`);
+  });
+
+  it("takes the person's own mark with it", () => {
+    expect(withoutPromptPadding(`lost${padding("<%>", 3)}${END}`)).toBe(`lost\r\n${END}`);
+    expect(withoutPromptPadding(`hi\r\n${padding("😀", 2)}${END}`)).toBe(`hi\r\n${END}`);
+    expect(withoutPromptPadding(`hi\r\n${padding("\x1b[1m\x1b[7m%\x1b[27m\x1b[22m", 1)}${END}`)).toBe(`hi\r\n\x1b[1m\x1b[7m${END}`);
+  });
+
+  it("does the same for fish, which prints its mark again to clear it", () => {
+    const fish = (before: string) => `${before}${END}\x1b[?25h\x1b[2m⏎\x1b[m${" ".repeat(79)}\r⏎ \r\x1b[K${PROMPT}`;
+    expect(withoutPromptPadding(fish("lost"))).toBe(`lost${END}\x1b[?25h\x1b[2m\r\n\x1b[K${PROMPT}`);
+    expect(withoutPromptPadding(fish("hi\r\n"))).toBe(`hi\r\n${END}\x1b[?25h\x1b[2m\x1b[K${PROMPT}`);
+  });
+
+  it("leaves spaces alone that do not come right before a prompt", () => {
+    const progress = `50%${" ".repeat(10)}\r${" ".repeat(3)}\rdone\r\n${END}`;
+    expect(withoutPromptPadding(progress)).toBe(progress);
   });
 });
