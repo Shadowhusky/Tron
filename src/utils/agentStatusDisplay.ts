@@ -1,3 +1,4 @@
+import type { StatusState } from "../features/terminal/programStatus";
 import type { LayoutNode, Tab } from "../types";
 import { extractFilename } from "./platform";
 
@@ -102,6 +103,38 @@ export function stepAgentWatch(
   return {
     watch: { permission: next.permission, turnStart: null, idleSince: null },
     event: event ?? (worked ? "finished" : null),
+  };
+}
+
+/** A program that reports its own status gets at most one notice of each kind in this time. */
+export const SIGNAL_NOTICE_EVERY_MS = 10_000;
+
+export interface SignalWatch {
+  state: StatusState | null;
+  /** When the program started to work or wait; null while it rests. */
+  turnStart: number | null;
+  told: Partial<Record<AgentTransition, number>>;
+}
+
+/**
+ * Advance the notices of a program that reports its own status (OSC 7501). It waits for someone as soon as it says
+ * so, and it finished when it says done after MIN_WORKING_MS of work. It cannot ask for more than one notice of a
+ * kind every SIGNAL_NOTICE_EVERY_MS.
+ */
+export function stepSignalWatch(
+  prev: SignalWatch | undefined,
+  state: StatusState,
+  now: number,
+): { watch: SignalWatch; event: AgentTransition | null } {
+  const p = prev ?? { state: null, turnStart: null, told: {} };
+  const active = state === "working" || state === "blocked";
+  let event: AgentTransition | null = null;
+  if (state === "blocked" && p.state !== "blocked") event = "needs-approval";
+  else if (state === "done" && p.turnStart !== null && now - p.turnStart >= MIN_WORKING_MS) event = "finished";
+  if (event && now - (p.told[event] ?? -Infinity) < SIGNAL_NOTICE_EVERY_MS) event = null;
+  return {
+    watch: { state, turnStart: active ? (p.turnStart ?? now) : null, told: event ? { ...p.told, [event]: now } : p.told },
+    event,
   };
 }
 

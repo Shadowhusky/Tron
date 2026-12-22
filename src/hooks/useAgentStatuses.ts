@@ -13,13 +13,16 @@ import {
   layoutSessionOrder,
   resolveAgentLabel,
   stepAgentWatch,
+  stepSignalWatch,
   titleActivity,
   type AgentWatch,
+  type SignalWatch,
 } from "../utils/agentStatusDisplay";
 import {
   readScreenBuffer,
   isAlternateBuffer,
   readAgentTitle,
+  readProgramStatus,
 } from "../services/terminalBuffer";
 
 /** Agent status for a single terminal session */
@@ -150,6 +153,7 @@ export function useAgentStatuses(): AgentStatus[] {
   const terminalBrand = useRef(new Map<string, ExternalAgentBrand>());
   /** Per-session turn tracking for finished / needs-approval notifications. */
   const prevExternal = useRef(new Map<string, AgentWatch>());
+  const prevSignal = useRef(new Map<string, SignalWatch>());
 
   // Track which sessions have an actively running agent (via tron:agent-activity events)
   const agentRunning = useRef(new Set<string>());
@@ -294,6 +298,12 @@ export function useAgentStatuses(): AgentStatus[] {
         }
         const detectAfter = sessionDetectAfter.current.get(id)!;
         if (now < detectAfter) return;
+        // A program that says what it does is not guessed at.
+        if (readProgramStatus(id)) {
+          lookbackRing.current.delete(id);
+          unscanned.current.delete(id);
+          return;
+        }
         terminalDataSeen.current.set(id, now);
 
         // Maintain a small lookback ring per session so a spinner repaint
@@ -365,7 +375,8 @@ export function useAgentStatuses(): AgentStatus[] {
       const lastChunkAt = terminalDataSeen.current.get(id) ?? 0;
       const recentChunks = now - lastChunkAt < 1000;
       const skipDeepPoll = agentRunning.current.has(id) || recentChunks;
-      const screenScan = agentRunning.current.has(id)
+      const signal = readProgramStatus(id);
+      const screenScan = agentRunning.current.has(id) || signal
         ? null
         : readScreenBuffer(id, skipDeepPoll ? PERMISSION_FRAME_LINES : 40);
       if (screenScan) {
@@ -447,6 +458,31 @@ export function useAgentStatuses(): AgentStatus[] {
         terminalElapsed.current.delete(id);
         lookbackRing.current.delete(id);
       }
+
+      if (signal) {
+        everHadAgent.current.add(id);
+        const { watch, event } = stepSignalWatch(prevSignal.current.get(id), signal.state, now);
+        prevSignal.current.set(id, watch);
+        const signalLabel = signal.title || signal.app ? resolveAgentLabel({
+          cliTitle: signal.title,
+          brand: signal.app,
+          cwd: session?.cwd,
+          tabTitle: label,
+        }) : label;
+        if (event) {
+          window.dispatchEvent(new CustomEvent("tron:externalAgent", { detail: { sessionId: id, kind: event, label: signalLabel } }));
+        }
+        result.push({
+          sessionId: id,
+          label: signalLabel,
+          active: watch.turnStart !== null,
+          tool: null,
+          permission: signal.state === "blocked",
+          elapsedSeconds: watch.turnStart === null ? undefined : Math.floor((now - watch.turnStart) / 1000),
+        });
+        continue;
+      }
+      prevSignal.current.delete(id);
 
       // The CLI's own title, when it sets one, is the most direct signal —
       // it overrides the screen heuristics either way.
