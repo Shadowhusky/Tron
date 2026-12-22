@@ -19,10 +19,12 @@ interface FollowOptions {
   saved: number | undefined;
   onSave: (top: number | undefined) => void;
   onSettled: () => void;
+  /** The first request that is drawn. When it gets lower, older ones were added above. */
+  from: number;
 }
 
 /** Keeps the end in view for as long as the person is at the end. */
-export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
+export function useFollow({ saved, onSave, onSettled, from }: FollowOptions) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
@@ -34,6 +36,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
   const save = useRef(onSave);
   const restored = useRef(false);
   const last = useRef(0);
+  const end = useRef(0);
   useEffect(() => {
     settle.current = onSettled;
     save.current = onSave;
@@ -97,11 +100,34 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
     }
   }, [saved]);
 
+  // What is added above may not move what is being read. Not every browser takes care of that itself.
+  const above = useRef(from);
+  /** Scrolling only goes by whole pixels, and what is left over would add up. */
+  const rest = useRef(0);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const wasFirst = content.current?.children[above.current - from];
+    const added = from < above.current;
+    above.current = from;
+    if (!el || !added || !wasFirst) return;
+    el.style.overflowAnchor = "none";
+    moving.current?.stop();
+    moving.current = null;
+    const taller = wasFirst.getBoundingClientRect().top - content.current!.getBoundingClientRect().top;
+    const wanted = following.current ? endOf(el) : el.scrollTop + taller + rest.current;
+    el.scrollTop = wanted;
+    rest.current = wanted - el.scrollTop;
+    end.current = endOf(el);
+    last.current = el.scrollTop;
+    const frame = requestAnimationFrame(() => (el.style.overflowAnchor = ""));
+    return () => cancelAnimationFrame(frame);
+  }, [from]);
+
   useEffect(() => {
     const el = scroller.current;
     const inside = content.current;
     if (!el || !inside) return;
-    let end = endOf(el);
+    end.current = endOf(el);
     let height = el.clientHeight;
     let touching = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,7 +136,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
       const top = el.scrollTop;
       const gap = endOf(el) - top;
       // Content that got shorter moves the view up as well. Only a person can do it otherwise.
-      const pulled = top < last.current - 1 && endOf(el) >= end;
+      const pulled = top < last.current - 1 && endOf(el) >= end.current;
       if (following.current && pulled && gap > 1) setFollowing(false);
       else if (!following.current && gap < (top > last.current ? NEAR : 1)) {
         setFollowing(true);
@@ -138,10 +164,10 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
     };
     const watch = new ResizeObserver(() => {
       const resized = height !== el.clientHeight;
-      const grew = endOf(el) - end;
+      const grew = endOf(el) - end.current;
       const answer = grew > el.clientHeight * WHOLE && wholeAnswer(inside.lastElementChild);
       height = el.clientHeight;
-      end = endOf(el);
+      end.current = endOf(el);
       if (following.current && !touching) {
         if (answer) {
           setFollowing(false);
@@ -150,7 +176,7 @@ export function useFollow({ saved, onSave, onSettled }: FollowOptions) {
           toEnd(!resized);
         }
       } else if (!following.current) {
-        setFollowing(end - el.scrollTop <= 1);
+        setFollowing(end.current - el.scrollTop <= 1);
       }
       last.current = el.scrollTop;
     });

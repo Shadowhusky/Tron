@@ -68,11 +68,11 @@ test("a page that wakes up asks its server at once, and gets what it missed on a
   });
   await page.goto(await tron.invite());
   const screen = page.locator(".xterm-screen").first();
-  await expect(screen.locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(screen).toMatch(/\S/);
   await screen.click();
   await page.keyboard.type("sleep 1; echo WOKE_$((6*7))");
   await page.keyboard.press("Enter");
-  await expect(screen).toContainText("echo WOKE_");
+  await expectScreen(screen).toContain("echo WOKE_");
   // The socket stays open and nothing passes any more, like after a night asleep.
   quiet.add(current!);
   slow = true;
@@ -80,7 +80,7 @@ test("a page that wakes up asks its server at once, and gets what it missed on a
   const lost = page.getByText("Reconnecting. Your text is kept.");
   await expect(lost).toBeVisible({ timeout: 6000 });
   await expect(lost).toBeHidden({ timeout: 10_000 });
-  await expect(screen).toContainText("WOKE_42");
+  await expectScreen(screen).toContain("WOKE_42");
   expect((await screen.innerText()).split("WOKE_42").length).toBe(2);
 });
 test("verify host identity before authenticating and resume a live SSH shell", async ({

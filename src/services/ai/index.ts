@@ -892,8 +892,14 @@ class AIService {
     return models;
   }
 
-  async summarizeContext(history: string, level: "brief" | "moderate" | "detailed" = "moderate", stop?: AbortSignal): Promise<string> {
-    const { provider, model, apiKey, baseUrl } = this.config;
+  /** Asks the model of the session, since what a terminal printed may not go to any other. */
+  async summarizeContext(
+    history: string,
+    sessionConfig?: AIConfig,
+    level: "brief" | "moderate" | "detailed" = "moderate",
+    stop?: AbortSignal,
+  ): Promise<string> {
+    const { provider, model, apiKey, baseUrl } = this.configOf(sessionConfig);
     // A model that stops answering in the middle would otherwise hold up the request that waits for this.
     const signal = AbortSignal.any([AbortSignal.timeout(PAUSE), ...(stop ? [stop] : [])]);
     const charLimit = level === "brief"

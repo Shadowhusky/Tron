@@ -292,7 +292,9 @@ export class SSHSession implements PtyLike {
   /** Execute a command over SSH and return stdout/stderr. Uses client.exec(), not the shell channel. */
   async exec(command: string, timeout = 30000): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise((resolve, reject) => {
+      let running: ClientChannel | undefined;
       const timer = setTimeout(() => {
+        running?.destroy();
         reject(new Error("SSH exec timed out"));
       }, timeout);
 
@@ -303,15 +305,17 @@ export class SSHSession implements PtyLike {
           return;
         }
 
+        running = stream;
         let stdout = "";
         let stderr = "";
 
-        stream.on("data", (data: Buffer) => {
-          stdout += data.toString("utf-8");
+        // A letter can arrive in two halves.
+        stream.setEncoding("utf-8").on("data", (data: string) => {
+          stdout += data;
         });
 
-        stream.stderr.on("data", (data: Buffer) => {
-          stderr += data.toString("utf-8");
+        stream.stderr.setEncoding("utf-8").on("data", (data: string) => {
+          stderr += data;
         });
 
         stream.on("close", (code: number) => {
