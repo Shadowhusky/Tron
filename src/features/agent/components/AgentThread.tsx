@@ -3,9 +3,11 @@ import { ArrowDown, SquarePen, X } from "lucide-react";
 import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
+import { whenIdle } from "../../../utils/whenIdle";
+import type { AgentStep } from "../../../types";
 import type { AssistantMode, Attachment } from "../assistant";
 import { ThreadContext, type ThreadActions } from "../threadContext";
-import { readThread, type Section } from "../threadModel";
+import { countSections, readThread, type Now, type Section } from "../threadModel";
 import { useFollow } from "../useFollow";
 import { ThreadEmpty } from "./ThreadEmpty";
 import { ThreadSection } from "./ThreadSection";
@@ -22,12 +24,29 @@ export interface AgentThreadProps {
 }
 
 const LONGEST_ANNOUNCEMENT = 500;
+/** So many requests fill the sheet when a conversation is loaded. This many more are added above them at a time. */
+const FIRST = 4;
+const MORE = 5;
 /** A queued request starts this soon after the one before it. */
 const QUEUED = 1500;
 
 function keepReading() {
   let before: Section[] = [];
-  return (...[steps, now]: Parameters<typeof readThread>) => (before = readThread(steps, now, before));
+  return (steps: AgentStep[], now: Now, from: number) => (before = readThread(steps, now, before, from));
+}
+
+/** The first request that is drawn. A long conversation shows its end at once and the rest a moment later. */
+function useFrom(count: number, whole: boolean) {
+  const [drawn, setDrawn] = useState({ count: 0, from: 0 });
+  if (count !== drawn.count) {
+    const loaded = !whole && count - drawn.count > FIRST;
+    setDrawn({ count, from: loaded ? count - FIRST : Math.min(drawn.from, count) });
+  }
+  const { from } = drawn;
+  useEffect(() => {
+    if (from) return whenIdle(() => setDrawn((now) => ({ ...now, from: Math.max(0, now.from - MORE) })));
+  }, [from]);
+  return from;
 }
 
 /** The newest step, then the answer once it is complete. Never single words of it. */
@@ -58,11 +77,12 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
   const cwd = sessions.get(sessionId)?.cwd;
 
   const [read] = useState(keepReading);
+  const count = useMemo(() => countSections(agentThread, isAgentRunning), [agentThread, isAgentRunning]);
+  const from = useFrom(count, typeof scrollPosition === "number");
   const sections = useMemo(
-    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, cwd }),
-    [read, agentThread, isAgentRunning, pendingCommand, cwd],
+    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, cwd }, from),
+    [read, agentThread, isAgentRunning, pendingCommand, cwd, from],
   );
-  const count = sections.length;
 
   // Earlier requests fold once the view has moved on, so nothing changes under someone's eyes.
   const [folded, setFolded] = useState(count - 1);
@@ -70,6 +90,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
     saved: scrollPosition,
     onSave: setScrollPosition,
     onSettled: () => setFolded(count - 1),
+    from,
   });
 
   // Sizes have to be known before anything off screen may be skipped, or a restored position would be off.
@@ -116,7 +137,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
               <ThreadEmpty />
             ) : (
               sections.map((section, i) => (
-                <ThreadSection key={section.key} section={section} last={i === count - 1} folds={i < Math.min(folded, count - 1)} />
+                <ThreadSection key={section.key} section={section} last={from + i === count - 1} folds={from + i < Math.min(folded, count - 1)} />
               ))
             )}
           </div>

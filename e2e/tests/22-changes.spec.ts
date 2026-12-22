@@ -6,6 +6,7 @@ import { submit } from "../helpers/agent";
 import { installClis } from "../helpers/cli";
 import { isAgentRequest, startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
+import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 
@@ -172,7 +173,7 @@ test("comments go to a Claude Code in the terminal as one paste", async ({ page,
   change();
   await goTo(page, project.top);
   await typeInTerminal(page, `"${path.join(home, "bin", "claude")}"`);
-  await expect(page.locator(".xterm-screen").first()).toContainText("Welcome to Claude Code");
+  await expectScreen(page.locator(".xterm-screen").first()).toContain("Welcome to Claude Code");
 
   await comment(page, "let sum = 0 // cents", "Say why in a comment.");
   await expect(page.locator(sel.boxText)).toHaveAttribute("aria-label", "Send 1 comment to Claude Code");

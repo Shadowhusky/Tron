@@ -637,6 +637,7 @@ System Paths:
         } else if (sessionHistory.length > contextLimit) {
           const summary = await aiService.summarizeContext(
             sessionHistory.slice(-contextLimit),
+            session?.aiConfig,
             "moderate",
             controller.signal,
           );

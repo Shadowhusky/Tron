@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readThread, type Now, type Section, type StepRow } from "../features/agent/threadModel";
+import { countSections, readThread, type Now, type Section, type StepRow } from "../features/agent/threadModel";
 import { applyCliEvent } from "../services/ai/cliAgent/thread";
 import type { AgentStep } from "../types";
 
@@ -126,6 +126,17 @@ describe("readThread", () => {
     expect(after[1].items[0]).toBe(before[1].items[0]);
     expect(after[1].items[1]).not.toBe(before[1].items[1]);
     expect(after[1].items[1].key).toBe(before[1].items[1].key);
+  });
+
+  it("starts with a later request and takes the older ones in later, without touching what is there", () => {
+    const steps = ["One", "Two", "Three"].flatMap((name) => [request(name), ran(`echo ${name}`)]);
+    const whole = readThread(steps, idle);
+    const end = readThread(steps, idle, [], 2);
+    expect(end).toEqual([whole[2]]);
+    const all = readThread(steps, idle, end, 0);
+    expect(all).toEqual(whole);
+    expect(all[2]).toBe(end[0]);
+    expect([countSections(steps, false), countSections([], true), countSections([], false)]).toEqual([3, 1, 0]);
   });
 
   it("reads what a command line agent reports", () => {

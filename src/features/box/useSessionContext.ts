@@ -95,7 +95,7 @@ export function useSessionContext(sessionId: string) {
   const summarise = useHandler(async () => {
     setSummarising(true);
     try {
-      const short = await aiService.summarizeContext(text.slice(-10000), "moderate");
+      const short = await aiService.summarizeContext(text.slice(-10000), own);
       updateSession(sessionId, { contextSummary: short, contextSummarySourceLength: 0 });
       await forget();
       return Math.round((short.length / room) * 100);

@@ -1,7 +1,7 @@
 import connections from "../../shared/connections.cjs";
 import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
-import { Client, ConnectConfig } from "ssh2";
+import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { openOutput } from "./terminal";
@@ -282,13 +282,16 @@ class SSHSession implements PtyLike {
 
   async exec(command: string, timeout = 30000): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("SSH exec timed out")), timeout);
-      this.client.exec(command, (err: Error | undefined, stream: any) => {
+      let running: ClientChannel | undefined;
+      const timer = setTimeout(() => { running?.destroy(); reject(new Error("SSH exec timed out")); }, timeout);
+      this.client.exec(command, (err, stream) => {
         if (err) { clearTimeout(timer); reject(err); return; }
+        running = stream;
         let stdout = "";
         let stderr = "";
-        stream.on("data", (data: Buffer) => { stdout += data.toString("utf-8"); });
-        stream.stderr.on("data", (data: Buffer) => { stderr += data.toString("utf-8"); });
+        // A letter can arrive in two halves.
+        stream.setEncoding("utf-8").on("data", (data: string) => { stdout += data; });
+        stream.stderr.setEncoding("utf-8").on("data", (data: string) => { stderr += data; });
         stream.on("close", (code: number) => {
           clearTimeout(timer);
           resolve({ stdout, stderr, exitCode: code ?? 0 });

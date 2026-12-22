@@ -123,8 +123,12 @@ const HEADS: [RegExp, Reader][] = [
 const COMMANDS = new Set(["execute_command", "run_in_terminal"]);
 const FILE_FROM_HEREDOC = /^cat\b(?=[^\n]*<<)[^\n]*?>{1,2}\s*("[^"]+"|'[^']+'|[^\s<>]+)/;
 
-const lastCount = (text: string, word: RegExp) =>
-  [...text.matchAll(word)].map((m) => Number(m[1] ?? m[2])).filter(Boolean).at(-1);
+const COUNTS = {
+  fail: /(\d+)\s+(?:tests?\s+)?fail(?:ed|ing|ures?)\b|^\s*(?:#|ℹ)\s*fail\s+(\d+)/gim,
+  pass: /(\d+)\s+(?:tests?\s+)?pass(?:ed|ing)\b|^\s*(?:#|ℹ)\s*pass\s+(\d+)/gim,
+};
+const lastCount = (text: string, word: keyof typeof COUNTS) =>
+  text.toLowerCase().includes(word) ? [...text.matchAll(COUNTS[word])].map((m) => Number(m[1] ?? m[2])).filter(Boolean).at(-1) : undefined;
 
 /** How a command went: what its tests said, else how it ended. */
 function readCommand(command: string, output: string): Deed {
@@ -133,8 +137,8 @@ function readCommand(command: string, output: string): Deed {
   const broke = !!code && code !== "0";
   const file = FILE_FROM_HEREDOC.exec(command)?.[1].replace(/^["']|["']$/g, "");
   if (file && !broke) return { kind: "write", subject: file };
-  const failed = lastCount(output, /(\d+)\s+(?:tests?\s+)?fail(?:ed|ing|ures?)\b|^\s*(?:#|ℹ)\s*fail\s+(\d+)/gim);
-  const passed = lastCount(output, /(\d+)\s+(?:tests?\s+)?pass(?:ed|ing)\b|^\s*(?:#|ℹ)\s*pass\s+(\d+)/gim);
+  const failed = lastCount(output, "fail");
+  const passed = lastCount(output, "pass");
   const going = /^\((?:Command is still running|Long-running process|awaiting output)/.test(output);
   const result =
     failed ? `${failed} failed`
