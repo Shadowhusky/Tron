@@ -45,6 +45,7 @@ import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/derive";
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
 import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
+import { holdsNativeCall } from "./agent/nativeCalls";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { makeRoom } from "./agent/room";
 import { claudeOf, claudeRequest, type Message, type Thought } from "./claude";
@@ -1806,6 +1807,7 @@ ${rulesPrompt(rules)}`,
     // schemas cost ~1-2k prompt tokens, which overflows small local contexts
     // for models that never needed them (qwen3.8 @ 8k did exactly that).
     let useNativeTools = this.isNativeToolsModel(provider, model);
+    let askJson = true;
     const thinks = provider === "ollama" || this.thinks(provider, model);
     const MAX_BLOCKED_REPEATS = 3;
     const MAX_BREAKER_TRIPS = 3;
@@ -2386,7 +2388,7 @@ ${rulesPrompt(rules)}`,
             if (token) interceptThinkingTokens(token, thinkAcc, contentAcc);
           },
           signal,
-          json: true,
+          json: askJson,
           thought: !thinks ? "own" : thinkingEnabled ? "much" : "little",
           lasts: true,
           passing: reminder < 0 ? 0 : history.length - reminder,
@@ -2497,6 +2499,8 @@ ${rulesPrompt(rules)}`,
 
       if ((!action || !action.tool) && !(action && action._plan)) {
         parseFailures++;
+        // A server that was asked for JSON may have wiped a part of a call in the model's own format.
+        if (askJson && holdsNativeCall(responseText)) askJson = false;
 
         // Remove the thought step that was just emitted for this failed parse attempt.
         // Without this, each silent retry creates a visible thought in the overlay,
@@ -2543,7 +2547,7 @@ ${rulesPrompt(rules)}`,
         // If we got plain text that isn't a confused tool call (JSON or XML
         // style), use it as the answer — echoing an attempted tool call as
         // "done" is a false completion (log d3f522fd6d).
-        if (fallbackText.length > 0 && !looksLikeToolCallText(fallbackText)) {
+        if (fallbackText.length > 0 && !looksLikeToolCallText(fallbackText) && !holdsNativeCall(fallbackText)) {
           // Don't synthesise success from a generic completion claim when zero
           // work has been done — that's a false "done" (observed bug). Force
           // the model to actually do something or admit failure.

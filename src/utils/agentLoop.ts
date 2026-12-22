@@ -227,5 +227,5 @@ export function parseXmlToolCall(
 /** True when text looks like an ATTEMPTED tool call (XML or JSON style) —
  *  such text must never be coerced into a final_answer. */
 export function looksLikeToolCallText(text: string): boolean {
-  return /<tool_call|<function[=\s:>]|<\/?parameter[=\s:>]|\{\s*"tool"\s*:/i.test(text);
+  return /<tool_call|<function(?:=|\s+name\s*=)|<parameter=|<\/parameter\s*>|\{\s*"tool"\s*:/i.test(text);
 }

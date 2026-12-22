@@ -16,6 +16,7 @@ import {
   looksLikeToolCallText,
 } from "../../../utils/agentLoop";
 import { AGENT_TOOL_NAMES } from "../toolSchemas";
+import { holdsNativeCall, readNativeCall } from "./nativeCalls";
 
 export type Action = Record<string, any>;
 
@@ -81,6 +82,16 @@ export function normalizeToolKey(obj: any): any {
       return { tool: toolKey, ...val, ...rest };
     }
     return obj;
+  }
+
+  // The way most models are taught to write a call: {"name":"read_file","arguments":{"path":"…"}}
+  const call = obj.function && typeof obj.function === "object" ? obj.function : Array.isArray(obj.tool_calls) ? obj.tool_calls[0]?.function : obj;
+  const named = typeof call?.name === "string" ? call.name.split(".").at(-1) : "";
+  if (TOOL_NAMES.has(named)) {
+    const given = call.arguments ?? call.parameters ?? call.input ?? {};
+    try {
+      return { tool: named, ...(typeof given === "string" ? JSON.parse(given || "{}") : given) };
+    } catch { /* not a call after all */ }
   }
 
   if (obj.cmd) {
@@ -217,7 +228,7 @@ export function coerceAction(action: any, responseText: string): any {
     if (trimmed && !trimmed.includes("{")) {
       const btool = trimmed.match(/^\[\s*(\w+)/);
       const looksLikeBracketToolCall = !!(btool && TOOL_NAMES.has(btool[1]));
-      if (looksLikeBracketToolCall || looksLikeToolCallText(trimmed)) return null;
+      if (looksLikeBracketToolCall || looksLikeToolCallText(trimmed) || holdsNativeCall(trimmed)) return null;
 
       const coerced: Action = {};
       if (QUESTION_RE.test(trimmed) || trimmed.includes("?")) {
@@ -268,6 +279,9 @@ export function coerceAction(action: any, responseText: string): any {
  * nothing usable could be recovered and the caller should retry.
  */
 export function parseAction(responseText: string, thinkingText?: string): any {
+  // An answer in JSON may quote such a call. A call in the model's own format may hold JSON.
+  const native = /^\s*(?:\{|\[\s*\{|```)/.test(responseText) ? null : readNativeCall(responseText, isKnownTool);
+  if (native) return native;
   let action = tryParseJson(responseText);
   if (!action?.tool && !action?._plan && thinkingText) {
     action = tryParseJson(thinkingText);

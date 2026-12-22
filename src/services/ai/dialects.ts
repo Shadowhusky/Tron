@@ -28,7 +28,9 @@ const DIALECTS: Record<string, Dialect> = {
     blind: /^(gpt-3|gpt-4($|-0|-1106|-32k)|o1-mini|o3-mini|davinci|babbage)/,
   },
   gemini: { limit: "max_tokens", json: always, thinks: /gemini-(2\.5|[3-9]|(pro|flash).*latest)/, little: () => effort("low"), much: effort("medium") },
-  deepseek: { limit: "max_tokens", json: always, thinks: /./, little: () => thinking("disabled"), blind: /./ },
+  // "If the model's output cannot be recognized as JSON, the API replaces the non-JSON content with spaces." Its models
+  // like to call tools in their own format, and half of that would arrive.
+  deepseek: { limit: "max_tokens", thinks: /./, little: () => thinking("disabled"), blind: /./ },
   kimi: {
     limit: "max_completion_tokens",
     json: always,

@@ -88,6 +88,39 @@ async function run(
   return { result, steps };
 }
 
+describe("runAgent — calls in the model's own format", () => {
+  const own = (tool: string, key: string, value: string) =>
+    `<｜DSML｜tool_calls>\n<｜DSML｜invoke name="${tool}">\n<｜DSML｜parameter name="${key}" string="true">${value}</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜tool_calls>`;
+  const LOOK = "ps aux | grep '[c]url' | head -5";
+  const SAID = "Nothing is downloading any more, and the archive is complete in /tmp.";
+
+  it("does what they say", async () => {
+    scriptModel([own("execute_command", "command", LOOK), own("final_answer", "content", SAID)]);
+    const ran: string[] = [];
+    const { result } = await run("Is the download still running?", async (command) => (ran.push(command), "no such process"));
+    expect(ran).toEqual([LOOK]);
+    expect(result).toMatchObject({ success: true, message: SAID });
+  });
+
+  it("asks again without JSON mode when a server has wiped the start of one, and never shows the rest", async () => {
+    const asked: (boolean | undefined)[] = [];
+    // What DeepSeek's server makes of it: "If the model's output cannot be recognized as JSON, the API replaces the non-JSON content with spaces."
+    const wiped = (text: string) => " ".repeat(text.indexOf("[")) + text.slice(text.indexOf("["));
+    const replies = [own("execute_command", "command", LOOK), own("final_answer", "content", SAID)];
+    (svc as unknown as { streamOpenAIChat: (...a: unknown[]) => Promise<unknown> }).streamOpenAIChat = async (...a: unknown[]) => {
+      const { json } = a[6] as Wanted;
+      asked.push(json);
+      return { content: json ? wiped(replies[0]) : replies.shift()!, thinking: "" };
+    };
+    const ran: string[] = [];
+    const { result, steps } = await run("Is the download still running?", async (command) => (ran.push(command), "no such process"));
+    expect(asked).toEqual([true, false, false]);
+    expect(ran).toEqual([LOOK]);
+    expect(result).toMatchObject({ success: true, message: SAID });
+    expect(JSON.stringify(steps)).not.toContain("DSML");
+  });
+});
+
 describe("runAgent — API errors", () => {
   it("replays log fd5977963a: fails fast with the provider error instead of spinning BLOCKED", async () => {
     // Two engine errors, echoed final_answer, error, echo, error, echo forever.
