@@ -93,6 +93,7 @@ test("the window opens without waiting for a machine that does not answer", asyn
       ]),
       (silent.address() as net.AddressInfo).port,
     );
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("tron_layout_v1"))).toBeTruthy();
     await page.addInitScript(() => {
       const layout = JSON.parse(localStorage.getItem("tron_layout_v1")!);
       const id = "ssh-0f0e0d0c-1111-4222-8333-444455556666";
