@@ -1,4 +1,5 @@
 import { lazy, type ComponentType } from "react";
+import { whenIdle } from "./whenIdle";
 
 type Module<P> = { default: ComponentType<P> };
 
@@ -25,14 +26,11 @@ export function onDemand<P extends object>(load: () => Promise<Module<P>>) {
   return lazy(() => (loaded ? ready(loaded) : fetch()));
 }
 
-const idle = (then: () => void) =>
-  "requestIdleCallback" in window ? requestIdleCallback(then, { timeout: 4000 }) : setTimeout(then, 300);
-
 /** Loads the parts that wait, one after the other, whenever the page is idle. */
 export function loadWhenIdle() {
   const next = () => {
     const fetch = waiting.shift();
-    if (fetch) idle(() => void fetch().catch(() => {}).then(next));
+    if (fetch) whenIdle(() => void fetch().catch(() => {}).then(next));
   };
   next();
 }

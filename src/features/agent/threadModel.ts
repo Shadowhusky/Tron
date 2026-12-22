@@ -344,21 +344,30 @@ function keep<T extends object>(before: T | undefined, next: T): T {
   return keys.length === Object.keys(before).length && keys.every((k) => before[k] === next[k]) ? before : next;
 }
 
+const partsOf = (steps: AgentStep[], running: boolean) => {
+  const parts = split(steps);
+  return !parts.length && running ? [[]] : parts;
+};
+
+export const countSections = (steps: AgentStep[], running: boolean) => partsOf(steps, running).length;
+
 /**
- * Turns the agent's steps into what a person reads: one section per request.
+ * Turns the agent's steps into what a person reads: one section per request, starting with request `from`.
  * Give it the previous result and everything that did not change stays the same object.
  */
-export function readThread(steps: AgentStep[], now: Now, previous: Section[] = []): Section[] {
-  const parts = split(steps);
-  if (!parts.length && now.running) parts.push([]);
-  const sections = parts.map((source, i): Section => {
-    const before = previous[i];
+export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [], from = 0): Section[] {
+  const parts = partsOf(steps, now.running);
+  const known = new Map(previous.map((section) => [section.key, section]));
+  const wasLatest = previous.at(-1);
+  return parts.slice(from).map((source, n): Section => {
+    const i = from + n;
+    const before = known.get(String(i));
     const latest = i === parts.length - 1;
     const running = latest && now.running;
     const head = source[0]?.step === "separator" ? source[0] : undefined;
     const cwd = head?.payload?.cwd ?? now.cwd;
     const same = before && !running && !before.running && before.cwd === cwd && before.source.length === source.length;
-    if (same && latest === (i === previous.length - 1) && source.every((s, n) => s === before.source[n])) return before;
+    if (same && latest === (before === wasLatest) && source.every((s, n) => s === before.source[n])) return before;
 
     const at = { section: String(i), latest, typed: !head && !!source[0] && isTyped(source[0]), cwd };
     const items = readItems(at, head ? source.slice(1) : source, running ? now : null, head?.payload?.startedAt)
@@ -376,5 +385,4 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
       request: head?.payload?.request,
     };
   });
-  return sections;
 }
