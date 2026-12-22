@@ -19,9 +19,26 @@ export function pressKeys(sessionId: string, data: string) {
   window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
 }
 
+/** What a terminal does for the box, the agent and the menus. */
+interface Typist {
+  /** Takes away what somebody began at the prompt. */
+  empty: () => Promise<void>;
+  type: (line: string) => Promise<void>;
+  paste: (text: string) => void;
+}
+const typists = new Map<string, Typist>();
+
+export function registerTypist(sessionId: string, typist: Typist) {
+  typists.set(sessionId, typist);
+  return () => void (typists.get(sessionId) === typist && typists.delete(sessionId));
+}
+
+export const emptyLine = async (sessionId: string) => typists.get(sessionId)?.empty();
+export const pasteInto = (sessionId: string, text: string) => typists.get(sessionId)?.paste(text);
+
 /** Types a line in the terminal, for the shell or for the program that has it, and Return. */
 export function typeLine(sessionId: string, text: string) {
   // An agent would take the Return for a part of the text.
   if (readAgentTitle(sessionId)) return sendAsPaste(sessionId, text);
-  window.dispatchEvent(new CustomEvent("tron:typeLine", { detail: { sessionId, text } }));
+  void typists.get(sessionId)?.type(text);
 }

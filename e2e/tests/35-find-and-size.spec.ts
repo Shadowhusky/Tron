@@ -93,6 +93,7 @@ test("everything gets bigger and smaller, stays sharp and in place, and is so th
       const shell = document.querySelector<HTMLElement>(".xterm-screen")!;
       return { dots: devicePixelRatio, width: innerWidth, overflow: document.documentElement.scrollWidth - innerWidth, room: shell.closest(".shell")!.clientHeight - shell.clientHeight };
     });
+  await expect(screen(page)).toBeVisible();
   const normal = await measure();
   await page.locator(sel.boxText).focus();
   await page.keyboard.press("ControlOrMeta+=");

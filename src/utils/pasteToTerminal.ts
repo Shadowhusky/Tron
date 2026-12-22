@@ -75,11 +75,8 @@ export function asPaste(text: string, inOnePiece: boolean): string {
   return inOnePiece ? `\x1b[200~${plain}\x1b[201~` : plain;
 }
 
-/** Types whatever is on the clipboard into a session. Call it straight from a click: browsers ask for that. */
-export async function pasteToTerminal(sessionId: string) {
-  const text = (await fromBrowser()) || (await fromApp()) || (await fromField());
-  if (text) window.dispatchEvent(new CustomEvent("tron:paste", { detail: { sessionId, text } }));
-}
+/** What is on the clipboard. Call it straight from a click: browsers ask for that. */
+export const readClipboard = async () => (await fromBrowser()) || (await fromApp()) || (await fromField());
 
 /** Leaves time for the program to take the paste in before Enter. */
 const ENTER_AFTER = 300;

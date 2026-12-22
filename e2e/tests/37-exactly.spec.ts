@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
-import { expectScreen, firstSession, screenText } from "../helpers/screen";
+import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { onWindows, quoted } from "../helpers/shell";
 
@@ -83,7 +83,6 @@ test("several lines and tabs arrive as they are", async ({ page, electronApp }) 
 test("a paste waits for Return, whatever it holds", async ({ page }) => {
   test.skip(onWindows, "PowerShell on Windows takes no pastes in one piece.");
   await prompt(page);
-  const session = await firstSession(page);
   // The clipboard belongs to whoever runs the tests.
   const pastes: Record<string, (text: string) => Promise<unknown>> = {
     "with the keys": (text) =>
@@ -92,11 +91,11 @@ test("a paste waits for Return, whatever it holds", async ({ page }) => {
         clipboardData.setData("text/plain", text);
         field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
       }, text),
-    "with the menu": (text) =>
-      page.evaluate(
-        ([sessionId, text]) => void window.dispatchEvent(new CustomEvent("tron:paste", { detail: { sessionId, text } })),
-        [session, text],
-      ),
+    "with the menu": async (text) => {
+      await page.evaluate((text) => Object.assign(navigator.clipboard, { read: async () => [], readText: async () => text }), text);
+      await screen(page).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Paste" }).click();
+    },
   };
   for (const [how, paste] of Object.entries(pastes)) {
     await screen(page).click();

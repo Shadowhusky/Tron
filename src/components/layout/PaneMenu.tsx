@@ -7,7 +7,8 @@ import { isSshOnly } from "../../services/mode";
 import { readScreenBuffer } from "../../services/terminalBuffer";
 import { writeClipboardText } from "../../utils/clipboard";
 import { countLeaves, subtreeContainsSession } from "../../utils/paneNav";
-import { pasteToTerminal } from "../../utils/pasteToTerminal";
+import { pasteInto } from "../../services/keys";
+import { readClipboard } from "../../utils/pasteToTerminal";
 import { isTouchDevice } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
 
@@ -38,7 +39,7 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
   return (
     <Menu label="Terminal" point={asked?.at ?? null} onOpenChange={(open) => !open && onClose()}>
       <MenuItem icon={Copy} disabled={!selection.trim()} hint={formatHotkey(hasCommandKey ? "meta+c" : "ctrl+shift+c")} onSelect={() => writeClipboardText(selection)}>Copy</MenuItem>
-      <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void pasteToTerminal(sessionId)}>Paste</MenuItem>
+      <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void readClipboard().then((text) => text && pasteInto(sessionId, text))}>Paste</MenuItem>
       <MenuItem icon={Search} hint={formatHotkey(hotkeys.find)} onSelect={() => send("tron:terminalSearch")}>Find</MenuItem>
       {isTouchDevice() && (
         <>

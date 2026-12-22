@@ -146,6 +146,10 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.keyboard.press(keyOf("newTab"));
   await expect(page.locator(sel.session)).toHaveCount(2);
   await expectEvenGaps(page, "two sessions");
+  await page.locator(sel.session).last().dblclick();
+  await page.keyboard.type("/opt/hostedtoolcache/node/22.24.1/x64/bin/node");
+  await page.keyboard.press("Enter");
+  await expectEvenGaps(page, "a session with a long name");
   await page.locator(sel.session).first().click({ button: "right" });
   await expectEvenGaps(page, "the menu of a session");
   await page.keyboard.press("Escape");

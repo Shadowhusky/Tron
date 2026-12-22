@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createTypedLine } from "../features/terminal/typedLine";
 import { asPaste } from "../utils/pasteToTerminal";
 
-const KILL = { keys: "\x05\x15", pause: 0 };
-const GIVE_UP = { keys: "\x03", pause: 150 };
+const GIVE_UP = "\x03";
 
 describe("what stands at the prompt", () => {
   const after = (...steps: (string | null)[]) => {
@@ -12,7 +11,7 @@ describe("what stands at the prompt", () => {
       if (step === null) line.taken();
       else line.typed(step, true);
     }
-    return line.clearing(false);
+    return line.clearing(true, false);
   };
 
   it("is nothing before anybody typed, and after a line was run", () => {
@@ -21,28 +20,31 @@ describe("what stands at the prompt", () => {
     expect(after("git st", "\x03")).toBeNull();
   });
 
-  it("is what was begun, pasted or brought back with an arrow key", () => {
-    expect(after("g")).toEqual(KILL);
-    expect(after("\x1b[200~git status\x1b[201~")).toEqual(KILL);
-    expect(after("ls", "\r", null, "\x1b[A")).toEqual(KILL);
-    // Esc alone empties the line of PowerShell.
-    const line = createTypedLine();
-    line.typed("g", true);
-    expect(line.clearing(true)).toEqual({ keys: "\x1b", pause: 50 });
+  it("is given up when it was begun, pasted, or brought back with an arrow key", () => {
+    expect(after("g")).toBe(GIVE_UP);
+    expect(after("\x1b[200~git status\x1b[201~")).toBe(GIVE_UP);
+    expect(after("ls", "\r", null, "\x1b[A")).toBe(GIVE_UP);
   });
 
   it("is given up when the shell waits for the rest of it", () => {
-    expect(after("echo 'open", "\r")).toEqual(GIVE_UP);
-    expect(after("echo 'open", "\r", "more")).toEqual(GIVE_UP);
+    expect(after("echo 'open", "\r")).toBe(GIVE_UP);
+    expect(after("echo 'open", "\r", "more")).toBe(GIVE_UP);
     expect(after("echo 'open", "\r", "more'\r", null)).toBeNull();
   });
 
-  it("is not known to be open in a shell that says nothing, and the terminal's own answers are not typed", () => {
+  it("is taken back where a program reads it, which must not end", () => {
     const line = createTypedLine();
-    line.typed("ls\r", false);
-    expect(line.clearing(false)).toBeNull();
+    line.typed("Ad", false);
+    expect(line.clearing(false, false)).toBe("\x05\x15");
+    expect(line.clearing(false, true)).toBe("\x1b");
+    line.typed("a\r", false);
+    expect(line.clearing(false, false)).toBeNull();
+  });
+
+  it("does not count what the terminal answers by itself", () => {
+    const line = createTypedLine();
     for (const reply of ["\x1b[12;1R", "\x1b[?1;2c", "\x1b[I", "\x1b[O", "\x1b]11;rgb:0000/0000/0000\x1b\\"]) line.typed(reply, true);
-    expect(line.clearing(false)).toBeNull();
+    expect(line.clearing(true, false)).toBeNull();
   });
 });
 

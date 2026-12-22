@@ -103,7 +103,13 @@ test("a password goes to the program and nowhere else", async ({ electronApp, pa
   const files = fs.readdirSync(profile, { recursive: true, withFileTypes: true }).filter((file) => file.isFile());
   expect(files.length).toBeGreaterThan(10);
   for (const file of files) {
-    const text = fs.readFileSync(path.join(file.parentPath, file.name), "latin1");
+    let text = "";
+    try {
+      text = fs.readFileSync(path.join(file.parentPath, file.name), "latin1");
+    } catch (error) {
+      // Windows lets nobody read a file that a browser has open.
+      if (!onWindows) throw error;
+    }
     expect(text.includes(word), file.name).toBe(false);
   }
 });

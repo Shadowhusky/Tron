@@ -21,12 +21,13 @@ export function createTypedLine() {
     taken() {
       if (line === "open") line = "empty";
     },
-    /** The keys that empty the line, and how long the shell takes over them. */
-    clearing(windows: boolean): { keys: string; pause: number } | null {
+    /**
+     * The keys that empty the line. Only ^C does that in every shell and with every kind of keys, and it leaves what was
+     * begun to be read above. It would end a program, so an answer that was begun is taken back instead.
+     */
+    clearing(atPrompt: boolean, windows: boolean): string | null {
       if (line === "empty") return null;
-      if (line === "open") return { keys: "\x03", pause: 150 };
-      // PSReadLine has to see that Esc comes alone. Elsewhere ^U only takes what stands before the caret.
-      return windows ? { keys: "\x1b", pause: 50 } : { keys: "\x05\x15", pause: 0 };
+      return atPrompt ? "\x03" : windows ? "\x1b" : "\x05\x15";
     },
   };
 }

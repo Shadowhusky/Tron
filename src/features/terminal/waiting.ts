@@ -57,12 +57,13 @@ const OPENERS = /^(?:sudo|doas|env|time|nohup|nice|command|exec|builtin|\w+=\S*)
 
 /** The program a command starts, to name it. Null when it starts several, since nobody can tell which one is in front. */
 export function programIn(command: string, wait?: Wait | null): string | null {
-  const line = command.trim();
-  if (!line || /&&|\|\||[;\n&]|\$\(|`/.test(line)) return null;
-  const words = (line.split("|").at(-1) ?? "").trim().split(/\s+/);
+  // PowerShell starts a program in quotes with an &.
+  const line = command.trim().replace(/^& /, "");
+  if (/[;\n&`]|\$\(|\|\|/.test(line.replace(/"[^"]*"|'[^']*'/g, "_"))) return null;
+  const words: string[] = line.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+|["']/g) ?? [];
+  const last = words.slice(words.lastIndexOf("|") + 1);
   // sudo asks for the password itself.
-  const from = wait === "secret" ? 0 : words.findIndex((word) => !OPENERS.test(word));
-  const word = words[Math.max(0, from)].replace(/^["']|["']$/g, "");
-  const name = word.split(/[/\\]/).at(-1)?.replace(/\.(?:exe|cmd|bat|ps1|sh)$/i, "") ?? "";
+  const from = wait === "secret" ? 0 : last.findIndex((word) => !OPENERS.test(word));
+  const name = (last[Math.max(0, from)] ?? "").replace(/^["']|["']$/g, "").split(/[/\\]/).at(-1)!.replace(/\.(?:exe|cmd|bat|ps1|sh)$/i, "");
   return NAMES[name] ?? (/^[\w.+@-]{1,24}$/.test(name) && !name.startsWith("-") ? name : null);
 }

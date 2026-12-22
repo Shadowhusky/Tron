@@ -1,8 +1,8 @@
 import { installLocalEcho } from "../localEcho";
 import { noteSize } from "../../../services/terminalSize";
-import { giveKeysBack } from "../../../services/keys";
+import { giveKeysBack, registerTypist } from "../../../services/keys";
 import { canSendInput } from "../../../services/terminalLink";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { MotionValue } from "framer-motion";
 import { Terminal as Xterm, type IBufferRange, type ILink, type IMarker } from "@xterm/xterm";
@@ -45,6 +45,7 @@ import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
 import { createTypedLine } from "../typedLine";
 import { watchWaiting } from "../waitSignal";
+import { drawNow, drawSelectionsOnly } from "../drawing";
 import { asPaste } from "../../../utils/pasteToTerminal";
 import { FAILURE_TICK, findColours, terminalColours } from "../theme";
 import { suitWindows } from "../windows";
@@ -482,6 +483,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     term.open(el);
     const stopAligning = alignCells(term);
+    drawSelectionsOnly(term);
     const stopWebgl = drawWithWebgl(term, el);
     const echo = !isElectronApp() || isRemoteSession(sessionId) ? installLocalEcho(term) : undefined;
     const resetEcho = (event: Event) => {
@@ -532,6 +534,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const commandMarks = new Map<string, IMarker>();
     const typedLine = createTypedLine();
     let marked = false;
+    let onPrompt: (() => void) | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
     const paste = (text: string) => term.input(asPaste(text, term.modes.bracketedPasteMode));
     const captureBlocks = createBlockCapture(sessionId);
@@ -546,7 +549,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           marked = true;
           typedLine.taken();
         }
-        if (data==="TronPrompt") return false;
+        if (data === "TronPrompt") {
+          onPrompt?.();
+          return false;
+        }
         if (data.startsWith("TronBlockStart;")) {
           echo?.suspend();
           const parts = data.split(";");
@@ -871,27 +877,30 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     };
     window.addEventListener("tron:scrollTermToBottom", handleScrollToBottom);
 
-    // A line from the box, for the shell or for the program in front. It takes the place of what was begun here.
     const press = (data: string) => {
       echo?.suspend();
       typedLine.typed(data, shellTells());
       window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
     };
-    const handleTypeLine = async (e: Event) => {
-      const { sessionId: id, text } = (e as CustomEvent).detail;
-      if (id !== sessionId) return;
-      const clear = typedLine.clearing(onWindowsRef.current);
-      if (clear) press(clear.keys);
-      if (clear?.pause) await new Promise((done) => setTimeout(done, clear.pause));
-      // A tab would complete something, and each of several lines would run on its own.
-      press(`${/[\t\r\n]/.test(text) ? asPaste(text, term.modes.bracketedPasteMode) : text}\r`);
+    const empty = async () => {
+      const keys = typedLine.clearing(shellTells(), onWindowsRef.current);
+      if (!keys) return;
+      const settled = new Promise<void>((done) => {
+        onPrompt = done;
+        setTimeout(done, shellTells() ? 400 : 50);
+      });
+      press(keys);
+      await settled;
     };
-    const handlePaste = (e: Event) => {
-      const { sessionId: id, text } = (e as CustomEvent).detail;
-      if (id === sessionId) paste(text);
-    };
-    window.addEventListener("tron:typeLine", handleTypeLine);
-    window.addEventListener("tron:paste", handlePaste);
+    const unregisterTypist = registerTypist(sessionId, {
+      empty,
+      async type(line) {
+        await empty();
+        // A tab would complete something, and each of several lines would run on its own.
+        press(`${/[\t\r\n]/.test(line) ? asPaste(line, term.modes.bracketedPasteMode) : line}\r`);
+      },
+      paste,
+    });
 
     // A remote pane reconnected under the same id — its new SSH channel /
     // remote PTY starts at 80x30, so push the real size.
@@ -1482,8 +1491,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       disposableOnRender.dispose();
       disposableOnScroll.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
-      window.removeEventListener("tron:typeLine", handleTypeLine);
-      window.removeEventListener("tron:paste", handlePaste);
+      unregisterTypist();
       window.removeEventListener("tron:terminalReattached", handleReattached);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);
       el.removeEventListener("dragover", onDragOver);
@@ -1539,9 +1547,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     }
   }, [resolvedTheme, isFinding]);
 
-  // Switching to a sibling tab and back leaves stale cells that don't repaint until the container resizes.
-  useEffect(() => {
-    if (isActive && xtermRef.current) repaint(xtermRef.current);
+  useLayoutEffect(() => {
+    if (isActive && xtermRef.current) drawNow(xtermRef.current);
   }, [isActive]);
 
   useEffect(() => {

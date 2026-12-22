@@ -104,6 +104,10 @@ describe("the name of a program", () => {
     ["./deploy.sh production", "deploy"],
     ["npm create vite@latest", "npm"],
     ["claude --resume 1", "Claude Code"],
+    ['"/Volumes/Two Words/bin/node" "/tmp/a; b.cjs"', "node"],
+    ['& "C:\\Program Files\\nodejs\\node.exe" "C:\\tmp\\a.cjs"', "node"],
+    ["grep 'a && b' notes.txt", "grep"],
+    ["psql -c 'select 1;' app", "psql"],
     ["C:\\tools\\psql.exe -U me", "psql"],
   ])("%j starts %s", (command, name) => expect(programIn(command)).toBe(name));
 
@@ -111,5 +115,5 @@ describe("the name of a program", () => {
     expect(programIn("sudo vim /etc/hosts", "secret")).toBe("sudo");
   });
 
-  it.each(["make && ./run", "cd a; vim b", "echo $(date)", "", "-x"])("is not guessed for %j", (command) => expect(programIn(command)).toBeNull());
+  it.each(["make && ./run", "cd a; vim b", "sleep 9 & vim", "a || b", "echo $(date)", "one\ntwo", "", "-x"])("is not guessed for %j", (command) => expect(programIn(command)).toBeNull());
 });

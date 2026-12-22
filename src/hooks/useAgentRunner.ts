@@ -1,5 +1,5 @@
 import { pause } from "../services/ai/agent/transport";
-import { typeLine } from "../services/keys";
+import { emptyLine, typeLine } from "../services/keys";
 import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig, AgentStep } from "../types";
@@ -770,6 +770,7 @@ ${prompt}
 
           addToHistory(cmd.trim());
 
+          await emptyLine(sessionId);
           // Execute via execInTerminal (runs in PTY, captures output)
           const result = await window.electron.ipcRenderer.invoke(IPC.TERMINAL_EXEC_IN_TERMINAL, {
             sessionId,
