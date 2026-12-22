@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const { ExecCapture }: typeof import("../../shared/execOutput.cjs") = require("../../shared/execOutput.cjs");
 const { FAR_BEHIND }: typeof import("../../shared/outputBrake.cjs") = require("../../shared/outputBrake.cjs");
-const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
+const { lastWords, SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
 
 const ESC = "\x1b";
 
@@ -14,6 +14,15 @@ function session() {
   const output = new SessionOutput(shell, (data, at) => sent.push([data, at]));
   return { sent, shell, output, text: () => sent.map(([data]) => data).join("") };
 }
+
+describe("the last words of a shell", () => {
+  const at = (seconds: number, code: number) => lastWords({ code, startedAt: Date.now() - seconds * 1000, folder: "/tmp/gone" }).replaceAll(new RegExp(`${ESC}\\[\\d+m`, "g"), "").trim();
+  it("say how it ended, and where it was started when it ended right away", () => {
+    expect(at(60, 0)).toBe("[Process exited]");
+    expect(at(60, 3)).toBe("[Process exited with code 3]");
+    expect(at(1, 127)).toBe("[The shell ended right away with code 127]\r\nIt was started in /tmp/gone");
+  });
+});
 
 describe("SessionOutput", () => {
   beforeEach(() => void vi.useFakeTimers());

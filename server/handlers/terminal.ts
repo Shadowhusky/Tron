@@ -9,7 +9,7 @@ import { applyShellIntegrationEnv } from "./shellIntegration.js";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
@@ -354,15 +354,11 @@ export function createSession(
   const push: EventPusher = (channel, data) => (sessionPushEvents.get(sessionId) || pushEvent)(channel, data);
   const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }));
 
-  const createdAt = Date.now();
+  const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
     const current = sessions.get(sessionId);
     if (current && current !== ptyProcess) return; // its client is back and has a new shell
-    // If the shell exited within 3 seconds, it likely failed to start.
-    // Push a visible error to the terminal so the user doesn't see a blank screen.
-    if (Date.now() - createdAt < 3000 && exitCode !== 0) {
-      output.push(`\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`);
-    }
+    if (current) output.push(lastWords({ code: exitCode, startedAt, folder: safeCwd }));
     output.end();
     push("terminal.exit", { id: sessionId, exitCode });
     if (!current) return; // ended by us, and the history file stays
