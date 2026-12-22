@@ -70,7 +70,7 @@ async function runScripted(
     opts.task ?? "build the thing",
     async (cmd: string) => { executed.push(cmd); return "ok"; },
     () => {},
-    async () => "richardliao@mac ~ % ",
+    async () => "sam@mac ~ % ",
     (step, output) => steps.push({ step, output }),
     CFG,
     undefined,

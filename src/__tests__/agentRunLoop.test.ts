@@ -76,7 +76,7 @@ async function run(
     prompt,
     execImpl,
     () => {},
-    async () => "richardliao@mac ~ % ",
+    async () => "sam@mac ~ % ",
     (step, output) => steps.push({ step, output }),
     CFG,
     undefined,
@@ -462,7 +462,7 @@ describe("runAgent — mid-run steering", () => {
       "make a flappy bird game",
       async () => "hi",
       () => {},
-      async () => "richardliao@mac ~ % ",
+      async () => "sam@mac ~ % ",
       (step, output) => steps.push({ step, output }),
       CFG,
       undefined,
@@ -490,7 +490,7 @@ describe("runAgent — mid-run steering", () => {
       "just answer: what is 2+2?",
       async () => "",
       () => {},
-      async () => "richardliao@mac ~ % ",
+      async () => "sam@mac ~ % ",
       (step, output) => steps.push({ step, output }),
       CFG,
       undefined,
@@ -750,7 +750,7 @@ describe("runAgent — per-step error boundary", () => {
           if (reads <= failFirst) {
             throw new TypeError("Cannot read properties of undefined (reading 'split')");
           }
-          return "richardliao@mac ~ % ";
+          return "sam@mac ~ % ";
         },
         (step, output) => steps.push({ step, output }),
         CFG,
@@ -806,7 +806,7 @@ describe("runAgent — read_history recall (log ddb57d1bbd)", () => {
         "continue",
         async () => "ok",
         () => {},
-        async () => "richardliao@mac ~ % ",
+        async () => "sam@mac ~ % ",
         (step, output) => steps.push({ step, output }),
         CFG,
         undefined,

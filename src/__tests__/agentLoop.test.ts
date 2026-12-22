@@ -193,7 +193,7 @@ describe("parseXmlToolCall (Hermes/qwen XML tool calls in plain text)", () => {
   const LIVE_XML = `<tool_call>
 <function=search_dir>
 <parameter=path>
-"/Users/richardliao/Desktop/flux-3d"
+"/Users/sam/Desktop/flux-3d"
 </parameter>
 <parameter="query>
 updateRipples()
@@ -204,7 +204,7 @@ updateRipples()
   it("parses the exact live sample from log d3f522fd6d (malformed quote in key, quoted value)", () => {
     expect(parseXmlToolCall(LIVE_XML, isTool)).toEqual({
       tool: "search_dir",
-      path: "/Users/richardliao/Desktop/flux-3d",
+      path: "/Users/sam/Desktop/flux-3d",
       query: "updateRipples()",
     });
   });

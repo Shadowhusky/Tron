@@ -4614,11 +4614,11 @@ ${rulesPrompt(rules)}`,
           if (inSq || inDq) {
             const quoteType = inSq ? "single quote (')" : 'double quote (")';
             // The overwhelmingly common cause is an apostrophe in an unquoted
-            // path/word (e.g. /Volumes/Husky's SSD). Tell the model exactly how
+            // path/word (e.g. /Volumes/Sam's Disk). Tell the model exactly how
             // to fix it — wrap in DOUBLE quotes — so it doesn't waste a retry
             // naively single-quoting (which re-breaks an apostrophe path).
             const fixHint = inSq
-              ? ` If the text contains an apostrophe (e.g. a path like /Volumes/Husky's SSD), wrap the WHOLE argument in DOUBLE quotes ("…"), not single quotes.`
+              ? ` If the text contains an apostrophe (e.g. a path like /Volumes/Sam's Disk), wrap the WHOLE argument in DOUBLE quotes ("…"), not single quotes.`
               : "";
             onUpdate(
               "failed",

@@ -178,7 +178,7 @@ export function inferToolFromShape(
  *   <tool_call>
  *   <function=search_dir>
  *   <parameter=path>
- *   "/Users/richardliao/Desktop/flux-3d"
+ *   "/Users/sam/Desktop/flux-3d"
  *   </parameter>
  *   <parameter="query>          ← malformed quoting seen live
  *   updateRipples()

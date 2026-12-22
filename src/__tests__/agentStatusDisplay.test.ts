@@ -32,7 +32,7 @@ describe("isAgentTitle", () => {
   });
 
   it("rejects shell titles in the normal screen", () => {
-    expect(isAgentTitle("richardliao@Mac: ~/proj", false)).toBe(false);
+    expect(isAgentTitle("sam@Mac: ~/proj", false)).toBe(false);
     expect(isAgentTitle("npm run dev", false)).toBe(false);
     expect(isAgentTitle("~/proj", false)).toBe(false);
   });

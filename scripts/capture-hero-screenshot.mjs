@@ -107,7 +107,7 @@ async function main() {
   const commands = [
     "echo '  Tron v1.2.0 — AI-Powered Terminal'",
     "uname -a",
-    "cd /Users/richardliao/Documents/Projects/tron && git log --oneline -8",
+    `cd "${process.cwd()}" && git log --oneline -8`,
     "ls -la src/",
   ];
 

@@ -61,7 +61,7 @@ const LOCAL_ADDR_RE = new RegExp(
 
 // Path segment chars: letters (incl. CJK), digits and the punctuation real
 // project paths use — Remix ($id), Next ([id], (group)), SvelteKit (+page),
-// scoped pkgs (@x), iCloud (com~apple~CloudDocs), possessives (Husky's SSD).
+// scoped pkgs (@x), iCloud (com~apple~CloudDocs), possessives (Sam's Disk).
 const SEG = "[\\p{L}\\p{N}_.$@+~\\-\\[\\]()']";
 const UNIX_RUN = `(?:${SEG}|\\\\.)+`; // `\ ` / `\'` shell escapes stay inside a segment
 const UNIX_INTERIOR = `${UNIX_RUN}(?: ${UNIX_RUN})*\\/`; // spaces only between two slashes

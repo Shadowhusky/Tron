@@ -25,7 +25,7 @@ function linkifyPlainPaths(text: string): string {
 
   // Segment chars: \w . $ @ + ~ - [ ] { } '
   // Deliberately excludes ( ) to avoid matching wrapper syntax like Update(path)
-  // Includes ' for possessives/names like "Husky's SSD"
+  // Includes ' for possessives/names like "Sam's Disk"
   const S = "[\\w.$@+~\\-\\[\\]{}']";
   const interiorSeg = "/" + S + "+(?:\\s+" + S + "+)*(?=/)";
   const finalSeg = "/" + S + "+";

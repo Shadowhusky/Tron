@@ -166,17 +166,17 @@ describe("findLinks — paths", () => {
     expect(paths("'src/utils/x.ts'")).toEqual(["src/utils/x.ts"]);
     expect(paths('"src/utils/x.ts"')).toEqual(["src/utils/x.ts"]);
     expect(paths("`src/utils/x.ts`")).toEqual(["src/utils/x.ts"]);
-    expect(paths("'/Volumes/Husky's SSD/a.ts'")).toEqual(["/Volumes/Husky's SSD/a.ts"]);
+    expect(paths("'/Volumes/Sam's Disk/a.ts'")).toEqual(["/Volumes/Sam's Disk/a.ts"]);
   });
 
   it("allows spaces only in interior segments", () => {
-    expect(paths("cd /Volumes/Husky's SSD 4T/Projects/tron now")).toEqual(["/Volumes/Husky's SSD 4T/Projects/tron"]);
+    expect(paths("cd /Volumes/Sam's Disk 4T/Projects/tron now")).toEqual(["/Volumes/Sam's Disk 4T/Projects/tron"]);
     expect(paths("see /tmp/a or /tmp/b")).toEqual(["/tmp/a", "/tmp/b"]);
     expect(paths("see the src dir/app.ts file")).toEqual(["dir/app.ts"]);
   });
 
   it("keeps shell-escaped paths intact", () => {
-    expect(paths("/Volumes/Husky\\'s\\ SSD\\ 4T/a.txt")).toEqual(["/Volumes/Husky\\'s\\ SSD\\ 4T/a.txt"]);
+    expect(paths("/Volumes/Sam\\'s\\ Disk\\ 4T/a.txt")).toEqual(["/Volumes/Sam\\'s\\ Disk\\ 4T/a.txt"]);
   });
 
   it("links home, dot-relative and Windows paths", () => {
