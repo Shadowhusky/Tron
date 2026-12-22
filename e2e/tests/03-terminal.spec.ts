@@ -6,6 +6,8 @@ import { sel } from "../helpers/selectors";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
+const fastWebgl = () => !!document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+
 /** A PNG of one colour, which zlib makes small however many pixels it has. */
 function flatPng(width: number, height: number, colour: number[]) {
   const chunk = (type: string, data: Buffer) => {
@@ -115,13 +117,10 @@ test.describe("Terminal", () => {
     expect(await screenText(page.locator(".xterm-screen"))).not.toContain("unique_marker_12345");
   });
 
-  test("a terminal on screen draws with WebGL, hands it back off screen and changes renderer without moving", async ({
+  test("a terminal on screen draws with WebGL, and with the DOM when the context is lost, without moving", async ({
     page,
   }) => {
-    const fast = await page.evaluate(
-      () => !!document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }),
-    );
-    test.skip(!fast, "WebGL runs in software here, so terminals keep the DOM renderer");
+    test.skip(!(await page.evaluate(fastWebgl)), "WebGL runs in software here, so terminals keep the DOM renderer");
     // Tabs are not in the page in the order they were opened.
     const first = page.locator(`[data-pane-session="${await firstSession(page)}"] .shell-screen`);
     await expect(first).toHaveAttribute("data-renderer", "webgl");
@@ -144,6 +143,47 @@ test.describe("Terminal", () => {
     await expect(page.locator(".workspace-tab")).toHaveCount(2);
     await expect(page.locator(".workspace-tab[data-active] .shell-screen")).toHaveAttribute("data-renderer", "webgl");
     await expect(first).not.toHaveAttribute("data-renderer", /./);
+  });
+
+  test("going back and forth between two sessions makes no new context, and each shows its own screen", async ({ page }) => {
+    test.skip(!(await page.evaluate(fastWebgl)), "WebGL runs in software here, so terminals keep the DOM renderer");
+    const box = page.locator(`${sel.boxText}:visible`);
+    const active = page.locator(".workspace-tab[data-active] .shell-screen");
+    const fill = async (background: number) => {
+      await box.fill(`bash -c 'printf "\\e[?1049h\\e[${background}m\\e[2J"; sleep 600'`);
+      await box.press("Enter");
+      await expect(active).toHaveAttribute("data-renderer", "webgl");
+    };
+    await fill(41);
+    await page.locator(sel.tabCreate).click();
+    await expect(page.locator(".workspace-tab")).toHaveCount(2);
+    await fill(42);
+    await expect(page.locator('.shell-screen[data-renderer="webgl"]')).toHaveCount(2);
+
+    const contexts = await page.evaluateHandle(() => {
+      const made = { count: 0 };
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+        if (args[0] === "webgl2") made.count++;
+        return getContext.apply(this, args);
+      } as typeof getContext;
+      return made;
+    });
+    const middle = async () => {
+      const png = (await active.screenshot()).toString("base64");
+      return page.evaluate(async (png) => {
+        const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+        canvas.drawImage(picture, 0, 0);
+        const [red, green] = canvas.getImageData(picture.width >> 1, picture.height >> 1, 1, 1).data;
+        return red > green ? "red" : "green";
+      }, png);
+    };
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press(i % 2 ? "ControlOrMeta+2" : "ControlOrMeta+1");
+      await expect.poll(middle).toBe(i % 2 ? "green" : "red");
+    }
+    expect(await contexts.evaluate((made) => made.count)).toBe(0);
   });
 
   test("programs learn that pictures show, and a sixel and an iTerm picture appear where they were printed", async ({
