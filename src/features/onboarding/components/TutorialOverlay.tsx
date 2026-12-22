@@ -10,6 +10,7 @@ interface TourStep {
   text: string;
 }
 
+const BOX = "Type here";
 const STEPS: TourStep[] = [
   {
     targets: ["[data-tutorial='tab-bar']:not([data-cover])"],
@@ -26,7 +27,7 @@ const STEPS: TourStep[] = [
   {
     targets: ["[data-tutorial='smart-input']"],
     side: "top",
-    title: "Type here",
+    title: BOX,
     text: "A command runs in the terminal. Anything else goes to your model as a request.",
   },
   {
@@ -44,28 +45,54 @@ const onScreen = (el: HTMLElement) => {
 const find = ({ targets }: TourStep) =>
   targets.flatMap((selector) => [...document.querySelectorAll<HTMLElement>(selector)]).find(onScreen);
 
+type Stop = TourStep & { target: HTMLElement };
+const findStops = (): Stop[] =>
+  STEPS.flatMap((step) => {
+    const target = find(step);
+    return target ? [{ ...step, target }] : [];
+  });
+const hasBox = (stops: Stop[]) => stops.some(({ title }) => title === BOX);
+
+const PATIENCE = 2000;
+
+/** The box comes with a session, and a slow computer may still be opening one. */
+function useStops(): Stop[] | null {
+  const [stops, setStops] = useState(() => {
+    const now = findStops();
+    return hasBox(now) ? now : null;
+  });
+  useEffect(() => {
+    if (stops) return;
+    const until = Date.now() + PATIENCE;
+    const timer = setInterval(() => {
+      const now = findStops();
+      if (hasBox(now) || Date.now() > until) setStops(now);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [stops]);
+  return stops;
+}
+
 /** Points at the few things that matter, one after the other. What is not on screen is left out. */
 export function TutorialOverlay({ onDone }: { onDone: () => void }) {
-  const [stops] = useState(() =>
-    STEPS.flatMap((step) => {
-      const target = find(step);
-      return target ? [{ ...step, target }] : [];
-    }),
-  );
+  const stops = useStops();
   const [at, setAt] = useState(0);
-  const last = at === stops.length - 1;
 
   const leaveEmpty = useEffectEvent(() => {
-    if (stops.length) return;
     window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Open a session first, then ask to be shown around." } }));
     onDone();
   });
-  useEffect(() => leaveEmpty(), []);
-  if (!stops.length) return null;
+  const empty = stops?.length === 0;
+  useEffect(() => {
+    if (empty) leaveEmpty();
+  }, [empty]);
+  if (!stops?.length) return null;
+
+  const last = at === stops.length - 1;
 
   const done = () => {
     onDone();
-    if (!isTouchDevice()) stops.find((s) => s.title === "Type here")?.target.querySelector("textarea")?.focus({ preventScroll: true });
+    if (!isTouchDevice()) stops.find((s) => s.title === BOX)?.target.querySelector("textarea")?.focus({ preventScroll: true });
   };
   const next = () => (last ? done() : setAt(at + 1));
   const back = () => setAt(Math.max(0, at - 1));
