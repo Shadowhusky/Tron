@@ -16,7 +16,7 @@ function Rows({ list, onDone }: { list: AppSession[]; onDone?: () => void }) {
   const open = async (session: AppSession) => {
     if (opening) return;
     setOpening(session.id);
-    await openAppSession(session).finally(() => setOpening(""));
+    await openAppSession(session.id).finally(() => setOpening(""));
     onDone?.();
   };
   return (
@@ -25,12 +25,12 @@ function Rows({ list, onDone }: { list: AppSession[]; onDone?: () => void }) {
         <li key={session.id} className="session">
           <div className="session-row" data-line={here.colour} data-elsewhere>
             <span className="session-state" aria-hidden>
-              {opening === session.id && <i className="spinner" />}
+              {(opening === session.id || session.working) && <i className="spinner" />}
             </span>
             <button type="button" className="session-open" title={session.name} onClick={() => void open(session)}>
               <span>{session.name}</span>
             </button>
-            <span className="session-note">In the app</span>
+            <span className="session-note">{session.needsYou ? <span className="needs-you">Needs you</span> : "In the app"}</span>
           </div>
         </li>
       ))}

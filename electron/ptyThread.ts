@@ -56,7 +56,7 @@ function create({ sessionId, shell, args, cols, rows, cwd, env }: ShellSpec) {
     histories.remove(sessionId);
   });
   sessions.set(sessionId, ptyProcess);
-  sizes.sized(sessionId, "app", cols, rows);
+  sizes.started(sessionId, cols, rows);
   return { sessionId, reconnected: false };
 }
 

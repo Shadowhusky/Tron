@@ -16,6 +16,12 @@ export class Sizes {
     this.resize = resize;
   }
 
+  /** A new shell, at the size the app made it. */
+  started(id: string, cols: number, rows: number) {
+    this.ended(id);
+    this.wanted.set(id, new Map([["app", [cols, rows]]]));
+  }
+
   /** A screen shows the session at this size. */
   sized(id: string, screen: string, cols: number, rows: number) {
     const role = roleOf(screen);

@@ -7,8 +7,7 @@ const tablet = `${ELSEWHERE}tablet.1`;
 function shell() {
   const resized: [number, number][] = [];
   const sizes = new Sizes((_id, cols, rows) => resized.push([cols, rows]));
-  sizes.sized("s", "app", 120, 40);
-  resized.length = 0;
+  sizes.started("s", 120, 40);
   return { sizes, resized };
 }
 
@@ -47,7 +46,9 @@ describe("the size of a shell that several screens show", () => {
     sizes.sized("s", phone, 40, 20);
     sizes.typed("s", phone);
     sizes.ended("s");
-    sizes.sized("s", "app", 80, 24);
-    expect(resized).toEqual([[40, 20], [80, 24]]);
+    sizes.started("s", 80, 24);
+    sizes.sized("s", phone, 40, 20);
+    sizes.sized("s", "app", 90, 24);
+    expect(resized).toEqual([[40, 20], [90, 24]]);
   });
 });

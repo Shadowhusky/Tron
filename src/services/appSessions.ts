@@ -6,6 +6,9 @@ import { onConnectionChange } from "./ws-bridge";
 export interface AppSession {
   id: string;
   name: string;
+  /** An agent works in it, or waits for an answer. */
+  working?: boolean;
+  needsYou?: boolean;
 }
 
 let list: AppSession[] = [];

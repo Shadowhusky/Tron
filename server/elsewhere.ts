@@ -3,7 +3,7 @@
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
 import type { EventPusher } from "./handlers/terminal.js";
 
-type Shared = { id: string; name: string };
+type Shared = { id: string; name: string; working: boolean; needsYou: boolean };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
   id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; lines?: number; command?: string;

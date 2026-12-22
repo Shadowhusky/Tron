@@ -1,0 +1,28 @@
+import { expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import { freePort } from "./server";
+
+export type Ipc = <T>(channel: string, ...data: unknown[]) => Promise<T>;
+
+/** What the app's own page asks its main process. */
+export const ipcOf = (page: Page): Ipc => (channel, ...data) =>
+  page.evaluate(([channel, data]) => window.electron.ipcRenderer.invoke(channel as string, ...(data as unknown[])), [channel, data] as const) as never;
+
+/** Starts the app's web server for this computer only, and stops it afterwards. */
+export async function servingFromApp(app: Page, work: (url: string, ipc: Ipc) => Promise<void>) {
+  const ipc = ipcOf(app);
+  const port = await freePort();
+  expect((await ipc<{ success: boolean }>("webServer.start", port, false)).success).toBe(true);
+  try {
+    await work(`http://127.0.0.1:${port}`, ipc);
+  } finally {
+    await ipc("webServer.stop").catch(() => {});
+  }
+}
+
+/** A browser that came in with a code in the address, as after a scan. */
+export async function signedInBrowser(browser: Browser, url: string, ipc: Ipc, options: BrowserContextOptions = {}) {
+  const { code } = await ipc<{ code: string }>("devices.code");
+  const page = await (await browser.newContext(options)).newPage();
+  await page.goto(`${url}/?skip-setup=true#${code}`);
+  return page;
+}

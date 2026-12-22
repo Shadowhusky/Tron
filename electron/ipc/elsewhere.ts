@@ -6,7 +6,7 @@ import { host } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; text?: string | null };
-type Named = { id: string; name: string };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean };
 type Asked = { id: string; client: string };
 
 /** This process's own screen at the host. It is there only while a device shows one of the shells. */
@@ -68,6 +68,8 @@ function history(id: string): Promise<string | null> {
   });
 }
 
+const isSize = (value: unknown, most: number) => Number.isInteger(value) && (value as number) > 0 && (value as number) <= most;
+
 /** Only what a device has opened can be used through it. */
 const shows = ({ id, client }: Asked) => !!watched.get(id)?.has(screenOf(client));
 function opened(asked: Asked) {
@@ -87,7 +89,7 @@ const appSessions = {
     if (shows(asked)) host.tell({ type: "write", id: asked.id, data: String(asked.data), screen: screenOf(asked.client) });
   },
   "app.resize": ({ cols, rows, ...asked }: Asked & { cols: number; rows: number }) => {
-    if (shows(asked) && cols > 0 && rows > 0) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
+    if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
   },
   "app.drawn": ({ at, ...asked }: Asked & { at: number | null }) => {
     if (shows(asked)) host.drawn(screenOf(asked.client), asked.id, at);
@@ -112,7 +114,7 @@ export function registerElsewhereHandlers() {
   ipcMain.on("app.names", (_event, names: unknown) => {
     named = (Array.isArray(names) ? names : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name }) => ({ id, name: name.slice(0, 200) }));
+      .map(({ id, name, working, needsYou }) => ({ id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true }));
     tellServer?.("app.sessionsChanged", open());
   });
 }
