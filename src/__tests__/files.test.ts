@@ -12,17 +12,26 @@ const sessions = new Map([
 describe("fileHome", () => {
   it("finds the machine through the session a file was opened from", () => {
     expect(fileHome(undefined, "here", sessions)).toEqual({ is: "here" });
-    expect(fileHome(undefined, "atlas", sessions)).toEqual({ is: "away", sessionId: "atlas" });
-    expect(fileHome(undefined, "web", sessions)).toEqual({ is: "ssh" });
+    expect(fileHome(undefined, "atlas", sessions)).toEqual({ is: "away", sessionId: "atlas", ssh: false });
+    expect(fileHome(undefined, "web", sessions)).toEqual({ is: "away", sessionId: "web", ssh: true });
   });
 
   it("goes through any other session on the same machine once that one is gone", () => {
-    expect(fileHome("remote:http://atlas:3888", "closed", sessions)).toEqual({ is: "away", sessionId: "atlas" });
+    expect(fileHome("remote:http://atlas:3888", "closed", sessions)).toEqual({ is: "away", sessionId: "atlas", ssh: false });
+    expect(fileHome("ssh:web-1", "closed", sessions)).toEqual({ is: "away", sessionId: "web", ssh: true });
     expect(fileHome("local", "closed", sessions)).toEqual({ is: "here" });
+  });
+
+  it("does not wait for a session that lost its connection when another one has it", () => {
+    const disconnected = { error: "gone", connecting: false, manualOnly: false };
+    const both = new Map([["old", { sshProfileId: "web-1", disconnected }], ["new", { sshProfileId: "web-1" }]]);
+    expect(fileHome("ssh:web-1", "old", both)).toMatchObject({ sessionId: "new" });
+    expect(fileHome("ssh:web-1", "old", new Map([...both].slice(0, 1)))).toEqual({ is: "lost" });
   });
 
   it("never falls back to this computer", () => {
     expect(fileHome("remote:http://atlas:3888", "atlas", new Map([["here", {}]]))).toEqual({ is: "lost" });
+    expect(fileHome("ssh:other", "closed", sessions)).toEqual({ is: "lost" });
     expect(fileHome(undefined, "closed", sessions)).toEqual({ is: "lost" });
   });
 });

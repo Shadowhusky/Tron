@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Columns2, Copy, Eye, FileText, FolderOpen } from "lucide-react";
 import { useLayout } from "../../contexts/LayoutContext";
 import { requestEditorReveal } from "../../services/editorReveal";
-import { isMacOS } from "../../utils/platform";
+import { writeClipboardText } from "../../utils/clipboard";
+import { LOCAL_MACHINE, machineKey } from "../../utils/machines";
+import { isElectronApp, isMacOS } from "../../utils/platform";
+import { isTextFile } from "../../utils/terminalLinks";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../ui/Menu";
 
 interface ClickedFile {
@@ -11,8 +14,6 @@ interface ClickedFile {
   x: number;
   y: number;
   isDirectory: boolean;
-  isFile: boolean;
-  canEdit: boolean;
   sourceSessionId: string;
   line?: number;
   col?: number;
@@ -51,23 +52,25 @@ export function FileMenu() {
     if (isDirectory) void ipc?.invoke("shell.openPath", filePath)?.catch(() => {});
     else ipc?.invoke("shell.showItemInFolder", filePath)?.catch(() => ipc.invoke("shell.openPath", filePath)?.catch(() => {}));
   };
-  const overSsh = !!sessions.get(file?.sourceSessionId ?? "")?.sshProfileId;
+  const isHere = machineKey(sessions.get(file?.sourceSessionId ?? "")) === LOCAL_MACHINE;
   const position = [file?.line, file?.line && file.col].filter(Boolean).join(":");
 
   return (
     <Menu label="File" point={file} onOpenChange={(open) => !open && setFile(null)}>
       <MenuNote>{file?.displayPath}{position && `:${position}`}</MenuNote>
       <MenuRule />
-      {file?.canEdit && file.isFile && !overSsh && (
+      {file && !file.isDirectory && isTextFile(file.filePath) && (
         <>
           <MenuItem icon={FileText} onSelect={edit(openEditorTab)}>Edit</MenuItem>
           <MenuItem icon={Columns2} onSelect={edit(openEditorSplit)}>Edit beside this</MenuItem>
         </>
       )}
-      <MenuItem icon={file?.isDirectory ? FolderOpen : Eye} onSelect={reveal}>
-        {file?.isDirectory ? "Open folder" : isMacOS() ? "Show in Finder" : "Show in folder"}
-      </MenuItem>
-      <MenuItem icon={Copy} onSelect={() => void navigator.clipboard.writeText(file!.filePath).catch(() => {})}>Copy path</MenuItem>
+      {isHere && isElectronApp() && (
+        <MenuItem icon={file?.isDirectory ? FolderOpen : Eye} onSelect={reveal}>
+          {file?.isDirectory ? "Open folder" : isMacOS() ? "Show in Finder" : "Show in folder"}
+        </MenuItem>
+      )}
+      <MenuItem icon={Copy} onSelect={() => writeClipboardText(file!.filePath)}>Copy path</MenuItem>
     </Menu>
   );
 }

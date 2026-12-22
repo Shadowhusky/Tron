@@ -1,6 +1,5 @@
 import type { MouseEvent } from "react";
 import { pathFrom } from "../../utils/platform";
-import { EDITOR_EXTS, EDITOR_FILES } from "../../utils/terminalLinks";
 
 /** Keyboard clicks have no position, so the menu opens under what was clicked. */
 function clickPoint(e: MouseEvent<HTMLElement>, target: Element) {
@@ -15,15 +14,8 @@ export async function openFile(path: string, e: MouseEvent<HTMLElement>, session
   const at = clickPoint(e, e.currentTarget);
   // Answers name files from the folder the session is in.
   const filePath = pathFrom(cwd, path) ?? path;
-  const name = filePath.split(/[/\\]/).pop() ?? "";
-  const editable = EDITOR_EXTS.has(name.split(".").pop()?.toLowerCase() ?? "") || EDITOR_FILES.has(name);
-  const folder = editable
-    ? null
-    : await window.electron?.ipcRenderer?.invoke("file.listDir", { dirPath: filePath, sessionId }).catch(() => null);
-  const isDirectory = !!folder?.success;
-  send("tron:fileClicked", {
-    ...at, filePath, displayPath: path, isDirectory, isFile: !isDirectory, canEdit: editable, sourceSessionId: sessionId,
-  });
+  const folder = await window.electron?.ipcRenderer?.invoke("file.listDir", { dirPath: filePath, sessionId }).catch(() => null);
+  send("tron:fileClicked", { ...at, filePath, displayPath: path, isDirectory: !!folder?.success, sourceSessionId: sessionId });
 }
 
 export function openPage(url: string, e: MouseEvent<HTMLElement>, sessionId: string) {

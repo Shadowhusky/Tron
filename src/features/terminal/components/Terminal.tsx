@@ -26,8 +26,6 @@ import {
   buildLogicalLine,
   fileUrlToPath,
   trimPathEnd,
-  EDITOR_EXTS,
-  EDITOR_FILES,
   type LinkMatch,
   type LogicalLine,
 } from "../../../utils/terminalLinks";
@@ -341,10 +339,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         return;
       }
 
-      const { displayPath, resolvedPath, isDirectory, isFile } = resolvedCandidate;
-      const ext = resolvedPath.split(".").pop()?.toLowerCase() || "";
-      const baseName = resolvedPath.split(/[/\\]/).pop() || "";
-      const canEdit = EDITOR_EXTS.has(ext) || EDITOR_FILES.has(baseName);
+      const { displayPath, resolvedPath, isDirectory } = resolvedCandidate;
 
       // Dispatch event to show file popover at click position
       window.dispatchEvent(new CustomEvent("tron:fileClicked", {
@@ -354,8 +349,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           x: event?.clientX ?? 0,
           y: event?.clientY ?? 0,
           isDirectory,
-          isFile,
-          canEdit,
           sourceSessionId: sessionId,
           line,
           col,

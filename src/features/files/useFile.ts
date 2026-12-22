@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { IPC } from "../../constants/ipc";
-import { useLayout } from "../../contexts/LayoutContext";
 import { getDraft, keepDraft, type OpenFile } from "../../services/drafts";
 import { getRemoteConnection } from "../../services/remote-bridge";
 import type { FileHome } from "./fileHome";
@@ -17,24 +16,24 @@ export type Trouble = { is: "changed" } | { is: "failed"; text: string };
 
 function reason(error = ""): string {
   if (/EACCES|EPERM|permission denied/i.test(error)) return "You are not allowed to change this file.";
-  if (/EROFS/.test(error)) return "This disk cannot be written to.";
-  if (/ENOSPC/.test(error)) return "The disk is full.";
+  if (/EROFS|read-only file system/i.test(error)) return "This disk cannot be written to.";
+  if (/ENOSPC|no space left/i.test(error)) return "The disk is full.";
   return error || "The computer it is on did not answer.";
 }
 
 async function ask(home: FileHome, channel: string, data: object): Promise<Reply> {
-  try {
-    if (home.is === "here") return await window.electron.ipcRenderer.invoke(channel, data);
-    const connection = home.is === "away" ? getRemoteConnection(home.sessionId) : null;
-    if (connection) return await connection.invoke(channel, data);
+  if (home.is === "lost" || (home.is === "away" && !home.ssh && !getRemoteConnection(home.sessionId))) {
     return { success: false, error: "The computer this file is on is not connected." };
+  }
+  try {
+    const { sessionId, ssh } = home.is === "away" ? home : {};
+    return await window.electron.ipcRenderer.invoke(channel, { ...data, sessionId, ssh });
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
 export function useFile(sessionId: string, filePath: string, home: FileHome) {
-  const { sessions } = useLayout();
   const [file, setFile] = useState<OpenFile | null>(() => getDraft(sessionId) ?? null);
   const [problem, setProblem] = useState<{ text: string; again: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,7 +55,7 @@ export function useFile(sessionId: string, filePath: string, home: FileHome) {
     if (next) update(next);
   };
 
-  const reachable = home.is === "here" || (home.is === "away" && sessions.get(home.sessionId)?.disconnected == null);
+  const reachable = home.is !== "lost";
   const open = !!file;
   useEffect(() => {
     if (!open && reachable) void load();

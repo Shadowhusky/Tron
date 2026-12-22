@@ -17,13 +17,7 @@ interface CodeEditorPaneProps {
   sourceSessionId?: string;
 }
 
-const NOTES = {
-  ssh: {
-    title: "Edit this file in its terminal",
-    text: "Tron opens files on this computer and on your other Tron computers, but not over SSH.",
-  },
-  lost: { title: "The computer this file is on is not connected", text: "Open a session on it, then this file opens too." },
-};
+const LOST = { title: "The computer this file is on is not connected", text: "Open a session on it, then this file opens too." };
 
 export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }: CodeEditorPaneProps) {
   const { tabs, sessions, closePane, focusSession } = useLayout();
@@ -45,7 +39,7 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
     void save();
   };
 
-  const note = home.is === "ssh" || home.is === "lost" ? NOTES[home.is] : problem && { title: `${name} could not be opened`, text: problem.text };
+  const note = home.is === "lost" ? LOST : problem && { title: `${name} could not be opened`, text: problem.text };
 
   return (
     <section

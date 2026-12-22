@@ -18,11 +18,6 @@ function toast(message: string) {
   window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 }
 
-function showInFolder(path: string) {
-  const ipc = window.electron?.ipcRenderer;
-  ipc?.invoke("shell.showItemInFolder", path)?.catch(() => ipc.invoke("shell.openPath", path)?.catch(() => {}));
-}
-
 /** What to do with a link clicked in a terminal or an answer. */
 export function LinkMenu() {
   const { sessions, openBrowserTab, splitUserAction } = useLayout();
@@ -32,7 +27,6 @@ export function LinkMenu() {
     const onClick = (e: Event) => {
       const { url, x = 0, y = 0, sessionId } = (e as CustomEvent).detail;
       if (!url) return;
-      if (url.startsWith("file://")) return showInFolder(decodeURIComponent(url.replace(/^file:\/\//, "")));
       // The click that asked for the menu must finish first, or it closes it.
       requestAnimationFrame(() => setLink({ url, x, y, sessionId }));
     };

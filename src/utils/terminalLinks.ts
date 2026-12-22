@@ -21,18 +21,24 @@ export interface LinkMatch {
   col?: number;
 }
 
-export const EDITOR_EXTS = new Set([
+const TEXT_EXTS = [
   "js","mjs","cjs","jsx","ts","mts","cts","tsx","py","pyw","json","jsonc",
   "c","h","cpp","cc","cxx","hpp","hxx","html","htm","svg","xml",
   "css","scss","less","md","mdx","rs","java","yaml","yml","toml","ini",
   "cfg","conf","sh","bash","zsh","fish","txt","log","env","sql",
-  "vue","svelte","rb","php","go","swift","kt","kts",
-]);
-export const EDITOR_FILES = new Set(["Makefile", "Dockerfile", ".gitignore", ".dockerignore"]);
-const KNOWN_EXTS = new Set([
-  ...EDITOR_EXTS,
+  "vue","svelte","rb","php","go","swift","kt","kts","map","lock","pid","csv",
+];
+const OTHER_EXTS = [
   "app","dmg","exe","pkg","deb","rpm","zip","tar","gz","bz2","xz","7z","rar","iso","img",
-  "bin","so","dylib","dll","o","a","wasm","map","lock","pid","png","jpg","jpeg","gif","webp","pdf","csv",
+  "bin","so","dylib","dll","o","a","wasm","png","jpg","jpeg","gif","webp","pdf",
+];
+const TEXT_FILES = new Set(["Makefile", "Dockerfile", ".gitignore", ".dockerignore"]);
+const KNOWN_EXTS = new Set([...TEXT_EXTS, ...OTHER_EXTS]);
+/** Media and documents that no terminal prints as links on their own. */
+const NOT_TEXT = new Set([
+  ...OTHER_EXTS,
+  "heic","ico","icns","bmp","tiff","avif","mp3","wav","flac","m4a","ogg","mp4","mov","mkv","avi","webm",
+  "doc","docx","xls","xlsx","ppt","pptx","pages","numbers","key","ttf","otf","woff","woff2","sqlite","db","class","jar","pyc",
 ]);
 
 // URL body: RFC 3986 unreserved + reserved + "%", minus the apostrophe. Being
@@ -149,6 +155,9 @@ const hasExt = (segment: string) => /\.[A-Za-z0-9]{1,10}$/.test(segment);
 const extOf = (segment: string) => segment.split(".").pop()?.toLowerCase() ?? "";
 const lastSegment = (p: string) => p.split(/[/\\]/).filter(Boolean).pop() ?? "";
 
+/** What the editor can open. Many of the files people edit have no ending, or one that nobody listed. */
+export const isTextFile = (path: string) => !(hasExt(lastSegment(path)) && NOT_TEXT.has(extOf(lastSegment(path))));
+
 function isLinkablePath(p: string, hasLocation: boolean): boolean {
   if (p.length < 2) return false;
   const last = lastSegment(p);
@@ -158,7 +167,7 @@ function isLinkablePath(p: string, hasLocation: boolean): boolean {
     return segments.length >= 2 || hasExt(last);
   }
   if (KNOWN_EXTS.has(extOf(last)) && hasExt(last)) return true;
-  if (EDITOR_FILES.has(last)) return true;
+  if (TEXT_FILES.has(last)) return true;
   return hasLocation && hasExt(last);
 }
 
