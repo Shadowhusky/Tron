@@ -11,7 +11,7 @@ import { describeApproval } from "../../features/box/approval";
 import { ChangeCount } from "../../features/changes/components/ChangeCount";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
-import { rescanPrograms } from "../../features/box/programs";
+import { rescanPrograms, scanPrograms } from "../../features/box/programs";
 import Terminal from "../../features/terminal/components/Terminal";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
 import { useHandler } from "../../hooks/useHandler";
@@ -33,7 +33,7 @@ import { smartQuotePaths } from "../../utils/commandClassifier";
 import { LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { onDemand } from "../../utils/onDemand";
-import { isTouchDevice } from "../../utils/platform";
+import { isTouchDevice, isWindowsPath } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
@@ -247,6 +247,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     return () => stop.abort();
   }, [onEvent, onKey]);
 
+  useEffect(scanPrograms, []);
   const worked = useRef(working);
   useEffect(() => {
     if (worked.current && !working) rescanPrograms();
@@ -334,6 +335,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
               pendingHistory={session?.pendingHistory}
               onScrolledUpChange={setScrolledUp}
               selectionMode={selecting !== null}
+              onWindows={!session?.sshProfileId && isWindowsPath(session?.cwd ?? "")}
             />
             {selecting !== null && (
               <div className="select-text">

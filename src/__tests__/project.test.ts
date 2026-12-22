@@ -8,7 +8,7 @@ import * as pty from "node-pty";
 import project from "../../shared/project.cjs";
 
 const run = promisify(exec);
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron rules's ")));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron rules's ")));
 const home = path.join(base, "home");
 const shop = path.join(home, "shop");
 const put = (file: string, text: string) => {
@@ -29,6 +29,8 @@ put("trap/docs/rules.md", "Linked inside the project.");
 put("plain/sub/AGENTS.md", "No project around it.");
 put("plain/AGENTS.md", "Not read, nothing says that this belongs together.");
 put("long/AGENTS.md", "你".repeat(20_000));
+put("shop/web/node_modules/react/index.js", "");
+put("shop/web/src/pages/index.tsx", "");
 fs.symlinkSync("../secret/key", path.join(home, "trap/AGENTS.md"));
 fs.symlinkSync("docs/rules.md", path.join(home, "trap/CLAUDE.md"));
 
@@ -61,6 +63,28 @@ describe("instructions of a project", () => {
     const long = (await here("long")).at(-1)!;
     expect(long.cut).toBe(true);
     expect(long.text).toBe("你".repeat(10_922));
+  });
+});
+
+describe("files of a project", () => {
+  it("are listed nearest first, without what packages and tools put there", async () => {
+    expect(await project.listFiles(shop, home)).toEqual(["AGENTS.md", "CLAUDE.md", "web/", "web/src/", "web/src/CLAUDE.md", "web/src/pages/"]);
+  });
+
+  it("of the home folder and the whole disk are only those right in it", async () => {
+    const top = await project.listFiles(home, home);
+    expect(top).toContain("shop/");
+    expect(top.filter((name) => /\/./.test(name))).toEqual([]);
+    expect((await project.listFiles(path.parse(home).root, home)).filter((name) => /\/./.test(name))).toEqual([]);
+    expect(await project.listFiles("nowhere", home)).toEqual([]);
+  });
+
+  it("are a hundred at most, and a large folder does not hide the ones beside it", async () => {
+    for (let n = 0; n < 150; n++) put(`many/a/${String(n).padStart(3, "0")}.txt`, "");
+    put("many/b/last.txt", "");
+    const listed = await project.listFiles(path.join(home, "many"), home);
+    expect(listed).toHaveLength(100);
+    expect(listed.slice(0, 3)).toEqual(["a/", "b/", "a/000.txt"]);
   });
 });
 
@@ -97,6 +121,13 @@ describe.skipIf(process.platform === "win32")("over SSH", { timeout: 30_000 }, (
   it.each(EXPECTED)("reads the same from %s", async (folder) => {
     await goTo(folder);
     expect(await project.readRulesOver(there)).toEqual(await here(folder));
+  });
+
+  it("lists the same files", async () => {
+    await goTo("shop/web");
+    expect(await project.listFilesOver(there)).toEqual(await project.listFiles(path.join(shop, "web"), home));
+    await goTo("");
+    expect(await project.listFilesOver(there)).toEqual(await project.listFiles(home, home));
   });
 
   it("cuts a long file at the same place", async () => {

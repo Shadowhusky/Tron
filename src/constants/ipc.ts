@@ -41,6 +41,7 @@ export const IPC = {
 
   // What people wrote down for agents — invoke
   RULES_READ: "rules.read",
+  PROJECT_FILES: "project.files",
 
   // Tools (MCP) — invoke, and an event when what is there changed
   MCP_LIST: "mcp.list",

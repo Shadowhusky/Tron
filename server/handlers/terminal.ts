@@ -2,15 +2,14 @@ import os from "os";
 import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
-import { completionCommand } from "./completions.js";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
-import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
+import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
+import * as shellWords from "../../shared/shellWords.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // =============================================================================
@@ -107,28 +106,12 @@ const folders = new Map<string, ShellFolder>();
 const sessionOwners = new Map<string, string>();
 // Current pushEvent per session — updated on reconnect so onData uses fresh WS
 const sessionPushEvents = new Map<string, EventPusher>();
-const activeChildProcesses = new Set<ChildProcess>();
 // Creation order for FIFO eviction when max sessions exceeded
 const sessionCreationOrder: string[] = [];
 const MAX_SESSIONS = 20;
 
 histories.tidy();
 process.on("exit", () => histories.saveAll());
-
-/** Spawn a child process and track it for cleanup. */
-function trackedExec(
-  command: string,
-  options?: { cwd?: string; timeout?: number },
-): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = exec(command, options, (error, stdout, stderr) => {
-      activeChildProcesses.delete(child);
-      if (error) reject(error);
-      else resolve({ stdout: stdout as string, stderr: stderr as string });
-    });
-    activeChildProcesses.add(child);
-  });
-}
 
 export type EventPusher = (channel: string, data: any) => void;
 
@@ -221,10 +204,7 @@ export function cleanupClientSessions(clientId: string) {
 export function cleanupAllServerSessions() {
   histories.closeAll();
 
-  for (const child of activeChildProcesses) {
-    try { child.kill(); } catch { }
-  }
-  activeChildProcesses.clear();
+  shellWords.stopHidden();
 
   for (const [id, session] of sessions) {
     closeOutput(id);
@@ -246,7 +226,7 @@ export function sessionExists(sessionId: string): boolean {
 
 /** The program that has the terminal, or null when nobody can tell. */
 export const foreground = (sessionId: string): string | null =>
-  sshSessionIds.has(sessionId) ? null : sessions.get(sessionId)?.process || null;
+  sshSessionIds.has(sessionId) ? null : programIn(sessions.get(sessionId));
 
 export function createSession(
   { cols, rows, cwd, reconnectId }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string },
@@ -371,48 +351,9 @@ export function closeSession(id: string) {
   }
 }
 
-const commandExistsCache = new Map<string, boolean>();
-
 export async function checkCommand(command: string, sessionId?: string): Promise<boolean> {
-  // Sanitize: only allow alphanumeric, dashes, underscores, dots
-  if (!/^[a-zA-Z0-9._-]+$/.test(command)) return false;
-
-  // SSH session: check on remote
-  if (sessionId && sshSessionIds.has(sessionId)) {
-    const sshSession = sshSessions.get(sessionId);
-    if (sshSession) return sshSession.checkCommand(command);
-    return false;
-  }
-
-  const cached = commandExistsCache.get(command);
-  if (cached !== undefined) return cached;
-
-  let exists = false;
-  try {
-    if (os.platform() === "win32") {
-      await trackedExec(`where ${command}`);
-      exists = true;
-    } else {
-      // Resolve through the user's login+interactive shell so rc-file PATH,
-      // functions, and aliases are visible (a bare `which` misses them).
-      const shell = process.env.SHELL || "/bin/bash";
-      try {
-        await trackedExec(`${shell} -lic 'command -v ${command}' </dev/null`, { timeout: 6000 });
-        exists = true;
-      } catch {
-        try {
-          await trackedExec(`which ${command}`);
-          exists = true;
-        } catch {
-          exists = false;
-        }
-      }
-    }
-  } catch {
-    exists = false;
-  }
-  commandExistsCache.set(command, exists);
-  return exists;
+  if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? false;
+  return shellWords.exists(command);
 }
 
 export async function execCommand(sessionId: string, command: string): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut?: boolean }> {
@@ -427,37 +368,7 @@ export async function execCommand(sessionId: string, command: string): Promise<{
     }
   }
 
-  const cwd = (await folders.get(sessionId)?.get()) || os.homedir() || "/";
-  return new Promise((resolve) => {
-    const child = exec(
-      command,
-      { cwd, timeout: 30000 },
-      (error, stdout, stderr) => {
-        activeChildProcesses.delete(child);
-        if (error && (error as any).killed) {
-          resolve({
-            stdout: (stdout as string) || "",
-            stderr: (stderr as string) || "",
-            exitCode: 124,
-            timedOut: true,
-          });
-        } else if (error) {
-          resolve({
-            stdout: (stdout as string) || "",
-            stderr: (stderr as string) || error.message,
-            exitCode: (error as any).code || 1,
-          });
-        } else {
-          resolve({
-            stdout: (stdout as string) || "",
-            stderr: (stderr as string) || "",
-            exitCode: 0,
-          });
-        }
-      },
-    );
-    activeChildProcesses.add(child);
-  });
+  return shellWords.runHidden(command, { cwd: (await folders.get(sessionId)?.get()) || os.homedir() });
 }
 
 export async function getCwd(sessionId: string): Promise<string | null> {
@@ -471,22 +382,8 @@ export async function getCwd(sessionId: string): Promise<string | null> {
 }
 
 export async function getCompletions({ prefix, cwd, sessionId }: { prefix: string; cwd?: string; sessionId?: string }): Promise<string[]> {
-  // SSH session: get completions from remote
-  if (sessionId && sshSessionIds.has(sessionId)) {
-    const sshSession = sshSessions.get(sessionId);
-    if (sshSession) return sshSession.getCompletions(prefix);
-    return [];
-  }
-
-  const workDir = cwd || (sessionId && await folders.get(sessionId)?.get()) || process.env.HOME || "/";
-
-  try {
-    const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
-    const results = stdout.trim().split("\n").filter(Boolean);
-    return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
-  } catch {
-    return [];
-  }
+  if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.getCompletions(prefix) ?? [];
+  return shellWords.complete(prefix, cwd || (sessionId && await folders.get(sessionId)?.get()) || os.homedir());
 }
 
 export function getHistory(sessionId: string): string {
@@ -530,120 +427,12 @@ export function clearHistory(sessionId: string): void {
 
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id) };
+  const powershell = process.platform === "win32" && !sshSessionIds.has(id);
+  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id), prompt: folders.get(id), powershell };
 });
 
 export function execInTerminal(sessionId: string, command: string, _pushEvent: EventPusher) {
   return commands.run(sessionId, command);
-}
-
-export async function scanCommands(): Promise<string[]> {
-  try {
-    const isWin = os.platform() === "win32";
-    const cmd = isWin
-      ? "powershell -Command \"Get-Command -CommandType Application,Cmdlet | Select-Object -ExpandProperty Name | Select-Object -First 200\""
-      : "compgen -c 2>/dev/null | sort -u | head -200";
-    const { stdout } = await new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-      exec(cmd, { timeout: 5000 }, (err, stdout, stderr) => {
-        if (err) reject(err); else resolve({ stdout, stderr });
-      });
-    });
-    return stdout.trim().split("\n").filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Shell history reading — reads ~/.zsh_history, ~/.bash_history, or fish history
-// ---------------------------------------------------------------------------
-let shellHistoryCache: { commands: string[]; timestamp: number } | null = null;
-const SHELL_HISTORY_TTL = 5 * 60 * 1000; // 5 minutes
-
-export function getShellHistory(): string[] {
-  if (shellHistoryCache && Date.now() - shellHistoryCache.timestamp < SHELL_HISTORY_TTL) {
-    return shellHistoryCache.commands;
-  }
-
-  const shell = process.env.SHELL || "";
-  const home = os.homedir();
-  let historyFile: string;
-  let format: "zsh" | "bash" | "fish";
-
-  if (shell.includes("zsh")) {
-    historyFile = process.env.HISTFILE || path.join(home, ".zsh_history");
-    format = "zsh";
-  } else if (shell.includes("fish")) {
-    historyFile = path.join(home, ".local", "share", "fish", "fish_history");
-    format = "fish";
-  } else {
-    historyFile = process.env.HISTFILE || path.join(home, ".bash_history");
-    format = "bash";
-  }
-
-  try {
-    if (!fs.existsSync(historyFile)) {
-      shellHistoryCache = { commands: [], timestamp: Date.now() };
-      return [];
-    }
-
-    const stat = fs.statSync(historyFile);
-    const READ_SIZE = 200 * 1024;
-    const fd = fs.openSync(historyFile, "r");
-    const offset = Math.max(0, stat.size - READ_SIZE);
-    const bufSize = Math.min(stat.size, READ_SIZE);
-    const buffer = Buffer.alloc(bufSize);
-    fs.readSync(fd, buffer, 0, bufSize, offset);
-    fs.closeSync(fd);
-    const raw = buffer.toString("utf-8");
-
-    const commands: string[] = [];
-    const seen = new Set<string>();
-
-    if (format === "zsh") {
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i];
-        if (!line) continue;
-        let cmd: string;
-        const zshMatch = line.match(/^:\s*\d+:\d+;(.+)/);
-        cmd = zshMatch ? zshMatch[1] : line;
-        cmd = cmd.trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    } else if (format === "fish") {
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const match = lines[i].match(/^- cmd:\s*(.+)/);
-        if (!match) continue;
-        const cmd = match[1].trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    } else {
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const cmd = lines[i].trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    }
-
-    shellHistoryCache = { commands, timestamp: Date.now() };
-    return commands;
-  } catch {
-    return [];
-  }
 }
 
 // File operations

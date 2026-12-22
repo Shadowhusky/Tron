@@ -1,9 +1,9 @@
 // The tools (MCP) the agent may use besides the terminal: which servers there are, which are on, and their calls.
 // Used by the Electron main process and by the web host. Everything here runs on the computer that runs Tron.
-const { spawn } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { loginVariables } = require("./loginShell.cjs");
 const servers = require("./mcpServers.cjs");
 const { Program, overHttp, signedIn, signIn, endPrograms, TOO_MUCH } = require("./mcpClient.cjs");
 
@@ -29,34 +29,6 @@ const loadSdk = () =>
     if (error.code !== "MODULE_NOT_FOUND") throw error;
     return import("./mcpSdk.mjs");
   }));
-
-let shell;
-/** What the person's shell knows: their PATH, and the variables `${NAME}` can stand for. Asked once, again on request. */
-function loginVariables(again = false) {
-  if (shell && !again) return shell;
-  const { ELECTRON_RUN_AS_NODE: _, CLAUDECODE: __, ...own } = process.env;
-  if (process.platform === "win32") return (shell = Promise.resolve(own));
-  const mark = randomUUID();
-  return (shell = new Promise((resolve) => {
-    let said = "";
-    const child = spawn(process.env.SHELL || "/bin/sh", ["-lic", `printf ${mark}; env -0; printf ${mark}`], { env: own, stdio: ["ignore", "pipe", "ignore"], detached: true });
-    const end = () => {
-      clearTimeout(timer);
-      child.kill("SIGKILL");
-      const [, list] = said.split(mark);
-      const found = Object.fromEntries((list ?? "").split("\0").flatMap((pair) => (pair.includes("=") ? [[pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]] : [])));
-      const { ELECTRON_RUN_AS_NODE: _, CLAUDECODE: __, ...rest } = found;
-      resolve(Object.keys(rest).length && said.split(mark).length > 2 ? rest : own);
-    };
-    // Interactive shells ignore SIGTERM, and something started in them can hold the output open.
-    const timer = setTimeout(end, 10_000);
-    child.stdout.setEncoding("utf8").on("data", (part) => {
-      said += part;
-      if (said.split(mark).length > 2) end();
-    });
-    child.on("error", end).on("close", end);
-  }));
-}
 
 const clean = (text) => text.replace(/\x1b\[[\d;?]*[a-z]/gi, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
 const firstLine = (text) => servers.oneLine(/^\s*(.+?[.!?。！？])(?:\s|$)/.exec(text)?.[1] ?? text.trim().split("\n")[0] ?? "", 160);
@@ -215,7 +187,7 @@ class Connection {
         const signin = this.seen.status === 401 && !this.seen.keyGiven;
         this.lines = servers.scrub(clean(this.#transport?.tail ?? ""), this.#hidden).trim().split("\n").slice(-6).join("\n");
         if (signin) this.#show("signin", `${this.#server.name} needs a sign-in.`);
-        else this.#show("failed", this.#transport?.problem || explain(error, written, this.seen));
+        else this.#show("failed", this.#transport?.problem || explain(this.#transport?.error ?? error, written, this.seen));
         this.seen.away = !written.command && !this.seen.status;
       }
       throw plain(this.problem || "Stopped");

@@ -2,7 +2,7 @@ import connections from "../../shared/connections.cjs";
 import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import type { Client, ClientChannel, ConnectConfig } from "ssh2";
-import { completionCommand } from "./completions";
+import { completeOver } from "../../shared/shellWords.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { openOutput } from "./terminal";
 import { keptFile } from "../storage";
@@ -330,12 +330,8 @@ class SSHSession implements PtyLike {
     }
   }
 
-  async getCompletions(prefix: string): Promise<string[]> {
-    try {
-      const result = await this.exec(completionCommand(prefix), 5000);
-      const results = result.stdout.trim().split("\n").filter(Boolean);
-      return [...new Set(results)].sort((a: string, b: string) => a.length - b.length).slice(0, 15);
-    } catch { return []; }
+  getCompletions(prefix: string): Promise<string[]> {
+    return completeOver((command) => this.exec(command, 5000), prefix).catch(() => []);
   }
 
   async checkCommand(command: string): Promise<boolean> {

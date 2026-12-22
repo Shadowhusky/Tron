@@ -17,6 +17,7 @@ import * as fs from "fs";
 import * as path from "path";
 import project from "../../shared/project.cjs";
 import { sshSessions } from "./ssh";
+import { getCwd } from "./terminal";
 
 /** Standard skill directory names checked under both the project cwd and
  *  the user's home directory. Matches the published convention so users
@@ -167,6 +168,11 @@ export function registerSkillsHandlers() {
   ipcMain.handle("rules.read", (_event, { cwd, sessionId }: { cwd?: string; sessionId?: string }) => {
     const session = sessionId && sshSessions.get(sessionId);
     return session ? project.readRulesOver((command) => session.exec(command, 5000)) : project.readRules({ cwd });
+  });
+
+  ipcMain.handle("project.files", async (_event, { sessionId }: { sessionId: string }) => {
+    const session = sshSessions.get(sessionId);
+    return session ? project.listFilesOver((command) => session.exec(command, 5000)) : project.listFiles(await getCwd(sessionId));
   });
 
   ipcMain.handle("skills.read", async (_event, { path: filePath }: { path: string }) => {

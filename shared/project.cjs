@@ -1,4 +1,4 @@
-// Where a shell is, and what people wrote down there for coding agents.
+// Where a shell is, what lies there, and what people wrote down there for coding agents.
 // Used by the Electron main process and by the web host.
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
@@ -8,6 +8,11 @@ const path = require("node:path");
 const NAMES = ["AGENTS.md", "CLAUDE.md"];
 /** Bytes read of one file. */
 const LIMIT = 32 * 1024;
+
+/** Folders full of names that say nothing about a project, and how much of the rest a model gets to see. */
+const NOT_LISTED = ["node_modules", ".git", "dist", "build", ".next", "__pycache__", "venv", ".venv", ".DS_Store"];
+const DEEPEST = 3;
+const MOST_FILES = 100;
 
 const within = (folder, file) => file.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
 
@@ -59,6 +64,29 @@ async function readRules({ cwd, home = os.homedir() } = {}) {
     if (found && found.path !== own?.path) files.push({ ...found, name: path.relative(folders[0], found.path).split(path.sep).join("/") });
   }
   return files;
+}
+
+/** What lies in a folder, nearest first, folders with a slash. Of the home folder and the whole disk only the top. */
+async function listFiles(cwd, home = os.homedir()) {
+  const folder = cwd && path.isAbsolute(cwd) ? await fs.realpath(cwd).catch(() => "") : "";
+  if (!folder) return [];
+  const top = folder === (await fs.realpath(home).catch(() => home)) || path.dirname(folder) === folder;
+  const found = [];
+  let level = [""];
+  for (let depth = 1; level.length && depth <= (top ? 1 : DEEPEST); depth++) {
+    const next = [];
+    for (const at of level) {
+      const entries = await fs.readdir(path.join(folder, at), { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (NOT_LISTED.includes(entry.name)) continue;
+        const name = `${at}${entry.name}${entry.isDirectory() ? "/" : ""}`;
+        if (found.push(name) === MOST_FILES) return found;
+        if (entry.isDirectory()) next.push(name);
+      }
+    }
+    level = next;
+  }
+  return found;
 }
 
 // The scripts for a machine reached through SSH. They are handed over in single quotes, so they contain none.
@@ -118,7 +146,18 @@ while [ -n "\${rest#/}" ]; do
 done
 `;
 
+const LIST_FILES = `
+printf "%s\\n" "$1"
+cd -P "$folder" 2>/dev/null || exit 0
+deep=${DEEPEST}
+case "$(pwd -P)" in / | "$(cd -P && pwd -P)") deep=1 ;; esac
+find . -mindepth 1 -maxdepth "$deep" \\( ${NOT_LISTED.map((name) => `-name "${name}"`).join(" -o ")} \\) -prune -o -type d -exec printf "%s/\\n" {} + -o -print 2>/dev/null | head -n 5000
+`;
+
 const run = (script, mark = "") => `sh -c '${script}' tron '${mark}'`;
+
+/** A script without single quotes for the other end of an SSH connection. It finds the folder of the shell in $folder, and `word` in $1. */
+const inFolderOfShell = (script, word) => `sh -c '${FIND_FOLDER}${script}' tron '${word.replaceAll("'", "'\\''")}'`;
 
 /** Prints the folder the shell of an SSH connection is in. */
 const folderCommand = run(`${FIND_FOLDER}printf "%s\\n" "$folder"`);
@@ -147,4 +186,14 @@ async function readRulesOver(exec) {
   return parseRules((await exec(run(FIND_FOLDER + READ_RULES, mark))).stdout, mark);
 }
 
-module.exports = { foldersOf, readRules, readRulesOver, folderCommand, within };
+const depthOf = (name) => name.slice(0, -1).split("/").length;
+
+/** What listFiles would find in the folder of the shell at the other end. */
+async function listFilesOver(exec) {
+  const mark = randomUUID();
+  const [, printed = ""] = (await exec(run(FIND_FOLDER + LIST_FILES, mark))).stdout.split(`${mark}\n`);
+  const names = printed.split("\n").filter(Boolean).map((name) => name.replace(/^\.\//, ""));
+  return names.sort((a, b) => depthOf(a) - depthOf(b) || (a < b ? -1 : 1)).slice(0, MOST_FILES);
+}
+
+module.exports = { listFiles, listFilesOver, inFolderOfShell, foldersOf, readRules, readRulesOver, folderCommand, within };

@@ -8,7 +8,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import { pipeline } from "stream";
-import { execSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
 import { createProxyMiddleware } from "http-proxy-middleware";
 import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
@@ -17,6 +17,7 @@ import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
 import pasted from "../shared/pasted.cjs";
 import project from "../shared/project.cjs";
+import * as shellWords from "../shared/shellWords.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { createChanges } from "./handlers/changes.js";
@@ -818,6 +819,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.foreground",
   "terminal.checkCommand",
   "rules.read",
+  "project.files",
 ]);
 
 /** Extract sessionId from invoke data for SSH-only validation. */
@@ -829,6 +831,12 @@ function extractSessionId(channel: string, data: any): string | undefined {
   if (channel === "terminal.checkCommand" && typeof data === "object") return data.sessionId;
   return undefined;
 }
+
+/** What a line of PowerShell prints, in letters of any language. */
+const askPowerShell = (command: string, env: Record<string, string> = {}) =>
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}`], {
+    encoding: "utf8", timeout: 5000, windowsHide: true, env: { ...process.env, ...env },
+  });
 
 async function handleInvoke(
   channel: string,
@@ -949,9 +957,9 @@ async function handleInvoke(
     case "terminal.execInTerminal":
       return terminal.execInTerminal(data.sessionId, data.command, pushEvent);
     case "terminal.scanCommands":
-      return terminal.scanCommands();
+      return shellWords.commands();
     case "terminal.getShellHistory":
-      return terminal.getShellHistory();
+      return shellWords.typedBefore();
     case "web.search":
       return webSearchImpl(data?.query || "");
     case "web.fetch":
@@ -974,6 +982,10 @@ async function handleInvoke(
     case "rules.read": {
       const session = ssh.sshSessions.get(data?.sessionId);
       return session ? project.readRulesOver((command) => session.exec(command, 5000)) : project.readRules({ cwd: data?.cwd });
+    }
+    case "project.files": {
+      const session = ssh.sshSessions.get(data?.sessionId);
+      return session ? project.listFilesOver((command) => session.exec(command, 5000)) : project.listFiles(await terminal.getCwd(data?.sessionId));
     }
     case "skills.read":
       return readSkill(data?.path || "");
@@ -1026,7 +1038,7 @@ async function handleInvoke(
         const platform = process.platform;
         if (platform === "darwin") return execSync("pbpaste", { encoding: "utf-8", timeout: 2000 });
         if (platform === "linux") return execSync("xclip -selection clipboard -o", { encoding: "utf-8", timeout: 2000 });
-        if (platform === "win32") return execSync("powershell -command Get-Clipboard", { encoding: "utf-8", timeout: 2000 });
+        if (platform === "win32") return askPowerShell("Get-Clipboard -Raw").replace(/\r?\n$/, "");
         return "";
       } catch { return ""; }
     }
@@ -1055,11 +1067,8 @@ async function handleInvoke(
           return buf.toString("base64");
         }
         if (platform === "win32") {
-          const buf = execSync(
-            'powershell -command "[Convert]::ToBase64String([System.Windows.Forms.Clipboard]::GetImage().Save([System.IO.MemoryStream]::new(), [System.Drawing.Imaging.ImageFormat]::Png).ToArray())"',
-            { encoding: "utf-8", timeout: 3000 },
-          );
-          return buf.trim() || null;
+          const picture = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $i = [Windows.Forms.Clipboard]::GetImage(); if ($i) { $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($m.ToArray()) }";
+          return askPowerShell(picture).trim() || null;
         }
         return null;
       } catch { return null; }
@@ -1070,7 +1079,7 @@ async function handleInvoke(
         const platform = process.platform;
         if (platform === "darwin") execSync("pbcopy", { input: text, timeout: 2000 });
         else if (platform === "linux") execSync("xclip -selection clipboard", { input: text, timeout: 2000 });
-        else if (platform === "win32") execSync("powershell -command Set-Clipboard", { input: text, timeout: 2000 });
+        else if (platform === "win32") askPowerShell("Set-Clipboard -Value $env:TRON_TEXT", { TRON_TEXT: text });
         return true;
       } catch { return false; }
     }

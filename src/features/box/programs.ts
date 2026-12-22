@@ -3,6 +3,8 @@ import { loadScannedCommands } from "../../utils/commandClassifier";
 import { forgetPrograms } from "./readAs";
 
 const FRESH_FOR = 10 * 60_000;
+/** The first shell starts undisturbed. */
+const LATER = 1000;
 
 let started = false;
 let typedInShell: Promise<string[]> | null = null;
@@ -23,12 +25,15 @@ export async function rescanPrograms() {
 export function scanPrograms() {
   if (started) return;
   started = true;
+  let age = Infinity;
   try {
     const names = localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS);
-    const age = Date.now() - Number(localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS_AT));
-    if (names && age < FRESH_FOR) return loadScannedCommands(JSON.parse(names));
+    if (names) {
+      loadScannedCommands(JSON.parse(names));
+      age = Date.now() - Number(localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS_AT));
+    }
   } catch { /* unreadable */ }
-  void rescanPrograms();
+  if (age > FRESH_FOR) setTimeout(rescanPrograms, LATER);
 }
 
 /** What was typed in shells before, newest first. */

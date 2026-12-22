@@ -15,7 +15,7 @@ import { buildOlderConversation } from "../utils/agentContext";
 import { finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars } from "../utils/modelContext";
 import { classifyCommand } from "../utils/dangerousCommand";
-import { isWindows } from "../utils/platform";
+import { isWindowsPath } from "../utils/platform";
 import { nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
 import { getRemoteConnection } from "../services/remote-bridge";
@@ -195,6 +195,9 @@ export function useAgentRunner(
   const toolsAllowed = useRef(new Set<string>());
   const askedTool = useRef<string | null>(null);
 
+  /** Its shell decides which key empties the line. On other machines Esc would swallow the first letter of what follows. */
+  const inPowerShell = () => !session?.sshProfileId && isWindowsPath(sessionRef.current?.cwd ?? "");
+
   /**
    * Write a command to the terminal.
    * @param cmd The command string
@@ -212,8 +215,8 @@ export function useAgentRunner(
     if (!skipInterrupt) {
       write("\x03");
       await pause(80,signal);
-      write(isWindows() ? "\x1b" : "\x15");
-      if (isWindows()) await pause(50,signal);
+      write(inPowerShell() ? "\x1b" : "\x15");
+      if (inPowerShell()) await pause(50,signal);
     }
     write(addNewLine ? cmd + "\r" : cmd);
   };
@@ -557,14 +560,6 @@ export function useAgentRunner(
         if (window.electron) {
           const isRemote = !!session?.remoteUrl;
           const isSSH = !!session?.sshProfileId;
-          const isRemoteOrSSH = isRemote || isSSH;
-
-          // For remote/SSH sessions, always use Unix commands (remote servers are Linux/macOS).
-          // Only use PowerShell commands for local Windows sessions.
-          const useWindowsCommands = !isRemoteOrSSH && isWindows();
-          const listCommand = useWindowsCommands
-            ? 'Get-ChildItem -Recurse -Depth 2 -Name -Exclude node_modules,.git,dist,.next,__pycache__,venv,.venv,build | Select-Object -First 100'
-            : "find . -maxdepth 3 -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/dist/*' -not -path '*/.next/*' -not -path '*/__pycache__/*' -not -path '*/venv/*' -not -path '*/.venv/*' -not -path '*/build/*' 2>/dev/null | head -100";
 
           // For remote server tabs, fetch system paths from the remote server.
           // config.getSystemPaths is not session-routed, so we must invoke it
@@ -577,24 +572,19 @@ export function useAgentRunner(
               : window.electron.ipcRenderer.invoke(IPC.CONFIG_GET_SYSTEM_PATHS).catch(() => null);
 
           // Run fetches in parallel for speed
-          const [rawHistory, fetchedCwd, paths, dirListing, sysInfo] = await Promise.all([
+          const [rawHistory, fetchedCwd, paths, files, sysInfo] = await Promise.all([
             window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_HISTORY, sessionId),
             window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_CWD, sessionId),
             pathsFetcher,
-            // Get project file listing so the agent knows what already exists
-            window.electron.ipcRenderer.invoke(IPC.TERMINAL_EXEC, {
-              sessionId,
-              command: listCommand,
-            }).catch(() => null),
+            // So that the agent knows what already exists. An older Tron at the other end cannot say.
+            (window.electron.ipcRenderer.invoke(IPC.PROJECT_FILES, { sessionId }) as Promise<string[]>).catch(() => []),
             window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_SYSTEM_INFO, sessionId).catch(() => null),
           ]);
 
           sessionHistory = cleanContextForAI(rawHistory);
           cwd = fetchedCwd || session?.cwd || "";
 
-          if (dirListing?.stdout) {
-            projectFiles = dirListing.stdout.trim();
-          }
+          projectFiles = files?.join("\n") ?? "";
 
           if (paths) {
             systemPathsStr = `
@@ -806,7 +796,7 @@ ${prompt}
           });
 
           // Timeout — process is still running (not killed). Agent should monitor with read_terminal.
-          if (result.exitCode === 124) {
+          if (result.running ?? result.exitCode === 124) {
             const partial = result.stdout || "";
             // Prefix with __TIMEOUT__ so agent loop knows to set terminalBusy = true
             const msg = partial
@@ -855,10 +845,10 @@ ${prompt}
             if (checkPerm) {
               window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
                 id: sessionId,
-                data: isWindows() ? "\x1b" : "\x15", // Esc for Win, Ctrl+U for Unix
+                data: inPowerShell() ? "\x1b" : "\x15",
               });
               // On Windows, delay so PSReadLine processes Esc as standalone keypress
-              if (isWindows()) {
+              if (inPowerShell()) {
                 await new Promise((r) => setTimeout(r, 50));
               }
             }

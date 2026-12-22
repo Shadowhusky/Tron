@@ -79,6 +79,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "skills.discover",
   "skills.read",
   "rules.read",
+  "project.files",
   "agent.findResumeSession",
   "cliAgent.detect",
   "cliAgent.start",

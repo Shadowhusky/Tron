@@ -99,16 +99,15 @@ import os from "os";
 import fs from "fs";
 import path from "path";
 import { randomUUID, randomBytes } from "crypto";
-import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
+import * as shellWords from "../../shared/shellWords.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
-import { completionCommand } from "./completions";
 import { Outputs } from "./outputs";
 import { pageOwner } from "./pageOwner";
 import { ShellHost } from "./shells";
@@ -122,7 +121,6 @@ const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
   return shell && { shell, type: (data: string) => shell.write(data), output: outputs.get(id) };
 });
-const activeChildProcesses = new Set<ChildProcess>();
 let getWindow: () => BrowserWindow | null = () => null;
 
 export const host = new ShellHost(historyFolder, (ended) => {
@@ -153,26 +151,6 @@ export function openOutput(
 const forgetScreen = (screen: string) => outputs.forget(screen);
 
 /** Spawn a child process and track it for cleanup. */
-function trackedExec(
-  command: string,
-  options?: { cwd?: string; timeout?: number },
-): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = exec(command, options, (error, stdout, stderr) => {
-      activeChildProcesses.delete(child);
-      if (error) reject(error);
-      else resolve({ stdout: stdout as string, stderr: stderr as string });
-    });
-    activeChildProcesses.add(child);
-  });
-}
-
-/** command-existence cache for terminal.checkCommand. The auto-mode classifier
- *  probes per keystroke; the interactive-shell resolve is slow, so memoize the
- *  result for the process lifetime (a command appearing/disappearing mid-session
- *  is rare and the worst case is one stale classification). */
-const commandExistsCache = new Map<string, boolean>();
-
 /** `screen` is who typed, when it was a person: the size follows the screen that typed last. */
 function typeInto(sessionId: string, data: string, screen?: string) {
   if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data, screen });
@@ -201,12 +179,7 @@ export function getSessionHistory() {
 export function cleanupAllSessions() {
   histories.closeAll();
 
-  for (const child of activeChildProcesses) {
-    try {
-      child.kill();
-    } catch { }
-  }
-  activeChildProcesses.clear();
+  shellWords.stopHidden();
 
   for (const [id, session] of sessions) {
     outputs.close(id);
@@ -216,105 +189,6 @@ export function cleanupAllSessions() {
   }
   sessions.clear();
   void host.closeAll().catch(() => {});
-}
-
-// ---------------------------------------------------------------------------
-// Shell history reading — reads ~/.zsh_history, ~/.bash_history, or fish history
-// ---------------------------------------------------------------------------
-let shellHistoryCache: { commands: string[]; timestamp: number } | null = null;
-const SHELL_HISTORY_TTL = 5 * 60 * 1000; // 5 minutes
-
-export function getShellHistory(): string[] {
-  // Return cached if fresh
-  if (shellHistoryCache && Date.now() - shellHistoryCache.timestamp < SHELL_HISTORY_TTL) {
-    return shellHistoryCache.commands;
-  }
-
-  const shell = process.env.SHELL || "";
-  const home = os.homedir();
-  let historyFile: string;
-  let format: "zsh" | "bash" | "fish";
-
-  if (shell.includes("zsh")) {
-    historyFile = process.env.HISTFILE || path.join(home, ".zsh_history");
-    format = "zsh";
-  } else if (shell.includes("fish")) {
-    historyFile = path.join(home, ".local", "share", "fish", "fish_history");
-    format = "fish";
-  } else {
-    // Default to bash
-    historyFile = process.env.HISTFILE || path.join(home, ".bash_history");
-    format = "bash";
-  }
-
-  try {
-    if (!fs.existsSync(historyFile)) {
-      shellHistoryCache = { commands: [], timestamp: Date.now() };
-      return [];
-    }
-
-    // Read only the last ~200KB for performance
-    const stat = fs.statSync(historyFile);
-    const READ_SIZE = 200 * 1024;
-    const fd = fs.openSync(historyFile, "r");
-    const offset = Math.max(0, stat.size - READ_SIZE);
-    const bufSize = Math.min(stat.size, READ_SIZE);
-    const buffer = Buffer.alloc(bufSize);
-    fs.readSync(fd, buffer, 0, bufSize, offset);
-    fs.closeSync(fd);
-    const raw = buffer.toString("utf-8");
-
-    const commands: string[] = [];
-    const seen = new Set<string>();
-
-    if (format === "zsh") {
-      // zsh format: ": timestamp:duration;command" or plain command
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i];
-        if (!line) continue;
-        // Handle multiline continuation (lines ending with \)
-        let cmd: string;
-        const zshMatch = line.match(/^:\s*\d+:\d+;(.+)/);
-        cmd = zshMatch ? zshMatch[1] : line;
-        cmd = cmd.trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    } else if (format === "fish") {
-      // fish format: "- cmd: <command>" lines
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const match = lines[i].match(/^- cmd:\s*(.+)/);
-        if (!match) continue;
-        const cmd = match[1].trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    } else {
-      // bash: plain commands, one per line
-      const lines = raw.split("\n");
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const cmd = lines[i].trim();
-        if (cmd && !seen.has(cmd)) {
-          seen.add(cmd);
-          commands.push(cmd);
-        }
-        if (commands.length >= 3000) break;
-      }
-    }
-
-    shellHistoryCache = { commands, timestamp: Date.now() };
-    return commands;
-  } catch {
-    return [];
-  }
 }
 
 export function registerTerminalHandlers(
@@ -331,8 +205,7 @@ export function registerTerminalHandlers(
   ipcMain.handle("terminal.history.getStats", () => histories.stats());
   ipcMain.handle("terminal.history.clearAll", () => histories.clearFiles());
 
-  // Shell history (reads ~/.zsh_history, ~/.bash_history, etc.)
-  ipcMain.handle("terminal.getShellHistory", () => getShellHistory());
+  ipcMain.handle("terminal.getShellHistory", () => shellWords.typedBefore());
 
   // Check if a PTY session is still alive (for reconnection after renderer refresh)
   ipcMain.handle("terminal.sessionExists", (_event, sessionId: string) => {
@@ -439,53 +312,8 @@ export function registerTerminalHandlers(
     const command = typeof data === "string" ? data : data.command;
     const sessionId = typeof data === "object" ? data.sessionId : undefined;
 
-    // Sanitize: only allow alphanumeric, dashes, underscores, dots
-    if (!/^[a-zA-Z0-9._-]+$/.test(command)) return false;
-
-    // SSH session: check on remote
-    if (sessionId && sshSessionIds.has(sessionId)) {
-      const sshSession = sshSessions.get(sessionId);
-      if (sshSession) return sshSession.checkCommand(command);
-      return false;
-    }
-
-    // Cache: the auto-mode classifier calls this per keystroke for unknown
-    // words, and the interactive-shell probe below is relatively slow.
-    const cached = commandExistsCache.get(command);
-    if (cached !== undefined) return cached;
-
-    let exists = false;
-    try {
-      if (os.platform() === "win32") {
-        await trackedExec(`where ${command}`);
-        exists = true;
-      } else {
-        // Resolve through the user's LOGIN + INTERACTIVE shell so PATH set in
-        // ~/.zprofile/.zshrc, shell functions, and aliases are visible. A bare
-        // `which` runs in GUI-Electron's truncated PATH and misses rc-file
-        // tools (claude, nvm/asdf shims, ~/.local/bin) — the root cause of
-        // such commands being misclassified as prompts. `command -v` also
-        // resolves aliases/functions/builtins, not just PATH executables.
-        const shell = process.env.SHELL || "/bin/bash";
-        try {
-          await trackedExec(`${shell} -lic 'command -v ${command}' </dev/null`, { timeout: 6000 });
-          exists = true;
-        } catch {
-          // Fall back to a bare `which` (covers the case where the interactive
-          // shell errors out, e.g. a noisy rc that exits non-zero).
-          try {
-            await trackedExec(`which ${command}`);
-            exists = true;
-          } catch {
-            exists = false;
-          }
-        }
-      }
-    } catch {
-      exists = false;
-    }
-    commandExistsCache.set(command, exists);
-    return exists;
+    if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? false;
+    return shellWords.exists(command);
   });
 
   // Agent Execution (with 30s timeout to prevent blocking on long-running commands)
@@ -506,39 +334,7 @@ export function registerTerminalHandlers(
         }
       }
 
-      const cwd = (await getCwd(sessionId)) || os.homedir() || "/";
-
-      return new Promise((resolve) => {
-        const child = exec(
-          command,
-          { cwd, timeout: 30000 },
-          (error, stdout, stderr) => {
-            activeChildProcesses.delete(child);
-            if (error && (error as any).killed) {
-              // Process was killed due to timeout — return partial output
-              resolve({
-                stdout: (stdout as string) || "",
-                stderr: (stderr as string) || "",
-                exitCode: 124,
-                timedOut: true,
-              });
-            } else if (error) {
-              resolve({
-                stdout: (stdout as string) || "",
-                stderr: (stderr as string) || error.message,
-                exitCode: (error as any).code || 1,
-              });
-            } else {
-              resolve({
-                stdout: (stdout as string) || "",
-                stderr: (stderr as string) || "",
-                exitCode: 0,
-              });
-            }
-          },
-        );
-        activeChildProcesses.add(child);
-      });
+      return shellWords.runHidden(command, { cwd: (await getCwd(sessionId)) || os.homedir() });
     },
   );
 
@@ -572,25 +368,8 @@ export function registerTerminalHandlers(
         sessionId,
       }: { prefix: string; cwd?: string; sessionId?: string },
     ) => {
-      // SSH session: get completions from remote
-      if (sessionId && sshSessionIds.has(sessionId)) {
-        const sshSession = sshSessions.get(sessionId);
-        if (sshSession) return sshSession.getCompletions(prefix);
-        return [];
-      }
-
-      // Resolve CWD from session if available
-      const workDir = cwd || (sessionId && await getCwd(sessionId)) || os.homedir() || "/";
-
-      try {
-        const { stdout } = await trackedExec(completionCommand(prefix, os.platform() === "win32"), { cwd: workDir });
-        const results = stdout.trim().split("\n").filter(Boolean);
-        return [...new Set(results)]
-          .sort((a, b) => a.length - b.length)
-          .slice(0, 15);
-      } catch {
-        return [];
-      }
+      if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.getCompletions(prefix) ?? [];
+      return shellWords.complete(prefix, cwd || (sessionId && await getCwd(sessionId)) || os.homedir());
     },
   );
 
@@ -611,44 +390,7 @@ export function registerTerminalHandlers(
     if (sessions.has(sessionId)) histories.replace(sessionId, history);
   });
 
-  // Scan all available commands on the system (for auto-mode classification)
-  // Two-phase: fast non-interactive scan first, then interactive scan for shell
-  // functions (nvm, pyenv, rvm) that are only loaded in interactive shells.
-  ipcMain.handle("terminal.scanCommands", async () => {
-    const isWin = os.platform() === "win32";
-    const results: string[] = [];
-
-    if (isWin) {
-      try {
-        const cmd = `powershell -NoProfile -Command "Get-Command -CommandType Application,Cmdlet | Select-Object -ExpandProperty Name -First 500"`;
-        const { stdout } = await trackedExec(cmd, { timeout: 10000 });
-        results.push(...stdout.trim().split("\n").filter(Boolean));
-      } catch { /* non-critical */ }
-    } else {
-      // Phase 1: Fast non-interactive scan (PATH commands, builtins, aliases)
-      try {
-        const { stdout } = await trackedExec(
-          `bash -c 'compgen -abck 2>/dev/null | sort -u | head -1000'`,
-          { timeout: 5000 },
-        );
-        results.push(...stdout.trim().split("\n").filter(Boolean));
-      } catch { /* non-critical */ }
-
-      // Phase 2: Interactive shell scan to find shell functions (nvm, pyenv, etc.)
-      // These are sourced in .bashrc/.zshrc which only load in interactive mode.
-      try {
-        const shell = process.env.SHELL || "/bin/bash";
-        const isBash = shell.endsWith("/bash");
-        const funcCmd = isBash
-          ? `${shell} -lic 'compgen -A function 2>/dev/null' </dev/null`
-          : `${shell} -lic 'print -l \${(ok)functions} 2>/dev/null' </dev/null`;
-        const { stdout } = await trackedExec(funcCmd, { timeout: 8000 });
-        results.push(...stdout.trim().split("\n").filter(Boolean));
-      } catch { /* non-critical — interactive scan can fail */ }
-    }
-
-    return [...new Set(results)];
-  });
+  ipcMain.handle("terminal.scanCommands", () => shellWords.commands());
 
   // Read session history (for agent "read_terminal" tool)
   ipcMain.handle("terminal.readHistory", async (_event, { sessionId, lines = 100 }) => {

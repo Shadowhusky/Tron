@@ -3,7 +3,8 @@
  * Extracted from ai/index.ts for testability.
  */
 
-import { isWindows } from "./platform";
+import { isWindowsPath } from "./platform";
+import { shellPath } from "./shellPaths";
 
 export type TerminalState = "idle" | "server" | "busy" | "input_needed";
 
@@ -341,9 +342,6 @@ export function isDuplicateScaffold(cmd: string, executedCommands: Set<string>):
   return false;
 }
 
-const quoteDir = (dir: string) =>
-  /^[\w@%+=:,./\\~-]+$/.test(dir) ? dir : isWindows() ? `"${dir}"` : `'${dir.replaceAll("'", "'\\''")}'`;
-
 /**
  * Regex for project-scoped commands that should auto-cd into lastWriteDir.
  */
@@ -360,8 +358,9 @@ export function autoCdCommand(cmd: string, lastWriteDir: string): string {
     // Don't auto-cd scaffold commands — they create their own directory
     const trimmedLower = cmd.trim().toLowerCase();
     if (SCAFFOLD_PREFIXES.some(p => trimmedLower.startsWith(p))) return cmd;
-    const sep = isWindows() ? " ; " : " && ";
-    return `cd ${quoteDir(lastWriteDir)}${sep}${cmd}`;
+    const dir = shellPath(lastWriteDir);
+    // The PowerShell that comes with Windows does not know &&.
+    return dir ? `cd ${dir}${isWindowsPath(lastWriteDir) ? " ;" : " &&"} ${cmd}` : cmd;
   }
   return cmd;
 }

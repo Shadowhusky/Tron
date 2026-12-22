@@ -11,6 +11,10 @@ interface RuleFile {
 declare const project: {
   readRules(from?: { cwd?: string; home?: string }): Promise<RuleFile[]>;
   readRulesOver(exec: (command: string) => Promise<{ stdout: string }>): Promise<RuleFile[]>;
+  /** What lies in a folder, nearest first, folders with a slash. */
+  listFiles(cwd?: string | null, home?: string): Promise<string[]>;
+  listFilesOver(exec: (command: string) => Promise<{ stdout: string }>): Promise<string[]>;
+  inFolderOfShell(script: string, word: string): string;
   /** Prints the folder the shell of an SSH connection is in. */
   folderCommand: string;
   /** The folders of the project from its root down to this one, without links. */

@@ -15,6 +15,9 @@ export function isWindows(): boolean {
   return false;
 }
 
+/** Whether a path is one of Windows. The form says it, wherever the path comes from; one without a start counts as one of this computer. */
+export const isWindowsPath = (path: string) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(path) || (!/^[/~]/.test(path) && isWindows());
+
 /** Detect if running on macOS. */
 export function isMacOS(): boolean {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

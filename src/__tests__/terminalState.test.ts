@@ -326,6 +326,11 @@ describe("autoCdCommand", () => {
 
   it("quotes a folder with spaces or quotes in its name", () => {
     expect(autoCdCommand("npm test", "/Volumes/Sam's Disk/app")).toBe("cd '/Volumes/Sam'\\''s Disk/app' && npm test");
+    expect(autoCdCommand("npm test", "~/my app")).toBe("cd ~/'my app' && npm test");
+  });
+
+  it("speaks PowerShell in a folder on Windows, wherever the page is", () => {
+    expect(autoCdCommand("npm test", "C:\\Users\\Sam\\my app")).toBe('cd "C:\\Users\\Sam\\my app" ; npm test');
   });
 
   it("does NOT prepend cd if lastWriteDir is empty", () => {

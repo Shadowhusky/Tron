@@ -4,7 +4,7 @@ import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { completionCommand } from "./completions.js";
+import { completeOver } from "../../shared/shellWords.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { EventPusher, openOutput } from "./terminal.js";
 import {
@@ -362,15 +362,8 @@ export class SSHSession implements PtyLike {
     }
   }
 
-  /** Get completions over SSH using compgen. */
-  async getCompletions(prefix: string): Promise<string[]> {
-    try {
-      const result = await this.exec(completionCommand(prefix), 5000);
-      const results = result.stdout.trim().split("\n").filter(Boolean);
-      return [...new Set(results)].sort((a, b) => a.length - b.length).slice(0, 15);
-    } catch {
-      return [];
-    }
+  getCompletions(prefix: string): Promise<string[]> {
+    return completeOver((command) => this.exec(command, 5000), prefix).catch(() => []);
   }
 
   /** Check if a command exists on the remote. */
