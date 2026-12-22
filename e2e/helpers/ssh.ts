@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -20,6 +20,18 @@ export async function startMachine(screen: string) {
     clients.add(client);
     client.on("error", () => {}).on("close", () => clients.delete(client));
     client.on("authentication", (ctx) => ctx.accept());
+    // A forwarded port ends at whatever answers under that address on this computer.
+    client.on("tcpip", (accept, reject, { destIP, destPort }) => {
+      const there = net.connect(destPort, destIP === "localhost" ? "127.0.0.1" : destIP);
+      let open = false;
+      there.once("connect", () => {
+        open = true;
+        const channel = accept();
+        channel.on("error", () => {});
+        channel.pipe(there).pipe(channel);
+      });
+      there.on("error", () => open || reject?.());
+    });
     client.on("session", (accept) => {
       const session = accept();
       session.on("pty", (ok) => ok?.());
