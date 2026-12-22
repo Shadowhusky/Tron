@@ -18,6 +18,8 @@ class ShellFolder {
   atPrompt = false;
   /** Whether several lines can be pasted as one piece. */
   takesPastes = false;
+  /** Whether it has said so once, so that its silence means that something else runs there. */
+  speaks = false;
   #blockEnd;
   #lookUp;
   #known = null;
@@ -54,6 +56,7 @@ class ShellFolder {
       const prompt = text.lastIndexOf(`${MARKER}Prompt\x07`);
       const start = text.lastIndexOf(`${MARKER}BlockStart;`);
       if (prompt !== start) this.atPrompt = prompt > start;
+      this.speaks ||= prompt >= 0;
     }
     if (text.includes(PASTES)) this.takesPastes = text[text.lastIndexOf(PASTES) + PASTES.length] === "h";
     if (text.includes(this.#blockEnd)) this.#hear(text);

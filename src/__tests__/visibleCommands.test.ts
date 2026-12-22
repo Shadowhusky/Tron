@@ -76,6 +76,20 @@ describe("VisibleCommands", () => {
     await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 0, running: false });
   });
 
+  it("types one that every shell understands where something else runs in PowerShell, like ssh", async () => {
+    const inside = (after: string, exitCode: number) => async () => {
+      const fake = fakeSession();
+      const running = new VisibleCommands(() => ({ ...fake.session, prompt: { atPrompt: false, takesPastes: false, speaks: true, powershell: true } })).run("a", "ls");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(fake.typed.at(-1)).toMatch(/^ls; echo "__TRON_DONE_[a-z0-9]+__\$\?"\r$/);
+      fake.print(`$ ls; echo "${fake.marker()}$?"\r\nfile.txt\r\n${fake.marker()}${after}\r\n`);
+      await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode, running: false });
+    };
+    await inside("2", 2)();
+    await inside("True", 0)();
+    await inside("False", 1)();
+  });
+
   describe("at the prompt of a shell that prints markers", () => {
     const START = (command: string) => `\x1b]1337;TronBlockStart;42;1;${encodeURIComponent(command)}\x07`;
     const END = (code: number) => `\x1b]1337;TronBlockEnd;42;1;${code};%2Ftmp\x07`;

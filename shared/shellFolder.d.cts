@@ -3,6 +3,7 @@ export class ShellFolder {
   readonly powershell: boolean;
   readonly atPrompt: boolean;
   readonly takesPastes: boolean;
+  readonly speaks: boolean;
   typed(data: string): void;
   printed(text: string): void;
   get(): Promise<string | null>;

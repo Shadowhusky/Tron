@@ -3,7 +3,7 @@ export interface VisibleSession {
   type(data: string): void;
   output?: { hideMarkers(on: boolean): void };
   /** Of a shell on this computer, see `ShellFolder`. */
-  prompt?: { atPrompt: boolean; takesPastes: boolean; powershell?: boolean };
+  prompt?: { atPrompt: boolean; takesPastes: boolean; speaks?: boolean; powershell?: boolean };
 }
 export class VisibleCommands {
   constructor(find: (sessionId: string) => VisibleSession | undefined);

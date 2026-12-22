@@ -17,12 +17,14 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pasted = (text) => `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~`;
 
 /** The command with a marker behind it that says its exit code. On a line of its own after a last line like EOF. */
-function marked(command, sentinel, powershell) {
+function marked(command, sentinel, { powershell, speaks, atPrompt } = {}) {
   const next = command.includes("\n") ? "\n" : "; ";
   if (!powershell) return `${command}${next}printf '\\n${sentinel}%d\\n' $?`;
   // $LASTEXITCODE is that of a program, and there may not have been one yet.
-  const code = "$(if($?){0}else{[Math]::Max(1,[int]$LASTEXITCODE)})";
-  return `${command}${next}Write-Host "${sentinel}${code}"`.replace(/\r?\n/g, "\r");
+  const own = `Write-Host "${sentinel}$(if($?){0}else{[Math]::Max(1,[int]$LASTEXITCODE)})"`;
+  // Another shell runs inside, here or behind an ssh. PowerShell says True or False to this, the others a number.
+  const inside = `echo "${sentinel}$?"`;
+  return `${command}${next}${speaks && !atPrompt ? inside : own}`.replace(/\r?\n/g, "\r");
 }
 
 class VisibleCommands {
@@ -85,7 +87,7 @@ class VisibleCommands {
       });
       const longest = setTimeout(() => finish(WAITS, true), LONGEST_MS);
       if (plain) type(`${lines ? pasted(text) : text}\r`);
-      else type(`${marked(text, sentinel, prompt?.powershell)}\r`);
+      else type(`${marked(text, sentinel, prompt)}\r`);
       listenQuietly();
     });
   }

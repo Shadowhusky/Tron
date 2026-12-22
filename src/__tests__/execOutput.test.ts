@@ -71,6 +71,11 @@ describe("stripSentinels", () => {
     expect(stripSentinels(`ls\x1b[32m; \x1b[33mprintf\x1b[0m '\\n__TRON_DONE_ab12cd34__%d\\n' $?`)).toBe("ls\x1b[32m");
   });
 
+  it("removes the two for PowerShell and for what runs inside of it", () => {
+    expect(stripSentinels('PS C:\\> dir; Write-Host "__TRON_DONE_ab12cd34__$(if($?){0}else{[Math]::Max(1,[int]$LASTEXITCODE)})"\r\na.txt\r\n__TRON_DONE_ab12cd34__0\r\n')).toBe("PS C:\\> dir\r\na.txt\r\r\n");
+    expect(stripSentinels('$ ls; echo "__TRON_DONE_ab12cd34__$?"\r\na.txt\r\n__TRON_DONE_ab12cd34__True\r\n')).toBe("$ ls\r\na.txt\r\r\n");
+  });
+
   // Captured from real shells in a terminal 24 columns wide.
   it("removes an echo that the shell broke over several rows", () => {
     expect(stripSentinels("echo hello; printf '\\n \r\x1b[K_\r__TRON_DONE_ab12cd34__%d \r\x1b[K\\\r\\n' $?\x1b[?2004l\r\r\nhello")).toBe(

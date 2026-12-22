@@ -22,6 +22,7 @@ const ECHOED = new RegExp(
   "g",
 );
 const POWERSHELL_ECHOED = new RegExp(`(?:;${GAP})?(?: ${GAP})?${literal("Write-Host")}(?: ${GAP})+"${GAP}${literal("__TRON_DONE_")}(?:${GAP}[^"\\r\\n\\x1B])*${GAP}"`, "g");
+const EITHER_ECHOED = new RegExp(`(?:;${GAP})?(?: ${GAP})?${literal('echo "__TRON_DONE_')}(?:[a-z0-9]${GAP})+${literal('__$?"')}`, "g");
 const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON_|TRON_D|TRON_DO|TRON_DON|TRON_DONE|TRON_DONE_[a-z0-9]*_{0,2}%?)?)$/;
 const GAPS = new RegExp(GAP, "g");
 
@@ -30,8 +31,9 @@ function stripSentinels(text) {
   return text
     .replace(ECHOED, "")
     .replace(POWERSHELL_ECHOED, "")
+    .replace(EITHER_ECHOED, "")
     // The newline before it is printf's own. The one after it puts the prompt on a new line.
-    .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
+    .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d|True|False)/g, "");
 }
 
 /** Whether the text stops inside a marker, so the rest is still to come. */
@@ -61,7 +63,7 @@ function cleanExecCapture(output, sentinel) {
   let captured = withoutControls(output);
 
   const sentinelEscaped = sentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const sentinelOut = captured.match(new RegExp(`${sentinelEscaped}\\d`));
+  const sentinelOut = captured.match(new RegExp(`${sentinelEscaped}(?:\\d|True|False)`));
   if (sentinelOut?.index !== undefined) {
     captured = captured.slice(0, sentinelOut.index);
   }
@@ -75,7 +77,7 @@ function cleanExecCapture(output, sentinel) {
   // Strip any remaining sentinel fragments (Unix printf + Windows Write-Host)
   captured = captured.replace(ECHOED, "");
   captured = captured.replace(/; printf [^\n]*$/m, "");
-  captured = captured.replace(POWERSHELL_ECHOED, "");
+  captured = captured.replace(POWERSHELL_ECHOED, "").replace(EITHER_ECHOED, "");
   captured = captured.replace(/; Write-Host [^\n]*$/m, "");
   captured = captured.replace(/__TRON_DONE_[a-z0-9]+__(?:%d|\d+)?/g, "");
   return forModel(captured);
@@ -126,7 +128,7 @@ class ExecCapture {
   constructor(sentinel) {
     this.#sentinel = sentinel;
     // The character after the code shows that all of its digits have arrived.
-    this.#marker = new RegExp(`${sentinel}(\\d+)\\D`);
+    this.#marker = new RegExp(`${sentinel}(?:(\\d+)|(True|False))\\W`);
     this.#reach = sentinel.length + 12;
   }
 
@@ -134,7 +136,8 @@ class ExecCapture {
   add(data) {
     this.#recent = this.#recent.slice(-this.#reach) + data;
     this.#excerpt.add(data);
-    const code = this.#marker.exec(this.#recent)?.[1];
+    const [, code, word] = this.#marker.exec(this.#recent) ?? [];
+    if (word) return word === "True" ? 0 : 1;
     return code === undefined ? null : Number(code);
   }
 
