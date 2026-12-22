@@ -38,7 +38,7 @@ interface SessionRowProps extends TabActions {
 }
 
 export function SessionRow({ tab, group, names, preview, onMove, onDropped, onClose, onCloseOthers, onSave, onSelect }: SessionRowProps) {
-  const { activeTabId, activeSessionId, sessions, renameTab, lockTabTitle, duplicateTab } = useLayout();
+  const { activeTabId, activeSessionId, sessions, renameTab, lockTabTitle, freeTabTitle, duplicateTab } = useLayout();
   const { machineOf } = useMachines();
   const [menu, setMenu] = useState<MenuPoint | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -62,11 +62,13 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
   });
 
   const commitName = () => {
+    const id = tab.activeSessionId;
     const name = draft?.trim();
     setDraft(null);
-    if (!name || !tab.activeSessionId) return;
-    renameTab(tab.activeSessionId, name, { force: true });
-    lockTabTitle(tab.activeSessionId);
+    if (name === undefined || !id || name === names.get(panes[0].sessionId)) return;
+    if (!name) return freeTabTitle(id);
+    renameTab(id, name, { force: true });
+    lockTabTitle(id);
   };
 
   return (

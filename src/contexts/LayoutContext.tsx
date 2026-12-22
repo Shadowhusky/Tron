@@ -136,6 +136,8 @@ interface LayoutContextType {
   isTabTitleLocked: (sessionId: string) => boolean;
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
   lockTabTitle: (sessionId: string) => void;
+  /** Takes the name away that somebody gave, so the session is called after its folder or its agent again. */
+  freeTabTitle: (sessionId: string) => void;
   duplicateTab: (tabId: string) => Promise<void>;
   createSSHTab: (config: SSHConnectionConfig, signal?: AbortSignal) => Promise<void>;
   /** Signs in again for every pane that lost this machine. Each keeps its id and its output. */
@@ -1502,6 +1504,14 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     return tab?.titleLocked === true;
   };
 
+  const freeTabTitle = (sessionId: string): void => {
+    const tab = findTabBySession(sessionId);
+    if (!tab) return;
+    setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, title: "Terminal", titleLocked: false } : t)));
+    const inTab = new Set(leaves(tab.root).map((leaf) => leaf.sessionId));
+    setSessions((prev) => new Map([...prev].map(([id, s]) => [id, inTab.has(id) ? { ...s, title: "Terminal", titleLocked: false } : s])));
+  };
+
   /** Lock the tab title for the tab containing sessionId. */
   const lockTabTitle = (sessionId: string): void => {
     const tab = findTabBySession(sessionId);
@@ -2124,6 +2134,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         openFolder,
         isTabTitleLocked,
         lockTabTitle,
+        freeTabTitle,
         duplicateTab,
         createSSHTab,
         addInteraction,
