@@ -12,6 +12,24 @@ const ALONG = { files: 20_000, bytes: 1024 * MB };
 
 const isFile = (stat) => stat?.isFile() || stat?.isSymbolicLink();
 
+const CR = 13;
+const LF = 10;
+
+/** How the lines of a text end. Undefined when they do not all end alike, or when it is no text. */
+function lineEndOf(content) {
+  if (!content || content.includes(0)) return undefined;
+  let all = 0;
+  let long = 0;
+  for (let at = content.indexOf(LF); at >= 0; at = content.indexOf(LF, at + 1)) {
+    all++;
+    if (content[at - 1] === CR) long++;
+  }
+  if (!all || (long && long < all)) return undefined;
+  return long ? "\r\n" : "\n";
+}
+
+const withLineEnd = (content, end) => Buffer.from(content.toString("latin1").replace(/\r?\n/g, end), "latin1");
+
 /** Copies one file or link. A link keeps its target, wherever the copy stands. */
 async function copyFile(from, to) {
   await fs.promises.mkdir(path.dirname(to), { recursive: true });
@@ -193,18 +211,23 @@ class Copies {
       const blocked = [];
       const brought = await this.broughtBy(copy);
       const taken = new Map();
-      for (const name of new Set([...theirs.keys(), ...brought.keys()])) {
-        const [wanted, now] = await Promise.all([there.entry(name), reader.entry(name)]);
+      const names = new Set([...theirs.keys(), ...brought.keys()]);
+      // Where git keeps files without CR, line ends say who wrote a file last, and are no part of the work.
+      const converted = await to.converted([...names]);
+      for (const name of names) {
+        const [inCopy, now] = await Promise.all([there.entry(name), reader.entry(name)]);
+        const asHere = (entry) => (converted.has(name) ? this.withLineEndOf(now, entry) : entry);
+        const wanted = await asHere(inCopy);
         const last = brought.get(name);
         const isNew = theirs.get(name)?.kind === "A";
         const untouched = !ours.has(name) && !(isNew && now);
         // Whatever else is different was changed here, after the copy gave what it had.
-        if (same(wanted, now) || (!untouched && last !== undefined && same(wanted, last))) continue;
-        taken.set(name, wanted);
+        if (same(wanted, now) || (!untouched && last !== undefined && same(inCopy, last))) continue;
+        taken.set(name, inCopy);
         if (wanted && !wanted.oid) blocked.push({ name, why: "large" });
-        else if (untouched || (last !== undefined && same(now, last))) steps.push({ name, from: now, to: wanted });
+        else if (untouched || (last !== undefined && same(now, await asHere(last)))) steps.push({ name, from: now, to: wanted });
         else {
-          const before = last === undefined ? await this.contentAt(to, base, name) : last?.oid && (await this.store.read(last.oid));
+          const before = last === undefined ? await this.contentAt(to, base, name) : last?.oid && (await this.store.read((await asHere(last)).oid));
           const merged = await this.merge(before, now, wanted);
           if (merged) steps.push({ name, from: now, to: merged });
           else blocked.push({ name, why: "changed" });
@@ -251,12 +274,22 @@ class Copies {
     return code ? null : out;
   }
 
+  /** The same text with its lines ended like those of the file here. */
+  async withLineEndOf(now, entry) {
+    if (!now?.oid || !entry?.oid || now.oid === entry.oid) return entry;
+    const [here, content] = await Promise.all([this.store.read(now.oid), this.store.read(entry.oid)]);
+    const [end, other] = [lineEndOf(here), lineEndOf(content)];
+    if (!end || !other || end === other) return entry;
+    const text = withLineEnd(content, end);
+    return { ...entry, size: text.length, oid: await this.store.write(text) };
+  }
+
   /** Both sides changed the file. Fine as long as they changed different places. */
   async merge(kept, now, wanted) {
     if (!kept || (now?.mode !== "100644" && now?.mode !== "100755") || wanted?.mode !== now.mode || !now.oid) return null;
     const [ours, theirs] = await Promise.all([this.store.read(now.oid), this.store.read(wanted.oid)]);
     if (!ours || !theirs || [ours, theirs, kept].some((content) => content.includes(0))) return null;
-    const before = ours.includes("\r\n") ? Buffer.from(kept.toString("latin1").replace(/\r?\n/g, "\r\n"), "latin1") : kept;
+    const before = ours.includes("\r\n") ? withLineEnd(kept, "\r\n") : kept;
     const dir = await fs.promises.mkdtemp(path.join(this.store.dir, "merge-"));
     try {
       const files = ["ours", "before", "theirs"].map((file) => path.join(dir, file));

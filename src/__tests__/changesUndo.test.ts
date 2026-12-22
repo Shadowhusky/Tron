@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { everything, makeHostile, project } from "./fixtures/projects";
+import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
 const made: ReturnType<typeof project>[] = [];
 const start = (options?: Parameters<typeof project>[0]) => {
@@ -65,9 +65,10 @@ describe("taking a request back", () => {
       p.write("dist/out.js", "built again\n");
     });
     const after = filesOf(p.top);
-    expect(row).toMatchObject({ id, state: "done", files: 13, left: [] });
+    const all = windows ? 12 : 13;
+    expect(row).toMatchObject({ id, state: "done", files: all, left: [] });
 
-    expect(await p.changes.undo(id)).toMatchObject({ state: "undone", back: 13, left: [] });
+    expect(await p.changes.undo(id)).toMatchObject({ state: "undone", back: all, left: [] });
     expect(filesOf(p.top)).toEqual({ ...before, "dist/out.js": after["dist/out.js"] });
     expect(await p.changes.redo(id)).toMatchObject({ state: "done", left: [] });
     expect(filesOf(p.top)).toEqual(after);
@@ -194,7 +195,7 @@ describe("taking a request back", () => {
     expect(fs.readFileSync(path.join(outside, "a.txt"), "utf8")).toBe("b\n");
   });
 
-  it("says exactly what it did when it fails half way, and goes on when asked again", async () => {
+  it.skipIf(windows)("says exactly what it did when it fails half way, and goes on when asked again", async () => {
     const p = start({ files: { "a.txt": "a\n", "locked/b.txt": "b\n", "z.txt": "z\n" } });
     const { id } = await request(p, () => {
       for (const name of ["a.txt", "locked/b.txt", "z.txt"]) p.write(name, "changed\n");
@@ -260,7 +261,9 @@ describe("requests side by side", () => {
     await Promise.all([p.changes.start(one), p.changes.start(two)]);
     p.write("said.txt", "by one\n");
     p.write("unsaid.txt", "by whom\n");
-    await p.changes.step(one, [p.at("said.txt")]);
+    // The agent may know the folder by another way than the real one.
+    fs.symlinkSync(p.top, path.join(p.base, "way"), "junction");
+    await p.changes.step(one, [path.join(p.base, "way", "said.txt")]);
     await p.changes.step(two);
     const rows = [await p.changes.end(one), await p.changes.end(two)];
     const files = await Promise.all([one, two].map(async (id) => (await p.changes.read(p.top, { against: "request", id })).files.map((file: { path: string }) => file.path)));

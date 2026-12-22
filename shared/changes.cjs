@@ -254,8 +254,13 @@ class Changes {
   async step(id, files = [], goesOn = false) {
     const folder = this.where.get(id);
     if (!folder) return;
-    const names = files.map((file) => path.relative(folder.top, path.resolve(folder.top, file)).split(path.sep).join("/")).filter(isSafeName);
-    await folder.step(id, names, goesOn).catch(() => {});
+    const names = await Promise.all(files.map(async (file) => {
+      const at = path.resolve(folder.top, file);
+      // Whoever names the file may have come through a link.
+      const real = await fs.promises.realpath(path.dirname(at)).catch(() => path.dirname(at));
+      return path.relative(folder.top, path.join(real, path.basename(at))).split(path.sep).join("/");
+    }));
+    await folder.step(id, names.filter(isSafeName), goesOn).catch(() => {});
   }
 
   /** The page behind these requests is gone. It may come back and go on. */

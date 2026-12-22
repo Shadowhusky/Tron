@@ -75,6 +75,7 @@ class View {
     this.ignoresCase = await mixesCase(place.top);
     const crlf = own.get("core.autocrlf") ?? person.get("core.autocrlf");
     const eol = own.get("core.eol") ?? person.get("core.eol");
+    this.converts = /^input$/i.test(crlf ?? "") || isOn(crlf, false);
     await Promise.all(["objects", "refs", "info"].map((name) => fs.promises.mkdir(path.join(dir, name), { recursive: true, mode: 0o700 })));
     const write = (name, text) => fs.promises.writeFile(path.join(dir, name), text, { mode: 0o600 });
     await write("HEAD", "ref: refs/heads/none\n");
@@ -156,6 +157,17 @@ class View {
     if (!names.length || !this.filters.size) return [];
     const { out } = await this.git(["check-attr", "-z", "--stdin", "filter"], { index, input: names.map((name) => `${name}\0`).join(""), limit: 512 * MB });
     return parts(out).filter((_, i, all) => i % 3 === 0 && this.filters.has(all[i + 2]));
+  }
+
+  /** Which of these files git keeps without CR, however their lines end here. */
+  async converted(names) {
+    if (!names.length) return new Set();
+    const { out } = await this.git(["check-attr", "-z", "--stdin", "text", "eol"], { input: names.map((name) => `${name}\0`).join(""), limit: 512 * MB });
+    const said = parts(out);
+    return new Set(names.filter((_, i) => {
+      const [text, eol] = [said[i * 6 + 2], said[i * 6 + 5]];
+      return text === "set" || text === "auto" || (text === "unspecified" && (this.converts || eol !== "unspecified"));
+    }));
   }
 
   /**

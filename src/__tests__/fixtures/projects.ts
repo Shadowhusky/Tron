@@ -8,12 +8,17 @@ import { vi } from "vitest";
 
 // Real repositories take their time when the computer is busy.
 vi.setConfig({ testTimeout: 60_000 });
+// Each project has a home of its own, and this would lead out of it.
+vi.stubEnv("XDG_CONFIG_HOME", undefined);
 
 const { Changes } = createRequire(import.meta.url)("../../../shared/changes.cjs");
 
+/** Windows has no permissions for a script or a folder, and fewer signs that a name may have. */
+export const windows = process.platform === "win32";
+
 /** A real folder with a real repository, a home of its own and an engine that looks at it. */
 export function project({ files = { "a.txt": "one\ntwo\nthree\n" }, repository = true, format = "sha1", ...options }: { files?: Record<string, string | Buffer>; repository?: boolean; format?: string } & Record<string, unknown> = {}) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-changes-")));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-changes-")));
   const top = path.join(base, "shop");
   const home = path.join(base, "home");
   const env = {
@@ -23,6 +28,8 @@ export function project({ files = { "a.txt": "one\ntwo\nthree\n" }, repository =
     ...Object.fromEntries(["AUTHOR", "COMMITTER"].flatMap((who) => [[`GIT_${who}_NAME`, "t"], [`GIT_${who}_EMAIL`, "t@example.org"]])),
   };
   fs.mkdirSync(home);
+  // Git for Windows brings a setting for line ends.
+  fs.writeFileSync(path.join(home, ".gitconfig"), "[core]\n\tautocrlf = false\n");
   fs.mkdirSync(top);
   const at = (name: string) => path.join(top, name);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: top, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -38,7 +45,7 @@ export function project({ files = { "a.txt": "one\ntwo\nthree\n" }, repository =
     git("add", "-A");
     git("commit", "-q", "--allow-empty", "-m", "first");
   }
-  return { base, top, home, env, at, git, write, remove, engine, changes: engine(), clean: () => fs.rmSync(base, { recursive: true, force: true }) };
+  return { base, top, home, env, at, git, write, remove, engine, changes: engine(), clean: () => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
 }
 
 /** Every file and link below a folder with its content, its permissions and the time it was written. */

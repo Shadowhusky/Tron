@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { everything, makeHostile, project } from "./fixtures/projects";
+import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
 const made: ReturnType<typeof project>[] = [];
 const start = (options?: Parameters<typeof project>[0]) => {
@@ -19,6 +19,8 @@ afterEach(() => {
 
 type Read = { path: string; from?: string; kind: string; added: number; removed: number; binary?: boolean; hunks: { was: number; is: number; lines: string[] }[] | null };
 const byName = (files: Read[]) => Object.fromEntries(files.map((file) => [file.path, file]));
+
+const ODD = windows ? "--odd na'me" : "--odd\tna\"me";
 
 describe("reading what changed", () => {
   it("shows every kind of change with its lines", async () => {
@@ -41,25 +43,25 @@ describe("reading what changed", () => {
     p.write("nonl.txt", "x\nz");
     p.write("empty.txt", "now\n");
     p.write("新 文件.txt", "brand\nnew\n");
-    p.write("--odd\tna\"me", "dash\n");
+    p.write(ODD, "dash\n");
     p.write("long.txt", `${"x".repeat(5000)}\n`);
     fs.utimesSync(p.at("touched.txt"), 1, 1);
 
     const { files, added, removed } = await p.changes.read(p.top);
     const seen = byName(files);
     expect(Object.keys(seen).sort()).toEqual(
-      ["--odd\tna\"me", "a.txt", "bin.dat", "crlf.txt", "empty.txt", "gone.txt", "long.txt", "mode.sh", "nonl.txt", "src/moved.js", "type.txt", "数据/说明.md", "新 文件.txt"].sort(),
+      [ODD, "a.txt", "bin.dat", "crlf.txt", "empty.txt", "gone.txt", "long.txt", ...(windows ? [] : ["mode.sh"]), "nonl.txt", "src/moved.js", "type.txt", "数据/说明.md", "新 文件.txt"].sort(),
     );
     expect(seen["a.txt"]).toMatchObject({ kind: "M", added: 2, removed: 1, hunks: [{ was: 1, is: 1, lines: [" one", "-two", "+2", " three", "+four"] }] });
     expect(seen["gone.txt"]).toMatchObject({ kind: "D", removed: 1 });
     expect(seen["src/moved.js"]).toMatchObject({ kind: "R", from: "src/move me.js", added: 0, removed: 0, hunks: [] });
     expect(seen["type.txt"]).toMatchObject({ kind: "T", hunks: [{ lines: ["-content", "-of a file"] }, { lines: ["+a.txt", "\\"] }] });
-    expect(seen["mode.sh"]).toMatchObject({ modes: ["100644", "100755"], added: 0, removed: 0 });
+    if (!windows) expect(seen["mode.sh"]).toMatchObject({ modes: ["100644", "100755"], added: 0, removed: 0 });
     expect(seen["数据/说明.md"].hunks![0].lines).toEqual([" 你好", "-世界", "+中国"]);
     expect(seen["bin.dat"].binary).toBe(true);
     expect(seen["crlf.txt"].hunks![0].lines).toEqual([" a", "-b", "+c"]);
     expect(seen["nonl.txt"].hunks![0].lines).toEqual([" x", "-y", "\\", "+z", "\\"]);
-    expect(seen["--odd\tna\"me"]).toMatchObject({ kind: "A", added: 1, hunks: [{ lines: ["+dash"] }] });
+    expect(seen[ODD]).toMatchObject({ kind: "A", added: 1, hunks: [{ lines: ["+dash"] }] });
     expect(seen["long.txt"].hunks![0].lines[0]).toHaveLength(1002);
     expect(await p.changes.summary(p.top)).toEqual({ top: p.top, branch: "main", files: files.length, added, removed });
     expect(await p.changes.lines(p.top, { path: "a.txt", start: 2, count: 2 })).toEqual(["2", "three"]);

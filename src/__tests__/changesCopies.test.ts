@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { everything, makeHostile, project } from "./fixtures/projects";
+import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
 const made: ReturnType<typeof project>[] = [];
 const start = (options?: Parameters<typeof project>[0]) => {
@@ -39,7 +39,7 @@ describe("work in a copy", () => {
       [".env", ".gitignore", ".worktreeinclude", "a.txt", "link", "local/", "local/cert.pem", "run.sh", "web/", "web/.env.local", "web/b.txt"].sort(),
     );
     expect(read(copy.path, "a.txt")).toBe("one\n");
-    expect(fs.lstatSync(path.join(copy.path, "run.sh")).mode & 0o111).not.toBe(0);
+    if (!windows) expect(fs.lstatSync(path.join(copy.path, "run.sh")).mode & 0o111).not.toBe(0);
     expect(p.git("-C", copy.path, "status", "--porcelain")).toBe("");
     expect(await p.changes.summary(copy.path)).toMatchObject({ branch: "main-copy", files: 0, copy: { name: "shop copy", origin: p.top } });
     expect(await p.changes.copiesOf(p.top)).toMatchObject([{ path: copy.path, branch: "main-copy", name: "shop copy", files: 0 }]);
@@ -77,6 +77,33 @@ describe("work in a copy", () => {
     expect(fs.existsSync(p.at("new.txt"))).toBe(false);
   });
 
+  it("keeps the line ends that a file has here, where git stores all of them alike", async () => {
+    const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+    const nine = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+    const more = nine.replace("9", "nine");
+    const p = start({ files: { "unix.txt": nine, "both.txt": nine, "windows.txt": nine, "kept.bat": "@echo off\n", ".gitattributes": "*.bat -text\n" } });
+    p.git("config", "core.autocrlf", "true");
+    p.write("windows.txt", crlf(nine));
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    const inCopy = (name: string, text: string) => fs.writeFileSync(path.join(copy.path, name), text);
+    expect(read(copy.path, "unix.txt")).toBe(crlf(nine));
+
+    inCopy("unix.txt", crlf(more));
+    inCopy("both.txt", crlf(more));
+    inCopy("windows.txt", more);
+    inCopy("kept.bat", "@echo off\r\n");
+    p.write("both.txt", nine.replace("1", "one"));
+    expect(await bring(p, copy)).toMatchObject({ state: "done", row: { files: 4 } });
+    expect(["unix.txt", "both.txt", "windows.txt", "kept.bat"].map((name) => read(p.top, name))).toEqual([more, more.replace("1", "one"), crlf(more), "@echo off\r\n"]);
+    expect(await bring(p, copy)).toMatchObject({ state: "nothing" });
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [], commits: 0 });
+
+    inCopy("both.txt", crlf(more.replace("5", "five")));
+    inCopy("windows.txt", crlf(more.replace("5", "five")));
+    expect(await bring(p, copy)).toMatchObject({ state: "done" });
+    expect(["both.txt", "windows.txt"].map((name) => read(p.top, name))).toEqual([more.replace("1", "one").replace("5", "five"), crlf(more.replace("5", "five"))]);
+  });
+
   it("can take back what a copy brought, and bring it once more", async () => {
     const p = start({ files: { "a.txt": "1\n2\n3\n4\n5\n6\n7\n8\n9\n" } });
     const copy = await p.changes.makeCopy(p.top, "copy");
@@ -104,7 +131,7 @@ describe("work in a copy", () => {
     expect(everything(p.top, { times: true })).toEqual(before);
   });
 
-  it("puts everything back when it cannot write one of the files", async () => {
+  it.skipIf(windows)("puts everything back when it cannot write one of the files", async () => {
     const p = start({ files: { "a.txt": "a\n", "locked/b.txt": "b\n", "z.txt": "z\n" } });
     const copy = await p.changes.makeCopy(p.top, "copy");
     for (const name of ["a.txt", "locked/b.txt", "z.txt", "deep/new.txt"]) {
