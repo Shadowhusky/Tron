@@ -20,6 +20,7 @@ import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
 import { watchFolders } from "./openFolder";
 import { noteTrouble, watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
+import { placeForWindow, rememberPlace } from "./windowPlace";
 import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
 import { registerAIHandlers } from "./ipc/ai";
@@ -231,14 +232,11 @@ const createWindow = () => {
   const shouldHide = process.argv.includes("--hidden");
   forceQuit = false;
   quitPending = false;
+  const { bounds, fills } = placeForWindow();
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    ...bounds,
     minWidth: 400,
     minHeight: 320,
-    // Electron keeps where the window was and how large, and brings it back on a screen that is still there.
-    name: "main",
-    windowStatePersistence: true,
     show: false, // Defer show until ready-to-show for faster perceived launch
     webPreferences: {
       preload: preloadPath,
@@ -254,6 +252,7 @@ const createWindow = () => {
   });
 
   createMenu(mainWindow);
+  rememberPlace(mainWindow);
 
   // Links that escape the renderer's own handlers (target=_blank, window.open,
   // a stray <a href>, popups from the browser pane's iframe) must never open a
@@ -276,6 +275,8 @@ const createWindow = () => {
   if (!shouldHide) {
     mainWindow.once("ready-to-show", () => {
       mainWindow?.show();
+      if (fills === "screen") mainWindow?.maximize();
+      if (fills === "display") mainWindow?.setFullScreen(true);
     });
   }
 

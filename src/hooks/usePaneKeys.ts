@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import { hasCommandKey } from "../constants/hotkeys";
 import type { BoxHandle } from "../features/box/Box";
-import { useRunningCommand } from "../services/blocks";
+import { useRunningBlock } from "../services/blocks";
 import { useWait } from "../services/terminalBuffer";
 import { isTouchDevice } from "../utils/platform";
 import { useHandler } from "./useHandler";
@@ -40,11 +40,11 @@ interface PaneKeys {
 export function usePaneKeys({ sessionId, active, root, box, boxOff, asking, covered, working, target, onTarget }: PaneKeys) {
   const inTerminal = target === "terminal" || (boxOff && !asking);
   const wait = useWait(sessionId);
-  const running = useRunningCommand(sessionId) !== null;
+  const running = useRunningBlock(sessionId);
   /** The program has the keys only because it waits for them. */
   const lent = useRef(false);
-  /** Somebody went to the box although a program waits, so it stays there. */
-  const kept = useRef(false);
+  /** The program that waited when somebody went to the box all the same. The box keeps the keys until it ends. */
+  const keptFrom = useRef<string | null | undefined>(undefined);
 
   const settle = useEffectEvent(() => {
     if (!active || isTouchDevice() || !free()) return;
@@ -56,20 +56,22 @@ export function usePaneKeys({ sessionId, active, root, box, boxOff, asking, cove
 
   const follow = useEffectEvent(() => {
     const at = document.activeElement;
-    if (at === document.body || root.current?.contains(at)) settle();
+    // Whoever has selected something to copy keeps it. The next letter brings the focus back.
+    if (at === document.body ? !getSelection()?.toString() : root.current?.contains(at)) settle();
   });
   useEffect(() => follow(), [inTerminal]);
 
   const lend = useEffectEvent(() => {
     // The agent answers for itself, except where only a person can.
-    if (inTerminal || kept.current || covered || isTouchDevice() || (working && wait !== "secret") || box.current?.isFilled()) return false;
+    if (inTerminal || keptFrom.current === running || covered || isTouchDevice() || (working && wait !== "secret") || box.current?.isFilled()) return false;
     onTarget("terminal");
     return (lent.current = true);
   });
   const takeBack = useEffectEvent(() => {
     const had = lent.current;
     if (had) onTarget("input");
-    lent.current = kept.current = false;
+    lent.current = false;
+    keptFrom.current = undefined;
     return had;
   });
   useEffect(() => {
@@ -104,7 +106,7 @@ export function usePaneKeys({ sessionId, active, root, box, boxOff, asking, cove
     inTerminal,
     onBoxFocus: useHandler(() => {
       lent.current = false;
-      kept.current = !!wait;
+      if (wait) keptFrom.current = running;
       onTarget("input");
     }),
   };

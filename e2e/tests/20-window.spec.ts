@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, launchTron, quitTron, test } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
@@ -157,10 +159,12 @@ test("the window comes back where it was, as large as it was", async ({}, info) 
   let app = await launchTron(profile);
   try {
     await app.firstWindow();
-    // Within the smallest screen of the machines that run this. Electron starts afresh when a window does not fit.
+    // Within the smallest screen of the machines that run this.
     const place = { x: 60, y: 70, width: 860, height: 560 };
     await app.evaluate(({ BrowserWindow }, place) => BrowserWindow.getAllWindows()[0].setBounds(place), place);
     expect(await placeOf(app)).toEqual(place);
+    // It is kept a moment after the last movement.
+    await expect.poll(() => fs.existsSync(path.join(profile, "window.json"))).toBe(true);
     await quitTron(app);
     app = await launchTron(profile);
     await app.firstWindow();

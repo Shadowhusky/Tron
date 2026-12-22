@@ -189,11 +189,14 @@ export function subscribeBlocks(listener: Listener): () => void {
   };
 }
 
-export const useRunningCommand = (sessionId: string): string | null =>
+const useRunning = <T,>(sessionId: string, read: (sessionId: string) => T): T =>
   useSyncExternalStore(
     (changed) => subscribeBlocks((id) => id === sessionId && changed()),
-    () => runningCommand(sessionId),
+    () => read(sessionId),
   );
+export const useRunningCommand = (sessionId: string) => useRunning(sessionId, runningCommand);
+/** Tells two runs of the same command apart. */
+export const useRunningBlock = (sessionId: string) => useRunning(sessionId, (id) => openBlock.get(id)?.id ?? null);
 
 /**
  * Parse before xterm batches writes. A command and its output can arrive in

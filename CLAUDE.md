@@ -52,6 +52,7 @@ electron/
   modelProxy.ts       # The page's only way to model providers (tron://<key>/), streams and stops with it
   ptyHost.ts          # The shells' own process, and in it ptyThread.ts: node-pty, histories, output brake
   webPages.ts         # What a site shown in a pane may ask for (almost nothing)
+  windowPlace.ts      # Where the window was, and on which screen (`place.ts` holds the rules). Electron has one of its own, which only works on a Mac
   ipc/
     terminal.ts       # Sessions, exec, execInTerminal, completions, history, /log handler
     shells.ts         # The main process's end of the shells' process (`ShellHost`)

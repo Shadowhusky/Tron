@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
-import { expectScreen, screenText } from "../helpers/screen";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { asks, oldConsole, onWindows, runsNode } from "../helpers/shell";
+import { typeInTerminal } from "../helpers/terminal";
 
 const isMac = process.platform === "darwin";
 const keysFor = (mac: string, other: string) => (isMac ? mac : other);
@@ -274,6 +275,25 @@ test("after anything that was opened, typing goes on where it was", async ({ pag
   await page.locator(".sidebar").click({ position: { x: 100, y: 500 } });
   await page.keyboard.type("!");
   await expectScreen(screen(page)).toMatch(/[❯%$#>] in the terminal!$/m);
+});
+
+test("what somebody selects to copy stays selected while commands come and go", async ({ page }) => {
+  await expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
+  const id = await firstSession(page);
+  await page.evaluate(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (id) => (window as any).__agentStore.updateState(id, { isOverlayVisible: true, agentThread: [{ step: "separator", output: "What is wrong?" }, { step: "done", output: "The limiter counts one call twice." }] }),
+    id,
+  );
+  await page.locator(".sheet[data-sheet=thread]").getByText("The limiter counts one call twice.").locator("visible=true").first().click({ clickCount: 3 });
+  const selected = () => page.evaluate(() => getSelection()!.toString().trim());
+  expect(await selected()).toBe("The limiter counts one call twice.");
+  await typeInTerminal(page, program('setTimeout(() => { process.stdout.write("Go on? [Y/n] "); process.stdin.once("data", () => process.exit()); }, 300);'));
+  await expect(page.locator(sel.box)).toContainText("What you type goes to node");
+  expect(await selected()).toBe("The limiter counts one call twice.");
+  await page.keyboard.type("y");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(sel.box)).not.toContainText("What you type goes to node");
 });
 
 test("a new session and a split wait for the first letter", async ({ page }) => {
