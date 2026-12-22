@@ -274,3 +274,33 @@ test("a new session and a split wait for the first letter", async ({ page }) => 
   await page.keyboard.type("two");
   await expect.poll(async () => [await left.inputValue(), await right.inputValue()].sort()).toEqual(["one", "two"]);
 });
+
+test("a Mac types its signs behind ⌥, moves along the line with ⌘, and repeats a key that is held", async ({ page, electronApp }) => {
+  test.skip(!isMac, "Other systems have a key for these.");
+  expect(await electronApp.evaluate(({ systemPreferences }) => systemPreferences.getUserDefault("ApplePressAndHoldEnabled", "boolean"))).toBe(false);
+
+  await expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
+  await screen(page).click();
+  /** What the system reports for ⌥3 on a British keyboard, and ⌥L on a German one. */
+  const option = (key: string, code: string, keyCode: number) =>
+    page.locator(".xterm-helper-textarea").evaluate(
+      (field, [key, code, keyCode]) => field.dispatchEvent(new KeyboardEvent("keydown", { key, code, keyCode, altKey: true, bubbles: true, cancelable: true } as KeyboardEventInit)),
+      [key, code, keyCode] as const,
+    );
+  await page.keyboard.type("two ");
+  await option("#", "Digit3", 51);
+  await option("@", "KeyL", 76);
+  await expectScreen(screen(page)).toMatch(/[❯%$#>] two #@$/m);
+  await page.keyboard.press("Meta+ArrowLeft");
+  await page.keyboard.type("one ");
+  await page.keyboard.press("Meta+ArrowRight");
+  await page.keyboard.type(" three");
+  await expectScreen(screen(page)).toMatch(/[❯%$#>] one two #@ three$/m);
+  // ⌥ with a letter is a shortcut of the shell: one word back, and its first letter gone.
+  await option("∫", "KeyB", 66);
+  await page.keyboard.press("Control+d");
+  await expectScreen(screen(page)).toMatch(/[❯%$#>] one two #@ hree *$/m);
+  await page.keyboard.press("Meta+ArrowRight");
+  await page.keyboard.press("Meta+Backspace");
+  await expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
+});

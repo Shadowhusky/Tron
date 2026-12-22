@@ -376,6 +376,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Console output stripped in production builds via Vite esbuild `drop: ['console', 'debugger']`.
 - Size: `config.size` zooms the whole window (`useSize`), and the main process moves what the system draws with it (`window.size`: traffic lights, or the overlay with the buttons on Windows and Linux, `--strip` in `shell.css`). Browsers have their own zoom and keep its keys.
 - Shortcuts: defaults in `src/constants/hotkeys.ts`, one set for keyboards with ⌘ and one for the rest, where plain Ctrl belongs to the shell. Saved changes live in the config. Show them with `formatHotkey()`.
+- ⌥ on a Mac is Meta in the terminal, except where the key gives a sign of ASCII: `#` is ⌥3 on a British keyboard, `@ [ ] { } | \ ~` are behind ⌥ on most in Europe (`features/terminal/macKeys.ts`). Accents by holding a key are off for the app, so keys repeat.
 
 ## Cross-Platform (Windows) Support
 

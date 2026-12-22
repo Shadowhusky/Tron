@@ -7,6 +7,7 @@ import {
   ipcMain,
   nativeTheme,
   shell,
+  systemPreferences,
 } from "electron";
 import fs from "fs";
 import os from "os";
@@ -32,6 +33,9 @@ import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent
 import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
 import { setLanguage } from "../shared/language.cjs";
+
+// Holding a key repeats it, as in every terminal, instead of offering accents. Whoever chose otherwise keeps that.
+if (process.platform === "darwin") systemPreferences.registerDefaults({ ApplePressAndHoldEnabled: false });
 
 // In dev mode, use a separate userData directory so the dev app doesn't
 // conflict with a running packaged app (LevelDB locks on localStorage).

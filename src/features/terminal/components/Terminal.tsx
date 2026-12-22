@@ -46,6 +46,7 @@ import { watchProgramStatus } from "../statusSignal";
 import { createTypedLine } from "../typedLine";
 import { watchWaiting } from "../waitSignal";
 import { drawNow, drawSelectionsOnly } from "../drawing";
+import { keyboardComposes, macKey, readKeyboard } from "../macKeys";
 import { asPaste } from "../../../utils/pasteToTerminal";
 import { FAILURE_TICK, findColours, terminalColours } from "../theme";
 import { suitWindows } from "../windows";
@@ -675,6 +676,14 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           }
           return false;
         }
+      }
+      if (e.type === "keydown" && isMacOS()) {
+        const types = macKey(e, { fullScreen: term.buffer.active.type === "alternate", composes: keyboardComposes() });
+        if (types) {
+          e.preventDefault();
+          term.input(types);
+        }
+        if (types !== null) return false;
       }
       // Explicit copy: Cmd+C (mac) / Ctrl+Shift+C (win/linux). REQUIRED for
       // web/remote mode — an xterm selection is not a DOM selection, so the
@@ -1553,7 +1562,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   useEffect(() => {
     if (!isActive) return;
-    const onReturn = () => repaint(xtermRef.current);
+    // Another keyboard may have been chosen meanwhile.
+    void readKeyboard();
+    const onReturn = () => {
+      void readKeyboard();
+      repaint(xtermRef.current);
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible") onReturn();
     };
