@@ -56,7 +56,9 @@
 .provider-ask-short { display: none; }
 .provider-result[data-state="asking"] { color: var(--ink-2); }
 .provider-result > svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 2.25; }
-.provider-more { display: flex; margin: 0 -14px 0 auto; }
+/* The words stand on the lines of the card, and what shows under the pointer keeps away from its edge. */
+.provider-more { --side: min(8px, calc(var(--bleed) - 4px)); display: flex; gap: 6px; margin: 0 calc(-1 * var(--side)) 0 auto; }
+.provider-more > .button { padding-inline: var(--side); }
 .provider-hint { padding-bottom: 12px; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; text-wrap: pretty; }
 .provider-part > .provider-hint { padding: 0; }
 .provider-help { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px 24px; }
@@ -107,7 +109,6 @@
   .provider-result { font-size: 15px; }
   .provider-hint, .provider-note, .provider-help > p { font-size: 14px; }
   .connection-fields > .button { min-height: 46px; }
-  .provider-more { margin-right: -18px; }
   .model-menu input { height: 46px; font-size: 16px; }
   .model-rows { height: calc(var(--rows) * 44px); }
   .model-row { height: 44px; }
@@ -125,5 +126,5 @@
   .provider-help { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 519px) {
-  .provider-more { flex-basis: 100%; margin-left: -18px; }
+  .provider-more { flex-basis: 100%; margin-left: calc(-1 * var(--side)); }
 }

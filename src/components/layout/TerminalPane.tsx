@@ -21,7 +21,7 @@ import { useLongPress } from "../../hooks/useLongPress";
 import { usePaneKeys } from "../../hooks/usePaneKeys";
 import { usePromptQueue } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
-import { useCovered, useOneResize, useThreadWidth } from "../../hooks/useSheets";
+import { useCovered, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
@@ -62,6 +62,8 @@ interface TerminalPaneProps {
   short: boolean;
   /** Reaches the bottom of the window, so the terminal can stay put behind a keyboard. */
   tall: boolean;
+  /** The keyboard leaves little of it. The head goes, and the box has one row. The terminal keeps its size and shows more of itself. */
+  tight: boolean;
 }
 
 function ConnectPane({ sessionId }: { sessionId: string }) {
@@ -75,7 +77,7 @@ function ConnectPane({ sessionId }: { sessionId: string }) {
   );
 }
 
-function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
+function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProps) {
   const layoutState = useLayout();
   const { activeSessionId, sessions, serverDisconnected, focusSession, markSessionDirty, clearInteractions, refreshCwd } = layoutState;
   const { config, hotkeys } = useConfig();
@@ -104,8 +106,9 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const threadSheet = useRef<HTMLElement>(null);
   const box = useRef<BoxHandle>(null);
   const height = useMotionValue(rest);
-  const covered = useCovered(root, terminalSheet, height, !hidden);
-  const threadCovered = useCovered(root, threadSheet, height, !hidden);
+  const { lifted, y } = useLift(root, tight);
+  const covered = useCovered(root, terminalSheet, height, !hidden, lifted);
+  const threadCovered = useCovered(root, threadSheet, height, !hidden, lifted);
   useMotionValueEvent(threadCovered, "change", (px) => threadSheet.current?.style.setProperty("--grow", `${px}px`));
   const thread = useThreadWidth(root);
   useOneResize(single ? "single" : `${layout}${open}`);
@@ -328,9 +331,10 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
       onPointerDownCapture={focusPane}
       onFocusCapture={() => setFocusedSession(sessionId)}
     >
-      <div className="sheets" onPointerDown={swipe} onContextMenu={onContextMenu}>
+      <motion.div className="sheets" style={{ y }} onPointerDown={swipe} onContextMenu={onContextMenu}>
         <PaneHead
           sessionId={sessionId}
+          away={tight}
           detail={
             <>
               {reading && (
@@ -444,14 +448,14 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
             </ErrorBoundary>
           )}
         </motion.section>
-      </div>
+      </motion.div>
 
       <Box
         ref={box}
         sessionId={sessionId}
         height={height}
         hidden={hidden}
-        short={short}
+        short={short || tight}
         active={active}
         terminalFocused={keys.inTerminal}
         draft={agent.draftInput}

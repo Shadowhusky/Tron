@@ -94,6 +94,7 @@
   white-space: nowrap;
 }
 .pane-detail {
+  container: place / inline-size;
   display: flex;
   flex: 1;
   gap: 12px;
@@ -114,6 +115,9 @@
 .pane-command > svg { flex-shrink: 0; width: 14px; height: 14px; }
 .pane-command > code { overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
 .pane-command ~ * { display: none; }
+/* Next to a long name there may only be room for a piece of a folder, which says nothing. */
+@container place (max-width: 140px) { .pane-detail > :nth-child(n + 2) { display: none; } }
+@container place (max-width: 60px) { .pane-detail > * { display: none; } }
 .pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
 @media (pointer: coarse) {
   .pane-name { font-size: 16px; }
@@ -180,8 +184,8 @@
 @media (prefers-reduced-motion: reduce) { .sheets { transition: none; } }
 @media (pointer: coarse) {
   .terminal-pane {
-    --floor: max(0px, env(safe-area-inset-bottom, 0px) - var(--gap));
-    --under: max(0px, env(safe-area-inset-bottom, 0px) - var(--gap) - var(--kb));
+    --floor: max(0px, var(--home) - var(--gap));
+    --under: max(0px, var(--home) - var(--gap) - var(--kb));
   }
   [data-layout="beside"] > .sheets {
     --thread: calc(50cqw - var(--gap) / 2);
@@ -199,8 +203,8 @@
 @media (max-width: 599px) {
   .terminal-pane {
     --aside: calc(var(--inset) - 1px);
-    --floor: max(10px, env(safe-area-inset-bottom, 0px));
-    --under: max(10px, env(safe-area-inset-bottom, 0px) - var(--kb));
+    --floor: max(10px, var(--home));
+    --under: max(10px, var(--home) - var(--kb));
   }
   [data-layout="single"] > .sheets { border: 0; border-radius: 0; }
   [data-layout="single"] > .sheets > .pane-head { box-shadow: 0 1px var(--hair); }

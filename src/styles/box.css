@@ -202,7 +202,7 @@
 .box-chips > button { flex-shrink: 0; max-width: 210px; height: 40px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .box-chips code { display: block; overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 
-.terminal-keys { display: flex; flex: 1; gap: 6px; margin-left: -6px; }
+.terminal-keys { display: flex; flex: 1; gap: 6px; margin-left: calc(-1 * var(--text)); }
 .terminal-keys > button { display: grid; place-items: center; flex: 1; min-width: 0; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; touch-action: manipulation; }
 .terminal-keys > button:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .terminal-keys > [aria-pressed="true"] { background: var(--ink); color: var(--bg); }
@@ -225,6 +225,15 @@
 .box[data-short] .composer { flex: 1; margin-bottom: 4px; }
 .box[data-short] .box-fields > .box-row { flex-shrink: 0; margin-top: 0; }
 .box[data-short] :is(.box-machine, .box-model, .context-ring, .box-chips):not(.decision-row *) { display: none; }
+.box[data-short] .terminal-keys { flex: none; margin-left: 0; }
+.box[data-short] .terminal-keys > button { flex: none; width: 46px; }
+/* While a program has the keyboard, the keys that it lacks go before a line that says so. */
+@container box (max-width: 620px) {
+  .box[data-short] .composer:has(+ .box-row > .terminal-keys) { display: none; }
+  .box[data-short] .box-row:has(> .terminal-keys) { flex: 1; min-width: 0; }
+  .box[data-short] .terminal-keys { flex: 1; margin-left: calc(-1 * var(--text)); }
+  .box[data-short] .terminal-keys > button { flex: 1; width: auto; }
+}
 
 @media (max-width: 599px) {
   .box { --inset: 20px; }

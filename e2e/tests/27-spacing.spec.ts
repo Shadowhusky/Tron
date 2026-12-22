@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
-import { expectEvenGaps } from "../helpers/gaps";
+import { expectTidy } from "../helpers/tidy";
 import { keyOf } from "../helpers/keys";
 import { startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
@@ -14,8 +14,8 @@ import { closeSettings, openProvider, openSettings, useServer } from "../helpers
 import { asks, count } from "../helpers/shell";
 import { typeInTerminal } from "../helpers/terminal";
 
-// What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
-// Every screen that can be opened belongs in here.
+// What a person sees as tidy: nothing too close to an edge, as much room on one side as on the other, nothing cut off
+// and nothing on top of something else. Every screen that can be opened belongs in here.
 
 test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
@@ -57,35 +57,47 @@ test("the box and the conversation", async ({ page, electronApp }, info) => {
   for (const [width, height] of [[1280, 720], [820, 560]]) {
     await resize(electronApp, width, height);
     const at = (what: string) => `${what} at ${width}x${height}`;
-    await expectEvenGaps(page, at("the first screen"));
+    await expectTidy(page, at("the first screen"));
     for (const typed of ["git status", "why is the build slow on this machine and what can I do about it?", "one\ntwo\nthree"]) {
       await text.fill(typed);
-      await expectEvenGaps(page, at(`the box with “${typed}”`));
+      await expectTidy(page, at(`the box with “${typed}”`));
     }
     await text.fill("");
+    // What was offered for a text goes with the text.
+    await text.fill("sleep 0; echo kingfisher");
+    await page.keyboard.press("Enter");
+    await expectScreen(page.locator(".xterm-screen").first()).toMatch(/^kingfisher\s*$/m);
+    await text.click();
+    await page.keyboard.type("sle");
+    await expect(page.locator(".composer-ghost")).toHaveText("ep 0; echo kingfisher");
+    await expectTidy(page, at("the box with a suggestion"));
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+    await expect(text).toHaveValue("");
+    await expect(page.locator(".composer-ghost")).toHaveCount(0);
+    await expectTidy(page, at("the box after deleting"));
     for (const opens of [sel.keyMenu, sel.modelSelector, '[data-testid="box-add"]']) {
       await page.locator(opens).click();
-      await expectEvenGaps(page, at(`the menu of ${opens}`));
+      await expectTidy(page, at(`the menu of ${opens}`));
       await page.keyboard.press("Escape");
     }
     await agent(page, { agentThread: THREAD, isOverlayVisible: true, isAgentRunning: false, pendingCommand: null });
-    await expectEvenGaps(page, at("the conversation"));
+    await expectTidy(page, at("the conversation"));
     for (const [name, question] of Object.entries(QUESTIONS)) {
       await agent(page, { isAgentRunning: true, ...question });
       await expect(page.locator(sel.approval)).toBeVisible();
-      await expectEvenGaps(page, at(`the question about ${name}`));
+      await expectTidy(page, at(`the question about ${name}`));
     }
     await agent(page, { agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
 
     for (const question of ["Password: ", "Your name: "]) {
       await typeInTerminal(page, asks(info.outputDir, question, "\r"));
       await expect(page.locator(sel.box)).toContainText("What you type goes to node");
-      await expectEvenGaps(page, at(`a program that asks “${question}”`));
+      await expectTidy(page, at(`a program that asks “${question}”`));
       const field = page.locator(`${sel.box} :is(input[type=password], textarea)`);
       await field.click();
       await field.fill("kestrel");
       await expect(page.locator(sel.key)).toHaveText("Send");
-      await expectEvenGaps(page, at(`the answer to “${question}”`));
+      await expectTidy(page, at(`the answer to “${question}”`));
       await page.keyboard.press("Enter");
       await expect(page.locator(sel.key)).toHaveText("");
     }
@@ -104,21 +116,21 @@ test("connecting a machine", async ({ page, electronApp }) => {
   await page.locator(sel.connectMachine).click();
   const rows = page.locator(".connect-row");
   await expect(rows).toHaveCount(2);
-  await expectEvenGaps(page, "the list of machines");
+  await expectTidy(page, "the list of machines");
   for (const row of [rows.first(), rows.last()]) {
     await row.hover();
-    await expectEvenGaps(page, "a machine under the pointer");
+    await expectTidy(page, "a machine under the pointer");
     await row.getByRole("button", { name: /^Options for/ }).click();
-    await expectEvenGaps(page, "the options of a machine");
+    await expectTidy(page, "the options of a machine");
     await page.getByRole("button", { name: "More options" }).click();
-    await expectEvenGaps(page, "a machine with fewer options");
+    await expectTidy(page, "a machine with fewer options");
     await page.keyboard.press("Escape");
   }
   await page.locator(sel.remoteAddress).fill("http://127.0.0.1:9");
-  await expectEvenGaps(page, "a machine that was typed");
+  await expectTidy(page, "a machine that was typed");
   await page.keyboard.press("Enter");
   await expect(page.getByText("Could not reach Tron there.")).toBeVisible();
-  await expectEvenGaps(page, "a machine that did not answer");
+  await expectTidy(page, "a machine that did not answer");
 });
 
 test("the settings", async ({ page, electronApp }) => {
@@ -128,16 +140,45 @@ test("the settings", async ({ page, electronApp }) => {
   const pages = await page.locator('[data-testid^="settings-nav-"]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute("data-testid")!));
   for (const id of pages) {
     await page.locator(`[data-testid="${id}"]`).click();
-    await expectEvenGaps(page, id);
+    await expectTidy(page, id);
   }
   await page.locator(sel.settingsNav("models")).click();
   for (const provider of ["ollama", "anthropic", "openai-compat"]) {
     await openProvider(page, provider);
-    await expectEvenGaps(page, `the provider ${provider}`);
+    await expectTidy(page, `the provider ${provider}`);
   }
   await page.locator(sel.settingsNav("tools")).click();
   await page.getByRole("button", { name: "Add a tool" }).click();
-  await expectEvenGaps(page, "adding a tool");
+  await expectTidy(page, "adding a tool");
+});
+
+test("the settings in a window of any width", async ({ page, electronApp }) => {
+  test.setTimeout(300_000);
+  await resize(electronApp, 1280, 760);
+  const model = await startModel(["qwen3-coder"]);
+  await useServer(page, model.address, "qwen3-coder");
+  await openSettings(page);
+  const pages = await page.locator('[data-testid^="settings-nav-"]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute("data-testid")!));
+  for (const width of [1600, 1000, 760, 640, 520, 400]) {
+    await resize(electronApp, width, 760);
+    await page.waitForTimeout(300);
+    for (const id of pages) {
+      // In a narrow window the list of pages is a page of its own.
+      const up = page.locator(".settings-up");
+      if (await up.isVisible()) await up.click();
+      await page.locator(`[data-testid="${id}"]`).locator("visible=true").first().click();
+      const at = `${id} in a window of ${width}`;
+      await expectTidy(page, at);
+      if (id !== "settings-nav-models") continue;
+      const change = page.locator(sel.provider("openai-compat")).getByRole("button", { name: "Change address" });
+      await change.click();
+      await expect(page.getByTestId("provider-reset")).toBeVisible();
+      await expectTidy(page, `${at}, changing the address`);
+      await page.getByTestId("provider-reset").click();
+      await expect(page.getByTestId("provider-reset")).toBeHidden();
+    }
+  }
+  model.stop();
 });
 
 test("sessions, menus and dialogs", async ({ page, electronApp }) => {
@@ -145,27 +186,27 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await resize(electronApp, 1280, 720);
   await page.keyboard.press(keyOf("newTab"));
   await expect(page.locator(sel.session)).toHaveCount(2);
-  await expectEvenGaps(page, "two sessions");
+  await expectTidy(page, "two sessions");
   await page.locator(sel.session).last().dblclick();
   await page.keyboard.type("/opt/hostedtoolcache/node/22.24.1/x64/bin/node");
   await page.keyboard.press("Enter");
-  await expectEvenGaps(page, "a session with a long name");
+  await expectTidy(page, "a session with a long name");
   await page.locator(sel.session).first().click({ button: "right" });
-  await expectEvenGaps(page, "the menu of a session");
+  await expectTidy(page, "the menu of a session");
   await page.keyboard.press("Escape");
   await page.locator(".xterm-screen:visible").first().click({ button: "right" });
-  await expectEvenGaps(page, "the menu of a pane");
+  await expectTidy(page, "the menu of a pane");
   await page.keyboard.press("Escape");
   await send(page, "tron:openCommandPalette");
-  await expectEvenGaps(page, "the search");
+  await expectTidy(page, "the search");
   await page.keyboard.type("nothing is called like this");
-  await expectEvenGaps(page, "a search without results");
+  await expectTidy(page, "a search without results");
   await page.keyboard.press("Escape");
   await page.keyboard.press(keyOf("overview"));
-  await expectEvenGaps(page, "every session at once");
+  await expectTidy(page, "every session at once");
   await page.keyboard.press("Escape");
   await send(page, "tron:toast", { message: "Files over 25 MB are left out." });
-  await expectEvenGaps(page, "a short message");
+  await expectTidy(page, "a short message");
 
   await typeInTerminal(page, count(1, 200));
   const screen = page.locator(".xterm-screen:visible").first();
@@ -173,10 +214,10 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await screen.hover();
   await page.mouse.wheel(0, -900);
   await expect(page.locator(".pane-command")).toBeVisible();
-  await expectEvenGaps(page, "reading back");
+  await expectTidy(page, "reading back");
   await screen.click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Copy what it printed" })).toBeVisible();
-  await expectEvenGaps(page, "the menu of a command");
+  await expectTidy(page, "the menu of a command");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Go to the newest line" }).click();
 
@@ -186,13 +227,13 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.waitForTimeout(500);
   await page.keyboard.press(keyOf("closeTab"));
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expectEvenGaps(page, "the question before closing");
+  await expectTidy(page, "the question before closing");
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByText("Bring back")).toBeVisible();
-  await expectEvenGaps(page, "the notice after closing");
+  await expectTidy(page, "the notice after closing");
   for (const split of ["splitHorizontal", "splitVertical"] as const) {
     await page.keyboard.press(keyOf(split));
-    await expectEvenGaps(page, `the panes after ${split}`);
+    await expectTidy(page, `the panes after ${split}`);
   }
 });
 
@@ -200,15 +241,15 @@ test("setup and the tour", async ({ page, electronApp }) => {
   await resize(electronApp, 1280, 720);
   await send(page, "tron:setup");
   await expect(page.locator(sel.onboardingWizard)).toBeVisible();
-  await expectEvenGaps(page, "choosing a look");
+  await expectTidy(page, "choosing a look");
   await page.locator(sel.onboardingNext).click();
   await expect(page.locator(sel.setupStep("model"))).toHaveAttribute("data-state", "open");
-  await expectEvenGaps(page, "choosing a model");
+  await expectTidy(page, "choosing a model");
   await page.keyboard.press("Escape");
   await send(page, "tron:tutorial");
   await expect(page.locator(sel.tour)).toBeVisible();
   for (let step = 1; step <= 3; step++) {
-    await expectEvenGaps(page, `step ${step} of the tour`);
+    await expectTidy(page, `step ${step} of the tour`);
     await page.locator(sel.tourNext).click();
   }
 });
@@ -222,12 +263,12 @@ test("changes and copies", async ({ page, electronApp }) => {
     await goTo(page, project.top);
     await page.getByTestId("change-count").click();
     await expect(page.getByTestId("changes")).toBeVisible();
-    await expectEvenGaps(page, "the changes");
+    await expectTidy(page, "the changes");
     await page.getByTestId("changes-scope").click();
-    await expectEvenGaps(page, "what is compared");
+    await expectTidy(page, "what is compared");
     await page.keyboard.press("Escape");
     await page.getByTestId("pane-branch").click();
-    await expectEvenGaps(page, "the menu of the branch");
+    await expectTidy(page, "the menu of the branch");
   } finally {
     project.clean();
   }
@@ -238,10 +279,10 @@ test("the terminals of the app in a browser", async ({ page, browser }) => {
     const elsewhere = await signedInBrowser(browser, url, ipc, { viewport: { width: 1280, height: 720 } });
     const row = elsewhere.locator(".session-row[data-elsewhere]");
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expectEvenGaps(elsewhere, "a terminal of the app in the sidebar");
+    await expectTidy(elsewhere, "a terminal of the app in the sidebar");
     await row.locator(".session-open").click();
     await expect(row).toHaveCount(0);
-    await expectEvenGaps(elsewhere, "a terminal of the app, open");
+    await expectTidy(elsewhere, "a terminal of the app, open");
   });
 });
 
@@ -262,10 +303,10 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
   await on.click();
   await expect(page.getByText("No device can use this computer yet.")).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(0, 0);
-  await expectEvenGaps(page, "remote access, on");
+  await expectTidy(page, "remote access, on");
   await page.getByTestId("add-device-open").click();
   await expect(page.getByRole("dialog")).toContainText("Other devices can’t reach this computer yet");
-  await expectEvenGaps(page, "letting other devices find this computer");
+  await expectTidy(page, "letting other devices find this computer");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await on.click();
   await closeSettings(page);
@@ -277,17 +318,17 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
     await signedIn.goto(await server.invite("?skip-setup=true"));
     await openSettings(signedIn, "remote-access");
     await expect(signedIn.getByTestId("device")).toHaveCount(1);
-    await expectEvenGaps(signedIn, "the devices");
+    await expectTidy(signedIn, "the devices");
     await signedIn.getByTestId("add-device-open").click();
     const shown = signedIn.getByTestId("add-device-code");
     await expect(shown).toHaveText(/^[A-Z0-9]{4} [A-Z0-9]{4}$/);
-    await expectEvenGaps(signedIn, "adding a device");
+    await expectTidy(signedIn, "adding a device");
     const next = (await shown.innerText()).replace(" ", "");
     // The server does not wait long for somebody to say who they are.
     phone = new Client(server.url);
     expect(await phone.signIn({ code: next, page: "main", visit: "phone", device: { name: "Phone", kind: "phone" } })).toMatchObject({ type: "mode" });
     await expect(signedIn.getByRole("dialog")).toContainText("Phone can use this computer now");
-    await expectEvenGaps(signedIn, "a device that was added");
+    await expectTidy(signedIn, "a device that was added");
     await signedIn.close();
 
     // A code is waiting, so a wrong one is wrong and not run out.
@@ -297,20 +338,20 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
     await page.keyboard.press("Enter");
     const field = page.locator(sel.connectPage).getByLabel("Code", { exact: true });
     await expect(field).toBeVisible();
-    await expectEvenGaps(page, "a machine that asks for a code");
+    await expectTidy(page, "a machine that asks for a code");
     await field.pressSequentially("AAAAAAAA");
     await expect(page.locator(sel.connectPage)).toContainText("That is not the code.");
-    await expectEvenGaps(page, "a wrong code for a machine");
+    await expectTidy(page, "a wrong code for a machine");
 
     // Just after that wrong code the door waits a moment, then says the same.
     const front = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await front.goto(server.url);
     const code = front.getByTestId("sign-in-code");
     await expect(code).toBeFocused();
-    await expectEvenGaps(front, "the front door");
+    await expectTidy(front, "the front door");
     await code.pressSequentially("AAAAAAAA");
     await expect(front.getByRole("alert")).toHaveText("That is not the code.", { timeout: 15_000 });
-    await expectEvenGaps(front, "a wrong code at the front door");
+    await expectTidy(front, "a wrong code at the front door");
     await front.close();
   } finally {
     phone?.close();

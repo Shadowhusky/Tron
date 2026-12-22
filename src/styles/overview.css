@@ -12,7 +12,7 @@
 .overview > header { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex-shrink: 0; height: calc(var(--head-h) + var(--gap)); padding: var(--gap) 16px 0; }
 .overview-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
 .overview[data-moving] > .overview-scroll { overflow: hidden; }
-.overview-grid { position: relative; display: grid; gap: 30px 14px; margin: 6px 22px 40px; transform-origin: 0 0; will-change: transform; }
+.overview-grid { position: relative; display: grid; gap: 30px 14px; margin: 6px 22px calc(40px + var(--home)); transform-origin: 0 0; will-change: transform; }
 .overview-grid > section { display: grid; grid-template-columns: subgrid; align-content: start; gap: 14px; min-width: 0; }
 .overview-grid h2 { display: flex; align-items: center; gap: 11px; grid-column: 1 / -1; padding-left: 8px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
 .modern .overview { --ink-2: rgb(255 255 255 / .72); --ink-3: rgb(255 255 255 / .6); --hover: rgb(255 255 255 / .07); --press: rgb(255 255 255 / .13); }

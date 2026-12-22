@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
-import { keyboard } from "../../hooks/useAppHeight";
+import { keyboard, useKeyboard } from "../../hooks/useAppHeight";
 import type { Tab } from "../../types";
 import { onDemand } from "../../utils/onDemand";
 import { layoutPanes, moveDivider, placeOf, replaceSizes, sheetLayout, toPixels, WHOLE, type PlacedDivider, type PlacedPane, type SheetLayout } from "../../utils/paneLayout";
@@ -29,9 +29,11 @@ interface ContentProps {
   short: boolean;
   /** It reaches from the top of the workspace to the bottom, so it can stay put behind a keyboard. */
   tall: boolean;
+  /** The keyboard leaves too little of it for anything but the sheet and one row to type in. */
+  tight: boolean;
 }
 
-const Content = memo(function Content({ leaf, layout, short, tall }: ContentProps) {
+const Content = memo(function Content({ leaf, layout, short, tall, tight }: ContentProps) {
   switch (leaf.contentType) {
     case "browser":
       return <BrowserPane sessionId={leaf.sessionId} initialUrl={leaf.url || "https://www.google.com"} />;
@@ -48,7 +50,7 @@ const Content = memo(function Content({ leaf, layout, short, tall }: ContentProp
         </Suspense>
       );
     default:
-      return <TerminalPane sessionId={leaf.sessionId} layout={layout} short={short} tall={tall} />;
+      return <TerminalPane sessionId={leaf.sessionId} layout={layout} short={short} tall={tall} tight={tight} />;
   }
 });
 
@@ -74,6 +76,7 @@ export function Panes({ tab }: { tab: Tab }) {
   const { updateSplitSizes, closed } = useLayout();
   const frame = useRef<HTMLDivElement>(null);
   const size = useSize(frame);
+  const hiddenByKeys = useKeyboard();
   const [live, setLive] = useState<Pick<PlacedDivider, "path" | "sizes"> | null>(null);
   const moved = useRef<typeof live>(null);
   const held = useRef<PlacedDivider | null>(null);
@@ -113,6 +116,7 @@ export function Panes({ tab }: { tab: Tab }) {
         const at = full === id ? WHOLE : area;
         const covered = (!!full && full !== id) || aside.includes(placed);
         const height = toPixels(at.height, size.height);
+        const tall = at.height.pct === 100;
         return (
           <div
             key={id}
@@ -130,7 +134,8 @@ export function Panes({ tab }: { tab: Tab }) {
                 leaf={leaf}
                 layout={sheetLayout(toPixels(at.width, size.width), height)}
                 short={height > 0 && height < SHORT}
-                tall={at.height.pct === 100}
+                tall={tall}
+                tight={tall && hiddenByKeys > 0 && height - hiddenByKeys < SHORT}
               />
             </ErrorBoundary>
           </div>

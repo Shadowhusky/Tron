@@ -9,8 +9,8 @@ export interface Finding {
   box: { x: number; y: number; width: number; height: number };
 }
 
-/** Lines of code touch each other, like in every editor. */
-const LINES = ".change-line";
+/** Lines of code touch each other, like in every editor, and the number of suggestions lies on the colour of the box. */
+const LINES = ".change-line, .composer-more";
 
 /** Waits until nothing moves any more, then expects the same room on every side of everything on screen. */
 export async function expectEvenGaps(page: Page, screen: string) {

@@ -24,13 +24,13 @@ interface ComposerProps {
   onFocus: () => void;
 }
 
-/** The text you type. An invisible copy underneath gives it its height and carries the suggestion. */
+/** The text you type. An invisible copy underneath gives it its height and carries the suggestion, which an empty box has none of. */
 export function Composer({ field, text, ghost, more, command, placeholder, onTake, offersCommand, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
   return (
     <div className="composer" data-command={command || undefined}>
       <div className="composer-copy" aria-hidden>
         {text}
-        {ghost ? <span className="composer-ghost">{ghost}</span> : "\u200b"}
+        {text && ghost ? <span className="composer-ghost">{ghost}</span> : "\u200b"}
       </div>
       {ghost && more > 0 && !isTouchDevice() && <span className="composer-more" aria-hidden>↓ {more} more</span>}
       {!text && (

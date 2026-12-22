@@ -259,6 +259,8 @@ button.step-line:active { transform: none; background: var(--press); }
 .answer-tools:not([data-plan]), .code-tools { opacity: 0; }
 .answer:is(:hover, :focus-within) .answer-tools, .code-field:is(:hover, :focus-within) > .code-tools { opacity: 1; }
 .answer-tools::before { content: ""; position: absolute; inset: -10px 0 0; z-index: -1; }
+/* They lie in the room at the end, which only the last answer has. */
+.answer:not(:last-child) > .answer-tools { display: none; }
 
 .thread-starters { padding-top: 4px; }
 .thread-starters > button {

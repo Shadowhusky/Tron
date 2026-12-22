@@ -51,8 +51,10 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 - **Text needs 10 px** to the edge of a panel, and 6 px to the side and 4 px above and below on a button or a chip. It sits in the middle of its button.
 - **A long text ends in dots or fades out.** It is never cut through a letter or a line, and never squeezed to a sliver: what gives way does so completely. A box of code shows whole lines.
 - **A dialog that is taller than the screen scrolls** and keeps its buttons in sight.
+- **Nothing is cut off, and nothing lies on top of something else.** That includes the field of a button that only shows under the pointer. An empty box has one grey text, the hint or nothing.
+- **At the bottom of a phone** the box stands 20 px from the edge, just above the line there. The strip that the system asks for is higher, and only what scrolls may use it.
 
-`e2e/tests/27-spacing.spec.ts` and `28-spacing-touch.spec.ts` open every screen and measure all of this with `expectEvenGaps` from `e2e/helpers/gaps.ts`. A new screen, menu or dialog gets a line there.
+`e2e/tests/27-spacing.spec.ts`, `28-spacing-touch.spec.ts` and `44-phone.spec.ts` open every screen and measure all of this with `expectTidy` from `e2e/helpers/tidy.ts`. A new screen, menu or dialog gets a line there.
 
 ## Workspace
 
@@ -71,6 +73,8 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 | 880 px and wider | Terminal and conversation beside each other |
 | 640 to 879 px and at least 700 px high | Terminal above, conversation below |
 | smaller | One at a time, with a button in the header and a sideways swipe between them |
+
+A keyboard on the screen takes its room from everything but the terminal. When less than 360 px are left, the head moves out of the window and the box has one row: the text and the key, or the keys that a phone lacks while a program runs. The terminal does not change its size, it only shows more of itself.
 
 iPhone Duo: open landscape puts the gap between the two sheets on the fold, open portrait stacks them with the gap on the fold. The closed phone's status column is respected through `safe-area-inset-right`.
 

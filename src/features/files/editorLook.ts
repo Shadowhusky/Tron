@@ -19,7 +19,7 @@ export const editorLook: Extension = [
     "&": { height: "100%", color: "var(--ink)", backgroundColor: "transparent" },
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
-    ".cm-content": { padding: "4px 0 40px", caretColor: "var(--ink)" },
+    ".cm-content": { padding: "4px 0 calc(40px + var(--home))", caretColor: "var(--ink)" },
     ".cm-line": { padding: "0 var(--inset) 0 8px" },
     ".cm-cursor, .cm-dropCursor": { borderLeft: "2px solid var(--ink)" },
     ".cm-gutters": { border: "none", backgroundColor: "var(--bg)", color: "var(--ink-3)" },

@@ -1,16 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useMotionValue, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
+import { animate, useMotionValue, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 import { STORAGE_KEYS } from "../constants/storage";
+import { spring } from "../utils/motion";
 
 const GAP = 8;
 const OPENING = 280;
 
-/** How much of a sheet the box and the keyboard cover right now. */
+/** Moves all sheets of a pane up by the height of their head, which so leaves the window and its room to them. */
+export function useLift(pane: RefObject<HTMLElement | null>, up: boolean) {
+  const lifted = useMotionValue(0);
+  const still = useReducedMotion();
+  useLayoutEffect(() => {
+    const to = up ? pane.current!.querySelector<HTMLElement>(".pane-head")!.offsetHeight : 0;
+    if (still) return lifted.set(to);
+    const move = animate(lifted, to, spring);
+    return () => move.stop();
+  }, [lifted, pane, still, up]);
+  return { lifted, y: useTransform(lifted, (px) => -px) };
+}
+
+/** How much of a sheet the box and the keyboard cover right now. `lifted` is how far all sheets are moved up. */
 export function useCovered(
   pane: RefObject<HTMLElement | null>,
   sheet: RefObject<HTMLElement | null>,
   box: MotionValue<number>,
   shown: boolean,
+  lifted: MotionValue<number>,
 ) {
   const reach = useMotionValue(0);
   const there = useMotionValue(shown ? 1 : 0);
@@ -32,7 +47,7 @@ export function useCovered(
     return () => watch.disconnect();
   }, [pane, reach, sheet]);
 
-  return useTransform<number, number>([box, reach, there], ([height, over, on]) => (on ? Math.max(0, Math.round(over + height)) : 0));
+  return useTransform<number, number>([box, reach, there, lifted], ([height, over, on, up]) => (on ? Math.max(0, Math.round(over + height - up)) : 0));
 }
 
 /** Terminals change size once, when the sheets have come to rest. */

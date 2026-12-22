@@ -16,6 +16,8 @@ interface PaneHeadProps {
   children?: ReactNode;
   /** For panes that are not a terminal: a session is closed from the sidebar. */
   onClose?: () => void;
+  /** Out of the window, to make room above a keyboard. */
+  away?: boolean;
 }
 
 /** Opens the list of sessions. Only shown while that list is not on screen. */
@@ -36,7 +38,7 @@ export function SessionsButton() {
 }
 
 /** The top of every pane: what it is, where it is, and what you can do with it. */
-export function PaneHead({ sessionId, title, detail, bar, children, onClose }: PaneHeadProps) {
+export function PaneHead({ sessionId, title, detail, bar, children, onClose, away }: PaneHeadProps) {
   const { tabs, activeTabId, maximizedSessionId, toggleMaximizePane } = useLayout();
   const { hotkeys } = useConfig();
   const names = useSessionNames();
@@ -44,7 +46,7 @@ export function PaneHead({ sessionId, title, detail, bar, children, onClose }: P
   const maximised = maximizedSessionId === sessionId;
 
   return (
-    <header className="pane-head drag-region">
+    <header className="pane-head drag-region" inert={away}>
       <SessionsButton />
       {bar ?? (
         <>

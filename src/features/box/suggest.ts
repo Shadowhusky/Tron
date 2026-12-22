@@ -58,8 +58,8 @@ export const withCompletions = (text: string, earlier: Suggestion[], completions
     .filter((s) => startsLike(s.line, text))
     .slice(0, MOST);
 
-/** The ones that still fit while the next answer is on its way. */
-export const stillFitting = (text: string, items: Suggestion[]) => items.filter((s) => startsLike(s.line, text));
+/** The ones that still fit while the next answer is on its way. Every line begins with nothing, so an empty box has none. */
+export const stillFitting = (text: string, items: Suggestion[]) => (text.trim() ? items.filter((s) => startsLike(s.line, text)) : []);
 
 export function searchHistory(query: string, history: string[], shell: string[]): Suggestion[] {
   const all = unique(asSuggestions([...[...history].reverse(), ...shell]));

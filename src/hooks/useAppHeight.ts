@@ -1,9 +1,10 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { motionValue } from "framer-motion";
 import { isTouchDevice } from "../utils/platform";
 
 /** How much of the window an on-screen keyboard covers. */
 export const keyboard = motionValue(0);
+export const useKeyboard = () => useSyncExternalStore((changed) => keyboard.on("change", changed), () => keyboard.get());
 
 /** Less than this is a browser toolbar coming or going. */
 const KEYBOARD_MIN = 120;

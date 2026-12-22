@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { test as withApp } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
-import { expectEvenGaps } from "../helpers/gaps";
+import { expectTidy } from "../helpers/tidy";
 import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { asks } from "../helpers/shell";
@@ -27,17 +27,17 @@ for (const [name, width, height] of PHONES) {
     const page = await context.newPage();
     await page.goto(server.url);
     await expect(page.getByTestId("sign-in-code")).toBeVisible();
-    await expectEvenGaps(page, "the front door");
+    await expectTidy(page, "the front door");
     await page.goto(await server.invite("?skip-setup=true"));
     await expect(shown(page, ".xterm-screen")).toBeVisible({ timeout: 15_000 });
-    await expectEvenGaps(page, "the first screen");
+    await expectTidy(page, "the first screen");
 
     const text = shown(page, sel.boxText);
     await text.fill("why is the build slow on this machine and what can I do about it?");
-    await expectEvenGaps(page, "a request");
+    await expectTidy(page, "a request");
     await text.fill("");
     await shown(page, sel.keyMenu).click();
-    await expectEvenGaps(page, "the menu of the key");
+    await expectTidy(page, "the menu of the key");
     await page.keyboard.press("Escape");
 
     for (const question of ["Password: ", "Your name: "]) {
@@ -45,10 +45,10 @@ for (const [name, width, height] of PHONES) {
       await shown(page, sel.key).click();
       const field = shown(page, question === "Password: " ? '[data-testid="box-secret"]' : sel.boxText);
       await expect(shown(page, sel.box)).toContainText(question === "Password: " ? "Only node gets what you type here" : "Answer node, or ask about it");
-      await expectEvenGaps(page, `a program that asks “${question}”`);
+      await expectTidy(page, `a program that asks “${question}”`);
       await field.fill("kestrel");
       await expect(shown(page, sel.key)).toHaveText("Send");
-      await expectEvenGaps(page, `the answer to “${question}”`);
+      await expectTidy(page, `the answer to “${question}”`);
       await shown(page, sel.key).click();
       await expect(shown(page, sel.key)).toHaveText("");
     }
@@ -66,40 +66,40 @@ for (const [name, width, height] of PHONES) {
       { step: "done", output: "It is **clean**.\n\n```sh\ngit push --force origin main && echo a line that is too long for a phone\n```\n\n- One\n- Two" },
     ];
     await agent({ agentThread: steps, isOverlayVisible: true });
-    await expectEvenGaps(page, "the conversation");
+    await expectTidy(page, "the conversation");
     await agent({ isAgentRunning: true, pendingCommand: "rm -rf ./build && git push --force origin main", pendingKind: "command" });
-    await expectEvenGaps(page, "a question");
+    await expectTidy(page, "a question");
     await agent({ agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
     await page.evaluate(() => void window.dispatchEvent(new Event("tron:openCommandPalette")));
     await expect(page.getByTestId("command-palette-input")).toBeFocused();
-    await expectEvenGaps(page, "the search");
+    await expectTidy(page, "the search");
     await page.keyboard.press("Escape");
 
     await sessions(page);
-    await expectEvenGaps(page, "the sessions");
+    await expectTidy(page, "the sessions");
     await shown(page, sel.connectMachine).click();
-    await expectEvenGaps(page, "connecting a machine");
+    await expectTidy(page, "connecting a machine");
     await page.locator(sel.remoteAddress).fill("http://127.0.0.1:9");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Could not reach Tron there.")).toBeVisible();
-    await expectEvenGaps(page, "a machine that did not answer");
+    await expectTidy(page, "a machine that did not answer");
     await page.locator(sel.remoteAddress).fill(server.url);
     await page.keyboard.press("Enter");
     await expect(shown(page, sel.connectPage).getByLabel("Code", { exact: true })).toBeVisible();
-    await expectEvenGaps(page, "a machine that asks for a code");
+    await expectTidy(page, "a machine that asks for a code");
     await page.getByRole("button", { name: "Back", exact: true }).click();
 
     await sessions(page);
     await shown(page, sel.tabSettings).click();
     await expect(page.locator(sel.settingsPane)).toBeVisible();
-    await expectEvenGaps(page, "the settings");
+    await expectTidy(page, "the settings");
     for (const section of ["models", "agent", "appearance", "remote-access", "shortcuts", "storage"]) {
       await shown(page, sel.settingsNav(section)).click();
-      await expectEvenGaps(page, `the settings, ${section}`);
+      await expectTidy(page, `the settings, ${section}`);
       if (section === "remote-access") {
         await page.getByTestId("add-device-open").click();
         await expect(page.getByTestId("add-device-code")).toHaveText(/\S/);
-        await expectEvenGaps(page, "adding a device");
+        await expectTidy(page, "adding a device");
         await expect(page.getByRole("button", { name: "Done" })).toBeInViewport({ ratio: 1 });
         await page.getByRole("button", { name: "Done" }).click();
       }
@@ -117,10 +117,10 @@ for (const [name, width, height] of PHONES) {
       await sessions(page);
       const row = shown(page, ".session-row[data-elsewhere]");
       await expect(row).toBeVisible();
-      await expectEvenGaps(page, "the sessions with a terminal of the app");
+      await expectTidy(page, "the sessions with a terminal of the app");
       await row.locator(".session-open").click();
       await expect(page.locator(".session-row[data-elsewhere]")).toHaveCount(0);
-      await expectEvenGaps(page, "a terminal of the app, open");
+      await expectTidy(page, "a terminal of the app, open");
     });
   });
 }

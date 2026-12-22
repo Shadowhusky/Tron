@@ -96,6 +96,9 @@
   --radius: 12px;
   --inset: 22px;
   --head-h: 46px;
+  /* What stands at the bottom of a phone keeps clear of the line there, which lies in the lower half of the strip
+     that the system asks for. Whatever scrolls goes on below it. */
+  --home: calc(env(safe-area-inset-bottom, 0px) * .6);
 }
 
 :root.light, [data-look="light"] {

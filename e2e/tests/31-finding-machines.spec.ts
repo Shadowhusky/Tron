@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
-import { expectEvenGaps } from "../helpers/gaps";
+import { expectTidy } from "../helpers/tidy";
 import { sel } from "../helpers/selectors";
 import { onWindows } from "../helpers/shell";
 import { tailscaleIn } from "../helpers/tailscale";
@@ -26,7 +26,7 @@ test("every machine on the Tailscale network is listed, by the name it has there
   await expect(network.locator(".connect-pick > b")).toHaveText(["studio-mini", "iphone-duo", "attic-pi"]);
   await expect(network.locator(".connect-pick > small")).toHaveText(["127.0.0.1", "100.84.12.10", "100.84.12.31"]);
   await expect(network.locator(".connect-slot > span")).toHaveText([/^(\d+ ms|Offline)$/, "Offline", "Signed out"], { timeout: 15_000 });
-  await expectEvenGaps(page, "machines on the network");
+  await expectTidy(page, "machines on the network");
 });
 
 test("Tron says what is wrong with Tailscale, and the machines appear once it runs", async ({ page, electronApp }) => {
@@ -37,7 +37,7 @@ test("Tron says what is wrong with Tailscale, and the machines appear once it ru
   const card = connect.locator(".connect-trouble");
   await expect(card).toContainText("Tailscale is signed out");
   await expect(connect).toContainText("Other ways to connect");
-  await expectEvenGaps(page, "Tailscale signed out");
+  await expectTidy(page, "Tailscale signed out");
 
   // Opened again, the page says so at once.
   await connect.getByRole("button", { name: "Back" }).click();
@@ -69,7 +69,7 @@ test("a page without machines shows the ways to get some", async ({ page }) => {
   await expect(connect.locator(".connect-ways b")).toHaveText(["SSH", "Tailscale", "Tron on another computer"]);
   await expect(connect.locator(".connect-ways")).toContainText("Put it on your machines, and they appear here by themselves.");
   await expect(connect.getByRole("button", { name: "Get Tailscale" })).toBeVisible();
-  await expectEvenGaps(page, "no machines");
+  await expectTidy(page, "no machines");
   await page.locator(sel.remoteAddress).fill("root@203.0.113.7");
   await expect(connect.locator(".connect-ways")).toHaveCount(0);
   await expect(connect.locator(".connect-pick > b")).toHaveText(["root@203.0.113.7"]);
