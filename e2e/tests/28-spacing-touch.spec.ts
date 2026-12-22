@@ -4,6 +4,7 @@ import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectEvenGaps } from "../helpers/gaps";
 import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { asks } from "../helpers/shell";
 import { TestServer } from "../helpers/server";
 
 let server: TestServer;
@@ -20,7 +21,7 @@ const sessions = (page: Page) => page.getByRole("button", { name: "Sessions", ex
 const PHONES = [["a phone", 390, 844], ["a folded phone", 382, 580]] as const;
 
 for (const [name, width, height] of PHONES) {
-  test(`the same room on every side on ${name}`, async ({ browser }) => {
+  test(`the same room on every side on ${name}`, async ({ browser }, info) => {
     test.setTimeout(90_000);
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
     const page = await context.newPage();
@@ -38,6 +39,19 @@ for (const [name, width, height] of PHONES) {
     await shown(page, sel.keyMenu).click();
     await expectEvenGaps(page, "the menu of the key");
     await page.keyboard.press("Escape");
+
+    for (const question of ["Password: ", "Your name: "]) {
+      await text.fill(asks(info.outputDir, question, "\r"));
+      await shown(page, sel.key).click();
+      const field = shown(page, question === "Password: " ? '[data-testid="box-secret"]' : sel.boxText);
+      await expect(shown(page, sel.box)).toContainText(question === "Password: " ? "Only node gets what you type here" : "Answer node, or ask about it");
+      await expectEvenGaps(page, `a program that asks “${question}”`);
+      await field.fill("kestrel");
+      await expect(shown(page, sel.key)).toHaveText("Send");
+      await expectEvenGaps(page, `the answer to “${question}”`);
+      await shown(page, sel.key).click();
+      await expect(shown(page, sel.key)).toHaveText("");
+    }
 
     const id = await firstSession(page);
     const agent = (state: object) =>

@@ -11,6 +11,8 @@ import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
+import { asks } from "../helpers/shell";
+import { typeInTerminal } from "../helpers/terminal";
 
 // What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
 // Every screen that can be opened belongs in here.
@@ -46,7 +48,7 @@ const QUESTIONS = {
   "a tool": { pendingCommand: JSON.stringify({ server: "notes", tool: "create_note", args: { text: "Off by one cent when a coupon is used.", labels: ["bug", "cart"] } }), pendingKind: "use" },
 };
 
-test("the box and the conversation", async ({ page, electronApp }) => {
+test("the box and the conversation", async ({ page, electronApp }, info) => {
   test.setTimeout(120_000);
   const model = await startModel(["qwen3-coder"]);
   await useServer(page, model.address, "qwen3-coder");
@@ -74,6 +76,19 @@ test("the box and the conversation", async ({ page, electronApp }) => {
       await expectEvenGaps(page, at(`the question about ${name}`));
     }
     await agent(page, { agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
+
+    for (const question of ["Password: ", "Your name: "]) {
+      await typeInTerminal(page, asks(info.outputDir, question, "\r"));
+      await expect(page.locator(sel.box)).toContainText("What you type goes to node");
+      await expectEvenGaps(page, at(`a program that asks “${question}”`));
+      const field = page.locator(`${sel.box} :is(input[type=password], textarea)`);
+      await field.click();
+      await field.fill("kestrel");
+      await expect(page.locator(sel.key)).toHaveText("Send");
+      await expectEvenGaps(page, at(`the answer to “${question}”`));
+      await page.keyboard.press("Enter");
+      await expect(page.locator(sel.key)).toHaveText("");
+    }
   }
 });
 

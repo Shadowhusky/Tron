@@ -23,6 +23,7 @@ export const show = (file: string) => (onWindows ? `Get-Content -Encoding utf8 $
 
 /** The line that runs a small Node program, which is written to `folder` first. */
 export function runsNode(folder: string, code: string) {
+  fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, `program-${code.length}.cjs`);
   fs.writeFileSync(file, code);
   return `${onWindows ? "& " : ""}"${process.execPath}" "${file}"`;
