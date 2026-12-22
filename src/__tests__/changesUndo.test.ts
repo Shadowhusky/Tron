@@ -179,6 +179,8 @@ describe("taking a request back", () => {
     for (let i = 0; i < 400; i++) p.write(`new/${i}.txt`, `${i}\n`);
     const hasty = p.engine({ patience: 0 });
     expect(await hasty.begin(randomUUID(), p.top)).toBe(false);
+    // It goes on by itself, so that the files are known the next time.
+    await vi.waitUntil(() => !hasty.isBusy, { timeout: 30_000 });
     await hasty.close();
     expect(await request(p, () => p.write("new/1.txt", "changed\n"))).toMatchObject({ row: { files: 1 } });
   });

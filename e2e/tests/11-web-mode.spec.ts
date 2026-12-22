@@ -3,7 +3,7 @@ import path from "node:path";
 import { test, expect } from "../fixtures/web";
 import { sel } from "../helpers/selectors";
 import { expectScreen } from "../helpers/screen";
-import { print } from "../helpers/shell";
+import { show } from "../helpers/shell";
 import { waitForTerminalOutput } from "../helpers/wait";
 
 test.describe("Web Mode", () => {
@@ -74,7 +74,7 @@ test.describe("Web Mode", () => {
   test("the icons that prompts print are there, and what follows them stays in its column", async ({ page, server }) => {
     // A browser without a graphics processor draws with letters of the page. A folder, Node, a file and a round end.
     fs.writeFileSync(path.join(server.home, "icons"), "a\uf07bb\ue718c\udb80\ude19d\ue0b4 Z\na b c d  Z\n");
-    await page.locator(sel.boxText).fill(print("icons"));
+    await page.locator(sel.boxText).fill(show("icons"));
     await page.locator(sel.boxText).press("Enter");
     const symbols = () => page.evaluate(() => [...document.fonts].find((font) => font.unicodeRange.includes("F0001"))?.status);
     await expect.poll(symbols, { timeout: 15_000 }).toBe("loaded");

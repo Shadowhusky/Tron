@@ -18,6 +18,9 @@ export const setVariable = (name: string, value: string) => (onWindows ? `$${nam
 /** Prints a file of the folder the shell is in, with every control character in it. */
 export const print = (file: string) => (onWindows ? `[Console]::WriteLine([IO.File]::ReadAllText("$PWD\\${file}"))` : `cat ${file}; echo`);
 
+/** Shows a text in any language. On Windows the way above knows only the letters of an old code page. */
+export const show = (file: string) => (onWindows ? `Get-Content -Encoding utf8 ${file}` : `cat ${file}`);
+
 /** The line that runs a small Node program, which is written to `folder` first. */
 export function runsNode(folder: string, code: string) {
   const file = path.join(folder, `program-${code.length}.cjs`);
