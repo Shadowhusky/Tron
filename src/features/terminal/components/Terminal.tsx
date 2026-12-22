@@ -15,7 +15,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
+import { readAgentTitle, readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
@@ -679,6 +679,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           }
           return false;
         }
+      }
+      // Claude Code and Codex begin a new line at ⌥⏎. People press ⇧⏎, which a terminal does not tell from Return.
+      if (e.type === "keydown" && e.key === "Enter" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && readAgentTitle(sessionId)) {
+        e.preventDefault();
+        term.input("\x1b\r");
+        return false;
       }
       if (e.type === "keydown" && isMacOS()) {
         const types = macKey(e, { fullScreen: term.buffer.active.type === "alternate", composes: keyboardComposes() });

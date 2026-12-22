@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { onWindows, runsNode } from "../helpers/shell";
+import { asks, oldConsole, onWindows, runsNode } from "../helpers/shell";
 
 const isMac = process.platform === "darwin";
 const keysFor = (mac: string, other: string) => (isMac ? mac : other);
@@ -324,4 +324,18 @@ test("a Mac types its signs behind ⌥, moves along the line with ⌘, and repea
   await page.keyboard.press("Meta+ArrowRight");
   await page.keyboard.press("Meta+Backspace");
   await expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
+});
+
+test("Shift+Enter begins a new line for an agent, and is Return for everything else", async ({ page }) => {
+  test.skip(oldConsole, "The console that comes with Windows reads such keys itself.");
+  const presses = async (title: string) => {
+    await runFromBox(page, asks(test.info().outputDir, `${title}ready? `, "\r"));
+    await expectScreen(screen(page)).toMatch(/ready\?\s*$/);
+    await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+    await page.keyboard.press("Shift+Enter");
+  };
+  await presses("");
+  await expectScreen(screen(page)).toContain('answer:"\\r"');
+  await presses("\x1b]0;✳ Claude Code\x07");
+  await expectScreen(screen(page)).toContain('answer:"\\u001b\\r"');
 });
