@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, motion, useMotionValue, usePresence, useReducedMotion, useTransform } from "framer-motion";
 import { FileText, Globe, Search, X } from "lucide-react";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -192,7 +192,10 @@ export function Overview({ onClose, onSearch }: OverviewProps) {
   });
   const onPick = useMemo(() => (sessionId: string) => latest.current(sessionId), []);
 
-  const onKeyDown = (e: KeyboardEvent) => {
+  // Wherever the focus is: what was open before may still be giving it back to the box.
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    const dialog = (e.target as Element).closest?.("[role='dialog']");
+    if (dialog && dialog !== root.current) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       return onClose();
@@ -208,7 +211,12 @@ export function Overview({ onClose, onSearch }: OverviewProps) {
       e.preventDefault();
       onSearch(e.key);
     }
-  };
+  });
+  useEffect(() => {
+    if (!present) return;
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [present]);
 
   return (
     <motion.div
@@ -218,7 +226,6 @@ export function Overview({ onClose, onSearch }: OverviewProps) {
       aria-label="Every session"
       data-testid="overview"
       style={{ opacity, pointerEvents: present ? "auto" : "none" }}
-      onKeyDown={onKeyDown}
     >
       <motion.header className="drag-region" style={{ opacity: tools }}>
         <button type="button" className="icon-button" aria-label="Search" title="Search" onClick={() => onSearch("")}><Search /></button>

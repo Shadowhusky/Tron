@@ -24,6 +24,8 @@ test("the palette and the overview open and close with keys", async ({ page }) =
   await page.keyboard.press("Escape");
   await page.keyboard.press(keyOf("overview"));
   await expect(page.getByTestId("overview")).toBeVisible();
+  // The palette that has just closed may give the focus back only now.
+  await page.locator(sel.boxText).focus();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("overview")).toBeHidden();
 });
