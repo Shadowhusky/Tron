@@ -1,7 +1,8 @@
 import { useEffect, useReducer } from "react";
 import { useConfig } from "../../contexts/ConfigContext";
 import type { Act } from "./keyState";
-import { firstWord, readAs, rememberProgram } from "./readAs";
+import { rememberProgram } from "../../utils/commandClassifier";
+import { firstWord, readAs } from "./readAs";
 
 const PAUSE = 150;
 

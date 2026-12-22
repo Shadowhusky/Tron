@@ -161,15 +161,87 @@ const QUESTION_STARTERS = new Set([
   "list",
 ]);
 
+/** What only a shell reads: loops and conditions, functions, assignments, groups, and signs that stand for something else. */
+const ONLY_SHELL = [
+  /^(?:for|select)\s+\w+\s+in\b[^]*[;\n]\s*do\b/,
+  /^(?:while|until)\s[^]*[;\n]\s*do\b/,
+  /^if\s[^]*[;\n]\s*then\b/,
+  /^case\s[^]*\sin\b[^]*\)/,
+  /^(?:for|foreach|if|while|switch)\s*\(/,
+  /^(?:function\s+[\w-]+|[\w-]+\s*\(\))\s*\{/,
+  /^[A-Za-z_]\w*\+?=/,
+  /^[$`]\S/,
+  /^!(?:\s\w|\S)/,
+  /^(?:\[\[?\s|\(\(|\{\s|\((?=\w)[^]*\)\s*(?:[|&;>]|$))/,
+  /^(?:\.{2,}|~|-)$/,
+  // PowerShell
+  /^[A-Z][a-z]+-[A-Z]\w+(?:\s|$)/,
+  /^\[[\w.]+\]::/,
+];
+
+/** Programs whose names are words of a sentence too, so what follows them has to look like a command. */
+const ALSO_WORDS = new Set([
+  "as", "at", "batch", "cancel", "capture", "check", "clear", "code", "command", "compare", "compress", "convert", "cut", "date", "disable", "display", "dot", "enable", "env", "erase", "exit", "expand",
+  "export", "false", "fetch", "file", "find", "finger", "fold", "free", "group", "groups", "head", "help", "history", "host", "hub", "import", "info", "install", "jobs", "join", "kill", "last", "leave",
+  "less", "link", "local", "locate", "lock", "log", "login", "look", "mail", "make", "man", "map", "merge", "more", "mount", "nice", "open", "paste", "patch", "play", "print", "read", "rename", "reset", "route",
+  "run", "screen", "script", "search", "see", "select", "set", "sleep", "sort", "source", "split", "start", "stop", "strip", "sum", "switch", "tail", "test", "time", "top", "trace", "trap", "true",
+  "type", "update", "users", "view", "wait", "watch", "what", "where", "which", "who", "write", "yes",
+]);
+
+/** They take any words at all. */
+const TAKES_WORDS = new Set(["echo", "printf", "say", "cowsay", "figlet", "write-host", "write-output"]);
+
+/** They run the command that follows. */
+const RUNS_OTHERS = new Set(["sudo", "doas", "time", "nohup", "nice", "env", "exec", "command", "builtin", "watch", "caffeinate", "arch"]);
+
+/** Words that tell of a sentence even behind the name of a program, where "a", "up" or "all" may well be arguments. */
+const TELLING = new Set([
+  "the", "an", "my", "me", "you", "your", "we", "our", "its", "his", "her", "their", "them", "how", "what", "where", "why", "when", "which", "who", "is", "are", "was", "were", "be", "been", "being",
+  "does", "did", "has", "have", "had", "would", "could", "should", "might", "cannot", "and", "but", "with", "from", "about", "that", "this", "these", "those", "it", "not", "there", "then", "than", "also",
+  "because", "instead", "again", "something", "anything", "everything", "nothing", "every", "each", "called", "named", "to", "into", "onto", "for", "of", "by", "in", "inside", "within", "without",
+  "between", "through", "during", "under", "below", "above", "near", "behind", "before", "after", "until",
+]);
+
+/** Behind the name of a program they say something about it. */
+const ABOUT_IT = /^(?:is|are|was|does|did|has|will|would|should|can|could|cannot|not|keeps?|fails?|failed|says?|gives?|gave|throws?|crash(?:es|ed)?|hangs?|needs?|seems?|stopped|broke|\w+n['’]t|all|some|any|every|each|everything)$/;
+
+const POLITE = /\b(?:please|thanks|thank you)\b/i;
+/** Particles that a Chinese request has and a file name hardly ever. */
+const CHINESE_REQUEST = /[帮请吗呢]|怎么|什么|如何|一下|为何/;
+
+/** What stands in quotes can be anything. A quote inside of a word is an apostrophe. */
+const withoutQuotes = (text: string) => text.replace(/(^|[\s=(;|&])(["'])(?:\\[^]|(?!\2)[^\\])*\2/g, "$1''");
+
+/** A program given by its path is always a command, in quotes too, and in PowerShell after an &. */
+const BY_PATH = /^(?:&\s*)?["']?(?:~|\.{1,2}|[a-zA-Z]:)?[/\\]/;
+
+const isProgram = (word: string) => isKnownExecutable(word) || isScannedCommand(word) || !!programExists(word) || BY_PATH.test(word);
+
 /**
  * Returns true if the input contains natural language patterns anywhere.
- * Checks for English glue words in any position beyond the first word.
  */
-function hasNaturalLanguagePattern(words: string[]): boolean {
+function hasNaturalLanguagePattern(input: string): boolean {
+  const text = withoutQuotes(input.trim());
+  const words = text.split(/\s+/);
+  const [first, second] = words.map((word) => word.toLowerCase());
   if (words.length < 2) return false;
 
+  // A capital starts a sentence.
+  const program = isProgram(first) && words[0] === first;
+  if (program && TAKES_WORDS.has(first)) return false;
+  if (program && RUNS_OTHERS.has(first) && isProgram(second)) return hasNaturalLanguagePattern(words.slice(1).join(" "));
+
   // If the first word is a question/request starter, it's natural language
-  if (QUESTION_STARTERS.has(words[0].toLowerCase())) return true;
+  if (QUESTION_STARTERS.has(first)) return true;
+  if (POLITE.test(text) || CHINESE_REQUEST.test(text)) return true;
+  if (program && /^--?\w/.test(second)) return false;
+
+  if (program && !ALSO_WORDS.has(first)) {
+    if (first === "cd") return /^(?:in)?to$|^back$/.test(second);
+    if (words.length > 2 && ABOUT_IT.test(second)) return true;
+    const telling = words.slice(1).filter((word) => word === "I" || TELLING.has(word.toLowerCase().replace(/[,.?!]$/, ""))).length;
+    return telling >= 2 || (telling === 1 && words.length >= 4);
+  }
 
   // Check if any word (after the first) is a natural language indicator
   let nlCount = 0;
@@ -180,7 +252,7 @@ function hasNaturalLanguagePattern(words: string[]): boolean {
   // For longer inputs (4+ words), even a single NL word is strong evidence
   // e.g. "Find json file under /path" — "under" alone signals NL intent.
   if (nlCount >= 2) return true;
-  if (NL_INDICATORS.has(words[1].toLowerCase())) return true;
+  if (NL_INDICATORS.has(second)) return true;
   if (words.length >= 4 && nlCount >= 1) return true;
   return false;
 }
@@ -451,6 +523,18 @@ export function invalidateScannedCommands() {
   scannedCommands = null;
 }
 
+/** Names that were looked for one by one, and the functions that somebody has just made. */
+const lookedFor = new Map<string, boolean>();
+
+/** Keeps the answer to whether a program exists. */
+export const rememberProgram = (name: string, exists: boolean) => void lookedFor.set(name, exists);
+
+/** Something may have been installed. */
+export const forgetPrograms = () => lookedFor.clear();
+
+/** Undefined for a name that nobody has looked for. */
+export const programExists = (name: string) => lookedFor.get(name);
+
 /** Check if a word is in the scanned commands list. */
 export function isScannedCommand(word: string): boolean {
   return scannedCommands?.has(word.toLowerCase()) ?? false;
@@ -500,12 +584,13 @@ export function isCommand(input: string): boolean {
   const words = trimmed.split(/\s+/);
   const firstWord = words[0];
 
-  // A program given by its path is always a command, in quotes too, and in PowerShell after an &.
-  if (/^(?:&\s*)?["']?(?:~|\.{1,2}|[a-zA-Z]:)?[/\\]/.test(trimmed)) return true;
+  if (BY_PATH.test(trimmed)) return true;
+
+  if (ONLY_SHELL.some((pattern) => pattern.test(trimmed))) return true;
 
   // Natural language check BEFORE command syntax — inputs like
   // "Find json file under /path" contain paths but are clearly NL requests.
-  if (hasNaturalLanguagePattern(words)) return false;
+  if (hasNaturalLanguagePattern(trimmed)) return false;
 
   // Explicit command syntax (pipes, redirects, flags, paths)
   if (hasCommandSyntax(trimmed, words)) return true;
@@ -548,8 +633,8 @@ export function isCommand(input: string): boolean {
  * as an executable, this returns true if the input is clearly NL.
  */
 export function isDefinitelyNaturalLanguage(input: string): boolean {
-  const words = input.trim().split(/\s+/);
-  return hasNaturalLanguagePattern(words);
+  const text = input.trim();
+  return !ONLY_SHELL.some((pattern) => pattern.test(text)) && hasNaturalLanguagePattern(text);
 }
 
 // Commands that need a real terminal for interactive use (TUI, REPL, editor, etc.)

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { describeApproval } from "../features/box/approval";
 import { keyState } from "../features/box/keyState";
-import { readAs, rememberProgram } from "../features/box/readAs";
+import { readAs } from "../features/box/readAs";
+import { rememberProgram } from "../utils/commandClassifier";
 import { completeLine, fromHistory, withCompletions } from "../features/box/suggest";
 
 const quiet = { act: "agent", fixed: false, filled: false, working: false, replying: false, searching: false, looking: false, here: true } as const;

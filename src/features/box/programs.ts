@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from "../../constants/storage";
-import { loadScannedCommands } from "../../utils/commandClassifier";
-import { forgetPrograms } from "./readAs";
+import { subscribeBlocks } from "../../services/blocks";
+import { forgetPrograms, loadScannedCommands, rememberProgram } from "../../utils/commandClassifier";
 
 const FRESH_FOR = 10 * 60_000;
 /** The first shell starts undisturbed. */
@@ -21,10 +21,16 @@ export async function rescanPrograms() {
   } catch { /* full, the next start scans again */ }
 }
 
+const MADE = /(?:^|[;&|\n]\s*)(?:function\s+([\w.-]+)|([\w.-]+)\s*\(\s*\)|alias\s+(?:-\w+\s+)?([\w.-]+)=)/g;
+
+/** The functions and aliases that a command makes. No shell but the one it runs in knows them. */
+export const madeBy = (command: string) => [...command.matchAll(MADE)].map(([, ...names]) => names.find(Boolean)!);
+
 /** Learns the programs this computer has once, so a command is recognised as soon as it is typed. */
 export function scanPrograms() {
   if (started) return;
   started = true;
+  subscribeBlocks((_, blocks) => madeBy(blocks.at(-1)?.command ?? "").forEach((name) => rememberProgram(name, true)));
   let age = Infinity;
   try {
     const names = localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS);
