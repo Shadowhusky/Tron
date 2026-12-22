@@ -25,11 +25,11 @@ test("a command runs that nobody knows yet, sent right after the start", async (
     await page.keyboard.press("Enter");
     await expect(text).toHaveValue("", { timeout: 300 });
     // Somebody who types on is not in its way, and what is sent next stays behind it.
-    await text.fill("echo and home");
+    await text.fill("echo homeward");
     await page.keyboard.press("Enter");
     await text.fill("half a tho");
     const screen = page.locator(".xterm-screen").first();
-    await expectScreen(screen, 30_000).toMatch(/^over the sea\s*$[^]*^and home\s*$/m);
+    await expectScreen(screen, 30_000).toMatch(/^over the sea\s*$[^]*^homeward\s*$/m);
     await expect(text).toHaveValue("half a tho");
     await expect(page.locator(sel.box)).not.toContainText("Add a model to ask questions");
   } finally {

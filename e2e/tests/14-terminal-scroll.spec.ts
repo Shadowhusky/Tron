@@ -137,7 +137,8 @@ test.describe("Terminal scroll stability", () => {
 
     // The person scrolls up to read while output streams
     await page.locator(".xterm-screen").first().hover();
-    await page.mouse.wheel(0, -6000);
+    // Each of them is one notch, however far it goes.
+    for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -120);
     await expect.poll(() => linesUp(page, sid), { message: "the wheel scrolled up" }).toBeGreaterThan(50);
 
     const jumpCount = await monitorScrollJumps(page, sid, 6000);
