@@ -53,11 +53,15 @@ export const stream = (name: string, lines: number, pause = 0) =>
     : `for i in $(seq 1 ${lines}); do echo ${name}_$i; ${pause ? `sleep ${pause / 1000}; ` : ""}done`;
 
 /** On Windows nobody can remove a folder that a program still stands in, and the machine that ran the tests is thrown away. */
-export function removeFolder(folder: string) {
+export function removeFolder(folder: string, tries = 5) {
   try {
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (error) {
-    if (!onWindows) throw error;
+    if (onWindows) return;
+    // A shell that just ends may still write its history, and a file that comes back is no reason to wait for Node.
+    if (!tries) throw error;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    removeFolder(folder, tries - 1);
   }
 }
 

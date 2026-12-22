@@ -90,6 +90,8 @@ test("the box and the conversation", async ({ page, electronApp }, info) => {
     await agent(page, { agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
 
     for (const question of ["Password: ", "Your name: "]) {
+      // In the moment a program ends, PowerShell takes a Return for the letter m.
+      await expectScreen(page.locator(".xterm-screen").first()).toMatch(/[❯%$#>]\s*$/);
       await typeInTerminal(page, asks(info.outputDir, question, "\r"));
       await expect(page.locator(sel.box)).toContainText("What you type goes to node");
       await expectTidy(page, at(`a program that asks “${question}”`));
