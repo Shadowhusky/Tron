@@ -8,6 +8,10 @@ import { homeAt, programsAt, removeFolder } from "../helpers/shell";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const versionIn = (file: string): string => JSON.parse(fs.readFileSync(path.resolve(__dirname, "../..", file), "utf8")).version;
+/** What Tron calls its version here. Without a package around it that is the one of Electron. */
+export const VERSION = versionIn(process.env.TRON_TEST_PACKAGE ? "package.json" : "node_modules/electron/package.json");
+
 type AppFixture = {
   /** More environment for the app, e.g. `test.use({ appEnv: { SHELL: "/bin/bash" } })`. */
   appEnv: Record<string, string>;
@@ -81,7 +85,7 @@ export const test = base.extend<AppFixture>({
     const { TEST_PROVIDER: provider, TEST_MODEL: model, TEST_BASE_URL: baseUrl, TEST_API_KEY: apiKey } = process.env;
     const aiConfig = provider && model ? { provider, model, baseUrl, apiKey, contextWindow: 4000, maxAgentSteps: 100 } : undefined;
     fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({
-      webServer: { enabled: false }, autoUpdate: false, desktopNotifications: false, theme: "dark", viewMode: "terminal",
+      webServer: { enabled: false }, desktopNotifications: false, theme: "dark", viewMode: "terminal",
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
     }));
 

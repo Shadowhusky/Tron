@@ -1,15 +1,15 @@
-import { useUpdater } from "../useUpdater";
+import { useUpdater } from "../../updates/useUpdater";
 
 const STEPS = { check: "Check for updates", download: "Download", restart: "Restart to update" };
 const BUSY = ["checking", "downloading", "installing"];
 
 export function Updates() {
   const updater = useUpdater();
-  const { version, next, status, progress, brokeOff, reason } = updater;
+  const { version, next, status, progress, failed, problem, reason } = updater;
   const busy = BUSY.includes(status);
   const step =
     status === "downloaded" || status === "installing" ? "restart"
-    : status === "available" || status === "downloading" || brokeOff ? "download"
+    : status === "available" || status === "downloading" || (problem && failed !== "checking") ? "download"
     : "check";
 
   const text =
@@ -20,7 +20,7 @@ export function Updates() {
     : status === "downloaded" ? `Tron ${next} is ready. Your sessions come back after the restart.`
     : status === "installing" ? `Installing Tron ${next}. It restarts by itself.`
     : status === "not-available" ? "This is the newest version."
-    : status === "error" ? `${brokeOff ? "The download stopped." : "Could not check for updates."} ${reason}`
+    : problem ? `${problem} ${reason}`
     : "Not checked since Tron was opened.";
 
   return (

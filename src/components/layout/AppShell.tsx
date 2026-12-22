@@ -8,6 +8,7 @@ import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { SettingsNav } from "../../features/settings/components/SettingsNav";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
+import { UpdateDialog } from "../../features/updates/UpdateDialog";
 import { useAttention } from "../../hooks/useAttention";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
@@ -33,7 +34,6 @@ import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { Notices } from "./Notices";
 import { Sidebar } from "./Sidebar";
-import { Updates } from "./Updates";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
 
@@ -304,7 +304,7 @@ export function AppShell() {
         <SavedTabsModal show={saved} onLoad={loadSaved} onClose={() => setSaved(false)} />
       </Once>
       <Onboarding open={settingUp} onOpenChange={setSettingUp} />
-      <Updates />
+      <UpdateDialog />
       <WindowClose />
       {confirmDialog}
       <Toast />

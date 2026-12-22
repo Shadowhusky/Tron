@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { expect, launchTron, quitTron, test } from "../fixtures/app";
+import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { keyOf } from "../helpers/keys";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
@@ -93,7 +93,7 @@ test("after a restart everything is where it was", async ({}, info) => { // esli
   const profile = info.outputPath("profile");
   fs.mkdirSync(path.join(profile, "home", "work"), { recursive: true });
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
-    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal",
   }));
   let app: ElectronApplication = await launchTron(profile);
   try {

@@ -1,120 +1,61 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import Modal, { type ModalButton } from "../../components/ui/Modal";
 import { IPC } from "../../constants/ipc";
-import { Markdown } from "../ui/Markdown";
-import Modal from "../ui/Modal";
+import { openUrlExternally } from "../../services/portForwards";
+import { SHOW_UPDATE } from "./useUpdateNotices";
+import { useUpdater } from "./useUpdater";
 
-interface Progress {
-  percent: number;
-  bytesPerSecond: number;
-  transferred: number;
-  total: number;
-}
+const Notes = lazy(() => import("./Notes"));
 
-interface UpdaterEvent {
-  status: string;
-  installStep?: string;
-  downloadProgress?: Progress;
-  updateInfo?: { version?: string; releaseNotes?: string };
-}
+const PAGE = "https://github.com/Shadowhusky/Tron/releases";
+const WAIT = <p className="update-note"><i className="spinner" aria-label="Loading" /></p>;
 
-type Stage = "idle" | "available" | "downloading" | "ready" | "installing";
-
-const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
-
-/** The desktop app's update dialogs. "Later" holds until the next launch or a manual check. */
-export function Updates() {
-  const [stage, setStage] = useState<Stage>("idle");
-  const [version, setVersion] = useState("");
-  const [notes, setNotes] = useState("");
-  const [step, setStep] = useState("");
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const dismissed = useRef(false);
+/** What is new in a version, and the step that brings it here. */
+export function UpdateDialog() {
+  const { version, next, notes, status, download, restart } = useUpdater();
+  const [which, setWhich] = useState<"next" | "this">("next");
+  const [open, setOpen] = useState(false);
+  const own = useQuery({
+    queryKey: ["release-notes", version],
+    queryFn: () => window.electron.ipcRenderer.invoke(IPC.UPDATER_NOTES) as Promise<string>,
+    enabled: open && which === "this",
+    staleTime: (query) => (query.state.data ? Infinity : 0),
+  });
 
   useEffect(() => {
-    const reset = () => { dismissed.current = false; };
-    window.addEventListener("tron:manual-update-check", reset);
-    const stop = window.electron?.ipcRenderer?.on?.(IPC.UPDATER_STATUS, (data: UpdaterEvent) => {
-      if (data.status === "installing") {
-        setStage("installing");
-        if (data.installStep) setStep(data.installStep);
-      } else if (data.status === "downloading") {
-        setStage("downloading");
-        if (data.downloadProgress) setProgress(data.downloadProgress);
-      } else if (data.status === "error") {
-        setStage((s) => (s === "downloading" ? "idle" : s));
-        setProgress(null);
-      } else if (data.updateInfo?.version && !dismissed.current) {
-        if (data.status !== "downloaded" && data.status !== "available") return;
-        setVersion(data.updateInfo.version);
-        setNotes(data.updateInfo.releaseNotes || "");
-        setProgress(null);
-        setStage(data.status === "downloaded" ? "ready" : "available");
-      }
-    });
-    return () => {
-      window.removeEventListener("tron:manual-update-check", reset);
-      stop?.();
+    const show = (e: Event) => {
+      setWhich((e as CustomEvent<"next" | "this">).detail);
+      setOpen(true);
     };
+    window.addEventListener(SHOW_UPDATE, show);
+    return () => window.removeEventListener(SHOW_UPDATE, show);
   }, []);
 
-  const later = () => {
-    dismissed.current = true;
-    setStage("idle");
-  };
-  const ipc = window.electron?.ipcRenderer;
-  const body = notes && (
-    <div className="update-notes"><Markdown content={notes} /></div>
-  );
+  const close = () => setOpen(false);
+  const then = (run: () => void) => () => (close(), run());
+  const isNext = which === "next";
+  const text = isNext ? notes : own.data;
+  const buttons: ModalButton[] =
+    isNext && status === "available" ? [{ label: "Later", type: "ghost", onClick: close }, { label: "Download", type: "primary", onClick: then(download) }]
+    : isNext && status === "downloaded" ? [{ label: "Later", type: "ghost", onClick: close }, { label: "Restart now", type: "primary", onClick: then(restart) }]
+    : [{ label: "Close", type: "primary", onClick: close }];
 
   return (
     <>
-      <Modal
-        show={stage === "available"}
-        maxWidth="max-w-md"
-        onClose={later}
-        title={`Tron ${version} is out`}
-        buttons={[
-          { label: "Later", type: "ghost", onClick: later },
-          { label: "Download", type: "primary", onClick: () => { setStage("downloading"); void ipc?.downloadUpdate?.(); } },
-        ]}
-      >
-        {body}
-      </Modal>
-      <Modal show={stage === "downloading"} onClose={() => {}} title={`Downloading Tron ${version}`} buttons={[]}>
-        <div className="update-progress">
-          <progress max={100} value={progress?.percent ?? 0} />
-          <p>
-            {progress?.total
-              ? `${megabytes(progress.transferred)} of ${megabytes(progress.total)} MB, ${megabytes(progress.bytesPerSecond)} MB a second`
-              : "Starting"}
+      <Modal show={open} maxWidth="max-w-lg" onClose={close} title={`What is new in Tron ${isNext ? next : version}`} buttons={buttons} testId="update-dialog">
+        {text ? <Suspense fallback={WAIT}><Notes text={text} /></Suspense>
+        : !isNext && own.isFetching ? WAIT
+        : (
+          <p className="update-note">
+            The notes could not be loaded. They are also <a href={PAGE} onClick={(e) => { e.preventDefault(); openUrlExternally(PAGE); }}>on GitHub</a>.
           </p>
-        </div>
+        )}
       </Modal>
-      <Modal
-        show={stage === "ready"}
-        maxWidth="max-w-md"
-        onClose={later}
-        title={`Tron ${version} is ready`}
-        description="Restart to finish the update. Your sessions come back."
-        buttons={[
-          { label: "Later", type: "ghost", onClick: later },
-          {
-            label: "Restart now",
-            type: "primary",
-            onClick: () => {
-              setStage("installing");
-              setStep("Preparing");
-              void ipc?.quitAndInstall?.();
-            },
-          },
-        ]}
-      >
-        {body}
-      </Modal>
-      <Modal show={stage === "installing"} onClose={() => {}} title={`Installing Tron ${version}`} buttons={[]}>
+      <Modal show={status === "installing"} onClose={() => {}} title={`Installing Tron ${next}`} buttons={[]}>
         <div className="update-progress">
           <progress />
-          <p>{step || "Preparing"}. Tron restarts by itself.</p>
+          <p>Tron restarts by itself.</p>
         </div>
       </Modal>
     </>

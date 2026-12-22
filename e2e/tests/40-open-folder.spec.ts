@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, launchTron, quitTron, test } from "../fixtures/app";
+import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { removeFolder } from "../helpers/shell";
@@ -33,7 +33,7 @@ test("a folder named at the start opens once the sessions are back", async ({}, 
   const folder = path.join(profile, "home", "shop");
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
-    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal",
   }));
   const app = await launchTron(profile, {}, [folder]);
   try {

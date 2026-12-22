@@ -1,60 +1,58 @@
 import { useEffect, useState } from "react";
 import { IPC } from "../../constants/ipc";
+import { isElectronApp } from "../../utils/platform";
 import { cleanConnectError } from "../../utils/reconnect";
 
 type State = Awaited<ReturnType<typeof window.electron.ipcRenderer.getUpdateStatus>>;
 
-const UNKNOWN: State = { status: "idle", updateInfo: null, downloadProgress: null, lastError: null };
+const UNKNOWN: State = { status: "idle", updateInfo: null, downloadProgress: null, failed: null, lastError: null };
 const OFFLINE = /ERR_(INTERNET|NETWORK|NAME|CONNECTION|ADDRESS|PROXY)|ENOTFOUND|ETIMEDOUT|ECONN|EAI_AGAIN/;
+
+const WENT_WRONG = {
+  checking: "Could not check for updates.",
+  downloading: "The download stopped.",
+  installing: "The update could not be installed.",
+};
 
 const explain = (error: string | null) =>
   !error ? ""
   : OFFLINE.test(error) ? "Check your connection to the internet."
   : cleanConnectError(error).split("\n")[0].slice(0, 140);
 
-/** Where the desktop app stands with its updates, and the next step it can take. */
+/** "Check for updates" also brings back what was put off. */
+export const MANUAL_CHECK = "tron:manual-update-check";
+
+/** "1.13" for 1.13.0, and 1.13.1 as it is. */
+export const shortVersion = (version: string) => version.replace(/^(\d+\.\d+)\.0$/, "$1");
+
+/** Where the desktop app stands with its updates, and the next step it can take. A browser has none. */
 export function useUpdater() {
-  const ipc = window.electron.ipcRenderer;
   const [version, setVersion] = useState("");
   const [state, setState] = useState(UNKNOWN);
-  const [asked, setAsked] = useState(false);
 
   useEffect(() => {
+    if (!isElectronApp()) return;
+    const ipc = window.electron.ipcRenderer;
     ipc.getAppVersion().then(setVersion, () => {});
     ipc.getUpdateStatus().then(setState, () => {});
-    return ipc.on(IPC.UPDATER_STATUS, (news: Partial<State>) => setState((now) => ({ ...now, ...news })));
-  }, [ipc]);
+    return ipc.on(IPC.UPDATER_STATUS, setState);
+  }, []);
 
-  const { status, updateInfo, downloadProgress, lastError } = state;
-  const failed = (error: unknown) =>
-    setState((now) => ({ ...now, status: "error", lastError: error instanceof Error ? error.message : null }));
-
-  const check = async () => {
-    setAsked(true);
-    // Brings the update dialog back if it was put off earlier.
-    window.dispatchEvent(new Event("tron:manual-update-check"));
-    await ipc.checkForUpdates().catch(failed);
-    setAsked(false);
-  };
-  const download = () => {
-    setState((now) => ({ ...now, status: "downloading", downloadProgress: null }));
-    ipc.downloadUpdate().catch(failed);
-  };
-  const restart = () => {
-    setState((now) => ({ ...now, status: "installing" }));
-    ipc.quitAndInstall().catch(failed);
-  };
-
+  const { status, updateInfo, downloadProgress, failed, lastError } = state;
   return {
-    version,
-    next: updateInfo?.version ?? "",
-    status: asked && status !== "available" ? "checking" : status,
+    version: shortVersion(version),
+    next: shortVersion(updateInfo?.version ?? ""),
+    notes: updateInfo?.releaseNotes ?? "",
+    status,
     progress: downloadProgress,
-    /** It broke off while downloading, not while looking. */
-    brokeOff: status === "error" && !!downloadProgress,
+    failed,
+    problem: status === "error" && failed ? WENT_WRONG[failed] : "",
     reason: explain(lastError),
-    check,
-    download,
-    restart,
+    check: () => {
+      window.dispatchEvent(new Event(MANUAL_CHECK));
+      void window.electron.ipcRenderer.checkForUpdates();
+    },
+    download: () => void window.electron.ipcRenderer.downloadUpdate(),
+    restart: () => void window.electron.ipcRenderer.quitAndInstall(),
   };
 }

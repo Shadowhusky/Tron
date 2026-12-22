@@ -135,7 +135,8 @@ export interface TronConfig {
   hotkeys?: HotkeyMap;
   aiBehavior?: AIBehavior;
   webServer?: WebServerConfig;
-  autoUpdate?: boolean;
+  /** The version that was open last, to say once what a newer one brought. */
+  lastVersion?: string;
   /** OS notifications while the window is unfocused (default on). */
   desktopNotifications?: boolean;
   /** Line colour per machine, keyed by `machineKey`. */

@@ -75,6 +75,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "updater.quitAndInstall",
   "updater.getStatus",
   "updater.getVersion",
+  "updater.notes",
   "clipboard.readImage",
   "clipboard.readFilePaths",
   "web.search",
@@ -133,7 +134,6 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "devices.changed",
   "power.wake",
   "updater.status",
-  "updater.downloadProgress",
   "cliAgent.event",
   "mcp.changed",
 ] as const;
@@ -340,8 +340,9 @@ const electronAPI = {
     getUpdateStatus: () =>
       ipcRenderer.invoke("updater.getStatus") as Promise<{
         status: string;
-        updateInfo: { version: string; releaseNotes?: string } | null;
+        updateInfo: { version: string; releaseNotes: string } | null;
         downloadProgress: { percent: number; bytesPerSecond: number; transferred: number; total: number } | null;
+        failed: "checking" | "downloading" | "installing" | null;
         lastError: string | null;
       }>,
     getAppVersion: () =>

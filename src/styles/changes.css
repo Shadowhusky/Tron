@@ -15,7 +15,7 @@
 
 /* The menu of copies, behind the branch. */
 .copy-menu { width: 262px; }
-.notice[data-kind="blocked"] small { white-space: normal; }
+.notice[data-kind="blocked"] small { -webkit-line-clamp: none; }
 
 /* Changes. What is new is bright on a field, what is gone is faint. They lie over the conversation, which keeps its place. */
 .sheet[data-face="changes"] > .thread { visibility: hidden; }

@@ -121,6 +121,8 @@ The overview shows each session as a small live sheet, grouped by machine. The s
 
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
 
+A notice never takes the keys from somebody who is typing, neither when it comes nor when it is pressed. That is also why a new version is offered as one: it says "Tron 1.14 is out", counts while it downloads, and ends as "Restart". A dialog with what is new opens only when it is asked for.
+
 What was closed leaves a notice at the bottom, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
 
 ## Nothing here, or something wrong

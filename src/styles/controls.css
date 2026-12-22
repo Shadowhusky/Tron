@@ -154,7 +154,10 @@
   .dialog-foot > .button { flex: 1; }
 }
 
-.update-notes { max-height: 260px; margin: 10px 22px 0; overflow-y: auto; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+.update-notes { max-height: min(56vh, 520px); margin-top: 8px; padding: 4px 22px; overflow-y: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.55; outline: none; }
+.update-notes h2 { padding-top: 14px; }
+.update-note { padding: 14px 22px 4px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.update-note a { text-decoration: underline; text-underline-offset: 3px; }
 .update-progress { padding: 14px 22px 22px; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .update-progress progress {
   appearance: none;

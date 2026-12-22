@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { test, expect, launchTron, quitTron } from "../fixtures/app";
+import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { installClis } from "../helpers/cli";
 import { isAgentRequest, startModel } from "../helpers/model";
@@ -78,7 +78,7 @@ for (const provider of ["claude-code", "codex-cli"]) {
     const { env } = installClis(path.join(profile, "home"));
     const ai = { provider, model: "default" };
     fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
-      configured: true, tutorialCompleted: true, webServer: { enabled: false }, autoUpdate: false, ai, providerConfigs: { [provider]: ai },
+      configured: true, tutorialCompleted: true, webServer: { enabled: false }, lastVersion: VERSION, ai, providerConfigs: { [provider]: ai },
     }));
     const app = await launchTron(profile, env);
     try {

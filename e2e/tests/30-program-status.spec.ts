@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
-import { test, expect, launchTron, quitTron } from "../fixtures/app";
+import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { asks, oldConsole, onWindows, removeFolder, runsNode } from "../helpers/shell";
@@ -25,7 +25,7 @@ const ANSWER = String.raw`answer:"\u001b]7501;?:states=idle,working,done,blocked
 function quietProfile() {
   const profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
-    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal",
   }));
   return profile;
 }

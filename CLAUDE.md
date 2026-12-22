@@ -39,6 +39,9 @@ src/
     connect/          # Connect a machine: machine list, SSH form, host key check, attempts
     settings/         # SettingsPane, one component per section, provider rows and tests
     ssh/              # SSH status and port forwards
+    files/            # The editor of files, wherever they are
+    pages/            # Web pages in a pane
+    updates/          # What is said about new versions, and what is new in one
     onboarding/       # Setup page (look + model) and the tour
   App.tsx             # Root: providers + AppShell
   main.tsx            # React entry point
@@ -149,7 +152,9 @@ e2e/                  # Playwright E2E test suite
 - **Rows of commands** (`features/terminal/commandLines.ts`, tested with a real xterm): the marks of the shell give every command a stretch of rows (`TronBlockStart` to `TronBlockEnd`). They drive ⌘↑/⌘↓ (`tron:jumpCommand`, a guarded keydown listener in `TerminalPane`, not `useHotkey`, which would swallow caret movement in a multi-line box), the red tick of a failure on the overview ruler (`position: "right"`; `overviewRuler.width` stays 14 because xterm sizes the scrollbar from it, and `overviewRulerBorder` must be a hex like `#00000000`), the command in the head while somebody reads back (`onReading`), and "Copy what it printed" in the menu (`outputOf` reads the rows, not the captured block, which ends at 64 KB).
 - **Prompt queue + steering** (`src/hooks/usePromptQueue.ts`, `src/features/box/Queue.tsx`): what is sent while the agent works is QUEUED per pane. ⌥⏎ or "Tell it now" on a row STEERS instead: `aiService.postSteeringMessage(sessionId, text)` → `runAgent` takes it at the top of the next iteration and emits a `steered` step; messages that came too late go to the front of the queue. Rows can be dragged, edited in place and removed; Esc in an EMPTY box takes the newest one back. An item leaves the queue only when its run has really started (`handleAgentRun` returns `accepted`), otherwise it goes back to the front and is tried again. A manual stop PAUSES the queue until someone resumes it or starts a new run.
 - **Context menus**: panes, sessions, links and files have their own menus (`PaneMenu`, `SessionRow`, `LinkMenu`, `FileMenu`) in Electron and in the browser. A long press opens them on touch.
-- **Updates**: `src/components/layout/Updates.tsx`. "Later" holds for the rest of the session; `tron:manual-update-check` asks again.
+- **Updates** (`src/features/updates`, `electron/ipc/updater.ts`): everything is a notice, and a dialog only opens when somebody asks what is new, because a dialog takes the keys. The main process holds the state and sends all of it with every change. On a Mac an update is "ready" when macOS has unpacked and checked it, which is after `update-downloaded` of electron-updater. `config.lastVersion` lets a newer version offer its notes once.
+- **An open file follows what others write** (`useOutside`, `differences`): it is read again when a terminal on its computer printed something, a step of an agent is over or the window is back, never on a clock. Only the parts that differ go into the editor, so the cursor stays. What is typed and not saved is never touched. CodeMirror gets the text once and `round` tells which later ones come from the disk: as a controlled component it puts an older text back when it falls behind the keys.
+- **A notice never takes the focus**: a press on it leaves the keys where somebody is typing.
 
 ## Deployment Modes
 

@@ -17,10 +17,11 @@ interface NoticeProps {
   kind: string;
   onOpen?: () => void;
   onDismiss: () => void;
+  counts?: boolean;
   children?: ReactNode;
 }
 
-function Notice({ name, text, colour, kind, onOpen, onDismiss, children }: NoticeProps) {
+function Notice({ name, text, colour, kind, onOpen, onDismiss, counts, children }: NoticeProps) {
   const Body = onOpen ? "button" : "div";
   return (
     <motion.div
@@ -32,12 +33,14 @@ function Notice({ name, text, colour, kind, onOpen, onDismiss, children }: Notic
       className="notice"
       data-line={colour}
       data-kind={kind}
+      // A press here leaves the keys where somebody is typing.
+      onMouseDown={(e) => e.preventDefault()}
     >
       <Body {...(onOpen && { type: "button", onClick: onOpen })}>
         <i className="dot" aria-hidden />
         <span>
           <b>{name}</b>
-          <small>{text}</small>
+          <small aria-live={counts ? "off" : undefined}>{text}</small>
         </span>
       </Body>
       {children}
@@ -80,8 +83,10 @@ export function Notices({ hidden }: { hidden: Set<string> }) {
               />
             );
           })}
-        {own.map(({ id, ...notice }) => (
-          <Notice key={id} {...notice} />
+        {own.map(({ id, action, ...notice }) => (
+          <Notice key={id} {...notice}>
+            {action && <button type="button" className="button" data-kind="ghost" onClick={action.run}>{action.label}</button>}
+          </Notice>
         ))}
         {closed.map((item) => (
           <Notice key={item.id} name={nameOf(item)} text="Closed" kind="closed" onDismiss={() => void letGo(item.id)}>

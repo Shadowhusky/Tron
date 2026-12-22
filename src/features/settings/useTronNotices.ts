@@ -5,6 +5,7 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useKeychain } from "../../hooks/useKeychain";
 import { isElectronApp } from "../../utils/platform";
+import { useUpdateNotices } from "../updates/useUpdateNotices";
 import { isWatchingJoins, onDevicesChanged, type Joined } from "./useDevices";
 import { webServerOf } from "./useWebServer";
 
@@ -15,6 +16,9 @@ export interface TronNotice {
   kind: string;
   onOpen?: () => void;
   onDismiss: () => void;
+  action?: { label: string; run: () => void };
+  /** The text is a number that goes up, which nobody wants to hear read out. */
+  counts?: boolean;
 }
 
 const fileName = (kept: string) => kept.split(/[\\/]/).pop()!.replace(/\.broken-[\d-T]+$/, "");
@@ -24,6 +28,7 @@ export function useTronNotices(): TronNotice[] {
   const { config, isLoaded, updateConfig } = useConfig();
   const { openSettingsTab } = useLayout();
   const keychain = useKeychain();
+  const versions = useUpdateNotices();
   const [gone, setGone] = useState<string[]>([]);
   const [joined, setJoined] = useState<Joined[]>([]);
   const { data: broken = [] } = useQuery({
@@ -83,5 +88,5 @@ export function useTronNotices(): TronNotice[] {
       onDismiss: () => hide("locked"),
     });
   }
-  return notices.filter((notice) => !gone.includes(notice.id));
+  return [...notices.filter((notice) => !gone.includes(notice.id)), ...versions];
 }

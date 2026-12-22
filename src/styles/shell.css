@@ -103,9 +103,8 @@
   text-align: left;
 }
 .notice span { min-width: 0; }
-.notice :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice b { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
-.notice small { color: var(--ink-2); font-size: 13px; }
+.notice b { display: block; overflow: hidden; font-size: 13.5px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.notice small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-2); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .notice .dot { margin-top: 5px; }
 .notice[data-kind="failed"] { --line: var(--danger); }
 .notice[data-kind="closed"] .dot { background: var(--ink-3); }

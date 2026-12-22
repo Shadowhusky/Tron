@@ -28,7 +28,7 @@ import { registerConfigHandlers } from "./ipc/config";
 import { registerSSHHandlers, cleanupAllSSHSessions } from "./ipc/ssh";
 import { registerWebServerHandlers, startWebServerManaged, stopWebServerSync, readWebServerConfig } from "./ipc/web-server";
 import { registerElsewhereHandlers } from "./ipc/elsewhere";
-import { registerUpdaterHandlers, autoCheckForUpdates } from "./ipc/updater";
+import { keepLookingForUpdates, registerUpdaterHandlers } from "./ipc/updater";
 import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
 import { registerAgentSessionHandlers } from "./ipc/agentSessions";
@@ -430,18 +430,7 @@ app.whenReady().then(async () => {
     }
   }
 
-  // Auto-check for updates (deferred — does not block launch)
-  {
-    let autoUpdate = true;
-    try {
-      const cfgPath = path.join(app.getPath("userData"), "tron.config.json");
-      if (fs.existsSync(cfgPath)) {
-        const raw = JSON.parse(fs.readFileSync(cfgPath, "utf-8"));
-        if (raw?.autoUpdate === false) autoUpdate = false;
-      }
-    } catch { /* use default */ }
-    autoCheckForUpdates(autoUpdate, () => mainWindow);
-  }
+  keepLookingForUpdates();
 });
 
 app.on("window-all-closed", () => {

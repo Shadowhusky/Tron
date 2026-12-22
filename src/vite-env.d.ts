@@ -77,8 +77,9 @@ interface Window {
       quitAndInstall: () => Promise<void>;
       getUpdateStatus: () => Promise<{
         status: string;
-        updateInfo: { version: string; releaseNotes?: string } | null;
+        updateInfo: { version: string; releaseNotes: string } | null;
         downloadProgress: { percent: number; bytesPerSecond: number; transferred: number; total: number } | null;
+        failed: "checking" | "downloading" | "installing" | null;
         lastError: string | null;
       }>;
       getAppVersion: () => Promise<string>;
