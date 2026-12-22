@@ -45,26 +45,23 @@ describe("what a program waits for", () => {
     "remove /tmp/a? ",
     "Ok to proceed? (y) ",
     "package name: (tron) ",
-    ">>> ",
-    "... ",
-    "> ",
-    "In [1]: ",
-    "mysql> ",
-    "sqlite> ",
-    "postgres=# ",
-    "postgres-# ",
-    "(gdb) ",
-    "(Pdb) ",
-    "irb(main):001> ",
+    "Which one? [1] ",
     "(1/1) Stage this hunk [y,n,q,a,d,e,?]? ",
     "Press any key to continue . . . ",
     "Press ENTER to install",
-    ":",
     "请选择：",
   ])("takes %j for a question when nothing follows", (line) => {
     expect(waitsFor(at(line), 0)).toBeNull();
     expect(waitsFor(at(line), PAUSE)).toBe("answer");
   });
+
+  it.each([">>> ", "... ", "> ", "In [1]: ", "mysql> ", "sqlite> ", "postgres=# ", "postgres-# ", "(gdb) ", "(Pdb) ", "irb(main):001> ", ":"])(
+    "sees that %j waits for the next line and asks nobody",
+    (line) => {
+      expect(waitsFor(at(line), 0)).toBeNull();
+      expect(waitsFor(at(line), PAUSE)).toBe("line");
+    },
+  );
 
   it.each(["alice@host:~$ ", "root@4be1:/# ", "~ ❯ ", "host% ", "PS C:\\Users\\alice> ", "C:\\Users\\alice>", "bash-5.2$ ", "/ # "])(
     "knows %j as a shell inside the shell",

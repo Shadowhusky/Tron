@@ -23,7 +23,10 @@ import {
   isAlternateBuffer,
   readAgentTitle,
   readProgramStatus,
+  readWait,
 } from "../services/terminalBuffer";
+import { runningCommand } from "../services/blocks";
+import { programIn } from "../features/terminal/waiting";
 
 /** Agent status for a single terminal session */
 export interface AgentStatus {
@@ -154,6 +157,8 @@ export function useAgentStatuses(): AgentStatus[] {
   /** Per-session turn tracking for finished / needs-approval notifications. */
   const prevExternal = useRef(new Map<string, AgentWatch>());
   const prevSignal = useRef(new Map<string, SignalWatch>());
+  /** Sessions in which a program asks something. */
+  const asking = useRef(new Set<string>());
 
   // Track which sessions have an actively running agent (via tron:agent-activity events)
   const agentRunning = useRef(new Set<string>());
@@ -539,6 +544,19 @@ export function useAgentStatuses(): AgentStatus[] {
         terminalToolTimestamp.current.delete(id);
         terminalTokens.current.delete(id);
         terminalElapsed.current.delete(id);
+      }
+
+      // A program that asks something waits for the person as much as an agent does.
+      const wait = readWait(id);
+      const asks = wait === "answer" || wait === "secret";
+      if (asks && !asking.current.has(id)) {
+        const program = programIn(runningCommand(id) ?? "", wait) ?? "A program";
+        window.dispatchEvent(new CustomEvent("tron:programAsks", { detail: { sessionId: id, program, secret: wait === "secret" } }));
+      }
+      asking.current[asks ? "add" : "delete"](id);
+      if (asks && !store?.isSeen(id)) {
+        result.push({ sessionId: id, label, active: false, tool: null, permission: true });
+        continue;
       }
 
       // Only show sessions that have had agent activity at some point

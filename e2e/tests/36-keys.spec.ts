@@ -153,6 +153,23 @@ test("nobody is interrupted: a text that is begun keeps the keys, and so does th
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
 });
 
+test("a question in a session out of sight is noticed, and the notice leads to it", async ({ page }) => {
+  await runFromBox(page, program(`setTimeout(() => { ${PASSWORD} }, 1500);`));
+  await page.keyboard.press(keysFor("Meta+t", "Control+Shift+T"));
+  await expect(page.locator("[data-pane-session]")).toHaveCount(2);
+  const notice = page.locator(".notice");
+  await expect(notice).toContainText("node asks for a password");
+  await expect(page.locator(".session-row").first()).toContainText("Needs you");
+
+  await notice.getByRole("button").first().click();
+  await expectScreen(screen(page)).toMatch(/^Password:/m);
+  await expect(page.locator(".xterm-helper-textarea:focus")).toHaveCount(1);
+  await page.keyboard.type("abc\r");
+  await expectScreen(screen(page)).toContain("letters: 3");
+  await expect(page.locator(".session-row").first()).not.toContainText("Needs you");
+  await expect(notice).toHaveCount(0);
+});
+
 test("the keys that stop a program work from the box", async ({ page }) => {
   const forever = program(`console.log("run" + "ning"); setInterval(() => {}, 1000);`);
   await runFromBox(page, forever);

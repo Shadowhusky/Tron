@@ -1,10 +1,10 @@
 import { classifyTerminalOutput } from "../../utils/terminalState";
 
 /**
- * What the program in front waits for: a command, when it is a shell of its own (ssh, docker), single keys, an answer
- * in one line, or an answer that nobody may read.
+ * What the program in front waits for: a command, when it is a shell of its own (ssh, docker), single keys, its next
+ * line (python, mysql), the answer to a question, or an answer that nobody may read.
  */
-export type Wait = "shell" | "keys" | "answer" | "secret";
+export type Wait = "shell" | "keys" | "line" | "answer" | "secret";
 
 export interface Front {
   /** What stands before the cursor, in one line. */
@@ -28,10 +28,14 @@ const SECRET =
   /(?:pass(?:word|phrase|code)|\bpin\b|\btoken|\bsecret|\bapi[ _-]?key|密码|密碼|口令|パスワード|暗証番号|비밀번호|암호|passwort|kennwort|mot de passe|contraseña|senha|пароль)(?:.{0,160}[:：]|[?？>])?$/i;
 /** Asked with the answers there are, like `[Y/n]` or `(yes/no/[fingerprint])?`, and the end of a page. */
 const CHOICE = /[[(]y(?:es)?\/no?\b.{0,24}$|^--more--/i;
-const PROGRESS = /\d%$|[[(][\d\s./,%]+[\])]$|\[[=#>.\-\s█▓▒░]{4,}\]$/;
+const PROGRESS = /\d%$|[[(]\s*(?:[\d.]+\s*\/\s*[\d.]+|[\d.]+%)\s*[\])]$|\[[=#>.\-\s█▓▒░]{4,}\]$/;
 /** The prompt of psql looks like one of root. */
 const DATABASE = /[=\-(*'"^!]#$/;
-const ASKS = /(?:[:：?？>$#%\])›»]|\by\/n|^\.\.\.|press (?:any key|enter|return)\b.*)$/i;
+/** A question may show what Return alone would answer. A colon alone is how less waits. */
+const QUESTION = /(?:.[:：?？]\s*(?:[[(][^\])]*[\])])?|\by\/n|press (?:any key|enter|return)\b.*)$/i;
+/** `In [1]:` is where the next line goes. */
+const LISTENS = /^In \[\d*\]:$/;
+const LINE = /(?:[:>$#%\])›»]|^\.\.\.)$/;
 
 /** What a program waits for after `quiet` milliseconds without a word from it. Null when nothing says that it waits. */
 export function waitsFor({ before, behind, alternate, agent, takesKeys, cursorHidden }: Front, quiet: number): Wait | null {
@@ -42,7 +46,8 @@ export function waitsFor({ before, behind, alternate, agent, takesKeys, cursorHi
   if (asks && CHOICE.test(line)) return "answer";
   if (quiet >= PAUSE && line && !PROGRESS.test(line)) {
     if (!DATABASE.test(line) && classifyTerminalOutput(line) === "idle") return "shell";
-    if (asks && ASKS.test(line)) return "answer";
+    if (asks && QUESTION.test(line) && !LISTENS.test(line)) return "answer";
+    if (asks && LINE.test(line)) return "line";
   }
   return takesKeys || (cursorHidden && quiet >= LONG_PAUSE) ? "keys" : null;
 }

@@ -91,8 +91,7 @@ export class AgentStore {
           | undefined;
         // An agent says itself when it is done.
         if (!d || this.states.get(d.sessionId)?.isAgentRunning) return;
-        const hiddenSession = !this.activeSessionIdsForNotifs.has(d.sessionId);
-        if (!hiddenSession && appFocused()) return;
+        if (this.isSeen(d.sessionId)) return;
         const secs = Math.round(d.durationMs / 1000);
         const took = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
         const command = d.command.slice(0, 60);
@@ -105,12 +104,21 @@ export class AgentStore {
           | { sessionId: string; kind: "finished" | "needs-approval"; label: string; waitsFor?: BlockedKind }
           | undefined;
         if (!d) return;
-        if (this.activeSessionIdsForNotifs.has(d.sessionId) && appFocused()) return;
+        if (this.isSeen(d.sessionId)) return;
         if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
         else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
       });
+      window.addEventListener("tron:programAsks", (e: Event) => {
+        const { sessionId, program, secret } = (e as CustomEvent).detail as { sessionId: string; program: string; secret: boolean };
+        // The agent answers for itself, except where only a person can.
+        if (this.isSeen(sessionId) || (this.states.get(sessionId)?.isAgentRunning && !secret)) return;
+        this.pushNotification(sessionId, "waiting", `${program} ${secret ? "asks for a password" : "has a question"}`);
+      });
     }
   }
+
+  /** On screen, in the app the person uses now. */
+  isSeen = (sessionId: string) => this.activeSessionIdsForNotifs.has(sessionId) && appFocused();
 
   /** Add a cross-tab toast notification (auto-dismisses). */
   pushNotification = (sessionId: string, kind: NoticeKind, message: string) => {
@@ -229,7 +237,7 @@ export class AgentStore {
     this.states = nextStates;
 
     // Notification logic
-    if (current.isAgentRunning && !next.isAgentRunning && (!this.activeSessionIdsForNotifs.has(sessionId) || !appFocused())) {
+    if (current.isAgentRunning && !next.isAgentRunning && !this.isSeen(sessionId)) {
       const last = next.agentThread[next.agentThread.length - 1];
       const said = last?.output.slice(0, 80);
       if (last?.step === "stopped") this.pushNotification(sessionId, "done", "The agent was stopped");
