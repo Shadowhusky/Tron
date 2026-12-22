@@ -73,7 +73,7 @@ export const test = base.extend<AppFixture>({
     const { TEST_PROVIDER: provider, TEST_MODEL: model, TEST_BASE_URL: baseUrl, TEST_API_KEY: apiKey } = process.env;
     const aiConfig = provider && model ? { provider, model, baseUrl, apiKey, contextWindow: 4000, maxAgentSteps: 100 } : undefined;
     fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({
-      webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+      webServer: { enabled: false }, autoUpdate: false, desktopNotifications: false, theme: "dark", viewMode: "terminal",
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
     }));
 

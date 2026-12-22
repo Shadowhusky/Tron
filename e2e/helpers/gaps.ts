@@ -15,12 +15,15 @@ const LINES = ".change-line";
 /** Waits until nothing moves any more, then expects the same room on every side of everything on screen. */
 export async function expectEvenGaps(page: Page, screen: string) {
   let last = "";
-  const isStill = async () => {
+  let still = 0;
+  // On a busy computer a movement can pause, so nothing may change over a few frames in a row.
+  const readAgain = async () => {
     const before = last;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     last = JSON.stringify(await page.evaluate(readGaps, { all: true, ignore: LINES }));
-    return before === last;
+    return (still = before === last ? still + 1 : 0);
   };
-  await expect.poll(isStill, { message: `${screen} keeps moving`, intervals: [150] }).toBe(true);
+  await expect.poll(readAgain, { message: `${screen} keeps moving`, intervals: [80] }).toBeGreaterThan(2);
   const faults = (JSON.parse(last) as Finding[]).flatMap(({ what, text, fault }) => (fault ? [`${what} (${text}): ${fault}`] : []));
   expect.soft(faults, screen).toEqual([]);
 }
