@@ -52,6 +52,7 @@
 .menu-item > svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 1.75; color: var(--ink-2); }
 .menu-item kbd { color: var(--ink-3); font: inherit; font-size: 12px; white-space: nowrap; }
 .menu-item:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+.menu-item:is(:hover, :focus-visible) :is(kbd, small) { color: var(--ink-2); }
 .menu-item:active { background: var(--press); }
 .menu-item:disabled { color: var(--ink-3); background: none; }
 .menu-item[data-danger], .menu-item[data-danger] > svg { color: var(--danger); }
@@ -115,7 +116,7 @@
 .button[data-kind="ghost"] { background: none; color: var(--ink-2); }
 .button[data-kind="ghost"]:hover { background: var(--hover); color: var(--ink); }
 .button[data-kind="primary"] { background: var(--fill); color: var(--on-fill); }
-.button[data-kind="danger"] { background: var(--danger-fill); color: var(--on-fill); }
+.button[data-kind="danger"] { background: var(--danger-fill); color: #fff; }
 .button:is([data-kind="primary"], [data-kind="danger"]):hover { filter: brightness(1.07); }
 .button:is([data-kind="primary"], [data-kind="danger"]):active { filter: brightness(.94); }
 .button:disabled { opacity: .5; filter: none; }

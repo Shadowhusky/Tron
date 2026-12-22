@@ -45,6 +45,7 @@
   text-align: left;
 }
 .palette-rows button[aria-selected="true"] { background: var(--press); }
+.palette-rows button[aria-selected="true"] :is(kbd, small) { color: var(--ink-2); }
 .palette-rows span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .palette-rows small {
   display: block;
