@@ -76,6 +76,9 @@ test("a program is shown as it says it is, and its screen is not guessed at mean
     await say("state=blocked:kind=question");
     await expect(row.locator(".needs-you")).toBeVisible();
     await page.keyboard.press("Control+c");
+    // Windows throws away what is typed before the program has ended.
+    const id = await firstSession(page);
+    await expect.poll(async () => (await runsIn(page, id, "bash")) || (await runsIn(page, id, "node"))).toBe(false);
     await say("clear");
     await expect(row.locator(".needs-you")).toHaveCount(0);
     await expect(row.locator(".spinner")).toHaveCount(0);

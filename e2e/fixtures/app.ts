@@ -1,5 +1,6 @@
 import { test as base, _electron, type ElectronApplication, type Page } from "@playwright/test";
 import path from "path";
+import "../helpers/screen";
 import fs from "node:fs";
 import { fileURLToPath } from "url";
 import { plainEnvironment } from "../helpers/environment";
@@ -94,7 +95,7 @@ export const test = base.extend<AppFixture>({
     }
   },
 
-  page: async ({ electronApp }, use) => {
+  page: async ({ electronApp }, use, testInfo) => {
     const page = await electronApp.firstWindow();
 
     // Debug logging to catch hidden React crashes
@@ -127,7 +128,21 @@ export const test = base.extend<AppFixture>({
     }
 
     await use(page);
+    if (testInfo.status !== testInfo.expectedStatus) console.log(await terminalsOf(page).catch(String));
   },
 });
+
+/** What every terminal shows and how its output ends, for a failure on a machine that nobody can look at. */
+const terminalsOf = (page: Page) =>
+  page.evaluate(async () => {
+    const ids = [...document.querySelectorAll<HTMLElement>("[data-pane-session]")].map((el) => el.dataset.paneSession!);
+    const told = await Promise.all(
+      [...new Set(ids)].map(async (id) => {
+        const history: string = (await window.electron!.ipcRenderer.getHistory(id)) ?? "";
+        return `Terminal ${id.slice(0, 8)} shows:\n${window.__tronScreen?.(id, 40)}\nIt was sent, at the end:\n${JSON.stringify(history.slice(-1200))}`;
+      }),
+    );
+    return told.join("\n\n");
+  });
 
 export { expect } from "@playwright/test";
