@@ -1,4 +1,6 @@
 import { IPC } from "../constants/ipc";
+import { sendAsPaste } from "../utils/pasteToTerminal";
+import { readAgentTitle } from "./terminalBuffer";
 import { canSendInput } from "./terminalLink";
 
 /** Something that had the keys is gone, so they go back to the session in front. */
@@ -17,6 +19,9 @@ export function pressKeys(sessionId: string, data: string) {
   window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
 }
 
-/** Types an answer for the program in the terminal, and Return. */
-export const answerProgram = (sessionId: string, text: string) =>
-  window.dispatchEvent(new CustomEvent("tron:typeIn", { detail: { sessionId, text } }));
+/** Types a line in the terminal, for the shell or for the program that has it, and Return. */
+export function typeLine(sessionId: string, text: string) {
+  // An agent would take the Return for a part of the text.
+  if (readAgentTitle(sessionId)) return sendAsPaste(sessionId, text);
+  window.dispatchEvent(new CustomEvent("tron:typeLine", { detail: { sessionId, text } }));
+}

@@ -5,6 +5,7 @@ import { getBlocks, subscribeBlocks, type Block } from "../../services/blocks";
 import type { AIConfig } from "../../types";
 import { isFailure } from "../../utils/commandMarks";
 import { stripAnsi } from "../../utils/contextCleaner";
+import type { Wait } from "../terminal/waiting";
 import { needsFixing } from "./fix";
 import type { Act } from "./keyState";
 import { useCurrentModel } from "./ModelMenu";
@@ -29,11 +30,7 @@ export interface Taken {
   name: string;
   /** What is typed goes to it now. */
   here: boolean;
-  asks: boolean;
-  /** It asks for a password. */
-  hides: boolean;
-  /** It stands in the way of commands. */
-  open: boolean;
+  waits: Wait | null;
 }
 
 interface Situation {
@@ -48,12 +45,13 @@ interface Situation {
   taken: Taken | null;
 }
 
-const aboutProgram = ({ name, here, asks, hides, open }: Taken) =>
-  here ? `What you type goes to ${name}`
-  : hides ? `Only ${name} gets what you type here`
-  : asks ? `Answer ${name}, or ask about it`
-  : open ? `Say what you want. ${name[0].toUpperCase()}${name.slice(1)} is open`
-  : null;
+function aboutProgram({ name, here, waits }: Taken): string | null {
+  if (here) return `What you type goes to ${name}`;
+  if (waits === "secret") return `Only ${name} gets what you type here`;
+  if (waits === "answer") return `Answer ${name}, or ask about it`;
+  if (waits === "line") return `Type for ${name}, or ask about it`;
+  return waits === "keys" ? `Say what you want. ${name[0].toUpperCase()}${name.slice(1)} is open` : null;
+}
 
 /** The command that ran last. None while one is running. */
 function lastBlock(sessionId: string): Block | undefined {

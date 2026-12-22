@@ -30,7 +30,7 @@ import { checkRemoteConnection } from "../../services/remote-bridge";
 import { getTerminalSelection, readViewportText } from "../../services/terminalBuffer";
 import { useTerminalLink } from "../../services/terminalLink";
 import { reconnectNow } from "../../services/ws-bridge";
-import { smartQuotePaths } from "../../utils/commandClassifier";
+import { asCommand } from "../../utils/commandText";
 import { LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { onDemand } from "../../utils/onDemand";
@@ -123,7 +123,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const offering = useRef(false);
 
   const run = useHandler((command: string) => {
-    const line = smartQuotePaths(command);
+    const line = asCommand(command);
     markSessionDirty(sessionId);
     runner.handleCommand(line);
     if (single) setOpen(false);

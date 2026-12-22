@@ -1,4 +1,5 @@
 import { pause } from "../services/ai/agent/transport";
+import { typeLine } from "../services/keys";
 import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig, AgentStep } from "../types";
@@ -198,27 +199,19 @@ export function useAgentRunner(
   /** Its shell decides which key empties the line. On other machines Esc would swallow the first letter of what follows. */
   const inPowerShell = () => !session?.sshProfileId && isWindowsPath(sessionRef.current?.cwd ?? "");
 
-  /**
-   * Write a command to the terminal.
-   * @param cmd The command string
-   * @param skipInterrupt If true, skips sending Ctrl+C (useful for injecting comments/context without resetting prompt)
-   */
-  const writeCommandToTerminal = async (
-    cmd: string, skipInterrupt = false, addNewLine = true, signal?: AbortSignal,
-  ) => {
+  /** Runs a command of the agent, in place of what ran or stood at the prompt. */
+  const writeCommandToTerminal = async (cmd: string, signal: AbortSignal) => {
     const write = (data: string) => {
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       if (!window.electron || !canSendInput(sessionId)) throw new Error("Terminal disconnected. Check its state before retrying.");
       window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail: sessionId}));
       window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {id:sessionId, data});
     };
-    if (!skipInterrupt) {
-      write("\x03");
-      await pause(80,signal);
-      write(inPowerShell() ? "\x1b" : "\x15");
-      if (inPowerShell()) await pause(50,signal);
-    }
-    write(addNewLine ? cmd + "\r" : cmd);
+    write("\x03");
+    await pause(80,signal);
+    write(inPowerShell() ? "\x1b" : "\x15");
+    if (inPowerShell()) await pause(50,signal);
+    write(cmd + "\r");
   };
 
   const handleCommand = async (
@@ -236,8 +229,9 @@ export function useAgentRunner(
     }
 
     if (!canSendInput(sessionId)) return;
-    await writeCommandToTerminal(cmd, true);
-    addToHistory(cmd);
+    typeLine(sessionId, cmd);
+    // Shells keep a line out of their history when it starts with a space.
+    if (!/^\s/.test(cmd)) addToHistory(cmd);
   };
 
   // Cooldown ref to prevent rapid-fire agent runs (e.g. on error loops)
@@ -850,7 +844,7 @@ ${prompt}
           assertLive();
 
           const cleaned = cmd.endsWith("\n") ? cmd.slice(0, -1) : cmd;
-          await writeCommandToTerminal(cleaned, false, true, controller.signal);
+          await writeCommandToTerminal(cleaned, controller.signal);
           addToHistory(cmd.trim());
         },
         async (lines) => {

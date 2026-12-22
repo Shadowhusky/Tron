@@ -223,6 +223,20 @@ describe("reading what is typed", () => {
   it.each(lines(REQUESTS))("asks %s", (text) => expect(readAs(text)).toBe("agent"));
 
   it.each([
+    "cat > notes.md <<EOF\n# What to do\nPlease fix the login page, why is it slow?\nEOF",
+    "cat <<-'END'\n\thello there\n\tEND",
+    "git commit -F - <<MSG\nfix: say what went wrong\n\nIt was the cache.\nMSG\n",
+    "psql mydb <<SQL\nselect * from users where name = 'what';\nSQL",
+    "Set-Content notes.md @'\nWhat should we do next?\n'@",
+    "echo upper\necho lower",
+    "cd app\nnpm install\nnpm run dev",
+  ])("runs several lines: %j", (text) => expect(readAs(text)).toBe("run"));
+  it.each(["please explain cat <<EOF", "What does this do?\ncat <<EOF\nhello\nEOF\nand why", "fix this:\nTypeError: x is not a function\n  at main"])(
+    "asks about several lines: %j",
+    (text) => expect(readAs(text)).toBe("agent"),
+  );
+
+  it.each([
     ["greet() { echo hi; }", ["greet"]],
     ["function say-hi { echo hi; }; alias gs='git status'", ["say-hi", "gs"]],
     ["alias -g L='| less'", ["L"]],

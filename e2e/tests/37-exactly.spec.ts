@@ -1,0 +1,112 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { expect, test } from "../fixtures/app";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
+import { onWindows, quoted } from "../helpers/shell";
+
+const screen = (page: Page) => page.locator(".xterm-screen").locator("visible=true").first();
+const box = (page: Page) => page.locator(sel.boxText);
+const prompt = (page: Page) => expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
+
+/** Runs what is in the box, after something was left in the terminal. */
+async function runs(page: Page, command: string) {
+  await box(page).click();
+  await box(page).fill(command);
+  await expect(page.locator(sel.key)).toHaveText("Run");
+  await page.keyboard.press("Enter");
+}
+
+test("the box runs what it shows, whatever stands at the prompt of the terminal", async ({ page }) => {
+  await prompt(page);
+  await screen(page).click();
+  await page.keyboard.type("echo left-");
+  await runs(page, "echo one");
+  await expectScreen(screen(page)).toMatch(/^one$/m);
+  expect(await screenText(screen(page))).not.toContain("left-echo");
+  await prompt(page);
+
+  // An earlier command that was only looked at, with the caret in the middle.
+  await screen(page).click();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await runs(page, "echo two");
+  await expectScreen(screen(page)).toMatch(/^two$/m);
+  await prompt(page);
+
+  // A quote that is still open.
+  await screen(page).click();
+  await page.keyboard.type("echo 'never closed");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  await runs(page, "echo three");
+  await expectScreen(screen(page)).toMatch(/^three$/m);
+});
+
+test("several lines and tabs arrive as they are", async ({ page, electronApp }) => {
+  test.skip(onWindows, "PowerShell has no here-documents like these.");
+  await prompt(page);
+  const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+  const file = path.join(home, "lines.txt");
+  const text = "first\n\tindented by a tab\n\n  and by two spaces\nlast";
+  await box(page).click();
+  await box(page).fill(`cat > ${quoted(file)} <<'END'\n${text}\nEND`);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => fs.existsSync(file) && fs.readFileSync(file, "utf8")).toBe(`${text}\n`);
+
+  // Two paths are two paths, also where the first one looks like the start of a longer name.
+  await prompt(page);
+  await box(page).fill("cd ~ && cp ./lines.txt copy.txt");
+  await page.keyboard.press("Enter");
+  await prompt(page);
+  await box(page).fill("cp ./copy.txt again.txt");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => fs.existsSync(path.join(home, "again.txt"))).toBe(true);
+  fs.mkdirSync(path.join(home, "Two Words"));
+  await prompt(page);
+  await box(page).fill("cd ~/Two Words");
+  await page.keyboard.press("Enter");
+  await prompt(page);
+  await box(page).fill("pwd");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/\/Two Words$/m);
+
+  // Two commands under each other both run, in their order.
+  await prompt(page);
+  await box(page).fill("echo upper\necho lower");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/^upper$[^]*^lower$/m);
+});
+
+test("a paste waits for Return, whatever it holds", async ({ page }) => {
+  test.skip(onWindows, "PowerShell on Windows takes no pastes in one piece.");
+  await prompt(page);
+  const session = await firstSession(page);
+  // The clipboard belongs to whoever runs the tests.
+  const pastes: Record<string, (text: string) => Promise<unknown>> = {
+    "with the keys": (text) =>
+      page.locator(".xterm-helper-textarea").evaluate((field, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, text),
+    "with the menu": (text) =>
+      page.evaluate(
+        ([sessionId, text]) => void window.dispatchEvent(new CustomEvent("tron:paste", { detail: { sessionId, text } })),
+        [session, text],
+      ),
+  };
+  for (const [how, paste] of Object.entries(pastes)) {
+    await screen(page).click();
+    await paste(`echo first-$((40+1))\n\techo "second-$((40+2))\u001b[201~"\necho third-$((40+3))\n`);
+    await page.waitForTimeout(700);
+    expect(await screenText(screen(page)), how).not.toMatch(/(first|second|third)-4\d/);
+    await page.keyboard.press("Enter");
+    await expectScreen(screen(page)).toMatch(/^first-41$[^]*^second-42\[201~$[^]*^third-43$/m);
+    await prompt(page);
+    await page.keyboard.press("Control+l");
+    await expectScreen(screen(page)).not.toContain("third-43");
+  }
+});

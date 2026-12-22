@@ -174,7 +174,10 @@ const ONLY_SHELL = [
   /^!(?:\s\w|\S)/,
   /^(?:\[\[?\s|\(\(|\{\s|\((?=\w)[^]*\)\s*(?:[|&;>]|$))/,
   /^(?:\.{2,}|~|-)$/,
+  // Whatever a here-document says, it is a command.
+  /^\S[^\n]*<<-?\s*(["']?)([A-Za-z_]\w*)\1[^\n]*\n(?:[^]*\n)?\s*\2\s*$/,
   // PowerShell
+  /@(["'])\r?\n[^]*\n\1@/,
   /^[A-Z][a-z]+-[A-Z]\w+(?:\s|$)/,
   /^\[[\w.]+\]::/,
 ];
@@ -686,73 +689,4 @@ export function isInteractiveCommand(cmd: string): boolean {
     if (lower.startsWith(prefix)) return true;
   }
   return false;
-}
-
-/** Returns true if token looks like the start of a file path (Unix or Windows) */
-function isPathLike(token: string): boolean {
-  return (
-    token.startsWith("/") ||
-    token.startsWith("./") ||
-    token.startsWith("../") ||
-    token.startsWith("~/") ||
-    /^[a-zA-Z]:[/\\]/.test(token) || // C:\ or C:/
-    token.startsWith(".\\") ||
-    token.startsWith("..\\") ||
-    token.startsWith("~\\")
-  );
-}
-
-/**
- * Auto-quote file paths that contain spaces.
- * e.g. `cd /Users/foo/Application Support` → `cd "/Users/foo/Application Support"`
- *
- * Skips commands that already contain quotes, escapes, pipes, or other
- * shell meta-characters to avoid breaking intentional syntax.
- */
-export function smartQuotePaths(input: string): string {
-  // Normalize curly/smart quotes to straight quotes (macOS & mobile keyboards auto-replace)
-  const normalized = input
-    .replace(/[\u201C\u201D]/g, '"')   // " " → "
-    .replace(/[\u2018\u2019]/g, "'");  // ' ' → '
-  const trimmed = normalized.trim();
-  if (!trimmed) return trimmed;
-
-  // Skip if the command already uses quotes, backslash escapes, or shell operators.
-  // Note: single quotes (') are NOT in this check — apostrophes in filenames like "Husky's SSD"
-  // are handled by wrapping in double quotes, which treats ' as a literal character.
-  if (/["`\\|&;$(){}]/.test(trimmed)) return trimmed;
-
-  const parts = trimmed.split(/\s+/);
-  // Nothing to fix if single token or no multi-word path possible
-  if (parts.length < 2) return trimmed;
-
-  const result: string[] = [parts[0]];
-  const args = parts.slice(1);
-  let i = 0;
-
-  while (i < args.length) {
-    const arg = args[i];
-
-    // If this looks like a path start, try to absorb subsequent non-flag,
-    // non-path-start tokens that are likely space-separated path components.
-    if (isPathLike(arg) && i + 1 < args.length) {
-      const pathParts = [arg];
-      let j = i + 1;
-      while (j < args.length && !args[j].startsWith("-") && !isPathLike(args[j])) {
-        pathParts.push(args[j]);
-        j++;
-      }
-      if (pathParts.length > 1) {
-        // Multiple tokens → wrap the reconstructed path in double quotes
-        result.push(`"${pathParts.join(" ")}"`);
-        i = j;
-        continue;
-      }
-    }
-
-    result.push(arg);
-    i++;
-  }
-
-  return result.join(" ");
 }

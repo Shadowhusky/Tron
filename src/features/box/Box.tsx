@@ -11,7 +11,7 @@ import { useAllConfiguredModels } from "../../hooks/useModels";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { useRunningCommand, type Block } from "../../services/blocks";
-import { answerProgram, pressKeys } from "../../services/keys";
+import { pressKeys, typeLine } from "../../services/keys";
 import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
 import { useNotes } from "../changes/notes";
 import type { AttachedImage } from "../../types";
@@ -157,7 +157,7 @@ export const Box = memo(function Box(props: BoxProps) {
   /** A program has the terminal. What waits there for a command is a shell like any other. */
   const taken = (running !== null || fullScreen) && wait !== "shell";
   const program = programIn(running ?? "", wait) ?? "the program";
-  const asked = wait === "answer" && !working;
+  const asked = (wait === "answer" || wait === "line") && !working;
   const hiding = wait === "secret" && !approval && !text && !along;
   if (!hiding && secret) setSecret("");
 
@@ -174,7 +174,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const decision = useDecision(approval, props.onAnswer);
   const said = usePlaceholder({
     sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy,
-    taken: taken || wait ? { name: program, here: terminalFocused, asks: asked, hides: hiding, open: wait === "keys" } : null,
+    taken: taken || wait ? { name: program, here: terminalFocused, waits: hiding ? "secret" : wait } : null,
   });
   const placeholder = notes.hint ?? said.text;
   const offer = notes.hint ? null : said.offer;
@@ -258,7 +258,7 @@ export const Box = memo(function Box(props: BoxProps) {
       return field.current?.focus();
     }
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
-    if (!value && !images.images.length) return asked && online ? answerProgram(sessionId, "") : field.current?.focus();
+    if (!value && !images.images.length) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
     if (!online) return;
     if (value === "/clear" || value === "/log") {
       empty();
@@ -267,14 +267,11 @@ export const Box = memo(function Box(props: BoxProps) {
     const next = forced ?? settle(value);
     if (next === "suggest") return void find(value);
     if (next !== "run") return void ask(value, next, steer);
-    if (taken && !working) {
-      empty();
-      return answerProgram(sessionId, command);
-    }
-    addToHistory(value);
     empty();
-    if (working) queue.add({ type: "command", content: value });
-    else onRun(value);
+    if (taken && !working) return typeLine(sessionId, command);
+    const line = command.replace(/^\n+|\s+$/g, "");
+    if (working) queue.add({ type: "command", content: line });
+    else onRun(line);
   };
 
   const accept = (line: string) => {
@@ -283,7 +280,7 @@ export const Box = memo(function Box(props: BoxProps) {
   };
   const sendSecret = () => {
     if (!online) return;
-    answerProgram(sessionId, secret);
+    typeLine(sessionId, secret);
     setSecret("");
   };
   const press = () => {

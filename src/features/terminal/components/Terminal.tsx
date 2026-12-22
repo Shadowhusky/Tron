@@ -18,7 +18,7 @@ import { readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTi
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
-import { createBlockCapture, clearBlocks } from "../../../services/blocks";
+import { createBlockCapture, clearBlocks, runningCommand } from "../../../services/blocks";
 import { isFailure, nextCommandLine } from "../../../utils/commandMarks";
 import { isElectronApp, isMacOS, isTouchDevice, normalizePath } from "../../../utils/platform";
 import { isRemoteSession } from "../../../services/remote-bridge";
@@ -43,7 +43,9 @@ import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
+import { createTypedLine } from "../typedLine";
 import { watchWaiting } from "../waitSignal";
+import { asPaste } from "../../../utils/pasteToTerminal";
 import { FAILURE_TICK, findColours, terminalColours } from "../theme";
 import { suitWindows } from "../windows";
 import { TerminalFind, type Matches } from "./TerminalFind";
@@ -528,6 +530,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // ⌘↑/⌘↓ jumps and anchor the overview-ruler exit ticks; xterm disposes
     // them when their line scrolls out of the scrollback.
     const commandMarks = new Map<string, IMarker>();
+    const typedLine = createTypedLine();
+    let marked = false;
+    const shellTells = () => marked && runningCommand(sessionId) === null;
+    const paste = (text: string) => term.input(asPaste(text, term.modes.bracketedPasteMode));
     const captureBlocks = createBlockCapture(sessionId);
     term.parser.registerOscHandler(1337, (data: string) => {
       try {
@@ -535,6 +541,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           const branch = decodeURIComponent(data.slice("TronBranch;".length));
           window.dispatchEvent(new CustomEvent("tron:branch", { detail: { sessionId, branch } }));
           return true;
+        }
+        if (data === "TronPrompt" || data.startsWith("TronBlockStart;")) {
+          marked = true;
+          typedLine.taken();
         }
         if (data==="TronPrompt") return false;
         if (data.startsWith("TronBlockStart;")) {
@@ -703,9 +713,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         if (!pastedTwice()) void typeFiles(files);
         return;
       }
-      // No images — if has text, let xterm handle natively
-      const hasText = items.some((i) => i.kind === "string" && i.type === "text/plain");
-      if (hasText) return;
+      const text = e.clipboardData?.getData("text/plain");
+      if (text) {
+        e.preventDefault();
+        e.stopPropagation();
+        return paste(text);
+      }
       // No text and no image in clipboardData — likely file paths copied from
       // Finder/Explorer. preventDefault synchronously to block xterm from reading
       // a stale clipboard image, then check file paths async.
@@ -724,7 +737,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         try {
           const text = await window.electron?.ipcRenderer?.clipboardReadText?.();
           if (text) {
-            window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
+            paste(text);
             return;
           }
         } catch {}
@@ -732,7 +745,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         try {
           const text = await navigator.clipboard.readText();
           if (text) {
-            window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
+            paste(text);
             return;
           }
         } catch {}
@@ -858,14 +871,27 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     };
     window.addEventListener("tron:scrollTermToBottom", handleScrollToBottom);
 
-    // An answer for the program in front. A text of several lines arrives in one piece where the program can take that.
-    const handleTypeIn = (e: Event) => {
+    // A line from the box, for the shell or for the program in front. It takes the place of what was begun here.
+    const press = (data: string) => {
+      echo?.suspend();
+      typedLine.typed(data, shellTells());
+      window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
+    };
+    const handleTypeLine = async (e: Event) => {
       const { sessionId: id, text } = (e as CustomEvent).detail;
       if (id !== sessionId) return;
-      if (text) term.paste(text);
-      term.input("\r");
+      const clear = typedLine.clearing(onWindowsRef.current);
+      if (clear) press(clear.keys);
+      if (clear?.pause) await new Promise((done) => setTimeout(done, clear.pause));
+      // A tab would complete something, and each of several lines would run on its own.
+      press(`${/[\t\r\n]/.test(text) ? asPaste(text, term.modes.bracketedPasteMode) : text}\r`);
     };
-    window.addEventListener("tron:typeIn", handleTypeIn);
+    const handlePaste = (e: Event) => {
+      const { sessionId: id, text } = (e as CustomEvent).detail;
+      if (id === sessionId) paste(text);
+    };
+    window.addEventListener("tron:typeLine", handleTypeLine);
+    window.addEventListener("tron:paste", handlePaste);
 
     // A remote pane reconnected under the same id — its new SSH channel /
     // remote PTY starts at 80x30, so push the real size.
@@ -1393,6 +1419,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       // Suppress outgoing writes during reconnect (prevents DSR corruption)
       if (suppressOutgoingRef.current || !canSendInput(sessionId)) return;
       echo?.type(data);
+      if (term.buffer.active.type === "normal") typedLine.typed(data, shellTells());
 
       // Real user input claims the session — abort any pending AI-CLI
       // auto-resume. Escape-prefixed data (DA/DSR responses, arrows) ignored.
@@ -1455,7 +1482,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       disposableOnRender.dispose();
       disposableOnScroll.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
-      window.removeEventListener("tron:typeIn", handleTypeIn);
+      window.removeEventListener("tron:typeLine", handleTypeLine);
+      window.removeEventListener("tron:paste", handlePaste);
       window.removeEventListener("tron:terminalReattached", handleReattached);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);
       el.removeEventListener("dragover", onDragOver);

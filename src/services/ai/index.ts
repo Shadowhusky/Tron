@@ -29,7 +29,7 @@ import {
 import { searchQualityHint } from "../../utils/searchQuality";
 import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
-import { smartQuotePaths } from "../../utils/commandClassifier";
+import { asCommand } from "../../utils/commandText";
 import { extractDirectory, isAbsolutePath, pathFrom } from "../../utils/platform";
 import { IPC } from "../../constants/ipc";
 import { charsToTokens, contextCharsFor, conversationBudgetChars, inferContextTokens, rememberWindow, windowIn, windowNamed } from "../../utils/modelContext";
@@ -4517,14 +4517,8 @@ ${rulesPrompt(rules)}`,
           }
         }
 
-        // Auto-quote file paths with spaces/apostrophes (e.g.
-        // `cd /Volumes/Husky's SSD 4T` → `cd "/Volumes/Husky's SSD 4T"`).
-        // Without this the bare apostrophe trips the unbalanced-quote guard
-        // below and the model often "fixes" it with single quotes (which is
-        // still broken for apostrophe paths) — two failed attempts before it
-        // lands on double quotes. smartQuotePaths is a no-op when the command
-        // already has quotes/operators, so it won't disturb intentional syntax.
-        const quotedCommand = smartQuotePaths(action.command);
+        // `cd /Volumes/Somebody's Disk` gets its quotes here. Models need several attempts at an apostrophe.
+        const quotedCommand = asCommand(action.command);
 
         // Auto-prepend cd if agent wrote files to a project dir but forgot to cd
         let cmd = autoCdCommand(quotedCommand, runState().lastWriteDir);
