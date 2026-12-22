@@ -207,6 +207,12 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
 
   useHotkey("toggleOverlay", () => active && show(!open), [active, open]);
   useHotkey("clearTerminal", () => active && clearScreen(), [active, sessionId]);
+  useHotkey("find", () => {
+    if (!active) return;
+    // The conversation may lie over the terminal.
+    if (single) setOpen(false);
+    window.dispatchEvent(new CustomEvent("tron:terminalSearch", { detail: { sessionId } }));
+  }, [active, single, sessionId]);
   useHotkey("clearAgent", () => active && forget(), [active, sessionId]);
   useHotkey("stopAgent", () => {
     if (active && working && !document.activeElement?.closest(".xterm")) agent.stopAgent();

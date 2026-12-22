@@ -61,14 +61,23 @@ const LIGHT: ITheme = {
 
 export const FAILURE_TICK = "#e5544f";
 
-/** Most programs pick their colours for a dark background. On white they need help to stay readable. */
-export function terminalColours(theme: string): Pick<ITerminalOptions, "theme" | "minimumContrastRatio"> {
-  return theme === "light" ? { theme: LIGHT, minimumContrastRatio: 4.5 } : { theme: DARK, minimumContrastRatio: 1 };
-}
-
-export const FIND_COLOURS = {
-  matchBackground: "#8d9fb655",
-  activeMatchBackground: "#4c93fa99",
+/** What is found stays readable. xterm takes no transparent colours here. */
+export const findColours = (theme: string) => ({
+  matchBackground: theme === "light" ? "#d9dfe7" : "#3e454f",
+  activeMatchBackground: theme === "light" ? "#94befc" : "#3762a1",
   matchOverviewRuler: "#8d9fb6",
   activeMatchColorOverviewRuler: "#4c93fa",
-};
+});
+
+/**
+ * Most programs pick their colours for a dark background. On white they need help to stay readable. While somebody is
+ * `finding`, the match they are at is selected, and the selection is what is seen of it.
+ */
+export function terminalColours(theme: string, finding = false): Pick<ITerminalOptions, "theme" | "minimumContrastRatio"> {
+  const light = theme === "light";
+  const colours = light ? LIGHT : DARK;
+  return {
+    theme: finding ? { ...colours, selectionInactiveBackground: findColours(theme).activeMatchBackground } : colours,
+    minimumContrastRatio: light ? 4.5 : 1,
+  };
+}

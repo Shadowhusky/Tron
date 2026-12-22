@@ -2,6 +2,7 @@ import { installLocalEcho } from "../localEcho";
 import { noteSize } from "../../../services/terminalSize";
 import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { MotionValue } from "framer-motion";
 import { Terminal as Xterm, type IBufferRange, type ILink, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -41,9 +42,9 @@ import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
-import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
+import { FAILURE_TICK, findColours, terminalColours } from "../theme";
 import { suitWindows } from "../windows";
-import { TerminalFind } from "./TerminalFind";
+import { TerminalFind, type Matches } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
 
 /** Shortcuts the window leaves alone while the terminal has the focus. */
@@ -97,7 +98,11 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const { resolvedTheme } = useTheme();
   const { hotkeys } = useConfig();
 
-  const [finding, setFinding] = useState<string | null>(null);
+  const [finding, setFinding] = useState<{ query: string; round: number } | null>(null);
+  const isFinding = finding !== null;
+  const [matches, setMatches] = useState<Matches | null>(null);
+  /** What was looked for last, and what had the focus before. */
+  const lastFind = useRef({ query: "", from: null as Element | null });
 
   // Loading overlay — for web mode reconnected/restored sessions to mask
   // flicker from history replay / TUI redraw. Electron restores instantly.
@@ -231,6 +236,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     term.loadAddon(serializeAddon);
     term.unicode.activeVersion = "11";
     searchAddonRef.current = searchAddon;
+    searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => setMatches({ at: resultIndex + 1, of: resultCount }));
 
     const shellEscapedPathCharRe = new RegExp("\\\\([\"'\\\\(){}\\[\\]\\s!#$&*;<>?`|])", "g");
     const unescapeShellPath = (p: string): string => {
@@ -638,11 +644,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         return false;
       }
       if (Object.keys(keys).some((id) => !FOR_THE_PROGRAM.has(id) && matchesHotkey(e, keys[id]))) return false;
-      // Cmd+F / Ctrl+F — open terminal search
-      if (e.type === "keydown" && e.key.toLowerCase() === "f" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
-        window.dispatchEvent(new CustomEvent("tron:terminalSearch", { detail: { sessionId } }));
-        return false;
-      }
       // Escape — close search if open
       if (e.type === "keydown" && e.key === "Escape") {
         window.dispatchEvent(new CustomEvent("tron:terminalSearchClose", { detail: { sessionId } }));
@@ -1484,7 +1485,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on("tron:terminalSearch", () => setFinding(xtermRef.current?.getSelection() ?? "")),
+      on("tron:terminalSearch", () => {
+        const [selected] = (xtermRef.current?.getSelection() ?? "").split("\n");
+        if (!document.activeElement?.closest(".find")) lastFind.current.from = document.activeElement;
+        // At once, or the first letter that follows would go to the box.
+        flushSync(() => setFinding((was) => ({ query: selected || lastFind.current.query, round: (was?.round ?? 0) + 1 })));
+      }),
       on("tron:terminalSearchClose", () => {
         setFinding(null);
         searchAddonRef.current?.clearDecorations();
@@ -1496,9 +1502,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   // ---- Theme update — lightweight, no terminal recreation ----
   useEffect(() => {
     if (xtermRef.current) {
-      Object.assign(xtermRef.current.options, terminalColours(resolvedTheme));
+      Object.assign(xtermRef.current.options, terminalColours(resolvedTheme, isFinding));
     }
-  }, [resolvedTheme]);
+  }, [resolvedTheme, isFinding]);
 
   // ---- Focus when tab becomes active (only if user last focused terminal) ----
   // ALWAYS repaint when becoming active or focusTarget changes. Without this,
@@ -1555,22 +1561,25 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   const find = (query: string, back = false) => {
     const search = searchAddonRef.current;
+    lastFind.current.query = query;
     if (!query) return search?.clearDecorations();
-    const options = { regex: false, caseSensitive: false, incremental: !back, decorations: FIND_COLOURS };
+    const options = { regex: false, caseSensitive: false, incremental: !back, decorations: findColours(resolvedTheme) };
     if (back) search?.findPrevious(query, options);
     else search?.findNext(query, options);
   };
   const closeFind = () => {
     setFinding(null);
     searchAddonRef.current?.clearDecorations();
-    xtermRef.current?.focus();
+    const { from } = lastFind.current;
+    if (from instanceof HTMLTextAreaElement && from.isConnected) from.focus();
+    else xtermRef.current?.focus();
   };
 
   return (
     <div className="shell" data-testid="terminal">
       <div ref={terminalRef} className="shell-screen" data-waiting={loading || undefined} />
       {loading && <i className="spinner" aria-label="Loading" />}
-      {finding !== null && <TerminalFind key={finding} initial={finding} onFind={find} onClose={closeFind} />}
+      {finding && <TerminalFind key={finding.round} initial={finding.query} matches={matches} onFind={find} onClose={closeFind} />}
     </div>
   );
 };

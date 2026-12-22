@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 
+/** Which match is shown, counted from 1, or 0 when there are too many to tell. */
+export interface Matches {
+  at: number;
+  of: number;
+}
+
 interface TerminalFindProps {
-  /** What was selected when it opened. */
+  /** What was selected when it opened, or looked for before. */
   initial: string;
+  matches: Matches | null;
   onFind: (query: string, back?: boolean) => void;
   onClose: () => void;
 }
 
-export function TerminalFind({ initial, onFind, onClose }: TerminalFindProps) {
+const counted = ({ at, of }: Matches) => (!of ? "None" : at ? `${at} of ${of}` : `Over ${of}`);
+
+export function TerminalFind({ initial, matches, onFind, onClose }: TerminalFindProps) {
   const [query, setQuery] = useState(initial);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -32,13 +41,15 @@ export function TerminalFind({ initial, onFind, onClose }: TerminalFindProps) {
           onFind(e.target.value);
         }}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== "Escape") return;
+          const again = e.key === "Enter" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g");
+          if (!again && e.key !== "Escape") return;
           e.preventDefault();
           e.stopPropagation();
-          if (e.key === "Enter") onFind(query, e.shiftKey);
+          if (again) onFind(query, e.shiftKey);
           else onClose();
         }}
       />
+      <output className="find-count">{query && matches ? counted(matches) : ""}</output>
       <button type="button" className="icon-button" aria-label="Previous match" title="Previous (⇧⏎)" onClick={() => onFind(query, true)}><ChevronUp /></button>
       <button type="button" className="icon-button" aria-label="Next match" title="Next (⏎)" onClick={() => onFind(query)}><ChevronDown /></button>
       <button type="button" className="icon-button" aria-label="Close find" title="Close (Esc)" onClick={onClose}><X /></button>

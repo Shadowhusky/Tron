@@ -99,6 +99,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       onTerminal && { id: "review", label: "Review my changes", section: "Agent", run: send("tron:assist", { sessionId: activeSessionId, action: "review" }) },
       onTerminal && { id: "stop", label: "Stop the agent", hint: key("stopAgent"), section: "Agent", run: () => stopAgentForSession(activeSessionId!) },
 
+      onTerminal && { id: "find", label: "Find in the terminal", hint: key("find"), section: "Terminal", run: send("tron:terminalSearch", { sessionId: activeSessionId }) },
       onTerminal && { id: "clear", label: "Clear the terminal", hint: key("clearTerminal"), section: "Terminal", run: send("tron:clearTerminal", { sessionId: activeSessionId }) },
       onTerminal && { id: "prev", label: "Go to the previous command", hint: key("jumpPrevCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: -1 }) },
       onTerminal && { id: "next", label: "Go to the next command", hint: key("jumpNextCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: 1 }) },

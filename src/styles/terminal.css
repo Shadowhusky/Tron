@@ -48,7 +48,8 @@
 }
 .find input { width: 168px; background: none; font-size: 13.5px; }
 .find input::placeholder { color: var(--ink-3); }
-@media (pointer: coarse) { .find input { width: 132px; font-size: 16px; } }
+.find-count { min-width: 72px; padding-right: 6px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+@media (pointer: coarse) { .find input { width: 96px; font-size: 16px; } }
 
 /* What was typed over a slow connection, shown before the shell sends it back. */
 .pending-echo { position: absolute; z-index: 8; display: flex; letter-spacing: var(--letter-spacing); line-height: var(--letter-line); overflow: hidden; background: var(--bg); color: var(--ink); font-variant-ligatures: none; white-space: pre; pointer-events: none; }
