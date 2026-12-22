@@ -1,6 +1,6 @@
-import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
-import { ArrowDown, PanelBottom, PanelRight } from "lucide-react";
+import { ArrowDown, ArrowUp, PanelBottom, PanelRight } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -12,6 +12,7 @@ import { ChangeCount } from "../../features/changes/components/ChangeCount";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import { rescanPrograms, scanPrograms } from "../../features/box/programs";
+import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
 import { useHandler } from "../../hooks/useHandler";
@@ -24,7 +25,7 @@ import { useCovered, useOneResize, useThreadWidth } from "../../hooks/useSheets"
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
-import { getRecentCompletedBlocks } from "../../services/blocks";
+import { getRecentCompletedBlocks, type Block } from "../../services/blocks";
 import { setFocusedSession } from "../../services/panelFocus";
 import { checkRemoteConnection } from "../../services/remote-bridge";
 import { getTerminalSelection, readViewportText } from "../../services/terminalBuffer";
@@ -115,12 +116,25 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
   const threadX = useTransform(at, (v) => (v === 1 ? "0%" : `${(1 - v) * 100}%`));
 
   const [scrolledUp, setScrolledUp] = useState(false);
+  const [reading, setReading] = useState<Block | null>(null);
   const jumpY = useTransform(covered, (px) => -px);
-  const [asked, setAsked] = useState<{ at: MenuPoint; selection: string } | null>(null);
+  const [asked, setAsked] = useState<{ at: MenuPoint; selection: string; command: Block | null } | null>(null);
   const [selecting, setSelecting] = useState<string | null>(null);
-  const offerMenu = (point: MenuPoint) => setAsked({ at: point, selection: getTerminalSelection(sessionId) || window.getSelection()?.toString() || "" });
-  const { press } = useLongPress(offerMenu);
   const offering = useRef(false);
+  /** Something was selected before the right button came down, which selects the word under it. */
+  const chosen = useRef(false);
+  const onDown = (e: PointerEvent) => {
+    offering.current = e.button === 2 || e.ctrlKey;
+    chosen.current = !!getTerminalSelection(sessionId);
+    if (!offering.current) agent.setFocusTarget("terminal");
+  };
+  const offerMenu = (point: MenuPoint) =>
+    setAsked({
+      at: point,
+      selection: getTerminalSelection(sessionId) || window.getSelection()?.toString() || "",
+      command: chosen.current ? null : commandAt(sessionId, point.x, point.y),
+    });
+  const { press } = useLongPress(offerMenu);
 
   const run = useHandler((command: string) => {
     const line = asCommand(command);
@@ -236,8 +250,12 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     e.preventDefault();
     window.dispatchEvent(new CustomEvent("tron:jumpCommand", { detail: { sessionId, dir } }));
   });
-  const onAssist = useHandler((action: Starter, selection?: string) => {
+  const onAssist = useHandler((action: Starter, selection?: string, command?: Block) => {
     const { prompt, mode } = starterPrompts[action];
+    if (command) {
+      const attachment = commandSnapshot(command) ?? snapshot("Output so far", `$ ${command.command}\n${outputOf(sessionId, command.id)}`);
+      return box.current?.use(prompt, { mode, attachment });
+    }
     const last = getRecentCompletedBlocks(sessionId, 1)[0];
     const about = action === "explain" || action === "diagnose";
     const attachment = about
@@ -251,7 +269,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
     if (e.type === "tron:toggleAgent") return active && show(!open);
     if (detail.sessionId !== sessionId) return;
     if (e.type === "tron:addToInput") box.current?.use(detail.text);
-    if (e.type === "tron:assist") onAssist(detail.action, detail.selection);
+    if (e.type === "tron:assist") onAssist(detail.action, detail.selection, detail.command);
     if (e.type === "tron:agentManuallyStopped" && detail.prompt) box.current?.giveBack(detail.prompt);
   });
   useEffect(() => {
@@ -311,7 +329,20 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
       onFocusCapture={() => setFocusedSession(sessionId)}
     >
       <div className="sheets" onPointerDown={swipe} onContextMenu={onContextMenu}>
-        <PaneHead sessionId={sessionId} detail={<PanePlace sessionId={sessionId} />}>
+        <PaneHead
+          sessionId={sessionId}
+          detail={
+            <>
+              {reading && (
+                <button type="button" className="pane-command" title={`${reading.command}\nGo to where it begins`} onClick={() => goToCommand(sessionId, reading.id)}>
+                  <ArrowUp aria-hidden />
+                  <code>{reading.command.split("\n")[0]}</code>
+                </button>
+              )}
+              <PanePlace sessionId={sessionId} />
+            </>
+          }
+        >
           {!session?.sshProfileId && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
           {(single || !open) && (
@@ -337,8 +368,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
             onContextMenuCapture={() => setTimeout(() => (offering.current = false))}
             onFocus={(e) => !offering.current && e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
             onPointerDown={(e) => {
-              offering.current = e.button === 2 || e.ctrlKey;
-              if (!offering.current) agent.setFocusTarget("terminal");
+              onDown(e);
               press(e);
             }}
           >
@@ -354,6 +384,7 @@ function SessionPane({ sessionId, layout, short, tall }: TerminalPaneProps) {
               isDisconnected={!!session?.disconnected}
               pendingHistory={session?.pendingHistory}
               onScrolledUpChange={setScrolledUp}
+              onReading={setReading}
               selectionMode={selecting !== null}
               onWindows={!session?.sshProfileId && isWindowsPath(session?.cwd ?? "")}
             />

@@ -106,6 +106,12 @@ Nobody should have to click before they can type.
 - **Out of sight is not out of mind.** A question or a password in a session that is not on screen gets a notice, and its row says "Needs you". A prompt that only waits for its next line, like that of python, asks nobody.
 - **⌃C, ⌃D, ⌃Z, ⌃\ and ⌃L** mean the terminal from an empty box too. With a text in it, ⌃C still stops the program that runs. When nothing runs it drops the text, as a shell does, and undo brings it back.
 
+## Reading back
+
+- While the output of a command fills the screen and its own line is further up, the head names that command where the folder was. A press leads to where it begins.
+- A right click on an output is about its command: copy what it printed, or ask about it. When something is selected, the menu is about that instead.
+- The arrow at the bottom leads to the newest line. It is there only while there is something below.
+
 ## Every session at once
 
 The overview shows each session as a small live sheet, grouped by machine. The session on screen shrinks into its card and the picked card grows back into the window, so it is always clear where things are. A session that waits for an answer is outlined in its machine's colour. Arrow keys move, Enter opens, typing searches.

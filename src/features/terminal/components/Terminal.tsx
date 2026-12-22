@@ -1,11 +1,12 @@
 import { installLocalEcho } from "../localEcho";
 import { noteSize } from "../../../services/terminalSize";
+import { ask } from "../../../services/ask";
 import { giveKeysBack, registerTypist } from "../../../services/keys";
 import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { MotionValue } from "framer-motion";
-import { Terminal as Xterm, type IBufferRange, type ILink, type IMarker } from "@xterm/xterm";
+import { Terminal as Xterm, type IBufferRange, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -18,8 +19,7 @@ import { readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTi
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
-import { createBlockCapture, clearBlocks, runningCommand } from "../../../services/blocks";
-import { isFailure, nextCommandLine } from "../../../utils/commandMarks";
+import { createBlockCapture, clearBlocks, runningCommand, type Block } from "../../../services/blocks";
 import { isElectronApp, isMacOS, isTouchDevice, normalizePath } from "../../../utils/platform";
 import { isRemoteSession } from "../../../services/remote-bridge";
 import { smartUnwrapSelection, joinHardWrappedLink } from "../../../utils/textUnwrap";
@@ -44,11 +44,13 @@ import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
 import { createTypedLine } from "../typedLine";
+import { watchCalls } from "../callSignal";
 import { watchWaiting } from "../waitSignal";
 import { drawNow, drawSelectionsOnly } from "../drawing";
 import { keyboardComposes, macKey, readKeyboard } from "../macKeys";
 import { asPaste } from "../../../utils/pasteToTerminal";
-import { FAILURE_TICK, findColours, terminalColours } from "../theme";
+import { findColours, terminalColours } from "../theme";
+import { keepCommandLines } from "../commandLines";
 import { suitWindows } from "../windows";
 import { TerminalFind, type Matches } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -71,6 +73,8 @@ interface TerminalProps {
   pendingHistory?: string;
   /** Called when user scrolls up/down — true = scrolled up from bottom */
   onScrolledUpChange?: (scrolledUp: boolean) => void;
+  /** The command whose output somebody reads back in, while its own row is further up. */
+  onReading?: (command: Block | null) => void;
   /** When true, touch events are handled by the native text overlay instead of scrolling. */
   selectionMode?: boolean;
   /** Its shell runs on Windows. */
@@ -94,7 +98,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, selectionMode, onWindows = false }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -122,6 +126,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   // Ref for onScrolledUpChange to avoid re-creating the main effect
   const onScrolledUpChangeRef = useRef(onScrolledUpChange);
   useEffect(() => { onScrolledUpChangeRef.current = onScrolledUpChange; }, [onScrolledUpChange]);
+  const onReadingRef = useRef(onReading);
+  useEffect(() => { onReadingRef.current = onReading; }, [onReading]);
 
   // Known at the start for a session that comes back, and otherwise once its shell has said where it is
   const onWindowsRef = useRef(onWindows);
@@ -528,17 +534,21 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // xterm's parser strips the OSC sequence so it never renders as text.
     // The handler returns true to claim ownership; false would let xterm's
     // default OSC handling (none for 1337) print it.
-    // Markers on each command's line (preexec fires after the shell echoed the
-    // newline, so the command sits one row above the cursor). They drive the
-    // ⌘↑/⌘↓ jumps and anchor the overview-ruler exit ticks; xterm disposes
-    // them when their line scrolls out of the scrollback.
-    const commandMarks = new Map<string, IMarker>();
+    const commands = keepCommandLines(term, sessionId);
     const typedLine = createTypedLine();
     let marked = false;
     let onPrompt: (() => void) | undefined;
     let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
-    const paste = (text: string) => term.input(asPaste(text, term.modes.bracketedPasteMode));
+    const paste = async (text: string) => {
+      const inOnePiece = term.modes.bracketedPasteMode;
+      const atShell = !inOnePiece && term.buffer.active.type === "normal" && runningCommand(sessionId) === null;
+      // Without its last line break the text waits for a Return, as it does where it comes in one piece.
+      const wanted = atShell ? text.replace(/[\r\n]+$/, "") : text;
+      const lines = wanted.split(/\r\n?|\n/).length;
+      if (atShell && lines > 1 && !(await ask(`Paste ${lines} lines?`, "This shell runs each line as soon as it arrives.", "Paste"))) return;
+      term.input(asPaste(wanted, inOnePiece));
+    };
     const captureBlocks = createBlockCapture(sessionId);
     term.parser.registerOscHandler(1337, (data: string) => {
       try {
@@ -559,30 +569,16 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           echo?.suspend();
           const parts = data.split(";");
           // [TronBlockStart, pid, id, urlencCmd, ...]
-          if (parts.length >= 4) {
-            const blockId = `${parts[1]}-${parts[2]}`;
-            const marker = term.registerMarker(-1);
-            if (marker) {
-              commandMarks.set(blockId, marker);
-              marker.onDispose(() => commandMarks.delete(blockId));
-            }
-          }
+          if (parts.length >= 4) commands.begin(`${parts[1]}-${parts[2]}`);
           return true;
         }
         if (data.startsWith("TronBlockEnd;")) {
           const parts = data.split(";");
           // [TronBlockEnd, pid, id, exit_code, urlencCwd, ...]
           if (parts.length >= 5) {
-            const blockId = `${parts[1]}-${parts[2]}`;
-            const exitCode = parseInt(parts[3], 10);
             // The foreground command (possibly an agent CLI) is gone.
             clearAgentTitle(sessionId);
-            const marker = commandMarks.get(blockId);
-            if (marker && !marker.isDisposed && isFailure(exitCode)) {
-              term
-                .registerDecoration({ marker, width: 1, overviewRulerOptions: { color: FAILURE_TICK, position: "right" } })
-                ?.onRender((mark) => mark.classList.add("failed-mark"));
-            }
+            commands.finish(`${parts[1]}-${parts[2]}`, parseInt(parts[3], 10));
           }
           // A command just finished and the shell prompt is back — clear any
           // mouse/focus report modes the command left enabled (covers
@@ -623,6 +619,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const pictures = createPictureGate(term);
     const programStatus = watchProgramStatus(term, sessionId);
     const waiting = watchWaiting(term, sessionId);
+    const stopCalls = watchCalls(term, sessionId);
     const receive = (data: string, at?: number) => {
       captureBlocks(data);
       pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
@@ -733,7 +730,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (text) {
         e.preventDefault();
         e.stopPropagation();
-        return paste(text);
+        return void paste(text);
       }
       // No text and no image in clipboardData — likely file paths copied from
       // Finder/Explorer. preventDefault synchronously to block xterm from reading
@@ -753,7 +750,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         try {
           const text = await window.electron?.ipcRenderer?.clipboardReadText?.();
           if (text) {
-            paste(text);
+            void paste(text);
             return;
           }
         } catch {}
@@ -761,7 +758,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         try {
           const text = await navigator.clipboard.readText();
           if (text) {
-            paste(text);
+            void paste(text);
             return;
           }
         } catch {}
@@ -850,6 +847,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // BufferService.scroll() does ydisp = max(ydisp-1, 0). This is correct —
     // old content above the viewport is removed. We track this for the UI.
     let lastScrolledUp = false;
+    let lastReading: string | undefined;
 
     // FROZEN OVERLAY: when user scrolls up, capture xterm screen content as
     // SCROLL LOCK: simple approach — pause all term.write() while scrolled up.
@@ -866,6 +864,11 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         lastScrolledUp = isUp;
         onScrolledUpChangeRef.current?.(isUp);
       }
+      const reading = commands.reading();
+      if (reading?.id !== lastReading) {
+        lastReading = reading?.id;
+        onReadingRef.current?.(reading);
+      }
     };
     // Every new line scrolls. A flood of them needs one look, after the last.
     let scrolled = false;
@@ -880,10 +883,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     // Listen for scrollToBottom requests from parent (via window event)
     const handleScrollToBottom = (e: Event) => {
-      if ((e as CustomEvent).detail?.sessionId === sessionId) {
-        lastScrolledUp = false;
-        term.scrollToBottom();
-      }
+      if ((e as CustomEvent).detail?.sessionId === sessionId) term.scrollToBottom();
     };
     window.addEventListener("tron:scrollTermToBottom", handleScrollToBottom);
 
@@ -911,7 +911,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         // A tab would complete something, and each of several lines would run on its own.
         press(`${/[\t\r\n]/.test(line) ? asPaste(line, term.modes.bracketedPasteMode) : line}\r`);
       },
-      paste,
+      paste: (text) => void paste(text),
     });
 
     // A remote pane reconnected under the same id — its new SSH channel /
@@ -927,10 +927,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const handleJumpCommand = (e: Event) => {
       const d = (e as CustomEvent).detail as { sessionId?: string; dir?: -1 | 1 } | undefined;
       if (d?.sessionId !== sessionId || !d.dir || term.buffer.active.type !== "normal") return;
-      const lines = [...commandMarks.values()].map((m) => m.line);
-      const target = nextCommandLine(lines, term.buffer.active.viewportY, d.dir);
-      if (target !== null) term.scrollToLine(target);
-      else if (d.dir > 0) term.scrollToBottom();
+      commands.jump(d.dir);
     };
     window.addEventListener("tron:jumpCommand", handleJumpCommand);
 
@@ -1009,13 +1006,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         // Restore scroll position after fit() reflow.
         // fit() is synchronous (unlike term.write), so restore immediately.
         if (!inAltBuffer) {
-          if (wasAtBottom) {
-            lastScrolledUp = false;
-            xtermRef.current.scrollToBottom();
-          } else {
-            xtermRef.current.scrollToLine(savedViewportY);
-            lastScrolledUp = true;
-          }
+          if (wasAtBottom) xtermRef.current.scrollToBottom();
+          else xtermRef.current.scrollToLine(savedViewportY);
+          trackScroll();
         }
         slide();
         const { cols, rows } = xtermRef.current;
@@ -1483,6 +1476,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       pictures.dispose();
       programStatus.dispose();
       waiting.dispose();
+      stopCalls();
+      commands.stop();
       stopWebgl();
       stopAligning();
       term.dispose();

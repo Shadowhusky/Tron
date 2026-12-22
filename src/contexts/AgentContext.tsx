@@ -108,6 +108,10 @@ export class AgentStore {
         if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
         else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
       });
+      window.addEventListener("tron:programCalls", (e: Event) => {
+        const { sessionId, message } = (e as CustomEvent).detail as { sessionId: string; message: string };
+        if (!this.isSeen(sessionId)) this.pushNotification(sessionId, "done", message);
+      });
       window.addEventListener("tron:programAsks", (e: Event) => {
         const { sessionId, program, secret } = (e as CustomEvent).detail as { sessionId: string; program: string; secret: boolean };
         // The agent answers for itself, except where only a person can.

@@ -108,6 +108,12 @@
 /* A long path gives way first. It loses its beginning, not the folder it ends in. */
 .pane-path { min-width: 44px; direction: rtl; text-align: left; -webkit-app-region: no-drag; }
 .pane-path:hover { color: var(--ink); }
+/* While somebody reads back in a long output, the command it belongs to stands where the folder was. */
+.pane-command { display: flex; align-items: center; gap: 7px; -webkit-app-region: no-drag; }
+.pane-command:hover { color: var(--ink); }
+.pane-command > svg { flex-shrink: 0; width: 14px; height: 14px; }
+.pane-command > code { overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
+.pane-command ~ * { display: none; }
 .pane-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; }
 @media (pointer: coarse) {
   .pane-name { font-size: 16px; }

@@ -8,8 +8,10 @@ import { useCopyPlace } from "../../features/changes/copies";
 import { PortForwardsChip } from "../../features/ssh/components/PortForwardsChip";
 import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
+import { typeLine } from "../../services/keys";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
+import { shellPath } from "../../utils/shellPaths";
 import { onDemand } from "../../utils/onDemand";
 import { Once } from "../ui/Once";
 import ConnectionDetails from "./ConnectionDetails";
@@ -40,7 +42,9 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
 
   const go = (folder: string) =>
     setTimeout(() => {
-      window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: `\x15cd ${JSON.stringify(folder)}\r` });
+      const path = shellPath(folder);
+      if (!path) return;
+      typeLine(sessionId, `cd ${path}`);
       setTimeout(() => refreshCwd(sessionId), 300);
     }, SETTLE);
   const pick = async () => {

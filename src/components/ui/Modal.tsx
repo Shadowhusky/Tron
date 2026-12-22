@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import { returnFocus } from "../../services/keys";
 import { fadeScale, overlay } from "../../utils/motion";
 
@@ -34,14 +34,17 @@ function Dialog({ onClose, title, description, buttons, children, note, maxWidth
   const panel = useRef<HTMLDivElement>(null);
   const heading = useId();
 
+  // While it fades out, the keys belong to what was there before.
+  const present = useIsPresent();
   useEffect(() => {
+    if (!present) return;
     const before = document.activeElement;
     const root = panel.current!;
     if (!root.contains(document.activeElement)) {
       (root.querySelector<HTMLElement>("[data-primary]") ?? root).focus({ preventScroll: true });
     }
     return () => returnFocus(before);
-  }, []);
+  }, [present]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -60,6 +63,7 @@ function Dialog({ onClose, title, description, buttons, children, note, maxWidth
     <motion.div
       ref={panel}
       role="dialog"
+      inert={!present}
       aria-modal
       aria-labelledby={heading}
       tabIndex={-1}

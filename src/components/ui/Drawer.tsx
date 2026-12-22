@@ -52,6 +52,7 @@ export function Drawer({ open, onClose, label, children }: DrawerProps) {
       <motion.div
         ref={panel}
         role="dialog"
+        inert={!open}
         aria-modal
         aria-label={label}
         tabIndex={-1}

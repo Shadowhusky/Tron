@@ -1,21 +1,24 @@
-import { ArrowLeftRight, ClipboardPaste, Columns2, Copy, Maximize2, MessageCircleQuestion, Minimize2, Rows2, Search, SquareSplitHorizontal, TextCursorInput, TextSelect, X } from "lucide-react";
+import { ArrowLeftRight, ClipboardCopy, ClipboardPaste, Columns2, Copy, Maximize2, MessageCircleQuestion, Minimize2, Rows2, Search, SquareSplitHorizontal, TextCursorInput, TextSelect, X } from "lucide-react";
 import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { formatHotkey } from "../../hooks/useHotkey";
+import { outputOf } from "../../features/terminal/commandLines";
+import type { Block } from "../../services/blocks";
 import { isSshOnly } from "../../services/mode";
 import { readScreenBuffer } from "../../services/terminalBuffer";
 import { writeClipboardText } from "../../utils/clipboard";
+import { isFailure } from "../../utils/commandMarks";
 import { countLeaves, subtreeContainsSession } from "../../utils/paneNav";
 import { pasteInto } from "../../services/keys";
 import { readClipboard } from "../../utils/pasteToTerminal";
 import { isTouchDevice } from "../../utils/platform";
-import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
+import { Menu, MenuItem, MenuNote, MenuRule, type MenuPoint } from "../ui/Menu";
 
 interface PaneMenuProps {
   sessionId: string;
   /** Where it was asked for, and what was selected at that moment. */
-  asked: { at: MenuPoint; selection: string } | null;
+  asked: { at: MenuPoint; selection: string; command: Block | null } | null;
   onClose: () => void;
   onSelectText: () => void;
 }
@@ -30,6 +33,8 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
   const split = !!tab && countLeaves(tab.root) > 1;
   const full = tab?.maximizedSessionId === sessionId;
   const selection = asked?.selection ?? "";
+  const command = asked?.command;
+  const output = command ? outputOf(sessionId, command.id) : "";
   const send = (event: string, detail: object = {}) => window.dispatchEvent(new CustomEvent(event, { detail: { sessionId, ...detail } }));
   const here = (act: () => void) => () => {
     focusSession(sessionId);
@@ -47,11 +52,21 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
           <MenuItem icon={TextSelect} onSelect={onSelectText}>Select text</MenuItem>
         </>
       )}
-      {!!selection.trim() && (
+      {!command && !!selection.trim() && (
         <>
           <MenuRule />
           <MenuItem icon={MessageCircleQuestion} onSelect={() => send("tron:assist", { action: "explain", selection })}>Explain this</MenuItem>
           <MenuItem icon={TextCursorInput} onSelect={() => send("tron:addToInput", { text: selection })}>Put it in the box</MenuItem>
+        </>
+      )}
+      {command && output.trim() && (
+        <>
+          <MenuRule />
+          <MenuNote><code>{command.command.split("\n")[0]}</code></MenuNote>
+          <MenuItem icon={ClipboardCopy} onSelect={() => writeClipboardText(output)}>Copy what it printed</MenuItem>
+          <MenuItem icon={MessageCircleQuestion} onSelect={() => send("tron:assist", { action: isFailure(command.exitCode) ? "diagnose" : "explain", command })}>
+            {isFailure(command.exitCode) ? "Ask why it failed" : "Ask about it"}
+          </MenuItem>
         </>
       )}
       <MenuRule />

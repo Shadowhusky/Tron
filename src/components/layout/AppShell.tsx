@@ -18,6 +18,7 @@ import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { useWindowColour } from "../../hooks/useWindowColour";
 import { useShareSessions } from "../../hooks/useShareSessions";
+import { setAsker } from "../../services/ask";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
@@ -86,7 +87,10 @@ export function AppShell() {
   useShareSessions();
 
   const { confirm, dialog: confirmDialog } = useConfirm();
-  useEffect(() => setConfirmHandler(confirm), [setConfirmHandler, confirm]);
+  useEffect(() => {
+    setConfirmHandler(confirm);
+    setAsker(confirm);
+  }, [setConfirmHandler, confirm]);
 
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);

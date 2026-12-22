@@ -7,11 +7,11 @@ import { expectEvenGaps } from "../helpers/gaps";
 import { keyOf } from "../helpers/keys";
 import { startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
-import { firstSession } from "../helpers/screen";
+import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
-import { asks } from "../helpers/shell";
+import { asks, count } from "../helpers/shell";
 import { typeInTerminal } from "../helpers/terminal";
 
 // What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
@@ -166,6 +166,19 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.keyboard.press("Escape");
   await send(page, "tron:toast", { message: "Files over 25 MB are left out." });
   await expectEvenGaps(page, "a short message");
+
+  await typeInTerminal(page, count(1, 200));
+  const screen = page.locator(".xterm-screen:visible").first();
+  await expectScreen(screen).toMatch(/^200$/m);
+  await screen.hover();
+  await page.mouse.wheel(0, -900);
+  await expect(page.locator(".pane-command")).toBeVisible();
+  await expectEvenGaps(page, "reading back");
+  await screen.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Copy what it printed" })).toBeVisible();
+  await expectEvenGaps(page, "the menu of a command");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Go to the newest line" }).click();
 
   await page.locator(".xterm-screen:visible").first().click();
   await page.keyboard.type("sleep 30");

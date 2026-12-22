@@ -190,6 +190,13 @@ test("a question in a session out of sight is noticed, and the notice leads to i
   await expect(notice).toHaveCount(0);
 });
 
+test("a program out of sight can call for somebody", async ({ page }) => {
+  await runFromBox(page, program(`setTimeout(() => process.stdout.write("\\x07\\x1b]9;The backup is done\\x07"), 1500); setTimeout(() => {}, 4000);`));
+  await page.keyboard.press(keysFor("Meta+t", "Control+Shift+T"));
+  await expect(page.locator(".notice", { hasText: "node rang the bell" })).toBeVisible();
+  await expect(page.locator(".notice", { hasText: "The backup is done" })).toBeVisible();
+});
+
 test("the keys that stop a program work from the box", async ({ page }) => {
   const forever = program(`console.log("run" + "ning"); setInterval(() => {}, 1000);`);
   await runFromBox(page, forever);

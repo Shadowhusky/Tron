@@ -80,32 +80,61 @@ test("several lines and tabs arrive as they are", async ({ page, electronApp }) 
   await expectScreen(screen(page)).toMatch(/^upper$[^]*^lower$/m);
 });
 
+/** The clipboard belongs to whoever runs the tests. */
+const pasteWithKeys = (page: Page, text: string) =>
+  page.locator(".xterm-helper-textarea").evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, text);
+
+async function pasteWithMenu(page: Page, text: string) {
+  await page.evaluate((text) => Object.assign(navigator.clipboard, { read: async () => [], readText: async () => text }), text);
+  await screen(page).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Paste" }).click();
+}
+
 test("a paste waits for Return, whatever it holds", async ({ page }) => {
   test.skip(onWindows, "PowerShell on Windows takes no pastes in one piece.");
   await prompt(page);
-  // The clipboard belongs to whoever runs the tests.
-  const pastes: Record<string, (text: string) => Promise<unknown>> = {
-    "with the keys": (text) =>
-      page.locator(".xterm-helper-textarea").evaluate((field, text) => {
-        const clipboardData = new DataTransfer();
-        clipboardData.setData("text/plain", text);
-        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-      }, text),
-    "with the menu": async (text) => {
-      await page.evaluate((text) => Object.assign(navigator.clipboard, { read: async () => [], readText: async () => text }), text);
-      await screen(page).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Paste" }).click();
-    },
-  };
-  for (const [how, paste] of Object.entries(pastes)) {
+  for (const paste of [pasteWithKeys, pasteWithMenu]) {
     await screen(page).click();
-    await paste(`echo first-$((40+1))\n\techo "second-$((40+2))\u001b[201~"\necho third-$((40+3))\n`);
+    await paste(page, `echo first-$((40+1))\n\techo "second-$((40+2))\u001b[201~"\necho third-$((40+3))\n`);
     await page.waitForTimeout(700);
-    expect(await screenText(screen(page)), how).not.toMatch(/(first|second|third)-4\d/);
+    expect(await screenText(screen(page)), paste.name).not.toMatch(/(first|second|third)-4\d/);
     await page.keyboard.press("Enter");
     await expectScreen(screen(page)).toMatch(/^first-41$[^]*^second-42\[201~$[^]*^third-43$/m);
     await prompt(page);
     await page.keyboard.press("Control+l");
     await expectScreen(screen(page)).not.toContain("third-43");
   }
+});
+
+test("a shell that would run each line at once is asked about first", async ({ page }) => {
+  await prompt(page);
+  if (!onWindows) {
+    await runs(page, "unset zle_bracketed_paste");
+    await prompt(page);
+  }
+  await screen(page).click();
+  // One line waits for Return, also when it was copied with its end.
+  await pasteWithKeys(page, "echo single-$((40+1))\n");
+  await page.waitForTimeout(500);
+  expect(await screenText(screen(page))).not.toContain("single-41");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/^single-41$/m);
+  await prompt(page);
+
+  const question = page.getByRole("dialog");
+  await pasteWithKeys(page, "echo one-$((40+1))\necho two-$((40+2))\n");
+  await expect(question).toContainText("Paste 2 lines?");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await screenText(screen(page))).not.toContain("one-41");
+  await pasteWithKeys(page, "echo one-$((40+1))\necho two-$((40+2))\n");
+  await question.getByRole("button", { name: "Paste", exact: true }).click();
+  await expectScreen(screen(page)).toMatch(/^one-41$/m);
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/^two-42$/m);
 });
