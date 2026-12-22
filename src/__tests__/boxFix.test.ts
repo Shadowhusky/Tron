@@ -160,6 +160,38 @@ describe("a folder that is not there", () => {
   });
 });
 
+describe("in PowerShell", () => {
+  const HERE = "C:\\work\\shop";
+  const there: Partial<Surroundings> = {
+    home: async () => "C:\\Users\\mo",
+    list: async (folder) => FOLDERS[path.win32.normalize(folder).replace(/^C:/, "").replace("\\Users\\", "\\home\\").replaceAll("\\", "/")]?.map((name) => ({ name: name.replace("/", ""), isDirectory: name.endsWith("/") })) ?? null,
+  };
+  const at = (command: string, said: string) => fix(block(command, said.replaceAll("\n", "\r\n"), 1, HERE), there);
+
+  it("finds the program that was meant, in the words of either version and in Chinese", async () => {
+    for (const said of [
+      "gti: \x1b[31;1mThe term 'gti' is not recognized as a name of a cmdlet, function, script file, or executable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\x1b[0m\n",
+      "gti : The term 'gti' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name.\nAt line:1 char:1\n+ gti status\n+ ~~~\n    + CategoryInfo          : ObjectNotFound: (gti:String) [], CommandNotFoundException\n    + FullyQualifiedErrorId : CommandNotFoundException\n",
+      "gti : 无法将“gti”项识别为 cmdlet、函数、脚本文件或可运行程序的名称。请检查名称的拼写。\n所在位置 行:1 字符: 1\n+ gti status\n",
+    ]) expect(await at("gti status", said)).toBe("git status");
+  });
+
+  it("puts a folder right, with the slashes that were typed", async () => {
+    const said = (typed: string) => `Set-Location: \x1b[31;1mCannot find path 'C:\\work\\shop\\${typed}' because it does not exist.\x1b[0m\n`;
+    expect(await at("cd Dowloads", said("Dowloads"))).toBe("cd Downloads");
+    expect(await at("cd scr\\crat", said("scr\\crat"))).toBe("cd src\\cart");
+    expect(await at("cd ..\\shpo", said("shpo"))).toBe("cd ..\\shop");
+    expect(await at("cd C:\\wrok\\shop", said("x"))).toBe("cd C:\\work\\shop");
+    expect(await at("cd ~/Documnets", said("x"))).toBe("cd ~/Documents");
+    expect(await at("cd My` Pictrues", said("My Pictrues"))).toBe("cd My` Pictures");
+    expect(await at("cd 'My Pictrues'", "cd : Cannot find path 'C:\\work\\shop\\My Pictrues' because it does not exist.\nAt line:1 char:1\n")).toBe("cd 'My Pictures'");
+  });
+
+  it("finds a misspelt script", async () => {
+    expect(await at(".\\biuld.sh", ".\\biuld.sh: The term '.\\biuld.sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\n")).toBe(".\\build.sh");
+  });
+});
+
 describe("what a model makes of it", () => {
   const read = (answer: string, failed = "npm install") => readFixedCommand(answer, failed);
   it("reads the command, however it is wrapped", () => {

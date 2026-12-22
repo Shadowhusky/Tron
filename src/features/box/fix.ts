@@ -2,6 +2,7 @@ import type { Block } from "../../services/blocks";
 import { isDefinitelyNaturalLanguage, isKnownExecutable, isLikelyImperative, isScannedCommand, programNames } from "../../utils/commandClassifier";
 import { isFailure } from "../../utils/commandMarks";
 import { stripAnsi } from "../../utils/contextCleaner";
+import { extractFilename, isWindowsPath } from "../../utils/platform";
 import { firstWord } from "./readAs";
 
 interface Word {
@@ -26,19 +27,22 @@ export interface Surroundings {
 
 const PARTS = /(?:[^\s"'\\|&;()<>]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+|[|&;()<>]+/g;
 const QUOTED = /\\(.)|"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
+/** PowerShell takes the backslash for what it is in a path. */
+const PARTS_THERE = /(?:[^\s"'`|&;()<>]|`.|"(?:[^"`]|`.)*"|'[^']*')+|[|&;()<>]+/g;
+const QUOTED_THERE = /`(.)|"((?:[^"`]|`.)*)"|'([^']*)'/g;
 /** A program follows these. */
 const LEADS_IN = new Set(["sudo", "doas", "env", "time", "nohup", "command", "builtin", "exec", "nice", "xargs", "noglob", "nocorrect", "then", "do", "else", "!"]);
 
-function splitWords(command: string): Word[] {
+function splitWords(command: string, powershell = false): Word[] {
   const words: Word[] = [];
   let program = true;
-  for (const part of command.matchAll(PARTS)) {
+  for (const part of command.matchAll(powershell ? PARTS_THERE : PARTS)) {
     const raw = part[0];
     if (/^[|&;()<>]/.test(raw)) {
       program = !/[<>]/.test(raw);
       continue;
     }
-    const text = raw.replace(QUOTED, (_, escaped, double, single) => escaped ?? double?.replace(/\\(["\\$`])/g, "$1") ?? single ?? "");
+    const text = raw.replace(powershell ? QUOTED_THERE : QUOTED, (_, escaped, double, single) => escaped ?? double?.replace(powershell ? /`(.)/g : /\\(["\\$`])/g, "$1") ?? single ?? "");
     const aside = program && (LEADS_IN.has(text) || /^[A-Za-z_]\w*=|^-/.test(text));
     words.push({ text, at: part.index, end: part.index + raw.length, program: program && !aside });
     if (!aside) program = false;
@@ -62,11 +66,11 @@ export function whyRequest(command: string): string {
 }
 
 /** Whether a command failed in a way somebody would want to put right. */
-export function needsFixing({ command, exitCode, output }: Block): boolean {
+export function needsFixing({ command, exitCode, output, cwd }: Block): boolean {
   if (!isFailure(exitCode) || onPurpose(exitCode)) return false;
-  const words = splitWords(command);
+  const words = splitWords(command, isWindowsPath(cwd));
   const last = words.map((w) => w.program).lastIndexOf(true);
-  const program = words[last]?.text.split("/").pop() ?? "";
+  const program = extractFilename(words[last]?.text ?? "").replace(/\.exe$/i, "");
   const next = words[last + 1]?.text;
   if (SHELLS.has(program) && (program === "ssh" ? exitCode !== 255 : !next || next.startsWith("-"))) return false;
   if (exitCode === 1 && (ANSWERS.has(program) || (program === "git" && (next === "diff" || next === "grep")))) return false;
@@ -113,11 +117,18 @@ export function nearest(word: string, names: Iterable<string>, unlikely: (name: 
 
 const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The shell looked for this word and found no program. */
+/** The shell looked for this word and found no program. PowerShell says so in the language of Windows. */
 const isMissing = (said: string, word: string) => {
   const name = literally(word);
-  return new RegExp(`(?:not found|no such file or directory): ${name}\\s*$|(?:^|[\\s:])${name}: (?:command )?not found|Command '${name}' not found`, "m").test(said);
+  return new RegExp(
+    [
+      `(?:not found|no such file or directory): ${name}\\s*$`, `(?:^|[\\s:])${name}: (?:command )?not found`, `Command '${name}' not found`,
+      `The term '${name}' is\\s+not`, `“${name}”项识别为`, `ObjectNotFound: \\(${name}:String\\) \\[\\], Comm`,
+    ].join("|"),
+    "m",
+  ).test(said);
 };
+const NO_FOLDER = /(?:^|:)cd(?::\d+)?: |^(?:cd|chdir|sl) : |^Set-Location: /m;
 
 /** "cd.." and "ls-la" only lack a space. */
 function spaced(word: string): string | null {
@@ -144,11 +155,16 @@ async function programFor(word: string, { earlier, here, exists }: Surroundings)
 /** Follows a path from folder to folder and puts misspelt names right. Null when none was misspelt, or nothing is near. */
 async function pathFor(typed: string, from: string, filesToo: boolean, { home, list }: Surroundings): Promise<string | null> {
   if (/^[-+]|[$*`{]/.test(typed)) return null;
-  const parts = typed.split("/");
-  let folder = typed.startsWith("/") ? "" : from.replace(/\/$/, "");
+  const windows = isWindowsPath(from);
+  const parts = typed.split(windows ? /[\\/]/ : "/");
+  let folder = typed.startsWith("/") ? "" : from.replace(windows ? /[\\/]$/ : /\/$/, "");
   let changed = false;
   for (const [i, part] of parts.entries()) {
     if (!part) continue;
+    if (windows && i === 0 && part.endsWith(":")) {
+      folder = part;
+      continue;
+    }
     if (i === 0 && part === "~") {
       const own = await home();
       if (!own) return null;
@@ -156,7 +172,8 @@ async function pathFor(typed: string, from: string, filesToo: boolean, { home, l
       continue;
     }
     if (part !== "." && part !== "..") {
-      const items = await list(folder || "/");
+      // "C:" alone is the folder that drive was in last.
+      const items = await list(/^$|:$/.test(folder) ? `${folder}/` : folder);
       if (!items) return null;
       if (!items.some(({ name }) => name === part)) {
         const fitting = items.filter((item) => item.isDirectory || (filesToo && i === parts.length - 1));
@@ -168,13 +185,14 @@ async function pathFor(typed: string, from: string, filesToo: boolean, { home, l
     }
     folder += `/${parts[i]}`;
   }
-  return changed ? parts.join("/") : null;
+  return changed ? parts.join(typed.includes("\\") ? "\\" : "/") : null;
 }
 
-/** In quotes when it was typed in quotes, otherwise with a backslash before what the shell would read. */
-function asTyped(path: string, raw: string): string {
+/** In quotes when it was typed in quotes, otherwise with the shell's own sign before what it would read. */
+function asTyped(path: string, raw: string, powershell: boolean): string {
   const quote = raw[0];
   if (/["']/.test(quote) && !path.includes(quote) && !path.startsWith("~")) return quote + path + quote;
+  if (powershell) return path.replace(/[\s"'`$&|;,()<>[\]{}@#]/g, "`$&");
   return path.replace(/[\s"'\\$`&|;()<>*?[\]{}!#]/g, "\\$&");
 }
 
@@ -224,9 +242,10 @@ async function argumentFor(words: Word[], said: string, cwd: string, around: Sur
 /** The command somebody meant, when it was only misspelt. */
 export async function findFix({ command, output, exitCode, cwd }: Block, around: Surroundings): Promise<string | null> {
   if (command.trim().includes("\n")) return null;
-  const words = splitWords(command);
+  const powershell = isWindowsPath(cwd);
+  const words = splitWords(command, powershell);
   const put = (word: Word, text: string) => (command.slice(0, word.at) + text + command.slice(word.end)).trim();
-  const putPath = (word: Word, path: string | null) => path && put(word, asTyped(path, command.slice(word.at)));
+  const putPath = (word: Word, path: string | null) => path && put(word, asTyped(path, command.slice(word.at), powershell));
 
   const end = stripAnsi(output.slice(-2000));
   const missing = words.find((word) => word.program && isMissing(end, word.text));
@@ -234,14 +253,14 @@ export async function findFix({ command, output, exitCode, cwd }: Block, around:
     const plain = words.filter((word) => !/\s/.test(word.text)).map((word) => word.text).join(" ");
     if (isDefinitelyNaturalLanguage(plain) || isLikelyImperative(plain)) return null;
     const apart = spaced(missing.text);
-    if (missing.text.includes("/") && !apart) return putPath(missing, await pathFor(missing.text, cwd, true, around));
+    if ((powershell ? /[\\/]/ : /\//).test(missing.text) && !apart) return putPath(missing, await pathFor(missing.text, cwd, true, around));
     const program = (await programFor(missing.text, around)) ?? apart;
     return program && put(missing, program);
   }
   if (exitCode === 127) return null;
 
-  if (/(?:^|:)cd(?::\d+)?: /m.test(end)) {
-    const folder = words[words.findIndex((word) => word.program && word.text === "cd") + 1];
+  if (NO_FOLDER.test(end)) {
+    const folder = words[words.findIndex((word) => word.program && /^(?:cd|chdir|sl|Set-Location)$/i.test(word.text)) + 1];
     return folder && !folder.program ? putPath(folder, await pathFor(folder.text, cwd, false, around)) : null;
   }
 
