@@ -1,4 +1,5 @@
 import { installLocalEcho } from "../localEcho";
+import { noteSize } from "../../../services/terminalSize";
 import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { MotionValue } from "framer-motion";
@@ -963,6 +964,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           Number.isInteger(cols) &&
           Number.isInteger(rows)
         ) {
+          noteSize(el, cols, rows);
           window.electron.ipcRenderer.send(IPC.TERMINAL_RESIZE, {
             id: sessionId,
             cols,

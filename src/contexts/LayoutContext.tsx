@@ -8,6 +8,7 @@ import type {
   SSHConnectionConfig,
   SyncTab,
 } from "../types";
+import { usualSize } from "../services/terminalSize";
 import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
 import { IPC } from "../constants/ipc";
@@ -226,8 +227,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       try {
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
-          cols: 80,
-          rows: 30,
+          ...usualSize(),
           cwd,
           reconnectId,
         });
@@ -242,8 +242,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         console.warn("[Layout] createPTY falling back to fresh PTY (no reconnectId)");
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
-          cols: 80,
-          rows: 30,
+          ...usualSize(),
           cwd,
         });
         return parseResult(result);
@@ -693,7 +692,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       } else {
         const connection = getRemoteConnectionId(sessionId);
         if (!connection) return await createRemoteTab(source.remoteUrl!);
-        opened = { ...(await createRemotePTY(connection, 80, 30)), title: source.title };
+        opened = { ...(await createRemotePTY(connection)), title: source.title };
       }
       const { sshProfileId, remoteUrl } = source;
       setSessions((prev) =>
@@ -929,7 +928,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     signal?.addEventListener("abort",cancel,{once:true});
     try {
       signal?.throwIfAborted();
-      ({sessionId}=await createRemotePTY(connectionId,80,30));
+      ({sessionId}=await createRemotePTY(connectionId));
       signal?.throwIfAborted();
     } catch(e) {
       cancel();
@@ -1189,7 +1188,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
       try {
-        const remoteResult = await createRemotePTY(kind.remoteConnectionId, 80, 30, undefined);
+        const remoteResult = await createRemotePTY(kind.remoteConnectionId);
         newSessionId = remoteResult.sessionId;
         newTitle = new URL(conn.url).host || "Remote";
         newRemoteUrl = conn.url;
@@ -1206,7 +1205,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       // Remote server session — create a new PTY on the same remote server
       const connId = getRemoteConnectionId(tab.activeSessionId);
       if (!connId) return; // Connection lost
-      const remoteResult = await createRemotePTY(connId, 80, 30, cwd);
+      const remoteResult = await createRemotePTY(connId, cwd);
       newSessionId = remoteResult.sessionId;
       newTitle = currentSession.title || "Remote";
       newRemoteUrl = currentSession.remoteUrl;
@@ -1408,7 +1407,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const connId = session.remoteUrl ? getRemoteConnectionId(sessionId) : null;
       if (session.remoteUrl && !connId) return;
       const newId = connId
-        ? (await createRemotePTY(connId, 80, 30, session.cwd, sessionId)).sessionId
+        ? (await createRemotePTY(connId, session.cwd, sessionId)).sessionId
         : await createPTY(session.cwd, sessionId);
       if (newId === sessionId) {
         updateSession(sessionId, { exited: null, reconnected: false });
@@ -1443,7 +1442,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const source = sessions.get(besideId);
     const connection = source?.remoteUrl ? getRemoteConnectionId(besideId) : null;
     if (source?.remoteUrl && !connection) throw new Error("This machine cannot be reached now.");
-    const sessionId = connection ? (await createRemotePTY(connection, 80, 30, cwd)).sessionId : await createPTY(cwd);
+    const sessionId = connection ? (await createRemotePTY(connection, cwd)).sessionId : await createPTY(cwd);
     const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
     setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...(connection && { remoteUrl: source!.remoteUrl }) }));
     const tab: Tab = { id: uuid(), ...named, root: { type: "leaf", sessionId }, activeSessionId: sessionId };
@@ -1563,7 +1562,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           // Remote server session — create PTY on the same remote server
           const connId = getRemoteConnectionId(oldSessionId);
           if (!connId) return node; // Connection lost — keep original
-          const remoteResult = await createRemotePTY(connId, 80, 30, cwd);
+          const remoteResult = await createRemotePTY(connId, cwd);
           newSessionId = remoteResult.sessionId;
         } else if (oldSession?.sshProfileId) {
           ({ sessionId: newSessionId, title: newTitle } = await connectSavedHost(oldSession.sshProfileId));
@@ -1802,7 +1801,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const connId = getRemoteConnectionId(sessionId)
       ?? getActiveRemoteConnections().find((c) => c.url === url)?.id
       ?? await connectRemote(url);
-    const result = await createRemotePTY(connId, 80, 30, sessionsRef.current.get(sessionId)?.cwd, sessionId);
+    const result = await createRemotePTY(connId, sessionsRef.current.get(sessionId)?.cwd, sessionId);
     return result.sessionId;
   };
 
