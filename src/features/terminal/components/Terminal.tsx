@@ -536,6 +536,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const typedLine = createTypedLine();
     let marked = false;
     let onPrompt: (() => void) | undefined;
+    let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
     const paste = (text: string) => term.input(asPaste(text, term.modes.bracketedPasteMode));
     const captureBlocks = createBlockCapture(sessionId);
@@ -904,6 +905,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const unregisterTypist = registerTypist(sessionId, {
       empty,
       async type(line) {
+        // A shell that still starts shows the line twice, and may lose the Return.
+        if (!marked) await (started ??= window.electron?.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null));
         await empty();
         // A tab would complete something, and each of several lines would run on its own.
         press(`${/[\t\r\n]/.test(line) ? asPaste(line, term.modes.bracketedPasteMode) : line}\r`);

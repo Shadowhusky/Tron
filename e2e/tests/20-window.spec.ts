@@ -129,3 +129,24 @@ test("a conversation that cannot be drawn leaves the window and its terminal wor
   await expect(trouble).toHaveCount(0);
 });
 
+
+test("what somebody opens before the first shell is there stays open", async ({ page, electronApp }) => {
+  await electronApp.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
+    const create = handlers.get("terminal.create")!;
+    // Nothing is left of the session before, as at the very first start.
+    handlers.set("sessions.read", () => null);
+    handlers.set("terminal.create", async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return create(...args);
+    });
+  });
+  await page.addInitScript(() => localStorage.removeItem("tron_layout_v1"));
+  await page.reload();
+  await expect(page.locator(sel.session)).toHaveCount(0);
+  await page.locator(sel.connectMachine).click();
+  await page.locator(sel.remoteAddress).fill("sam@example.invalid");
+  await expect(page.locator(sel.session)).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.locator(sel.remoteAddress)).toHaveValue("sam@example.invalid");
+});

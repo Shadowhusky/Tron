@@ -96,7 +96,8 @@ export function AppShell() {
   const [connectedFrom, setConnectedFrom] = useState(activeSessionId);
   if (connectedFrom !== activeSessionId) {
     setConnectedFrom(activeSessionId);
-    setConnect(null);
+    // The first session may come a moment after the window, and somebody may be typing an address by then.
+    if (connectedFrom) setConnect(null);
   }
   const lastFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {

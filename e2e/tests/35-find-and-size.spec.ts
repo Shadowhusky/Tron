@@ -46,7 +46,7 @@ test("a word is found in the terminal from anywhere, with how often it is there"
 });
 
 test("whoever types on after the shortcut loses no letter, and the menu and the palette open it too", async ({ page }) => {
-  await typeInTerminal(page, "echo hello world");
+  await typeInTerminal(page, "echo 'hello world'");
   await expectScreen(screen(page)).toMatch(/^hello world$/m);
   await page.locator(sel.boxText).focus();
   const find = page.locator('[data-testid="terminal-find"]');
