@@ -43,6 +43,7 @@ The key at the end of the box tells you what Enter will do before you press it. 
 - **Every machine has its own colour.** This computer, your SSH hosts and other computers running Tron share one sidebar. The key takes the colour of the machine it acts on, and anything named like production is red.
 - **You choose the model.** Use a cloud provider, a model on your own computer, or your Claude or ChatGPT plan through Claude Code and Codex. A cloud model receives the prompt and the context of a request. A local one keeps both on your machine.
 - **It stays where you left it.** Sessions survive a restart of the app or a page reload, with their output and their conversation.
+- **You see what changed, and can take it back.** When a request changed files, one line under the answer undoes it. The Changes sheet shows every line, and you answer with comments.
 - **It works without a model.** The terminal, the machines and the sessions need no account.
 
 ## Getting Started
@@ -88,15 +89,30 @@ Tron opens in your shell. **Set up a model** in the command palette (`⌘P`, or 
 | **Standalone web** | `npm run build:web && npm run start:web` | Headless server deployment |
 | **Gateway** | `npm run build:web && TRON_MODE=gateway npm run start:web` | SSH-only relay for cloud |
 
-**Remote access** is the easiest way to use Tron from another device. Turn it on in Settings, which shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default. It does not provide user isolation or access control. Keep all deployment modes behind a trusted private network or an authenticated proxy.
+**Remote access** is the easiest way to use Tron from another device. Turn it on in Settings, which shows the addresses to open. For headless servers without a desktop, use the standalone web mode. Gateway mode restricts access to SSH by default.
+
+### Signing in
+
+A browser or another Tron signs in once and is remembered until you remove it. **Settings → Remote access → Add a device** shows a QR code, an address and a code of eight characters that works once, for ten minutes. The list below it shows every device that can use this computer.
+
+A server without the app prints an address with a code while no device is known. `npm run pair` makes another one, and so does any device that is signed in.
+
+| Variable | What it does |
+| --- | --- |
+| `TRON_PASSWORD` | The server asks for this password instead of a code. A changed one signs out everybody who used the old one |
+| `TRON_OPEN=1` | Nobody signs in. Whoever reaches the port can use the computer |
+
+A gateway asks for nothing unless `TRON_PASSWORD` is set. It does not keep its users apart.
+
+Connections over HTTP are not encrypted. Keep Tron on a network you trust, such as Tailscale, or put a proxy with HTTPS in front of it.
 
 ### Remote access over a private network
 
 1. Connect your devices to a trusted private network, such as a shared [Tailscale](https://tailscale.com) network.
 2. On the host computer, open **Settings → Remote access**, turn on **Open Tron in a browser** and check the address.
-3. Open the host’s private address in the other device’s browser. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
+3. Press **Add a device** and scan the code with your phone, or open the address in the other device’s browser and type the code. For example, use `http://100.x.y.z:3888` with the host’s actual Tailscale IP and port.
 
-Restrict access to your own devices. Anyone who can reach the server may have access to the terminal. Keep this port off the public internet.
+Everybody who signs in can use the terminal as you do. Keep the port off the public internet.
 
 Web sites from the internet cannot connect, even in a browser on the same computer. If a proxy changes the name Tron is opened with, list that address in `TRON_ORIGINS`, for example `TRON_ORIGINS=https://tron.example.com`.
 
@@ -113,8 +129,11 @@ docker compose up -d
 # Rebuild after pulling updates
 docker compose build && docker compose up -d
 
-# View logs
+# View logs. The first start prints an address with a code to sign in with
 docker compose logs -f
+
+# A code for another device
+docker compose exec tron-web npm run pair
 
 # Stop
 docker compose down
@@ -153,18 +172,31 @@ environment:
 - Completions from your shell, earlier commands, and a suggestion from the model while the box is empty
 - Failed commands get a red mark beside the scrollbar. `⌘↑` and `⌘↓` jump between commands
 - Built-in editor for the files you open from the terminal
+- Pictures in the terminal, from programs that draw them with sixel or the iTerm protocol
+- Closing asks only when something is still running. **Bring back** (`⌘⇧T`) opens what was closed last, with its output
 - If a shell ends, its pane offers a new one and keeps the output
 
 ### Agent
 - Works step by step in your terminal and shows each command, its output and each change as a diff
+- Follows the `AGENTS.md` or `CLAUDE.md` of your project
+- **Tools**: uses the MCP servers you already set up for Claude Code, Codex or Cursor, and those you add in Settings → Tools. Each one is off until you switch it on, and each use asks first
+- **Fix it**: after a failed command, `Tab` offers the way on. A typo is corrected without a model. Anything else asks the model that is named there
+- Waits up to five minutes for a local model that is still loading, and says so
 - **Queue and steer**: drag what is waiting into order, edit it in place, or tell the agent now. Stopping the agent pauses the queue instead of dropping it
 - Finds commands, reads and edits files, searches the web, watches running servers and answers prompts in the terminal
 - Repairs malformed tool calls from local models and gives up after a fixed number of tries instead of looping
 - Shows how much of the model's context is used and summarises before it is full. `/log` saves the conversation
 
+### Changes
+
+- The number at the right end of the header opens everything that changed in the folder. Mark lines, write what should change, and send all comments together, to Tron's agent or to a Claude Code or Codex running in the terminal
+- **Undo** under an answer puts back the files that request changed. A file you edited since then stays as it is and is named
+- **Work in a copy**: the branch in the header opens a second folder on a branch of its own, so an agent can work there while you go on. Bring everything back at once, or throw the copy away
+- Undo works in any folder. The list of changes and copies need a Git repository. Sessions over SSH have none of these
+
 ### SSH
 
-Choose **Connect a machine** and type or paste an address, `ssh://dev@host:2222` or `ssh -p 2222 dev@host`. Sign in with your SSH agent, a key file or a password. The agent and the key file belong to the computer running Tron. Saved passwords and passphrases are written to its profile file in plain text, so do not save them on a shared computer.
+Choose **Connect a machine** and type or paste an address, `ssh://dev@host:2222` or `ssh -p 2222 dev@host`. Sign in with your SSH agent, a key file or a password. The agent and the key file belong to the computer running Tron. Saved passwords and passphrases are encrypted with a key that the system's keychain holds. Where there is no keychain, as on many servers, only the permissions of the file protect them.
 
 Use **Test** to authenticate without starting a shell. For a new host or an older profile without a pinned key, compare the displayed SHA256 fingerprint with the one supplied independently by the host administrator. A changed key blocks authentication and automatic retries. If an administrator confirms a rotation, remove the old profile and verify the replacement before connecting. Saving a verified profile or opening a connection remembers the key.
 
@@ -175,8 +207,9 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 ### Remote access
 - Part of the app, without a separate server. It is off until you turn it on in Settings. If you had Tron before 1.12.1, it stays as it was
 - Settings shows the addresses and the port, and lets you choose who can open them
-- Use this computer’s shell from a phone, a tablet or another computer. Each browser has its own sessions
-- There is no password. Pair it with [Tailscale](https://tailscale.com) or keep it on a network you trust
+- Use this computer’s shell from a phone, a tablet or another computer. Each device has its own sessions
+- Devices sign in once, with a QR code or a code you type. See [Signing in](#signing-in)
+- After sleep, terminals on other machines are checked at once and reconnect in place
 
 ### Reconnecting in a browser
 
@@ -200,7 +233,7 @@ Open **Settings → Models**.
 3. Choose a model from the list, or enter an exact model ID.
 4. **Send a test message** asks the model for one short reply. The provider may charge for it.
 
-Keys are kept with the app's settings and in the browser's storage. Use a computer and a browser profile you trust.
+Keys are kept with the app's settings, encrypted with a key that the system's keychain holds, and never in the browser's storage. Where there is no keychain, only the permissions of the file protect them.
 
 ### Remote input
 
@@ -239,6 +272,7 @@ Tron's agent is designed for **everyday terminal tasks** — running commands, e
 | Split with another machine | `Cmd+Shift+S` | `Ctrl+Shift+S` |
 | Fill the window with one pane | `Cmd+Shift+M` | `Ctrl+Shift+X` |
 | Close a pane | `Cmd+W` | `Ctrl+Shift+W` |
+| Bring back what was closed | `Cmd+Shift+T` | `Ctrl+Shift+Z` |
 | Show or hide the conversation | `Cmd+.` | `Ctrl+.` |
 | Ask the agent, whatever is typed | `Cmd+Enter` | `Ctrl+Enter` |
 | Run as a command, whatever is typed | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |

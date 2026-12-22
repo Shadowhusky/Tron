@@ -32,6 +32,8 @@ src/
     terminal/         # Terminal.tsx (xterm.js), theme, local echo, miniScreen (rows for the overview)
     box/              # The box: Composer, Key, Decision (approvals and questions), Queue, suggestions, ModelMenu
     agent/            # AgentThread and its parts, threadModel (steps to requests), stepText, stepOutput
+    changes/          # The Changes sheet with comments, the Undo line, the menu of the branch, copies
+    signin/           # The page a browser signs in on
     connect/          # Connect a machine: machine list, SSH form, host key check, attempts
     settings/         # SettingsPane, one component per section, provider rows and tests
     ssh/              # SSH status and port forwards
@@ -45,9 +47,13 @@ electron/
   keepAlive.ts        # Reloads a crashed page, offers a way out of one that hangs
   trouble.ts          # logs/trouble.log and uncaught errors of the main process
   modelProxy.ts       # The page's only way to model providers (tron://<key>/), streams and stops with it
+  ptyHost.ts          # The shells' own process, and in it ptyThread.ts: node-pty, histories, output brake
   webPages.ts         # What a site shown in a pane may ask for (almost nothing)
   ipc/
-    terminal.ts       # PTY session management, exec, execInTerminal (sentinel-based), completions, history, /log handler, session file persistence
+    terminal.ts       # Sessions, exec, execInTerminal (sentinel-based), completions, history, /log handler
+    shells.ts         # The main process's end of the shells' process (`ShellHost`)
+    changes.ts        # The changes of a project, undo and copies (`shared/changes*.cjs`)
+    mcp.ts            # Tools from MCP servers (`shared/mcp*.cjs`)
     ssh.ts            # SSH session adapter (PtyLike interface over ssh2), profile persistence, IPC handlers
     config.ts         # Config/session IPC handlers (readSessions, writeSessions)
     system.ts         # Folder picker, shell:openPath, shell:openExternal
@@ -83,7 +89,7 @@ e2e/                  # Playwright E2E test suite
 - **Provider config caching**: Settings stores per-provider configs (model, apiKey) in localStorage. Switching providers preserves previously entered credentials and auto-saves provider switch.
 - **Provider helpers**: `providerUsesBaseUrl()`, `isAnthropicProtocol()`, `isProviderUsable()` in `ai/index.ts`.
 - **Window close**: Electron intercepts close and ⌘Q and sends `window.confirmClose`; `WindowClose` answers `window.closeHeard` at once and then waits for the person as long as it takes. Only a page that does not even hear the question is closed after 5 s. "Exit Without Saving" uses `discardPersistedLayout()` with a file-based flag. On macOS the app, its remote access and its shells' history outlive the window.
-- **A crashed page** is loaded again by `keepAlive.ts`; the shells live in the main process and are still there. The reload must not run inside `render-process-gone` (Electron aborts the whole app), hence the short delay.
+- **A crashed page** is loaded again by `keepAlive.ts`; the shells live in a process of their own and are still there. The reload must not run inside `render-process-gone` (Electron aborts the whole app), hence the short delay.
 - **Web security is on.** The window shows other people's sites in an iframe, so it must never get `webSecurity: false` again: with it, any page in a pane could read local files. The page reaches model providers only through `proxyFetch` → `tron://` (`electron/modelProxy.ts`), whose address is known to the main frame alone. The built `index.html` carries a content policy (`contentPolicy` in `vite.config.ts`): no foreign scripts, pictures or connections.
 - **Ports and processes**: the app only ever stops programs it started. If the port of remote access is taken it uses the next free one and Settings names the program that holds it (`webServerPort.test.ts` runs real processes).
 - **Who may open the WebSocket**: `server/origin.ts`. The browser says which site asks; sites from the internet are refused, `TRON_ORIGINS` adds exceptions.
@@ -104,7 +110,11 @@ e2e/                  # Playwright E2E test suite
   - `ssh.profiles.write` goes through `preserveProfileForwards` — the renderer rebuilds profiles field by field and would otherwise drop `forwards`.
   - `ForwardManager.add` shares one listener between identical in-flight requests and re-reads the session's list after each await; a record's `requestedLocalPort` is what gets persisted.
   - SSH-only (gateway) mode blocks `ssh.forward.*` and `disableForwarding()` stops remembered forwards from re-applying — a `-R` forward would otherwise reach the gateway host's loopback. The "Forward a Port…" menu/palette entries are hidden there.
-- **Terminal reconnection**: On page refresh, PTY sessions survive in the main process (Electron) or server (web mode, 24h grace). LayoutContext detects reconnection (`newId === oldId`), sets `TerminalSession.reconnected = true`. Terminal.tsx skips `getHistory`, hides the first frames behind a cover in web mode, does a SIGWINCH bounce-resize (cols-1 → cols) to force TUI redraw behind it, then fades it out. Outgoing data is suppressed during bounce to prevent DSR corruption. ResizeObserver resizes are deferred until settled. Backend reconnect handlers must NOT resize the PTY — the renderer controls resize timing.
+- **The shells' own process** (`electron/ptyHost.ts` + `ptyThread.ts`, `ShellHost` in `ipc/shells.ts`): a utility process that passes messages, with node-pty, the histories, the output brake and the agent's visible commands on a worker thread in it (on its main thread every kilobyte read would go through Chromium's loop). Output goes to the page over a `MessagePort` and never through the main process; pages may send only `terminal.write`, `terminal.drawn` and `terminal.getHistory` that way. The main process creates, closes, resizes and asks. When the process dies, every pane says that its shell has ended and offers a new one, and the window stays. SSH and web mode do not use it.
+- **Drawing** (`src/features/terminal/webgl.ts`, `cells.ts`): a terminal on screen draws with WebGL, all others and every terminal without real WebGL use the DOM; at most 12 contexts per page. `alignCells` rounds the cell to whole device pixels so both draw the same cells. WebGL leaves no text in the page: read a screen with `readLastRows`, in tests with `expectScreen`.
+- **Pictures** (`pictures.ts`): sixel and iTerm, through the image addon, which is loaded with the first picture. Its OSC 1337 handler passes on everything that is not `File=`, since Tron's own marks use that number.
+- **Broken data costs only itself**: `readLayout` leaves out a tab it cannot read, conversations drop steps they cannot read, and `ErrorBoundary` + `Trouble` keep a pane, a conversation or the changes from taking the window along. Only `WindowTrouble` replaces everything. What went wrong goes to `trouble.log`.
+- **Terminal reconnection**: On page refresh, PTY sessions survive in the shells' process (Electron) or server (web mode, 24h grace). LayoutContext detects reconnection (`newId === oldId`), sets `TerminalSession.reconnected = true`. Terminal.tsx skips `getHistory`, hides the first frames behind a cover in web mode, does a SIGWINCH bounce-resize (cols-1 → cols) to force TUI redraw behind it, then fades it out. Outgoing data is suppressed during bounce to prevent DSR corruption. ResizeObserver resizes are deferred until settled. Backend reconnect handlers must NOT resize the PTY — the renderer controls resize timing.
 - **Cover while a terminal comes back**: only a reconnected or restored terminal in web mode is covered while its history is written (`showLoadingOverlay` in `Terminal.tsx`). A new terminal shows at once.
 - **Shell-exit recovery**: When a PTY dies mid-session, main prints `[Process exited with code N]` into the pane and sends `terminal.exit`; LayoutContext marks `TerminalSession.exited` (SSH skipped — own reconnect path) and TerminalPane offers a new shell (`PaneState`). `restartShell(sessionId)` respawns via `createPTY(cwd, sessionId)` (remote panes: `createRemotePTY(..., sessionId)`) under the SAME id, so the mounted Terminal keeps its buffer and IPC wiring. Never leave a dead pane silent — `terminal.write` to a missing session is a silent no-op.
 - **Remote panes survive restart**: when hydration can't reach an SSH host / remote Tron server, the leaf is KEPT under its old id with `TerminalSession.disconnected` (`{ error, connecting, manualOnly }`) instead of being dropped. The pane shows its last output (snapshot, else `terminal.getHistory`, which falls back to the persisted history file when no live session exists) under a `DisconnectedBanner` with Reconnect / "Reconnect all (N)". LayoutContext retries in the background with per-pane backoff (`reconnectDelay`: 5s→60s, `src/utils/reconnect.ts`) and immediately on `online`; auth / missing-profile failures (`isPermanentConnectError`) are `manualOnly` — never auto-retried, since repeated bad SSH auth gets IPs banned. Reconnects are IN PLACE: SSH passes `sessionId` to `ssh.connect` (main retires a stale session under that id, identity-guards `onExit`, keeps the history), remote uses `createRemotePTY(..., reconnectId)`; then `tron:terminalReattached` makes the Terminal push its real size. `remote-bridge`'s routed `on()` listeners also join connections opened LATER (`routedListeners`) — without that a pane mounted while its server was down never receives output.
@@ -247,7 +257,7 @@ deliberately breaking each fold and guard fails at least one test.
 - **Smarter TUI detection**: Pre-flight TUI checks in `run_in_terminal` and `execute_command` skip `detectTuiProgram()` when terminal is idle (`classifyTerminalOutput` returns `"idle"`). Prevents false positives from stale TUI artifacts (box-drawing chars, "claude", vim tildes) in scrollback after TUI has exited. Same gate in `read_terminal` handler.
 - **Agent task focus**: Prior interactions truncated to 80 chars each (6 most recent, not 10) in `useAgentRunner.ts`. Task boundary header strengthened: `[CURRENT TASK — focus ONLY on this, ignore all prior tasks above]`. `agent.md` includes `TASK FOCUS` directive.
 - **Agent environment context**: `useAgentRunner` injects `[ENVIRONMENT]` block with current date (dynamic via `toLocaleDateString`), CWD, and system paths. `rawUserTask` is passed separately to `runAgent` options to keep guard evaluation clean (not polluted by environment text).
-- **Conversation** (`src/features/agent/`): `threadModel.ts` folds steps into requests: a heading, what was done, the answer. Steps of earlier requests fold into one row. `useFollow` keeps the end in view until someone scrolls up. The plan is shown once, in place.
+- **Conversation** (`src/features/agent/`): `threadModel.ts` folds steps into requests: a heading, what was done, the answer. A long one opens with its last four requests; older ones are read and added above in quiet moments (`useFrom`), and `useFollow` keeps what is being read in its place (spec 29 samples every frame). Steps of earlier requests fold into one row. `useFollow` keeps the end in view until someone scrolls up. The plan is shown once, in place.
 - **Streaming cleanup**: `clear_streaming` event emitted at the start of each agent loop iteration. Removes leftover `streaming` entries (e.g. "Composing answer" from guard-rejected responses) before the next LLM call begins.
 - **Web search/fetch IPC**: Both Electron and web mode use `invoke("web.search")`/`invoke("web.fetch")` — routed through preload IPC (Electron) or WS bridge → server (web mode). Server implements search via `webSearchImpl()` with Brave→DuckDuckGo→Startpage fallback. Never use direct HTTP fetch to detect mode — both modes expose the same IPC interface.
 - **Offline tab restoration**: `main.tsx` races `modeReady` against 5s timeout. If server is unreachable, `LayoutContext` restores tabs from localStorage without PTY sessions (`serverDisconnected` state). On reconnect, PTY sessions are re-created via `onServerReconnect` callback. `ws-bridge.ts` exposes `onConnectionChange()` and `isServerConnected()` observables.
@@ -256,11 +266,35 @@ deliberately breaking each fold and guard fails at least one test.
 - **Bare tool arguments (shape inference)**: the same tool-trained models also leak native-format ARGUMENTS into plain text — `{"todos":[...]}` with no `{"tool":…}` wrapper, or a lone todo item `{"content":…,"status":"in_progress"}` (qwen3.8, live 2026-08-15). Unhandled, the former burns 5 silent parse retries per step (30–80s each on local models) and the latter is coerced into a bogus `final_answer` the completion guards reject forever. `inferToolFromShape` in `src/utils/agentLoop.ts` (pure, unit-tested) maps unambiguous argument-key signatures to tools (`todos`→todo_write, `path`+`content`→write_file, `path`+`search`+`replace`→edit_file, `url`→web_fetch, `query`→web_search, todo-item→1-item todo_write, etc.), called from `normalizeToolKey` so every parse path (direct, markdown, balanced-scan, thinking fallback) benefits. Ambiguous shapes (bare `path`, bare `content`) return null — existing coercion/retry handles them. `parseXmlToolCall` handles the third leak shape: Hermes-style XML tool calls as plain text (`<tool_call><function=search_dir><parameter=path>…`, malformed quoting tolerated, missing closers tolerated) — unparsed these became a bogus "done" final_answer echoing raw XML (log d3f522fd6d). `looksLikeToolCallText` additionally guards BOTH plain-text-coercion and the retries-exhausted fallback: text that looks like an attempted tool call (XML or JSON) is never surfaced as a final answer.
 - **Reasoning display follows the model, not the toggle**: `thinkingEnabled` only governs *requesting* thinking (and LM Studio can't switch it off). Any reasoning the model actually streams (`reasoning_content` or `<think>` tags) is emitted as `streaming_thinking` via the single `emitThinking` helper in `runAgent`, and first sight of `reasoning_content` calls `markModelAsThinking` so the toggle appears for that model. Hiding it made a Harmony-format model (muse-glimmer: 60s+ of analysis before any content) look hung (log 52e887da4e). If an attempt dies mid-stream after streaming reasoning, the API-error path emits `retract_thought` then a visible `failed` "retrying (n/3)" line; context-overflow errors fail immediately, and LM Studio's "peg-native format" parse error triggers the native-tools switch below.
 
+- **Project instructions** (`shared/project.cjs`, `readRules` and `readRulesOver` for SSH): `AGENTS.md`, or `CLAUDE.md` where there is none, from `~/.tron`, the project's root and every folder down to the session's, nearest last, at most 32 KB. They go to the model as information and never change what needs a yes.
+- **A model that goes silent** (`agent/transport.ts`, `agent/silence.ts`): after 15 s without a word the live row says what it waits for. A model elsewhere has 90 s to begin, one on this computer or network 5 minutes because it may be loading; an answer may pause for 5 minutes. Silence is asked once more, a broken connection three times.
+- **Every small call asks the session's model** (`configOf(sessionConfig)`): titles, placeholders, fixes and summaries. A session on a local model must not send what its terminal printed to a cloud one.
+- **Fix it** (`src/features/box/fix.ts`, `useFix.ts`): after a failed command the empty box offers the way on with Tab. Misspelt commands and folders are corrected without a model; anything else goes to the model only on Tab, and the offer names it.
+
 ### Terminal State Classification (`src/utils/terminalState.ts`)
 - `idle` — shell prompt visible (`$`, `%`, `#`, `>`, `PS C:\>`, `C:\>`)
 - `server` — dev server running (localhost, VITE ready, etc.)
 - `input_needed` — password/confirmation prompts or TUI menus
 - `busy` — process actively running (default fallback)
+
+## Changes, undo and copies
+
+One IPC channel, `changes` (`{ sessionId, call, … }` → `{ value }` or `{ why }`), served by `electron/ipc/changes.ts` and `server/handlers/changes.ts` over the engine in `shared/changes*.cjs`. Undo works in any folder, the sheet and copies need a repository, and nothing of it exists for SSH sessions.
+
+- **Snapshots** live in a git store of Tron's own with its own index. The project's `.git` is only read (tests compare every byte), apart from `git worktree` for a copy. Every program a repository can start is switched off (hooks, filters, diff, textconv, fsmonitor, pager); names go with `-z` and after `--`; there are limits on size and time, and nothing polls.
+- **Undo** under an answer is decided per file: one that was edited since the request stays and is named. It asks nothing, because Redo brings it back. It works for Tron's agent, Claude Code and Codex.
+- **The Changes sheet** takes the place of the conversation, is loaded on demand and draws its rows virtually. Marked lines are written about in the box; all comments go to the agent together, or to a CLI in the terminal as one paste (`sendAsPaste`).
+- **Copies** (`BranchMenu`, `copies.ts`): a git worktree on `<branch>-copy`, opened as a session beside the original. Bringing back is all or nothing. Throwing away asks only when something would be lost, and ends the copy's sessions first. They live in `<data>/copies`, or `~/.tron/copies` when that path has a space.
+- `LayoutContext`: `openFolder(besideId, cwd, title?)`, and `closePane(id, now?)` / `removeTabs(ids, now?)`, where `now` ends a session without setting it aside.
+
+## Tools (MCP)
+
+`shared/mcpServers.cjs` finds the servers people already have for Claude Code, Codex and Cursor, `mcpClient.cjs` starts programs and signs in to addresses, `mcp.cjs` (`Tools`) manages them; `electron/ipc/mcp.ts` and `server/handlers/mcp.ts` are thin. The SDK is bundled into `dist-server/mcpSdk.cjs` by `scripts/bundle-mcp.mjs` and loaded at first use.
+
+- Every server is off until somebody switches it on. One from a project file asks before its first start, with the exact command, and again when that changes.
+- The agent sees names and one line each within a budget and asks for the full description (`src/services/ai/agent/tools.ts`). A use asks like a command does (approval kind `use`); the question shows only the tool's own name, its server and the arguments, never a title or description from the server. Answers are framed as text from another program.
+- Keys found in those files never reach the page, a log or a model. Ours are sealed in `~/.tron/mcp-keys.json`.
+- `mcp.*` is blocked in gateway mode and never routed to another Tron: tools always run on this computer, which the page says.
 
 ## Agents running in a terminal
 
@@ -326,6 +360,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Playwright with Electron launch fixture (`e2e/fixtures/app.ts`)
 - Test isolation via unique `TRON_TEST_PROFILE` directories, each with its own home folder. Tests must never see the real one: saved sessions live in `~/.tron`
 - A fake model is a real server (`e2e/helpers/model.ts`). `page.route` does not see model requests, they leave through the main process
+- `TRON_TEST_TAILSCALE` names a program in place of Tailscale. Fixtures set one that does not exist, so tests never see or call the machines of whoever runs them. Set it in every script that starts the app or the server.
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
