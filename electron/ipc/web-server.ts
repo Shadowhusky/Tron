@@ -18,6 +18,17 @@ let currentPort: number | null = null;
 let lastError: string | null = null;
 let askServer: channel.Asking | null = null;
 
+type Telling = ((what: string, data?: unknown) => void) | null;
+const moreAnswers: Record<string, (data: never) => unknown> = {};
+const servedBy: ((tell: Telling) => void)[] = [];
+
+/** More that the web server may ask the app, and `served` hears how to tell it things while it runs. */
+export function serveFromApp(answers: typeof moreAnswers, served: (tell: Telling) => void) {
+  Object.assign(moreAnswers, answers);
+  servedBy.push(served);
+}
+const served = (tell: Telling) => servedBy.forEach((hear) => hear(tell));
+
 /** The server keeps the devices that may use this computer, and its own connections. */
 function askTheServer<T>(what: string, data?: unknown) {
   if (!serverProcess || !askServer) return Promise.reject(new Error("Remote access is off."));
@@ -183,7 +194,8 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
   lastStartPort = claimed;
 
   return new Promise((resolve) => {
-    const isDev = !app.isPackaged;
+    // As the window does: Vite only runs with `npm run dev`.
+    const isDev = !app.isPackaged && process.env.NODE_ENV !== "test" && process.env.NODE_ENV !== "production";
     const child = fork(serverPath, isDev ? ["--dev"] : [], {
       env: {
         ...process.env,
@@ -196,7 +208,12 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
       stdio: ["pipe", "pipe", "pipe", "ipc"],
     });
     serverProcess = child;
-    askServer = channel.connect(child, { ...lendKeychain, "devices.changed": (data: unknown) => tellWindows("devices.changed", data) });
+    askServer = channel.connect(child, {
+      ...lendKeychain,
+      ...moreAnswers,
+      "devices.changed": (data: unknown) => tellWindows("devices.changed", data),
+    });
+    served((what, data) => channel.tell(child, what, data));
 
     let ready = false;
     let trouble = "";
@@ -211,6 +228,7 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
       if (current) {
         serverProcess = null;
         currentPort = null;
+        served(null);
       }
       if (!ready) return resolve(fail(trouble.trim() || reason));
       if (current && !intentionalStop) {
@@ -249,6 +267,7 @@ export function stopWebServerSync(): void {
   const child = serverProcess;
   serverProcess = null;
   currentPort = null;
+  served(null);
   child?.kill("SIGTERM");
 }
 

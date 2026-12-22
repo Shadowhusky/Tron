@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectEvenGaps } from "../helpers/gaps";
 import { startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
@@ -11,6 +12,8 @@ import { openProvider, openSettings, useServer } from "../helpers/settings";
 
 // What a person sees as tidy: nothing too close to an edge, and as much room on one side as on the other.
 // Every screen that can be opened belongs in here.
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 const resize = (app: ElectronApplication, width: number, height: number) =>
   app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setContentSize(width, height), [width, height]);
@@ -194,4 +197,16 @@ test("changes and copies", async ({ page, electronApp }) => {
   } finally {
     project.clean();
   }
+});
+
+test("the terminals of the app in a browser", async ({ page, browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    const elsewhere = await signedInBrowser(browser, url, ipc, { viewport: { width: 1280, height: 720 } });
+    const row = elsewhere.locator(".session-row[data-elsewhere]");
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expectEvenGaps(elsewhere, "a terminal of the app in the sidebar");
+    await row.locator(".session-open").click();
+    await expect(row).toHaveCount(0);
+    await expectEvenGaps(elsewhere, "a terminal of the app, open");
+  });
 });

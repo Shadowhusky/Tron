@@ -1,0 +1,120 @@
+// Sessions of this computer, elsewhere: devices signed in to the web server open the app's terminals. The same shell,
+// not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
+import { ipcMain } from "electron";
+import { ELSEWHERE } from "./sizes";
+import { host } from "./terminal";
+import { serveFromApp } from "./web-server";
+
+type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; text?: string | null };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean };
+type Asked = { id: string; client: string };
+
+/** This process's own screen at the host. It is there only while a device shows one of the shells. */
+const RELAY = `${ELSEWHERE}app`;
+const screenOf = (client: string) => ELSEWHERE + client;
+
+/** What the page calls its terminals. Unknown until it has put back its tabs. */
+let named: Named[] | null = null;
+/** Screens of devices, by the session they show. */
+const watched = new Map<string, Set<string>>();
+const histories = new Map<number, (text: string | null) => void>();
+let asked = 0;
+let tellServer: ((what: string, data?: unknown) => void) | null = null;
+
+const open = () => named && named.filter(({ id }) => host.sessions.has(id));
+
+function heard(message: Heard) {
+  if (message.type === "history") {
+    histories.get(message.n!)?.(message.text ?? null);
+    histories.delete(message.n!);
+  } else if (!watched.has(message.id)) {
+    return;
+  } else if (message.type === "data") {
+    tellServer?.("app.output", { id: message.id, data: message.data, at: message.at });
+  } else if (message.type === "exit") {
+    watched.delete(message.id);
+    relayWhileWatched();
+    tellServer?.("app.exit", { id: message.id, exitCode: message.exitCode });
+  }
+}
+
+function relayWhileWatched() {
+  if (watched.size) host.watch(RELAY, heard as (message: unknown) => void);
+  else host.unwatch(RELAY);
+}
+
+function attach({ id, client }: Asked) {
+  if (!host.sessions.has(id)) throw new Error("That terminal is closed in the app.");
+  watched.set(id, (watched.get(id) ?? new Set()).add(screenOf(client)));
+  relayWhileWatched();
+}
+
+function detach({ id, client }: Asked) {
+  const screens = watched.get(id);
+  if (!screens?.delete(screenOf(client))) return;
+  host.tell({ type: "left", id, screen: screenOf(client) });
+  if (!screens.size) watched.delete(id);
+  relayWhileWatched();
+}
+
+/** Asked at the screen, the history comes after the output that is still on its way: nothing arrives twice. */
+function history(id: string): Promise<string | null> {
+  const n = ++asked;
+  return new Promise((resolve) => {
+    histories.set(n, resolve);
+    if (host.post(RELAY, { type: "terminal.getHistory", id, n })) return;
+    histories.delete(n);
+    resolve(host.call("history", id).then((text) => (text as string | null) ?? null, () => null));
+  });
+}
+
+const isSize = (value: unknown, most: number) => Number.isInteger(value) && (value as number) > 0 && (value as number) <= most;
+
+/** Only what a device has opened can be used through it. */
+const shows = ({ id, client }: Asked) => !!watched.get(id)?.has(screenOf(client));
+function opened(asked: Asked) {
+  if (!shows(asked)) throw new Error("Open that terminal first.");
+}
+
+const appSessions = {
+  "app.sessions": open,
+  "app.attach": attach,
+  "app.detach": detach,
+  "app.history": (asked: Asked) => (opened(asked), history(asked.id)),
+  "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), host.call("readHistory", asked.id, asked.lines)),
+  "app.cwd": (asked: Asked) => (opened(asked), host.call("cwd", asked.id)),
+  "app.foreground": (asked: Asked) => (opened(asked), host.call("foreground", asked.id)),
+  "app.run": (asked: Asked & { command: string }) => (opened(asked), host.call("run", asked.id, String(asked.command))),
+  "app.write": (asked: Asked & { data: string }) => {
+    if (shows(asked)) host.tell({ type: "write", id: asked.id, data: String(asked.data), screen: screenOf(asked.client) });
+  },
+  "app.resize": ({ cols, rows, ...asked }: Asked & { cols: number; rows: number }) => {
+    if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
+  },
+  "app.drawn": ({ at, ...asked }: Asked & { at: number | null }) => {
+    if (shows(asked)) host.drawn(screenOf(asked.client), asked.id, at);
+  },
+  /** Its connection is gone for now: no shell waits for it, and it keeps what it has open. */
+  "app.away": (client: string) => {
+    for (const [id, screens] of watched) if (screens.has(screenOf(client))) host.drawn(screenOf(client), id, null);
+  },
+};
+
+/** While the web server runs, `tell` reaches it. Once it has stopped, no device shows a shell any more. */
+function serveDevices(tell: typeof tellServer) {
+  tellServer = tell;
+  if (tell) return;
+  for (const [id, screens] of watched) for (const screen of screens) host.tell({ type: "left", id, screen });
+  watched.clear();
+  relayWhileWatched();
+}
+
+export function registerElsewhereHandlers() {
+  serveFromApp(appSessions, serveDevices);
+  ipcMain.on("app.names", (_event, names: unknown) => {
+    named = (Array.isArray(names) ? names : [])
+      .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
+      .map(({ id, name, working, needsYou }) => ({ id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true }));
+    tellServer?.("app.sessionsChanged", open());
+  });
+}

@@ -11,6 +11,7 @@ import { isSshOnly } from "../../services/mode";
 import { leaves, PAGES } from "../../utils/machines";
 import { isElectronApp, isMacOS } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
+import { InTheApp, InTheAppAlone } from "./InTheApp";
 import { SessionRow, type TabActions } from "./SessionRow";
 import { Swatches } from "./Swatches";
 import { TronMark } from "./TronMark";
@@ -109,6 +110,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
           })}
         </AnimatePresence>
       </Reorder.Group>
+      {group.kind === "local" && <InTheApp onDone={onDone} />}
       <Menu label={`${group.name} options`} point={menu} onOpenChange={(open) => !open && setMenu(null)}>
         <MenuItem icon={Plus} onSelect={() => void openAnother()}>New session here</MenuItem>
         <MenuRule />
@@ -192,6 +194,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
         </Menu>
       </div>
       <motion.div className="sidebar-list" layoutScroll>
+        {!groups.some((group) => group.kind === "local") && <InTheAppAlone onDone={onDone} />}
         {groups.map((group) => (
           <Machine key={group.key} group={group} roomy={roomy} onDone={onDone} {...actions} />
         ))}

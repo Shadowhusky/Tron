@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { test as withApp } from "../fixtures/app";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectEvenGaps } from "../helpers/gaps";
 import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
@@ -15,7 +17,9 @@ const shown = (page: Page, selector: string) => page.locator(`${selector}:visibl
 const sessions = (page: Page) => page.getByRole("button", { name: "Sessions", exact: true }).first().click();
 
 // The second is an iPhone Duo that is folded, with the bars of Safari taken off.
-for (const [name, width, height] of [["a phone", 390, 844], ["a folded phone", 382, 580]] as const) {
+const PHONES = [["a phone", 390, 844], ["a folded phone", 382, 580]] as const;
+
+for (const [name, width, height] of PHONES) {
   test(`the same room on every side on ${name}`, async ({ browser }) => {
     test.setTimeout(90_000);
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
@@ -80,5 +84,21 @@ for (const [name, width, height] of [["a phone", 390, 844], ["a folded phone", 3
       await shown(page, ".settings-up").click();
     }
     await context.close();
+  });
+}
+
+for (const [name, width, height] of PHONES) {
+  withApp(`the terminals of the app on ${name}`, async ({ page: app, browser }) => {
+    await servingFromApp(app, async (url, ipc) => {
+      const page = await signedInBrowser(browser, url, ipc, { viewport: { width, height }, hasTouch: true, isMobile: true });
+      await expect(shown(page, ".xterm-screen")).toBeVisible({ timeout: 15_000 });
+      await sessions(page);
+      const row = shown(page, ".session-row[data-elsewhere]");
+      await expect(row).toBeVisible();
+      await expectEvenGaps(page, "the sessions with a terminal of the app");
+      await row.locator(".session-open").click();
+      await expect(page.locator(".session-row[data-elsewhere]")).toHaveCount(0);
+      await expectEvenGaps(page, "a terminal of the app, open");
+    });
   });
 }

@@ -31,6 +31,7 @@ import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch }
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
+import { appListed, askAboutApp, away as awayFromApp, letGoAll, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 
 const cliAgents = new CliAgentManager();
@@ -680,6 +681,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
     touch(device, page);
     if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
     terminal.forgetClient(clientId);
+    awayFromApp(clientId);
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
@@ -687,6 +689,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
 
     // Health probes have no resumable identity or terminal.
     if (!door.gate.needs && !asked.has("token") && ![...terminal.getSessionOwners().values()].includes(clientId)) {
+      letGoAll((client) => client === clientId);
       journals.delete(clientId);
       return;
     }
@@ -694,6 +697,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
     pendingCleanups.set(clientId, setTimeout(() => {
       ssh.cleanupClientSSHSessions(clientId, terminal.getSessionOwners());
       terminal.cleanupClientSessions(clientId);
+      letGoAll((client) => client === clientId);
       pendingCleanups.delete(clientId);
       journals.delete(clientId);
       void putAway(device, page);
@@ -729,6 +733,7 @@ async function putOut(device: string) {
   for (const [sessionId, owner] of [...terminal.getSessionOwners()]) {
     if (partsOf(owner)[0] === device) terminal.closeSession(sessionId);
   }
+  letGoAll((client) => partsOf(client)[0] === device);
   for (const [clientId, timer] of [...pendingCleanups]) {
     if (partsOf(clientId)[0] !== device) continue;
     clearTimeout(timer);
@@ -758,6 +763,11 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
   "devices.code": () => ({ ...door.code.make(), addresses: addressesOf(HOST, PORT) }),
   "devices.remove": (id) => putOut(String(id)),
 };
+serveAppSessions({
+  tellAll,
+  isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
+  isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
+});
 answerApp({
   ...deviceChannels,
   "power.wake": () => wake(5000),
@@ -852,6 +862,9 @@ async function handleInvoke(
     }
   }
 
+  if (channel === "terminal.create" && data?.reconnectId && !terminal.sessionExists(data.reconnectId)) await appListed();
+  const aboutApp = sshOnly ? undefined : askAboutApp(channel, data, clientId, pushEvent);
+  if (aboutApp) return aboutApp;
   if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
     case "terminal.create":
@@ -1085,6 +1098,7 @@ function handleSend(channel: string, data: any, clientId: string) {
     const sid = data?.id || (typeof data === "string" ? data : undefined);
     if (!sid || !ssh.sshSessionIds.has(sid)) return; // silently drop
   }
+  if (tellAboutApp(channel, data, clientId)) return;
 
   switch (channel) {
     case "terminal.write":

@@ -109,7 +109,7 @@
 .session-open > :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-open > span { font-size: 14px; line-height: 1.35; }
 .session-row[data-here] .session-open > span { font-weight: 600; }
-.session-row[data-lost] .session-open > span { color: var(--ink-3); }
+.session-row:is([data-lost], [data-elsewhere]) .session-open > span { color: var(--ink-3); }
 .session-row[data-pane] .session-open { padding-left: 43px; }
 .session-row[data-pane] .session-state { left: 24px; }
 .session-row[data-pane] .session-open > span { color: var(--ink-2); font-size: 13px; }

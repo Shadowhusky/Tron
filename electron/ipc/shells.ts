@@ -1,4 +1,4 @@
-import { MessageChannelMain, utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess, type WebContents } from "electron";
 import path from "path";
 import type { Calls } from "../ptyThread";
 import { pageOwner } from "./pageOwner";
@@ -13,9 +13,11 @@ export interface ShellSpec {
   env: Record<string, string>;
 }
 
+/** `screen` names who typed or wants the size, for the size follows the screen that typed last. */
 export type Order =
-  | { type: "write"; id: string; data: string }
-  | { type: "resize"; id: string; cols: number; rows: number }
+  | { type: "write"; id: string; data: string; screen?: string }
+  | { type: "resize"; id: string; cols: number; rows: number; screen?: string }
+  | { type: "left"; id: string; screen: string }
   | { type: "close"; id: string };
 
 type Answer = { resolve(value: unknown): void; reject(error: Error): void };
@@ -41,6 +43,8 @@ export class ShellHost {
   /** The port of each page, named for the page and the time it was given. */
   private pages = new Map<string, { page: WebContents; screen: string }>();
   private given = 0;
+  /** Screens in the main process, for devices that show sessions elsewhere. Each port is named anew, like a page's. */
+  private watchers = new Map<string, { hear: (message: unknown) => void; port?: MessagePortMain; as?: string }>();
   private folder: () => string;
   private onEnded: (sessionIds: string[]) => void;
 
@@ -75,6 +79,34 @@ export class ShellHost {
     if (!this.closing) this.givePort(owner, page, this.start());
   }
 
+  /** One more screen, in this process: `hear` gets what a page gets. Says what a page says through `post`. */
+  watch(screen: string, hear: (message: unknown) => void) {
+    const known = this.watchers.get(screen);
+    if (known) return void (known.hear = hear);
+    this.watchers.set(screen, { hear });
+    if (this.child) this.giveWatcher(screen, this.child);
+  }
+
+  /** Whether there was a port to say it through. */
+  post(screen: string, message: object) {
+    const port = this.watchers.get(screen)?.port;
+    port?.postMessage(message);
+    return !!port;
+  }
+
+  unwatch(screen: string) {
+    const watcher = this.watchers.get(screen);
+    if (!watcher) return;
+    this.watchers.delete(screen);
+    watcher.port?.close();
+    if (watcher.as) this.child?.postMessage({ type: "forget", screen: watcher.as });
+  }
+
+  /** What a screen without a port of its own has drawn, or with `null` that it does not show the session now. */
+  drawn(screen: string, id: string, at: number | null) {
+    this.child?.postMessage({ type: "terminal.drawn", screen, id, at });
+  }
+
   /** Ends every shell. Their histories are written before the answer comes. */
   closeAll(): Promise<void> {
     this.sessions.clear();
@@ -96,6 +128,16 @@ export class ShellHost {
     page.postMessage("terminal.port", null, [port2]);
   }
 
+  private giveWatcher(screen: string, child: UtilityProcess) {
+    const watcher = this.watchers.get(screen)!;
+    const { port1, port2 } = new MessageChannelMain();
+    watcher.as = `${screen}-${++this.given}`;
+    child.postMessage({ type: "screen", screen: watcher.as }, [port1]);
+    port2.on("message", ({ data }) => this.watchers.get(screen)?.hear(data));
+    port2.start();
+    watcher.port = port2;
+  }
+
   private leave = (owner: string) => {
     const known = this.pages.get(owner);
     if (!known) return;
@@ -113,6 +155,7 @@ export class ShellHost {
     child.once("exit", () => this.ended(child));
     // Pages that knew an earlier host.
     for (const [owner, { page }] of [...this.pages]) if (!page.isDestroyed()) this.givePort(owner, page, child);
+    for (const screen of this.watchers.keys()) this.giveWatcher(screen, child);
     return child;
   }
 
@@ -135,6 +178,10 @@ export class ShellHost {
     const ended = [...this.sessions];
     this.sessions.clear();
     if (ended.length) this.onEnded(ended);
+    for (const watcher of this.watchers.values()) {
+      watcher.port = undefined;
+      for (const id of ended) watcher.hear({ type: "exit", id, exitCode: 0 });
+    }
     if (this.closing) return;
     // A new host, ready for new shells.
     setTimeout(() => {

@@ -15,6 +15,7 @@ import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { useWindowColour } from "../../hooks/useWindowColour";
+import { useShareSessions } from "../../hooks/useShareSessions";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
@@ -79,6 +80,7 @@ export function AppShell() {
   const names = useSessionNames();
   const { setActiveSessionForNotifications } = useAgentContext();
   useAppHeight();
+  useShareSessions();
 
   const { confirm, dialog: confirmDialog } = useConfirm();
   useEffect(() => setConfirmHandler(confirm), [setConfirmHandler, confirm]);

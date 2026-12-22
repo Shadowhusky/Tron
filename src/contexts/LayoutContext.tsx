@@ -84,6 +84,8 @@ interface LayoutContextType {
   createTab: () => Promise<void>;
   /** A new tab on whichever machine this session runs on. */
   createTabOnMachineOf: (sessionId: string) => Promise<void>;
+  /** A terminal of the app on this computer, the same shell. Closing it here only lets go of it. */
+  openAppSession: (sessionId: string) => Promise<void>;
   /** Takes sessions off the screen, and asks first only if something would be lost for good. */
   closeTabs: (tabIds: string[]) => Promise<void>;
   /** The same for one pane. `now` ends it at once without asking, for a folder that is going away. */
@@ -711,6 +713,19 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (e) {
       toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
     }
+  };
+
+  // Named here as everything else is, by its folder or its agent, like in the app.
+  const openAppSession = async (id: string) => {
+    try {
+      await window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId: id });
+    } catch (error) {
+      return toast(error instanceof Error ? error.message : String(error));
+    }
+    setSessions((prev) => new Map(prev).set(id, { id, title: "Terminal", aiConfig: aiService.getConfig(), reconnected: true }));
+    const tabId = uuid();
+    setTabs((prev) => [...prev, { id: tabId, title: "Terminal", root: { type: "leaf", sessionId: id }, activeSessionId: id }]);
+    setActiveTabId(tabId);
   };
 
   /** The id is chosen by the caller, so that the attempt can be called off before the host has answered. */
@@ -2071,6 +2086,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         activeSessionId,
         createTab,
         createTabOnMachineOf,
+        openAppSession,
         closeTabs,
         closed,
         bringBack,

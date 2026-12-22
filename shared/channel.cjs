@@ -19,6 +19,12 @@ function connect(channel, answers) {
       open.delete(message.id);
       if (message.error === undefined) resolve?.(message.data);
       else reject?.(new Error(message.error));
+    } else if (message?.type === "tell") {
+      try {
+        answers[message.what]?.(message.data);
+      } catch {
+        /* nobody waits for an answer */
+      }
     } else if (message?.type === "ask") {
       const answer = { type: "answer", id: message.id };
       try {
@@ -46,4 +52,13 @@ function connect(channel, answers) {
     });
 }
 
-module.exports = { connect };
+/** Says what needs no answer, like output on its way. Nothing is said once the other side has gone. */
+function tell(channel, what, data) {
+  try {
+    channel.send({ type: "tell", what, data }, () => {});
+  } catch {
+    /* gone */
+  }
+}
+
+module.exports = { connect, tell };

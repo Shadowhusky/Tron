@@ -131,6 +131,12 @@ export const IPC = {
   // This computer is back from sleep — event
   POWER_WAKE: "power.wake",
 
+  // The app's terminals, for devices that open them elsewhere — the app sends names, pages invoke the list and open, and hear changes
+  APP_NAMES: "app.names",
+  APP_SESSIONS: "app.sessions",
+  APP_OPEN: "app.open",
+  APP_SESSIONS_CHANGED: "app.sessionsChanged",
+
   // Updater — invoke
   UPDATER_CHECK: "updater.checkForUpdates",
   UPDATER_DOWNLOAD: "updater.downloadUpdate",
