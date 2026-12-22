@@ -48,6 +48,25 @@ export function useSuggestions(sessionId: string, text: string) {
   const find = (query: string, before: string) =>
     setState({ items: searchHistory(query, history, shell.current), open: { at: 0, search: { before } } });
 
+  /** Earlier lines, and what the shell makes of this one. */
+  const look = async (value: string, earlier: Suggestion[]) => {
+    const alone = !/\S\s/.test(value);
+    const found = (await window.electron?.ipcRenderer?.getCompletions?.(value.trimStart(), undefined, sessionId).catch(() => [])) ?? [];
+    const names = alone ? getCommandCompletions(value.trim(), 8) : [];
+    return withCompletions(value, earlier, [...names, ...found], alone ? "program" : "shell");
+  };
+
+  /** For a Tab that comes before the list does: the best line, or behind a space the list of all that is there. */
+  const complete = async (value: string): Promise<string | null> => {
+    settle();
+    const mine = turn.current;
+    const all = await look(value, []);
+    if (mine !== turn.current || !all.length) return null;
+    if (!/\s$/.test(value)) return all[0].line;
+    setState({ items: all, open: { at: 0 } });
+    return null;
+  };
+
   const typed = (value: string, command: boolean) => {
     settle();
     if (search) return find(value, search.before);
@@ -55,16 +74,11 @@ export function useSuggestions(sessionId: string, text: string) {
     const slash = value.startsWith("/") && earlier.some((s) => s.note);
     setState((was) => ({ items: earlier.length ? earlier : stillFitting(value, was.items), open: slash ? { at: -1 } : null }));
 
-    const alone = !/\S\s/.test(value);
-    const complete = window.electron?.ipcRenderer?.getCompletions;
-    if (slash || !complete || !value.trim() || /\n|\s$/.test(value) || (!alone && !command)) return;
+    if (slash || !value.trim() || /\n|\s$/.test(value) || (!command && /\S\s/.test(value))) return;
     const mine = turn.current;
     timer.current = window.setTimeout(async () => {
-      const found = await complete(value.trimStart(), undefined, sessionId).catch(() => []);
-      if (mine !== turn.current) return;
-      const names = alone ? getCommandCompletions(value.trim(), 8) : [];
-      const all = withCompletions(value, earlier, [...names, ...found], alone ? "program" : "shell");
-      setState((was) => (was.open ? was : { items: all, open: null }));
+      const all = await look(value, earlier);
+      if (mine === turn.current) setState((was) => (was.open ? was : { items: all, open: null }));
     }, PAUSE);
   };
 
@@ -83,6 +97,7 @@ export function useSuggestions(sessionId: string, text: string) {
     ghost,
     picked: open ? items[at] : undefined,
     typed,
+    complete,
     move,
     find,
     clear,

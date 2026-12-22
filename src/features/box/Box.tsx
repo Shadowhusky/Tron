@@ -367,6 +367,12 @@ export const Box = memo(function Box(props: BoxProps) {
         lines.clear();
         if (!searching) lines.typed(line, true);
       } else if (!text) takeOffer();
+      else if (act === "run" && !text.includes("\n") && atEnd(e.currentTarget))
+        void lines.complete(text).then((whole) => {
+          if (!whole) return;
+          setText(whole);
+          lines.typed(whole, true);
+        });
       return;
     }
     if (e.key === "ArrowRight" && plain && lines.ghost && atEnd(e.currentTarget)) {
