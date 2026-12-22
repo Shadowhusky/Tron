@@ -155,7 +155,7 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
     return { left: line.left, right: line.right, top: base - cap, bottom: base };
   };
 
-  /** Text that does not fit ends in dots, or fades out. */
+  /** Text that does not fit ends in dots, or fades out. A field that has the focus shows no dots. */
   const ends = (el: Element) => {
     for (let at: Element | null = el, n = 0; at && n < 4; at = at.parentElement, n++) {
       const { textOverflow, maskImage } = getComputedStyle(at);
@@ -189,7 +189,7 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
     brush.font = fontOf(style).font;
     const width = brush.measureText(words.split("\n")[0]).width;
     const right = Math.min(inner.right, inner.left + width);
-    const fault = !el.value && el.tagName === "INPUT" && inner.left + width - inner.right > 2 && !ends(el) ? "cut off" : undefined;
+    const fault = !el.value && el.tagName === "INPUT" && inner.left + width - inner.right > 2 && (!ends(el) || el === document.activeElement) ? "cut off" : undefined;
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
     const top = el.tagName === "INPUT" ? (box.top + box.bottom - line) / 2 : box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
     items.push({ ...inkOf({ left: inner.left, right, top, bottom: top + line }, style), el, kind: "text", text: words, fault });

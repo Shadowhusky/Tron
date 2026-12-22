@@ -56,6 +56,10 @@ for (const [name, width, height] of PHONES) {
     await agent({ isAgentRunning: true, pendingCommand: "rm -rf ./build && git push --force origin main", pendingKind: "command" });
     await expectEvenGaps(page, "a question");
     await agent({ agentThread: [], isAgentRunning: false, pendingCommand: null, isOverlayVisible: false });
+    await page.evaluate(() => void window.dispatchEvent(new Event("tron:openCommandPalette")));
+    await expect(page.getByTestId("command-palette-input")).toBeFocused();
+    await expectEvenGaps(page, "the search");
+    await page.keyboard.press("Escape");
 
     await sessions(page);
     await expectEvenGaps(page, "the sessions");
