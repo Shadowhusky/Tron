@@ -1163,17 +1163,15 @@ server.on("error", (err: any) => {
 // Keys of older versions are plain text until a file has been read once.
 void Promise.allSettled([savedTabs.read(), remoteProfiles.read(), ssh.readClientProfiles()]);
 
-server.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, async () => {
+  // Made before anybody knows that the server runs, or it would replace one that `npm run pair` has just made.
+  const isNew = !inApp && door.gate.needs === "code" && !(await door.devices.list()).length;
+  const firstCode = isNew ? door.code.make().code : null;
   console.log(`[Tron Web] Server running on http://${HOST}:${PORT}`);
   if (isDev) {
     console.log(`[Tron Web] Proxying to Vite at http://localhost:${DEV_VITE_PORT}`);
   }
-  if (!inApp && door.gate.needs === "code") {
-    void door.devices.list().then((list) => {
-      if (list.length) return;
-      console.log(`[Tron Web] No device can use this server yet.\n${invitation(door.code.make().code, addressesOf(HOST, PORT))}\nFor another code: npm run pair`);
-    });
-  }
+  if (firstCode) console.log(`[Tron Web] No device can use this server yet.\n${invitation(firstCode, addressesOf(HOST, PORT))}\nFor another code: npm run pair`);
   // Notify parent process (Electron fork) that we're ready
   if (typeof process.send === "function") {
     process.send({ type: "ready", port: PORT });
