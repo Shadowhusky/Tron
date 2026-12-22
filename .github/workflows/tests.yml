@@ -30,7 +30,7 @@ jobs:
         # GitHub leaves /usr/share writable for everybody, and zsh stops at its start to ask about that.
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q zsh fish
+          sudo apt-get install -y -q zsh fish tcsh ksh busybox
           sudo chmod -R go-w /usr/share/zsh /usr/local/share
       - run: npm ci --no-audit --no-fund
       - run: npm run build

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,10 +18,10 @@ const put = (name: string, text: string | Buffer) => {
 const has = (name: string) => fs.readFileSync(at(name), "utf8");
 
 /** What a server does with a command: hands it to the shell of whoever is signed in. Some of those say hello first. */
-const through = (shell: string, hello = "") => ({
+const through = (shell: string, hello = "", more = {}) => ({
   exec: (command: string, timeout = 30_000, input?: string) =>
     new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve, reject) => {
-      const child = spawn(shell, ["-c", command], { env: { ...process.env, HOME: folder } });
+      const child = spawn(shell, ["-c", command], { env: { ...process.env, HOME: folder, ...more } });
       const said = { stdout: hello, stderr: "" };
       child.stdout.setEncoding("utf8").on("data", (text) => (said.stdout += text));
       child.stderr.setEncoding("utf8").on("data", (text) => (said.stderr += text));
@@ -38,11 +38,23 @@ const through = (shell: string, hello = "") => ({
     }),
 });
 
+/** Small systems like Alpine and many routers have one program for everything, which knows less of it. */
+function busybox() {
+  const tools = path.join(base, "busybox");
+  fs.mkdirSync(tools);
+  for (const name of execFileSync("/bin/busybox", ["--list"], { encoding: "utf8" }).trim().split("\n")) fs.symlinkSync("/bin/busybox", path.join(tools, path.basename(name)));
+  return through(path.join(tools, "sh"), "", { PATH: tools });
+}
+
 const shells = ["sh", "bash", "zsh", "dash", "ksh", "fish", "tcsh"].map((name) => `/bin/${name}`).filter((file) => !WINDOWS && fs.existsSync(file));
 const places: [string, () => Map<string, ReturnType<typeof through>>][] = [
   ["here", () => new Map()],
   ...shells.map((shell): (typeof places)[number] => [`through ${shell}`, () => new Map([["s", through(shell, "Welcome back!\n")]])]),
 ];
+if (fs.existsSync("/bin/busybox")) {
+  const small = new Map([["s", busybox()]]);
+  places.push(["through busybox", () => small]);
+}
 
 beforeEach(() => {
   folder = path.join(base, `it's ${++count} \\ 价格`.replace(WINDOWS ? /\\/ : /(?!)/, ""));
