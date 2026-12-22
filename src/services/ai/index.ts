@@ -159,7 +159,7 @@ const CLOUD_PROVIDERS: Record<string, ProviderInfo> = {
   deepseek: {
     chatUrl: "https://api.deepseek.com/chat/completions",
     defaultModels: (DEFAULT_MODELS as Record<string, string[]>).deepseek || [],
-    placeholder: "deepseek-chat",
+    placeholder: "deepseek-flash",
     label: "DeepSeek",
     modelsUrl: "https://api.deepseek.com/models",
     filterModels: (models) =>

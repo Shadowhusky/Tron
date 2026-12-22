@@ -30,7 +30,7 @@ const DIALECTS: Record<string, Dialect> = {
   gemini: { limit: "max_tokens", json: always, thinks: /gemini-(2\.5|[3-9]|(pro|flash).*latest)/, little: () => effort("low"), much: effort("medium") },
   // "If the model's output cannot be recognized as JSON, the API replaces the non-JSON content with spaces." Its models
   // like to call tools in their own format, and half of that would arrive.
-  deepseek: { limit: "max_tokens", thinks: /./, little: () => thinking("disabled"), blind: /./ },
+  deepseek: { limit: "max_tokens", thinks: /./, little: () => thinking("disabled"), blind: /^(?!deepseek-(v4-)?flash)/ },
   kimi: {
     limit: "max_completion_tokens",
     json: always,

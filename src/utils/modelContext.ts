@@ -32,7 +32,8 @@ const KNOWN_CONTEXT_TOKENS: Array<[RegExp, number]> = [
   // Google
   [/gemini.*(1\.5|2|3)/i, 1_000_000],
   [/gemini/i, 128_000],
-  // DeepSeek
+  // DeepSeek: its own service since version 4, and the open models that people run themselves
+  [/deepseek-(flash|v[4-9])/i, 1_000_000],
   [/deepseek/i, 64_000],
   // Open-weight families commonly run locally
   [/qwen ?3|qwen3/i, 32_768],

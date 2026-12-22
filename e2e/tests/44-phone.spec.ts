@@ -59,9 +59,9 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
       return box.y - Math.max(0, head.y + head.height);
     };
     await expect.poll(async () => (await room()) / left).toBeGreaterThan(left < 360 ? 0.62 : 0.5);
+    await expectTidy(page, `${name}, with its keyboard`);
     const box = await boxOf(page, sel.box);
     expect(left - box.y - box.height).toBeLessThanOrEqual(12);
-    await expectTidy(page, `${name}, with its keyboard`);
     // The newest line is right above the box, and the terminal has the size it had.
     const last = async () => {
       const [{ y, height }, rowsNow] = [await boxOf(page, ".xterm-screen"), (await screenText(terminal)).split("\n")];

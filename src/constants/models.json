@@ -65,7 +65,7 @@
     "gemini-2.0-flash"
   ],
   "deepseek": [
-    "deepseek-v4-flash",
+    "deepseek-flash",
     "deepseek-v4-pro"
   ],
   "kimi": [

@@ -71,7 +71,7 @@ describe("a request in the dialect of its provider", () => {
     expect(seen("gemini", ["gemini-4-neon", "gemini-flash-latest", "gemini-2.0-flash"])).toEqual(["xx", "xx", "-x"]);
     expect(seen("glm", ["glm-5.4", "glm-5.3-flash", "glm-5v-turbo", "glm-4.6v", "glm-5", "glm-4.5-air"])).toEqual(["xx", "xx", "xx", "xx", "x-", "x-"]);
     expect(seen("kimi", ["kimi-k3", "kimi-k2.6", "moonshot-v1-128k", "moonshot-v1-8k-vision-preview"])).toEqual(["xx", "xx", "--", "-x"]);
-    expect(seen("deepseek", ["deepseek-v4-pro"])).toEqual(["x-"]);
+    expect(seen("deepseek", ["deepseek-v4-pro", "deepseek-flash", "deepseek-v4-flash"])).toEqual(["x-", "xx", "xx"]);
     expect(seen("openai-compat", ["gpt-5.6-luna"])).toEqual(["--"]);
   });
 });

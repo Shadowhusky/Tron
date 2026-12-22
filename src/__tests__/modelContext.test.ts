@@ -17,6 +17,7 @@ describe("inferContextTokens", () => {
     expect(inferContextTokens("claude-opus-5")).toBe(1_000_000);
     expect(inferContextTokens("claude-haiku-4-5")).toBe(200_000);
     expect(inferContextTokens("gpt-5")).toBe(128_000);
+    expect(["deepseek-flash", "deepseek-v4-pro", "deepseek-r1:32b"].map(inferContextTokens)).toEqual([1_000_000, 1_000_000, 64_000]);
     expect(inferContextTokens("gemini-2.5-pro")).toBe(1_000_000);
   });
 
