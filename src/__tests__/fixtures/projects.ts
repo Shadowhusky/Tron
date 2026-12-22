@@ -53,6 +53,8 @@ export function everything(folder: string, { times = false } = {}) {
   const found: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      // git tidies up in the background, and its locks come and go.
+      if (entry.name === "maintenance.lock") continue;
       const file = path.join(dir, entry.name);
       const stat = fs.lstatSync(file);
       const name = path.relative(folder, file).split(path.sep).join("/");
