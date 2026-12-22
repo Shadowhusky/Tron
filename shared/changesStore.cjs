@@ -47,6 +47,7 @@ class Store {
     this.requests = path.join(dir, "requests");
     this.folders = path.join(dir, "folders");
     this.touched = new Set();
+    this.writing = new Map();
   }
 
   async open() {
@@ -63,15 +64,26 @@ class Store {
   async write(content, type = "blob") {
     const data = Buffer.concat([Buffer.from(`${type} ${content.length}\0`), content]);
     const id = crypto.createHash("sha1").update(data).digest("hex");
-    const file = this.file(id);
     this.touched.add(id);
+    // Files with the same content come at the same time, and Windows refuses one of two that go to the same place.
+    if (!this.writing.has(id)) this.writing.set(id, this.put(id, data).finally(() => this.writing.delete(id)));
+    await this.writing.get(id);
+    return id;
+  }
+
+  async put(id, data) {
+    const file = this.file(id);
     const now = new Date();
-    if (await fs.promises.utimes(file, now, now).then(() => true, () => false)) return id;
+    if (await fs.promises.utimes(file, now, now).then(() => true, () => false)) return;
     await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     const temporary = path.join(path.dirname(file), `tmp-${crypto.randomUUID()}`);
-    await fs.promises.writeFile(temporary, await deflate(data, { level: 1 }), { mode: 0o600 });
-    await fs.promises.rename(temporary, file);
-    return id;
+    try {
+      await fs.promises.writeFile(temporary, await deflate(data, { level: 1 }), { mode: 0o600 });
+      await replace(temporary, file);
+    } catch (error) {
+      await fs.promises.rm(temporary, { force: true }).catch(() => {});
+      if (!(await this.has(id))) throw error;
+    }
   }
 
   /** The content, or null when it is gone or damaged. */

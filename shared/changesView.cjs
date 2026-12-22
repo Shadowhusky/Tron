@@ -185,8 +185,9 @@ class View {
     return new Set(same);
   }
 
+  /** What cannot be removed now goes with the whole folder at the next start. */
   async drop(index) {
-    if (index) await Promise.all([index.file, `${index.file}.lock`].map((file) => fs.promises.rm(file, { force: true })));
+    if (index) await Promise.all([index.file, `${index.file}.lock`].map((file) => fs.promises.rm(file, { force: true }).catch(() => {})));
   }
 
   async withIndex(use) {

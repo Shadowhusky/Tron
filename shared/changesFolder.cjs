@@ -57,28 +57,29 @@ function asOnDisk(content, size) {
 }
 
 /** Who changed a file between two looks: the one that says so, the only one there, or the only one that was doing something. */
-function ownerOf(name, requests, claims) {
+function ownerOf(name, requests, claims, blurred) {
   const said = requests.filter((request) => claims.get(request)?.has(name));
   if (said.length) return said.length === 1 ? said[0] : null;
+  if (blurred) return null;
   if (requests.length === 1) return requests[0].away ? null : requests[0];
   const busy = requests.filter((request) => request.busy && !request.away);
   return busy.length === 1 ? busy[0] : null;
 }
 
 /** Notes what happened between two looks for every request that was at work. */
-function account(changes, requests, claims, nobody = false) {
+function account(changes, requests, claims, { nobody, blurred }) {
   for (const { name, before, after, hidden } of changes) {
     if (hidden) {
       // Made and ignored within one request, like what a build leaves behind.
       for (const { files } of requests) if (files.has(name) && !files.get(name).before) files.delete(name);
       if (!before || same(before, after)) continue;
     }
-    const owner = nobody ? null : ownerOf(name, requests, claims);
+    const owner = nobody ? null : ownerOf(name, requests, claims, blurred);
     for (const request of requests) {
       const mine = request.files.get(name);
       if (request !== owner) {
         if (mine) mine.foreign = true;
-        if (!owner && !nobody && !request.away) request.unclear.add(name);
+        if (!owner && (blurred || (!nobody && !request.away))) request.unclear.add(name);
         continue;
       }
       // It was there all along and git did not show it.
@@ -102,6 +103,8 @@ class Folder {
     this.key = keyOf(this.top);
     this.open = new Map();
     this.last = null;
+    /** Somebody began or stopped since the last look without a look in between, so nobody can tell who did what. */
+    this.blurred = false;
     this.seen = null;
     this.turn = Promise.resolve();
     this.queued = null;
@@ -160,7 +163,18 @@ class Folder {
     return { ...entry, settled: false };
   }
 
+  /** A scanner or git itself may hold a file for a moment. */
   async look(withHidden) {
+    try {
+      return await this.lookOnce(withHidden);
+    } catch (error) {
+      if (["slow", "big", "missing"].includes(error.why)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      return this.lookOnce(withHidden);
+    }
+  }
+
+  async lookOnce(withHidden) {
     const { view, limits } = this;
     this.seen ??= new Map(Object.entries((await this.store.loadFolder(this.key))?.files ?? {}));
     this.inside = new Set();
@@ -254,27 +268,28 @@ class Folder {
       .filter(({ name, before, after, hidden }) => !same(before, after) || (hidden && last.listed.has(name)));
   }
 
-  /** Looks again and gives every request its part of what happened since the last look. */
-  async advance({ withHidden = false, nobody = false } = {}) {
+  /**
+   * Looks again and gives every request its part of what happened since the last look.
+   * `within`: nobody begins or stops here, so without this look the next one can still tell.
+   */
+  async advance({ withHidden = false, nobody = false, within = false } = {}) {
     const requests = [...this.open.values()];
     const claims = new Map(requests.map((request) => [request, request.claims]));
     for (const request of requests) request.claims = new Set();
+    const { last, blurred } = this;
     let next;
     try {
       next = await this.look(withHidden);
+      if (last && requests.length) account(await this.compare(last, next), requests, claims, { nobody, blurred });
     } catch (error) {
       for (const [request, names] of claims) for (const name of names) request.claims.add(name);
+      this.blurred ||= !within;
+      await this.view.drop(next?.index);
       throw error;
     }
-    const last = this.last;
     this.last = next;
-    if (last) {
-      try {
-        if (requests.length) account(await this.compare(last, next), requests, claims, nobody);
-      } finally {
-        await this.view.drop(last.index);
-      }
-    }
+    this.blurred = false;
+    await this.view.drop(last?.index);
     return next;
   }
 
@@ -293,7 +308,7 @@ class Folder {
     const request = this.open.get(id);
     if (!request) return Promise.resolve();
     return this.inTurn(async () => {
-      if (this.open.size > 1 || request.away) await this.advance();
+      if (this.open.size > 1 || request.away) await this.advance().catch(() => {});
       Object.assign(request, { busy: true, away: false });
     });
   }
@@ -307,9 +322,9 @@ class Folder {
     if (alone && this.queued) return this.queued;
     const done = this.inTurn(async () => {
       this.queued = null;
-      await this.advance();
+      await this.advance({ within: this.open.size === 1 && !request.away }).catch(() => {});
       Object.assign(request, { busy: goesOn, away: false });
-      if (this.open.has(id)) await this.store.saveRequest(this.record(request, "open"));
+      await this.save(request);
     });
     if (alone) this.queued = done;
     return done;
@@ -319,11 +334,15 @@ class Folder {
   pause(id) {
     const request = this.open.get(id);
     if (!request || request.away) return Promise.resolve();
-    return this.step(id)
-      .catch(() => {})
-      .then(() => {
-        request.away = true;
-      });
+    return this.inTurn(async () => {
+      await this.advance().catch(() => {});
+      request.away = true;
+      await this.save(request);
+    }).catch(() => {});
+  }
+
+  async save(request) {
+    if (this.open.has(request.id)) await this.store.saveRequest(this.record(request, "open"));
   }
 
   /** The request is over. Gives its record, or null when it changed nothing. */

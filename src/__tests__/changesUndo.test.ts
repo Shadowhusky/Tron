@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
 const made: ReturnType<typeof project>[] = [];
@@ -277,6 +277,53 @@ describe("requests side by side", () => {
     expect(await p.changes.undo(one)).toMatchObject({ back: 3 });
     expect(Object.fromEntries(["a.txt", "b.txt", "both.txt"].map((name) => [name, fs.readFileSync(p.at(name), "utf8")]))).toEqual({ "a.txt": "a\n", "b.txt": "b\n", "both.txt": "x\n" });
     expect(fs.readFileSync(p.at("hand.txt"), "utf8")).toBe("while nobody worked\n");
+  });
+
+  it("credits nobody with what may be a person's work when a look went wrong", async () => {
+    const p = start({ files: { "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "hand.txt": "h\n" } });
+    const [one, two] = [randomUUID(), randomUUID()];
+    await p.changes.begin(one, p.top);
+    await p.changes.begin(two, p.top);
+    await p.changes.start(two);
+    p.write("b.txt", "said by two\n");
+    p.write("c.txt", "not said\n");
+    const held = vi.spyOn(fs.promises, "rename").mockRejectedValue(Object.assign(new Error("held"), { code: "EIO" }));
+    await p.changes.step(two, [p.at("b.txt")]);
+    expect(held).toHaveBeenCalled();
+    held.mockRestore();
+    p.write("hand.txt", "by hand\n");
+    await p.changes.start(one);
+    p.write("a.txt", "one\n");
+    await p.changes.step(one);
+    const unclear = ["c.txt", "hand.txt"].map((name) => ({ name, why: "shared" }));
+    expect(await p.changes.end(one)).toMatchObject({ files: 1, left: unclear });
+    expect(await p.changes.end(two)).toMatchObject({ files: 1, left: unclear });
+    const { files } = await p.changes.read(p.top, { against: "request", id: two });
+    expect(files.map((file: { path: string }) => file.path)).toEqual(["b.txt"]);
+  });
+
+  it("does not lose what the only request did when a look went wrong", async () => {
+    const p = start({ files: { "a.txt": "a\n", "b.txt": "b\n" } });
+    const { row } = await request(p, async () => {
+      const id = [...p.changes.where.keys()][0];
+      const held = vi.spyOn(fs.promises, "rename").mockRejectedValue(Object.assign(new Error("held"), { code: "EIO" }));
+      p.write("a.txt", "agent\n");
+      await p.changes.step(id);
+      held.mockRestore();
+      p.write("b.txt", "agent\n");
+    });
+    expect(row).toMatchObject({ files: 2, left: [] });
+  });
+
+  it("writes what several files hold in common once", async () => {
+    const p = start();
+    const names = Array.from({ length: 12 }, (_, i) => `same-${i}.txt`);
+    const renames = vi.spyOn(fs.promises, "rename");
+    const { row } = await request(p, () => names.forEach((name) => p.write(name, "the same in each\n")));
+    const to = renames.mock.calls.map(([, file]) => String(file));
+    renames.mockRestore();
+    expect(row).toMatchObject({ files: names.length });
+    expect(to.filter((file, i) => to.indexOf(file) !== i)).toEqual([]);
   });
 
   it("keeps the order in which it is told, also when nobody waits for an answer", async () => {
