@@ -1,5 +1,6 @@
 export class ShellFolder {
-  constructor(pid: number, lookUp: () => Promise<string | null>, tells?: boolean);
+  constructor(pid: number, lookUp: () => Promise<string | null>, shell?: { tells?: boolean; startedIn?: string | null; powershell?: boolean });
+  readonly powershell: boolean;
   readonly atPrompt: boolean;
   readonly takesPastes: boolean;
   typed(data: string): void;

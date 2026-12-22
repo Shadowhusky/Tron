@@ -21,6 +21,8 @@ class ShellFolder {
   #blockEnd;
   #lookUp;
   #known = null;
+  /** What the shell said last, or where it was started. The best guess where the system does not know either. */
+  #last;
   /** The shell itself said so at its prompt, see `TronBlockEnd` in shellScripts.cjs. */
   #told = false;
   /** Whether that is to be expected after the next Enter: "starting" until it has happened once. */
@@ -30,11 +32,13 @@ class ShellFolder {
   #printedAt = 0;
   #looking = null;
 
-  constructor(pid, lookUp, tells = false) {
+  constructor(pid, lookUp, { tells = false, startedIn = null, powershell = false } = {}) {
     // Text that only looks like a message of the shell does not know its process id.
     this.#blockEnd = `\x1b]1337;TronBlockEnd;${pid};`;
     this.#lookUp = lookUp;
     this.#tells = tells && "starting";
+    this.#last = startedIn;
+    this.powershell = powershell;
   }
 
   /** Plain text waits for an Enter and changes nothing. */
@@ -68,7 +72,7 @@ class ShellFolder {
       this.#looking = null;
       this.#known = folder;
     }
-    return this.#known ?? folder;
+    return this.#known ?? folder ?? this.#last;
   }
 
   #hear(text) {
@@ -76,7 +80,7 @@ class ShellFolder {
     this.#forget();
     if (!folder) return;
     try {
-      this.#known = decodeURIComponent(folder);
+      this.#known = this.#last = decodeURIComponent(folder);
       this.#told = true;
       this.#tells = true;
       this.#enteredAt = 0;

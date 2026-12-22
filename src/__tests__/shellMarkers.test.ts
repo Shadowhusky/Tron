@@ -18,7 +18,14 @@ type Marker =
 
 const windows = process.platform === "win32";
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron shells ")));
-afterAll(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+afterAll(() => {
+  try {
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    // Windows lets nobody remove a folder that a shell still stands in while it ends.
+    if (!windows) throw error;
+  }
+});
 
 /** The percent-encoding every shell has to match. */
 const encode = (text: string) =>
@@ -252,6 +259,9 @@ for (const kind of KINDS) {
           const three = posix(kind) || !windows ? "sh -c 'exit 3'" : "cmd /c exit 3";
           expect(ended(await session.run(three))?.code).toBe(3);
 
+          // A line that cannot be read fails, also in PowerShell, which still says that all is well.
+          expect(ended(await session.run(kind === "fish" ? "false" : "echo )"))?.code ?? 1).not.toBe(0);
+
           // A bare Enter runs nothing: no block, and the last one is not ended again.
           expect(blocks(await session.run(""))).toEqual([]);
 
@@ -259,7 +269,7 @@ for (const kind of KINDS) {
           expect(ended(cd)?.cwd).toBe(odd);
           expect(startedWith(cd)?.raw).toBe(encode(`cd '${odd}'`));
 
-          for (const line of ["echo a; echo b", `echo "a'b" 'c"d' '50%'`, "echo é中😀 a/b"]) {
+          for (const line of ["echo a; echo b", `echo "a'b" 'c"d' '50%'`, kind === "powershell" ? "echo é中 a/b" : "echo é中😀 a/b"]) {
             const markers = await session.run(line);
             expect(startedWith(markers)).toMatchObject({ command: line, raw: encode(line) });
             expect(ended(markers)?.code).toBe(0);

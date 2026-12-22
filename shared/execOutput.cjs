@@ -84,7 +84,7 @@ function cleanExecCapture(output, sentinel) {
 /** The text of an output as somebody reads it: no colours, and only the last state of a line that was drawn over. */
 function withoutControls(output) {
   return stripOscSequences(output)
-    .replace(/\x1B(?:[ -/]+[0-~]|[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
+    .replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|[ -/]*[0-~])/g, "")
     .replace(/[^\n]*\r(?!\n)/g, "");
 }
 

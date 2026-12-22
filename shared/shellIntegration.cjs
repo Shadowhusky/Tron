@@ -13,6 +13,8 @@ function shellKind(shell) {
   return ["zsh", "bash", "fish", "pwsh", "powershell"].includes(name) ? name : "";
 }
 
+const isPowerShell = (shell) => shellKind(shell).startsWith("p");
+
 function pickShell(platform, preferred, exists) {
   if (platform === "win32") {
     const shell = ["pwsh.exe", "powershell.exe"].find(exists) || "cmd.exe";
@@ -137,4 +139,4 @@ function integrate(shell, args, env, folder) {
   return { args: started.args, env: { ...started.env, TRON_SHELL_INTEGRATION: "1" }, tells: true };
 }
 
-module.exports = { detectShell, integrate, pickShell, shellKind };
+module.exports = { detectShell, integrate, isPowerShell, pickShell, shellKind };

@@ -66,11 +66,11 @@ describe("VisibleCommands", () => {
     await expect(running).resolves.toEqual({ stdout: "", exitCode: 124, running: true });
   });
 
-  it("types what PowerShell understands on Windows, and only there", async () => {
+  it("types a marker that PowerShell understands, and only there", async () => {
     const fake = fakeSession();
-    const running = new VisibleCommands(() => ({ ...fake.session, powershell: true })).run("a", "dir");
+    const running = new VisibleCommands(() => ({ ...fake.session, prompt: { atPrompt: false, takesPastes: false, powershell: true } })).run("a", "dir");
     await vi.advanceTimersByTimeAsync(100);
-    expect(fake.typed.slice(0, 2)).toEqual(["\x1b", "\x1b"]);
+    expect(fake.typed[0]).toBe(process.platform === "win32" ? "\x1b" : "\x15");
     expect(fake.typed.at(-1)).toMatch(/^dir; Write-Host "__TRON_DONE_[a-z0-9]+__\$\(.*\)"\r$/);
     fake.print(`PS C:\\> dir\x1b[37m; \x1b[93mWrite-Host \x1b[36m"${fake.marker()}$(\x1b[92mif\x1b[37m($?){0})"\x1b[m\r\nfile.txt\r\n${fake.marker()}0\r\n`);
     await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 0, running: false });

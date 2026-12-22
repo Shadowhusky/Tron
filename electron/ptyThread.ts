@@ -4,6 +4,7 @@ import * as pty from "node-pty";
 import { parentPort } from "worker_threads";
 import { drawableHistory, readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
+import { isPowerShell } from "../shared/shellIntegration.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
@@ -19,7 +20,7 @@ const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(te
 const sizes = new Sizes((id, cols, rows) => sessions.get(id)?.resize(cols, rows));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id), powershell: process.platform === "win32" };
+  return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
 });
 
 /** All input goes through here: an Enter can change the folder, and the size follows the screen that types. */
@@ -38,7 +39,7 @@ function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSp
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
   const ptyProcess = pty.spawn(shell, args, { name: "xterm-256color", cols, rows, cwd, env });
   histories.open(sessionId);
-  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), tells));
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells, startedIn: cwd, powershell: isPowerShell(shell) }));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }));
   const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {

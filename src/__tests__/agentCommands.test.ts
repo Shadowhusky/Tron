@@ -12,7 +12,14 @@ import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 const windows = process.platform === "win32";
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-agent-")));
-afterAll(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+afterAll(() => {
+  try {
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    // Windows lets nobody remove a folder that a shell still stands in while it ends.
+    if (!windows) throw error;
+  }
+});
 
 const NAMES = windows ? ["pwsh.exe", "powershell.exe"] : ["zsh", "bash", "fish", "pwsh"];
 const FOUND = NAMES.flatMap((name) => {
@@ -30,7 +37,7 @@ async function open(shell: string, env: Record<string, string> = {}) {
     : { HOME: home, PATH: [path.dirname(shell), "/usr/bin", "/bin"].join(":"), TERM: "xterm-256color", LANG: "en_US.UTF-8", BASH_SILENCE_DEPRECATION_WARNING: "1", POWERSHELL_TELEMETRY_OPTOUT: "1", POWERSHELL_UPDATECHECK: "Off" };
   const started = shellIntegration.integrate(shell, path.basename(shell).startsWith("p") ? ["-NoLogo"] : [], { ...own, ...env }, path.join(home, "init"));
   const term = pty.spawn(shell, started.args, { name: "xterm-256color", cols: 100, rows: 30, cwd: home, env: started.env });
-  const folder = new ShellFolder(term.pid, async () => null, started.tells);
+  const folder = new ShellFolder(term.pid, async () => null, { tells: started.tells, powershell: shellIntegration.isPowerShell(shell) });
   const history = new SessionHistory();
   const seen = { out: "", typed: "" };
   term.onData((data) => {
@@ -44,13 +51,13 @@ async function open(shell: string, env: Record<string, string> = {}) {
     seen.typed += data;
     term.write(data);
   };
-  const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder, powershell: windows }));
+  const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder }));
   if (started.tells) await expect.poll(() => folder.atPrompt, { timeout: 60_000 }).toBe(true);
   return { home, folder, seen, run: (command: string) => commands.run("a", command), close: () => term.kill() };
 }
 
 for (const shell of FOUND) {
-  const powershell = path.basename(shell).startsWith("p");
+  const powershell = shellIntegration.isPowerShell(shell);
   describe(`the agent in ${shell}`, { timeout: 120_000 }, () => {
     it("types nothing but its command, and gets what it printed with its exit code", async () => {
       const t = await open(shell);

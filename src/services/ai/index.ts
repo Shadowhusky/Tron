@@ -30,7 +30,7 @@ import { searchQualityHint } from "../../utils/searchQuality";
 import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { smartQuotePaths } from "../../utils/commandClassifier";
-import { isAbsolutePath, pathFrom } from "../../utils/platform";
+import { extractDirectory, isAbsolutePath, pathFrom } from "../../utils/platform";
 import { contextCharsFor, conversationBudgetChars } from "../../utils/modelContext";
 import { getRecentCompletedBlocks } from "../blocks";
 import { isRemoteSession } from "../remote-bridge";
@@ -4858,7 +4858,7 @@ ${rulesPrompt(rules)}`,
             // The fold keeps the shallowest directory as the project root.
             runLog.append({
               type: "file/written",
-              dir: filePath.substring(0, filePath.lastIndexOf("/")) || undefined,
+              dir: extractDirectory(filePath) || undefined,
             });
             history.push({
               role: "user",

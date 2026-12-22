@@ -1,4 +1,5 @@
 import { titleActivity } from "../utils/agentStatusDisplay";
+import { extractFilename } from "../utils/platform";
 import { getBlocks } from "./blocks";
 import { readAgentTitle } from "./terminalBuffer";
 
@@ -21,7 +22,8 @@ export async function runningProgram(sessionId: string): Promise<string | null> 
   const last = getBlocks(sessionId).at(-1);
   const program = (last?.open && last.command.trim()) || name;
   if (!program) return null;
-  const first = program.split(/\s/)[0].split("/").at(-1)!;
+  const [, , quoted, plain] = /^(?:& ?)?(?:(["'])(.*?)\1|(\S+))/.exec(program) ?? [];
+  const first = extractFilename(quoted ?? plain ?? "").replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
   if (QUIET.test(first)) return null;
   if (AGENT.test(first) && titleActivity(readAgentTitle(sessionId) ?? "") !== "working") return null;
   return program.length > 40 ? `${program.slice(0, 39)}…` : program;

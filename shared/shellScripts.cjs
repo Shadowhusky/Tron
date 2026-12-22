@@ -447,6 +447,7 @@ $Global:__TronState = @{
   Seq = 0
   Open = 0
   ExitBefore = $null
+  ErrorBefore = $null
   Branch = ''
   Prompt = $function:prompt
   ReadLine = $null
@@ -506,6 +507,11 @@ function Global:prompt {
       $code = 1
       $last = $global:LASTEXITCODE
       if ($last -is [int] -and $last -ne 0 -and $last -ne $state.ExitBefore) { $code = $last }
+    } elseif ($global:Error.Count -and -not [object]::ReferenceEquals($global:Error[0], $state.ErrorBefore)) {
+      # A line that cannot be read does not run, and $? stays as it was.
+      $newest = $global:Error[0]
+      if ($newest -isnot [System.Management.Automation.ErrorRecord]) { $newest = $newest.ErrorRecord }
+      if ("$($newest.CategoryInfo.Category)" -eq 'ParserError') { $code = 1 }
     }
     $marks += __TronMark "TronBlockEnd;$PID;$($state.Open);$code;$(__TronEncode $cwd)"
     $state.Open = 0
@@ -534,6 +540,7 @@ if (Get-Module -Name PSReadLine) {
       $state.Seq++
       $state.Open = $state.Seq
       $state.ExitBefore = $global:LASTEXITCODE
+      $state.ErrorBefore = if ($global:Error.Count) { $global:Error[0] } else { $null }
       [Console]::Write((__TronMark "TronBlockStart;$PID;$($state.Seq);$(__TronEncode $line)"))
     }
     $line

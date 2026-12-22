@@ -7,6 +7,7 @@ describe("shellPath", () => {
     expect(shellPath("/Users/ana/Projects/tron/src/main.tsx")).toBe("/Users/ana/Projects/tron/src/main.tsx");
     expect(shellPath("/Users/ana/写真/été-2026.jpg")).toBe("/Users/ana/写真/été-2026.jpg");
     expect(shellPath("~/project")).toBe("~/project");
+    expect(shellPath("C:\\Users\\RUNNER~1\\notes.txt")).toBe("C:\\Users\\RUNNER~1\\notes.txt");
     expect(shellPath("C:\\Users\\ana\\notes.txt")).toBe("C:\\Users\\ana\\notes.txt");
   });
 

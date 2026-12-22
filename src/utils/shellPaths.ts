@@ -1,7 +1,7 @@
 import { isWindowsPath } from "./platform";
 
 const PLAIN = /^[\p{L}\p{N}\p{M}_@%+=:,./-]+$/u;
-const PLAIN_ON_WINDOWS = /^[\p{L}\p{N}\p{M}_@+=:,.\\/-]+$/u;
+const PLAIN_ON_WINDOWS = /^[\p{L}\p{N}\p{M}_@+=:,.~\\/-]+$/u;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 

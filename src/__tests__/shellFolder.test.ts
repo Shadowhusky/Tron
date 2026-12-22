@@ -42,7 +42,7 @@ describe("ShellFolder", () => {
     vi.useFakeTimers();
     try {
       const lookUp = vi.fn(async () => "/looked/up");
-      const folder = new ShellFolder(7, lookUp, true);
+      const folder = new ShellFolder(7, lookUp, { tells: true });
       const answer = async (ms: number, does?: () => void) => {
         const asked = Date.now();
         let took = 0;
@@ -84,7 +84,7 @@ describe("ShellFolder", () => {
   });
 
   it("knows when the shell waits at its prompt, and whether it takes a paste", () => {
-    const folder = new ShellFolder(42, async () => null, true);
+    const folder = new ShellFolder(42, async () => null, { tells: true });
     expect([folder.atPrompt, folder.takesPastes]).toEqual([false, false]);
     folder.printed("\x1b]1337;TronPrompt\x07$ \x1b[?2004h");
     expect([folder.atPrompt, folder.takesPastes]).toEqual([true, true]);
@@ -94,6 +94,18 @@ describe("ShellFolder", () => {
     expect(folder.atPrompt).toBe(false);
     folder.printed("\x1b]1337;TronBlockEnd;42;1;0;%2F\x07\x1b]1337;TronPrompt\x07$ ");
     expect(folder.atPrompt).toBe(true);
+  });
+
+  it("goes by the shell's last word, or where it was started, when the system does not know", async () => {
+    const folder = new ShellFolder(42, async () => null, { tells: true, startedIn: "C:\\Users\\sam" });
+    expect(await folder.get()).toBe("C:\\Users\\sam");
+    folder.printed("\x1b]1337;TronBlockEnd;42;1;0;C%3A%5Cwork\x07\x1b]1337;TronPrompt\x07");
+    // A program that runs there fills the screen and says nothing about folders.
+    folder.typed("claude\r");
+    folder.printed("\x1b]1337;TronBlockStart;42;2;claude\x07\x1b[2JWelcome\r\n");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+    expect(await folder.get()).toBe("C:\\work");
+    vi.restoreAllMocks();
   });
 
   it("reads the prompt on Windows, where nobody else knows the folder", () => {

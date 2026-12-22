@@ -9,6 +9,7 @@ const QUIET_MS = 8_000;
 const LONGEST_MS = 120_000;
 
 const INTERRUPT = "\x03";
+const WINDOWS = process.platform === "win32";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,7 +39,7 @@ class VisibleCommands {
   async run(sessionId, command) {
     const session = this.#find(sessionId);
     if (!session) return { stdout: "", exitCode: 1, running: false, error: "No PTY session found" };
-    const { shell, type, prompt, powershell } = session;
+    const { shell, type, prompt } = session;
     if (this.#occupied.delete(sessionId) && !prompt?.atPrompt) {
       type(INTERRUPT);
       await wait(500);
@@ -51,7 +52,7 @@ class VisibleCommands {
     if (!plain) session.output?.hideMarkers(true);
 
     // Whatever was typed at the prompt goes first. Twice, because a prompt still being drawn can swallow the first.
-    const clear = powershell ? "\x1b" : "\x15";
+    const clear = prompt?.powershell && WINDOWS ? "\x1b" : "\x15";
     type(clear);
     await wait(30);
     type(clear);
@@ -84,7 +85,7 @@ class VisibleCommands {
       });
       const longest = setTimeout(() => finish(WAITS, true), LONGEST_MS);
       if (plain) type(`${lines ? pasted(text) : text}\r`);
-      else type(`${marked(text, sentinel, powershell)}\r`);
+      else type(`${marked(text, sentinel, prompt?.powershell)}\r`);
       listenQuietly();
     });
   }

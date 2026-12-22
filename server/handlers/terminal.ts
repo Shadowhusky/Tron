@@ -294,7 +294,7 @@ export function createSession(
   });
 
   histories.open(sessionId);
-  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), started.tells));
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells: started.tells, startedIn: safeCwd, powershell: shellIntegration.isPowerShell(shell) }));
   sessionOwners.set(sessionId, clientId);
   sessionPushEvents.set(sessionId, pushEvent);
 
@@ -427,8 +427,7 @@ export function clearHistory(sessionId: string): void {
 
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  const powershell = process.platform === "win32" && !sshSessionIds.has(id);
-  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id), prompt: folders.get(id), powershell };
+  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id), prompt: folders.get(id) };
 });
 
 export function execInTerminal(sessionId: string, command: string, _pushEvent: EventPusher) {
