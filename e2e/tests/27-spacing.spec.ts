@@ -64,12 +64,13 @@ test("the box and the conversation", async ({ page, electronApp }, info) => {
     }
     await text.fill("");
     // What was offered for a text goes with the text.
-    await text.fill("sleep 0; echo kingfisher");
+    // While it runs there are no suggestions, so its prompt has to be back. Each round prints another word.
+    await text.fill(`sleep 0; echo kingfisher-${width}`);
     await page.keyboard.press("Enter");
-    await expectScreen(page.locator(".xterm-screen").first()).toMatch(/^kingfisher\s*$/m);
+    await expectScreen(page.locator(".xterm-screen").first()).toMatch(new RegExp(`^kingfisher-${width}\\s*$[^]*[❯%$#>]\\s*$`, "m"));
     await text.click();
     await page.keyboard.type("sle");
-    await expect(page.locator(".composer-ghost")).toHaveText("ep 0; echo kingfisher");
+    await expect(page.locator(".composer-ghost")).toHaveText(`ep 0; echo kingfisher-${width}`);
     await expectTidy(page, at("the box with a suggestion"));
     for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
     await expect(text).toHaveValue("");
