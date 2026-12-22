@@ -2,6 +2,7 @@ import { app, ipcMain } from "electron";
 import os from "os";
 import path from "path";
 import changes from "../../shared/changes.cjs";
+import { finishBeforeQuit } from "../quitting";
 import { pageOwner } from "./pageOwner";
 import { sshSessionIds } from "./ssh";
 import { getCwd } from "./terminal";
@@ -18,11 +19,5 @@ export function registerChangesHandlers() {
     return engine.answer(asked, async () => (sshSessionIds.has(sessionId) ? null : getCwd(sessionId)), pageOwner(event.sender, gone));
   });
 
-  let noted = false;
-  app.on("will-quit", (event) => {
-    if (noted || !engine.isBusy) return;
-    event.preventDefault();
-    noted = true;
-    void Promise.race([engine.close(), new Promise((resolve) => setTimeout(resolve, 1500))]).finally(() => app.quit());
-  });
+  finishBeforeQuit(() => engine.isBusy, () => Promise.race([engine.close(), new Promise((resolve) => setTimeout(resolve, 1500))]));
 }

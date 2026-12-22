@@ -107,6 +107,7 @@ import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
+import { finishBeforeQuit } from "../quitting";
 import { completionCommand } from "./completions";
 import { Outputs } from "./outputs";
 import { pageOwner } from "./pageOwner";
@@ -325,13 +326,7 @@ export function registerTerminalHandlers(
   process.on("exit", persistAllHistory);
   void app.whenReady().then(() => powerMonitor.on("suspend", persistAllHistory));
   ipcMain.on("terminal.connect", (event) => host.connect(event.sender));
-  let quitting = false;
-  app.on("will-quit", (event) => {
-    if (quitting || !host.running) return;
-    event.preventDefault();
-    quitting = true;
-    void host.quit().finally(() => app.quit());
-  });
+  finishBeforeQuit(() => host.running, () => host.quit());
 
   ipcMain.handle("terminal.history.getStats", () => histories.stats());
   ipcMain.handle("terminal.history.clearAll", () => histories.clearFiles());

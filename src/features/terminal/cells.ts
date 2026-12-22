@@ -39,12 +39,16 @@ function fontAt(size: number, family: string) {
 
 const REPEAT = 32;
 
+/** How wide the page draws a character, in fractions of a pixel. `ruler` is measured without the zoom of an animation. */
+function exactWidth(ruler: HTMLElement, text: string) {
+  ruler.textContent = text.repeat(REPEAT);
+  return (parseFloat(getComputedStyle(ruler).width) || 0) / REPEAT;
+}
+
 /** xterm measures 32 letters in whole pixels. What that is off by adds up to several pixels along a wide row. */
 function measureExactly(cache: WidthCache) {
   Object.getPrototypeOf(cache)._measure = function (this: WidthCache, text: string, variant: number) {
-    const element = this._measureElements[variant];
-    element.textContent = text.repeat(REPEAT);
-    return (parseFloat(getComputedStyle(element).width) || 0) / REPEAT;
+    return exactWidth(this._measureElements[variant], text);
   };
 }
 
@@ -61,6 +65,11 @@ export function alignCells(term: Terminal) {
   const widths = core?._renderService?._renderer?.value?._widthCache;
   if (widths) measureExactly(widths);
   if (!service || !strategy || !browser) return () => {};
+  // On Linux a letter in the page is not as wide as on the canvas that xterm measures with.
+  const ruler = document.createElement("span");
+  ruler.className = "xterm-char-measure-element";
+  ruler.ariaHidden = "true";
+  term.element?.append(ruler);
   const measure = strategy.measure.bind(strategy);
   strategy.measure = () => {
     const { width, height } = measure();
@@ -68,12 +77,16 @@ export function alignCells(term: Terminal) {
     const cell = wholePixels(width, dpr);
     const { fontSize = 13, fontFamily = "monospace", lineHeight = 1 } = term.options;
     const font = fontAt(fontSize * dpr, fontFamily);
-    term.element?.style.setProperty("--letter-spacing", `${cell - width}px`);
+    ruler.style.font = `${fontSize}px ${fontFamily}`;
+    term.element?.style.setProperty("--letter-spacing", `${cell - exactWidth(ruler, "W")}px`);
     if (font) term.element?.style.setProperty("--letter-line", `${letterLine(font.ascent, font.descent, height * dpr, lineHeight) / dpr}px`);
     return { width: cell, height };
   };
   service.measure();
   // A zoom or another display changes the number of device pixels.
   const change = browser.onDprChange(() => service.measure());
-  return () => change.dispose();
+  return () => {
+    change.dispose();
+    ruler.remove();
+  };
 }
