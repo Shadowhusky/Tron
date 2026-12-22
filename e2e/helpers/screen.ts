@@ -23,3 +23,16 @@ export const countOnScreen = async (terminal: Locator, text: string) => (await s
 
 /** The session shown by the first terminal. */
 export const firstSession = (page: Page) => page.locator("[data-pane-session]").first().getAttribute("data-pane-session") as Promise<string>;
+
+/** Clicks what stands at the start of a row in the terminal that is on screen, once it is a link. */
+export async function clickRow(page: Page, text: string) {
+  const screen = page.locator(".xterm-screen").locator("visible=true");
+  await expectScreen(screen, 15_000).toMatch(new RegExp(`^${text.replace(/[.?/]/g, "\\$&")}`, "m"));
+  const rows = (await screenText(screen)).split("\n");
+  const { x, y, height } = (await screen.boundingBox())!;
+  const at = [x + 14, y + ((rows.findIndex((row) => row.startsWith(text)) + 0.5) * height) / rows.length] as const;
+  await page.mouse.move(at[0] + 3, at[1]);
+  await page.mouse.move(...at);
+  await expect(screen.locator("xpath=ancestor-or-self::*[contains(@class,'xterm-cursor-pointer')]|.//*[contains(@class,'xterm-cursor-pointer')]").first()).toBeAttached();
+  await page.mouse.click(...at);
+}

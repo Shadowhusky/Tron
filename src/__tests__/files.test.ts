@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { fileHome } from "../features/files/fileHome";
+import { fileHome, isNear } from "../features/files/fileHome";
+import { differences } from "../features/files/differences";
 import { readText, writeText } from "../features/files/fileText";
 import { dropDraft, getDraft, keepDraft, unsavedChanges } from "../services/drafts";
 
@@ -36,6 +37,17 @@ describe("fileHome", () => {
   });
 });
 
+describe("what can change a file", () => {
+  it("is a program on the same computer, through whichever session", () => {
+    const all = new Map([...sessions, ["web too", { sshProfileId: "web-1" }]]);
+    const near = (home: Parameters<typeof isNear>[0]) => [...all.keys(), "closed"].filter((id) => isNear(home, id, all));
+    expect(near({ is: "here" })).toEqual(["here"]);
+    expect(near({ is: "away", sessionId: "web", ssh: true })).toEqual(["web", "web too"]);
+    expect(near({ is: "away", sessionId: "atlas", ssh: false })).toEqual(["atlas"]);
+    expect(near({ is: "lost" })).toEqual([]);
+  });
+});
+
 describe("file text", () => {
   it("keeps the line ends a file came with", () => {
     const windows = readText("a\r\nb\r\n")!;
@@ -62,5 +74,47 @@ describe("unsaved changes", () => {
     expect(unsavedChanges()).toBe("Changes in 2 files are not saved.");
     keepDraft("a", "/srv/app.ts", { ...file, saved: "new" });
     expect(unsavedChanges(["a"])).toBeNull();
+  });
+});
+
+describe("differences", () => {
+  const put = (before: string, after: string) => {
+    const changes = differences(before, after);
+    let text = before;
+    for (const { from, to, insert } of [...changes].reverse()) text = text.slice(0, from) + insert + text.slice(to);
+    expect(text).toBe(after);
+    return changes;
+  };
+
+  it("touches each place on its own", () => {
+    const before = "import a\n\nfunction one() {\n  return 1\n}\n\nfunction two() {\n  return 2\n}\n";
+    const after = "// new\nimport a\n\nfunction one() {\n  return 1\n}\n\nfunction two() {\n  return 22\n}\n// end\n";
+    expect(put(before, after)).toEqual([
+      { from: 0, to: 0, insert: "// new\n" },
+      { from: before.indexOf("2\n}") + 1, to: before.indexOf("2\n}") + 1, insert: "2" },
+      { from: before.length, to: before.length, insert: "// end\n" },
+    ]);
+  });
+
+  it("finds its way in any two texts", () => {
+    expect(put("same\n", "same\n")).toEqual([]);
+    expect(put("", "new")).toEqual([{ from: 0, to: 0, insert: "new" }]);
+    expect(put("old", "")).toEqual([{ from: 0, to: 3, insert: "" }]);
+    expect(put("a\nb", "a\nb\n")).toHaveLength(1);
+    let seed = 7;
+    const next = (most: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % most;
+    for (let round = 0; round < 400; round++) {
+      const text = () => Array.from({ length: next(14) }, () => "abcdefg"[next(7)].repeat(1 + next(3)) + (next(9) ? "\n" : "")).join("");
+      put(text(), text());
+    }
+  });
+
+  it("does not take long for a large file", () => {
+    const line = (i: number) => `  "key ${i}": ${i % 97},\n`;
+    const before = Array.from({ length: 60_000 }, (_, i) => line(i)).join("");
+    const after = before.replaceAll('"key 5', '"key five ');
+    const from = performance.now();
+    put(before, after);
+    expect(performance.now() - from).toBeLessThan(3000);
   });
 });

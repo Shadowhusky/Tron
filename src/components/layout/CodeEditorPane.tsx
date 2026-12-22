@@ -3,8 +3,9 @@ import { ExternalLink } from "lucide-react";
 import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
 import { FileEditor } from "../../features/files/FileEditor";
-import { fileHome } from "../../features/files/fileHome";
+import { fileHome, isNear } from "../../features/files/fileHome";
 import { useFile } from "../../features/files/useFile";
+import { useOutside } from "../../features/files/useOutside";
 import { usePageColour } from "../../features/pages/usePageColour";
 import { leaves } from "../../utils/machines";
 import { abbreviateHome, extractFilename, isElectronApp, isMacOS } from "../../utils/platform";
@@ -20,11 +21,14 @@ interface CodeEditorPaneProps {
 const LOST = { title: "The computer this file is on is not connected", text: "Open a session on it, then this file opens too." };
 
 export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }: CodeEditorPaneProps) {
-  const { tabs, sessions, closePane, focusSession } = useLayout();
+  const { tabs, activeTabId, sessions, closePane, focusSession } = useLayout();
   const colour = usePageColour(sessionId);
-  const machine = tabs.flatMap((t) => leaves(t.root)).find((p) => p.sessionId === sessionId)?.machine;
+  const tab = tabs.find((t) => leaves(t.root).some((p) => p.sessionId === sessionId));
+  const machine = tab && leaves(tab.root).find((p) => p.sessionId === sessionId)?.machine;
   const home = useMemo(() => fileHome(machine, sourceSessionId, sessions), [machine, sourceSessionId, sessions]);
-  const { text, problem, trouble, modified, saving, load, save, edit } = useFile(sessionId, filePath, home);
+  const { text, round, problem, trouble, modified, saving, load, look, save, edit } = useFile(sessionId, filePath, home);
+  const wait = Math.max(home.is === "here" ? 500 : 3000, (text?.length ?? 0) / 200);
+  useOutside(tab?.id === activeTabId, (id) => isNear(home, id, sessions), wait, () => void look());
 
   const name = extractFilename(filePath);
   const folder = abbreviateHome(filePath.slice(0, -name.length - 1) || "/");
@@ -76,7 +80,7 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
       </PaneHead>
       <div className="page-body">
         {text !== null ? (
-          <FileEditor filePath={filePath} text={text} onChange={edit} />
+          <FileEditor filePath={filePath} text={text} round={round} onChange={edit} />
         ) : note ? (
           <div className="page-note" role="alert">
             <h3>{note.title}</h3>

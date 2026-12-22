@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
-import CodeMirror, { EditorView } from "@uiw/react-codemirror";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import CodeMirror, { EditorView, ExternalChange, Transaction } from "@uiw/react-codemirror";
+import { useHandler } from "../../hooks/useHandler";
 import { EDITOR_REVEAL_EVENT, takeEditorReveal } from "../../services/editorReveal";
 import { editorLook } from "./editorLook";
+import { differences } from "./differences";
 import { languageOf } from "./language";
 
 const SETUP = { autocompletion: false, syntaxHighlighting: false };
@@ -16,12 +18,26 @@ function revealLine(view: EditorView, line: number) {
 interface FileEditorProps {
   filePath: string;
   text: string;
+  /** Changes with every text that was read, and not with what is typed. */
+  round: number;
   onChange: (text: string) => void;
 }
 
-export function FileEditor({ filePath, text, onChange }: FileEditorProps) {
+export function FileEditor({ filePath, text, round, onChange }: FileEditorProps) {
   const view = useRef<EditorView | null>(null);
   const extensions = useMemo(() => [editorLook, languageOf(filePath)], [filePath]);
+  // With a new function on every key the editor would set itself up again each time.
+  const change = useHandler(onChange);
+
+  // The component only gets the first text. With each one it would put an older one back when it falls behind the
+  // keys, and lose the place when a new one was read.
+  const [first] = useState(text);
+  useLayoutEffect(() => {
+    if (!view.current) return;
+    const changes = differences(view.current.state.doc.toString(), text);
+    if (changes.length) view.current.dispatch({ changes, annotations: [ExternalChange.of(true), Transaction.addToHistory.of(false)] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round]);
 
   // Clicking file:line jumps there when the file is already open.
   useEffect(() => {
@@ -38,12 +54,12 @@ export function FileEditor({ filePath, text, onChange }: FileEditorProps) {
   return (
     <CodeMirror
       className="file-text"
-      value={text}
+      value={first}
       theme="none"
       height="100%"
       basicSetup={SETUP}
       extensions={extensions}
-      onChange={onChange}
+      onChange={change}
       onCreateEditor={(created) => {
         view.current = created;
         const line = takeEditorReveal(filePath);

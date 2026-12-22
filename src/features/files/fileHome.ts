@@ -19,3 +19,10 @@ export function fileHome(machine: string | undefined, sourceSessionId: string | 
   const sessionId = ids.find((id) => machineKey(sessions.get(id)) === key && !sessions.get(id)?.disconnected);
   return sessionId ? { is: "away", sessionId, ssh: key.startsWith("ssh:") } : { is: "lost" };
 }
+
+/** Whether a program in a session could change the file. */
+export function isNear(home: FileHome, sessionId: string, sessions: Sessions): boolean {
+  const session = sessions.get(sessionId);
+  if (!session || home.is === "lost") return false;
+  return machineKey(session) === (home.is === "here" ? LOCAL_MACHINE : machineKey(sessions.get(home.sessionId)));
+}

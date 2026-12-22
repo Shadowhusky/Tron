@@ -33,14 +33,22 @@ async function ask(home: FileHome, channel: string, data: object): Promise<Reply
   }
 }
 
+interface Shown extends OpenFile {
+  /** How often it was read. A text that comes with a new number is not from the editor. */
+  round: number;
+}
+
 export function useFile(sessionId: string, filePath: string, home: FileHome) {
-  const [file, setFile] = useState<OpenFile | null>(() => getDraft(sessionId) ?? null);
+  const [file, setFile] = useState<Shown | null>(() => {
+    const draft = getDraft(sessionId);
+    return draft ? { ...draft, round: 0 } : null;
+  });
   const [problem, setProblem] = useState<{ text: string; again: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
 
   const update = useCallback(
-    (next: OpenFile) => {
+    (next: Shown) => {
       keepDraft(sessionId, filePath, next);
       setFile(next);
     },
@@ -52,7 +60,16 @@ export function useFile(sessionId: string, filePath: string, home: FileHome) {
     const next = reply.success ? readText(reply.content ?? "") : null;
     setTrouble(null);
     setProblem(next ? null : { text: reply.success ? "This is not a text file." : reason(reply.error), again: !reply.success });
-    if (next) update(next);
+    if (next) update({ ...next, round: (file?.round ?? 0) + 1 });
+  };
+
+  /** Somebody else may have written it. What is typed and not saved stays, and saving asks. */
+  const look = async () => {
+    if (!file) return void (problem?.again && load());
+    if (file.text !== file.saved || saving) return;
+    const reply = await ask(home, IPC.FILE_READ, { filePath });
+    const next = reply.success ? readText(reply.content ?? "") : null;
+    if (next) setFile((f) => (f && f.text === f.saved && f.saved !== next.saved ? { ...next, round: f.round + 1 } : f));
   };
 
   const reachable = home.is !== "lost";
@@ -86,11 +103,13 @@ export function useFile(sessionId: string, filePath: string, home: FileHome) {
 
   return {
     text: file?.text ?? null,
+    round: file?.round ?? 0,
     problem,
     trouble,
     modified,
     saving,
     load,
+    look,
     save,
     edit: (text: string) => file && update({ ...file, text }),
   };

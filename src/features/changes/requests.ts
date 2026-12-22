@@ -24,6 +24,9 @@ const subscribe = (listener: () => void) => {
 /** Tells everything that shows numbers of this folder to look again. */
 export const lookAgain = (sessionId: string) => window.dispatchEvent(new CustomEvent("tron:changes", { detail: { sessionId } }));
 
+/** A step of an agent is over, and files may be different now. */
+const tellStep = () => window.dispatchEvent(new Event("tron:agentStep"));
+
 const AGAIN = [1000, 5000, 20_000, 60_000];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -121,6 +124,7 @@ export function followRequest(sessionId: string | null, signal: AbortSignal) {
     after: (path?: unknown) => {
       if (!acted) return;
       acted = false;
+      tellStep();
       void tell("step", { files: typeof path === "string" ? [path] : [] });
     },
     /** For agents that only tell what they did, and go on right away. */
@@ -129,7 +133,10 @@ export function followRequest(sessionId: string | null, signal: AbortSignal) {
         lost ||= !known || Date.now() - known < MARGIN;
         paths.set(event.id, pathsOf(event.input));
       }
-      if (event.type === "tool_end") void tell("step", { files: paths.get(event.id), goesOn: true });
+      if (event.type === "tool_end") {
+        tellStep();
+        void tell("step", { files: paths.get(event.id), goesOn: true });
+      }
     },
     end: () => void end(),
   };

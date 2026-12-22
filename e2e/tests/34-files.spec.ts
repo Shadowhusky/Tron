@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { isAgentRequest, startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
-import { expectScreen, screenText } from "../helpers/screen";
+import { clickRow, expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 import { onWindows } from "../helpers/shell";
@@ -14,19 +14,6 @@ import { typeInTerminal } from "../helpers/terminal";
 // A path in a terminal is a click away from being edited, wherever that terminal is.
 
 const shown = (page: Page, selector: string) => page.locator(selector).locator("visible=true");
-
-/** Clicks what stands at the start of a row in the terminal. */
-async function clickRow(page: Page, text: string) {
-  const screen = shown(page, ".xterm-screen");
-  await expectScreen(screen, 15_000).toMatch(new RegExp(`^${text.replace(/\./g, "\\.")}`, "m"));
-  const rows = (await screenText(screen)).split("\n");
-  const { x, y, height } = (await screen.boundingBox())!;
-  const at = [x + 14, y + ((rows.findIndex((row) => row.startsWith(text)) + 0.5) * height) / rows.length] as const;
-  await page.mouse.move(at[0] + 3, at[1]);
-  await page.mouse.move(...at);
-  await expect(screen.locator("xpath=ancestor-or-self::*[contains(@class,'xterm-cursor-pointer')]|.//*[contains(@class,'xterm-cursor-pointer')]").first()).toBeAttached();
-  await page.mouse.click(...at);
-}
 
 async function type(page: Page, text: string) {
   const editor = shown(page, ".file .cm-content");
@@ -60,6 +47,46 @@ test("a file is opened at the line that was clicked, changed and saved", async (
   expect(project.read("src/cart.ts")).toBe("theirs\n");
   await page.getByRole("button", { name: "Save mine" }).click();
   await expect.poll(() => project.read("src/cart.ts")).toContain("// mine");
+  await project.clean();
+});
+
+test("an open file follows what an agent writes, and keeps the place and what was typed", async ({ page }) => {
+  const project = makeProject();
+  await goTo(page, project.top);
+  await typeInTerminal(page, `echo "src/cart.ts:10:3"`);
+  await clickRow(page, "src/cart.ts");
+  await page.getByRole("menuitem", { name: "Edit beside this" }).click();
+  const editor = shown(page, ".file .cm-content");
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("Home");
+
+  const printed = async (word: string) => {
+    await shown(page, ".xterm-screen").click();
+    await page.keyboard.type(`echo ${word}\n`);
+    await expectScreen(shown(page, ".xterm-screen")).toMatch(new RegExp(`^${word}`, "m"));
+  };
+  const code = project.read("src/cart.ts")!;
+  const theirs = `// Prices are whole cents.\n${code.replace("return sum - sum", "return sum - 2 * sum")}`;
+  project.write("src/cart.ts", theirs);
+  await printed("written");
+  await expect(editor).toContainText("Prices are whole cents.");
+  await expect(editor).toContainText("sum - 2 * sum");
+  await expect(saveButton(page)).toHaveText("Saved");
+
+  // Undo is for what was typed here, not for what somebody else wrote.
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(saveButton(page)).toHaveText("Saved");
+  await page.keyboard.type("// each one\n");
+  await expect(saveButton(page)).toHaveText("Save");
+  project.write("src/cart.ts", "");
+  await printed("emptied");
+  await page.waitForTimeout(1200);
+  await expect(editor).toContainText("Prices are whole cents.");
+  await editor.focus();
+  await save(page);
+  await page.getByRole("button", { name: "Save mine" }).click();
+  await expect.poll(() => project.read("src/cart.ts")).toBe(theirs.replace("for (const item", "// each one\n  for (const item"));
   await project.clean();
 });
 
