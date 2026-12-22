@@ -143,6 +143,7 @@ The spec is `docs/design/README.md`; prototypes are next to it. Read it before c
 - **You read above and act below.** The terminal and the conversation are sheets. Typing, asking, approving, answering, queueing and stopping all happen in the box (`src/features/box/Box.tsx`).
 - **The key says what Enter does** (`keyState.ts`, tested): Run, Ask, Answer, Plan, Suggest, Reply, Queue. "Stop" is the exception: it takes a press or ⌃C, never Enter. It is filled with the machine's colour only while Enter goes to the box.
 - **Nothing touches or crosses the box**, and nothing is connected with drawn lines.
+- **The same room on every side** ("Room" in the spec). `expectEvenGaps` (`e2e/helpers/gaps.ts`) measures a screen from the ink of its text to every visible edge; specs 27 and 28 run it over every screen. Add new screens, menus and dialogs there, and run them after any change to styles.
 - **Colour means machine** (`src/utils/machines.ts`, `MachineContext`): a dot beside its name and the fill of the key. `assignColours` keeps saved colours, makes production red and gives the others the next free one.
 - **Nothing shifts.** State sits in a fixed slot at the left, results at the right. Affordances that come and go never change a height.
 - **The terminal never resizes for the box.** The box grows over the sheets and `useCovered` slides the terminal up just far enough. A new way to move a sheet has to be seen by the observer in `useSheets.ts`.

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { change, type Draft } from "../features/connect/draft";
 import { explain } from "../features/connect/explain";
 import { parseTarget } from "../features/connect/target";
-import { codeInAddress, describeBrowser, readCode, showCode, SignInNeeded } from "../services/signIn";
+import { probeServer } from "../services/probeServer";
+import { codeInAddress, describeBrowser, explainRefusal, readCode, showCode, SignInNeeded, waitsBriefly } from "../services/signIn";
 import { lastHere } from "../utils/lastHere";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
@@ -81,6 +82,62 @@ describe("the connect form for another Tron", () => {
     expect(gone).toMatchObject({ text: "That code has run out. Make a new one.", changes: { asks: "code", code: "" } });
     const wrong = explain(new SignInNeeded({ host: "office-mac", needs: "code" }, { why: "wrong" }), draft);
     expect(wrong).toMatchObject({ text: "That is not the code.", changes: { asks: "code" } });
+  });
+});
+
+describe("a code typed just after a wrong one", () => {
+  /** A Tron that asks for a moment after a wrong code, as many times as `slow` says. */
+  function tronThatAsksToWait(slow: number[]) {
+    const codes: string[] = [];
+    class Socket {
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        queueMicrotask(() => this.say({ type: "signin", host: "office-mac", needs: "code", app: true }));
+      }
+      say(message: object) {
+        this.onmessage?.({ data: JSON.stringify(message) });
+      }
+      send(raw: string) {
+        const message = JSON.parse(raw);
+        if (message.type === "ping") return queueMicrotask(() => this.say({ type: "pong" }));
+        codes.push(message.code);
+        const wait = slow.shift();
+        queueMicrotask(() => this.say(wait ? { type: "refused", why: "slow", wait } : { type: "mode", mode: "local", host: "office-mac", token: "T" }));
+      }
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", Socket);
+    vi.stubGlobal("window", {});
+    return codes;
+  }
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("waits the moment out and goes again by itself", async () => {
+    const codes = tronThatAsksToWait([1]);
+    const probe = probeServer("http://office-mac.local:3888", undefined, { code: "K7QM3XRP" });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(codes).toEqual(["K7QM3XRP"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(probe).resolves.toMatchObject({ host: "office-mac", token: "T" });
+    expect(codes).toEqual(["K7QM3XRP", "K7QM3XRP"]);
+  });
+
+  it("says how long to wait only after several wrong codes, or when it is asked to wait twice", async () => {
+    expect([1, 4, 5].map((wait) => waitsBriefly({ why: "slow", wait }))).toEqual([true, true, false]);
+    expect(waitsBriefly({ why: "wrong" })).toBe(false);
+    expect(explainRefusal({ why: "slow", wait: 8 }, "code")).toBe("Too many tries. Wait 8 seconds, then try again.");
+
+    tronThatAsksToWait([2, 2]);
+    const probe = probeServer("http://office-mac.local:3888", undefined, { code: "K7QM3XRP" });
+    const refused = expect(probe).rejects.toMatchObject({ refusal: { why: "slow", wait: 2 } });
+    await vi.advanceTimersByTimeAsync(2000);
+    await refused;
   });
 });
 

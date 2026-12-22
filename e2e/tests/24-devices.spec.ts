@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
+import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { TestServer } from "../helpers/server";
+import { Client, TestServer } from "../helpers/server";
 import { openSettings } from "../helpers/settings";
 
 /** Browsers that sign in to a server without the app, as people do. */
@@ -18,11 +19,11 @@ const shell = (page: Page) => page.locator(".xterm-screen:visible").first();
 const alert = (page: Page) => page.getByRole("alert");
 
 async function run(page: Page, command: string, shows: string) {
-  await expect(shell(page).locator(".xterm-rows")).not.toHaveText(/^\s*$/);
+  await expectScreen(shell(page)).toMatch(/\S/);
   await shell(page).click();
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
-  await expect(shell(page)).toContainText(shows);
+  await expectScreen(shell(page)).toContain(shows);
 }
 
 test("the front door asks for the code, says what is wrong, and lets the device in", async ({ browser }) => {
@@ -39,13 +40,17 @@ test("the front door asks for the code, says what is wrong, and lets the device 
   await expect(alert(page)).toHaveText("That is not the code.");
   await code.fill("");
   await expect(alert(page)).toBeHidden();
-  await code.pressSequentially("CCCCCCCC");
-  await expect(alert(page)).toHaveText(/^Too many tries\. Wait \d+ seconds?, then try again\.$/);
-  await expect(alert(page)).toBeHidden({ timeout: 5_000 });
 
-  await code.fill("");
+  // Just after a wrong code the computer asks for a moment. The page waits it out and says nothing.
+  await page.evaluate(() =>
+    new MutationObserver(() => {
+      const line = document.querySelector(".door [role=alert]");
+      if (line) sessionStorage.setItem("said", line.textContent!);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true }),
+  );
   await code.pressSequentially(first.toLowerCase());
   await signedIn(page);
+  expect(await page.evaluate(() => sessionStorage.getItem("said"))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem("tron_device_token"))).toBeTruthy();
 
   // The same code does not work twice.
@@ -54,6 +59,23 @@ test("the front door asks for the code, says what is wrong, and lets the device 
   await other.getByTestId("sign-in-code").pressSequentially(first);
   await expect(alert(other)).toHaveText("That code has run out. Make a new one.");
   await expect(other.getByTestId("sign-in-code")).toHaveValue("");
+});
+
+test("after several wrong codes in a row, the door says how long to wait", async ({ browser }) => {
+  const page = await device(browser);
+  await page.goto(server.url);
+  const code = page.getByTestId("sign-in-code");
+  await expect(code).toBeFocused();
+  // Four wrong codes from this address, each sent once the wait before it is over: 1, 2 and 4 seconds.
+  for (let wrong = 0; wrong < 4; ) {
+    const guess = new Client(server.url);
+    const answer = await guess.signIn({ code: "AAAAAAAA", page: "guess", visit: "guess" });
+    guess.close();
+    if (answer.why === "slow") await new Promise((resolve) => setTimeout(resolve, answer.wait * 1000));
+    else wrong++;
+  }
+  await code.pressSequentially("CCCCCCCC");
+  await expect(alert(page)).toHaveText(/^Too many tries\. Wait [5-8] seconds, then try again\.$/);
 });
 
 test("a code in the address signs in, and leaves the address", async ({ browser }) => {
@@ -71,19 +93,19 @@ test("loading again brings the same sessions back, and a second tab has its own"
 
   await page.reload();
   await signedIn(page);
-  await expect(shell(page)).toContainText("first-tab");
+  await expectScreen(shell(page)).toContain("first-tab");
 
   const second = await page.context().newPage();
   await second.goto(server.url);
   await signedIn(second);
-  await expect(shell(second).locator(".xterm-rows")).not.toHaveText(/^\s*$/);
-  await expect(shell(second)).not.toContainText("first-tab");
+  await expectScreen(shell(second)).toMatch(/\S/);
+  expect(await screenText(shell(second))).not.toContain("first-tab");
   await run(second, "printf 'second-%s\\n' tab", "second-tab");
 
   // Neither took the other's sessions.
   await page.bringToFront();
   await run(page, "printf 'still-%s\\n' here", "still-here");
-  await expect(shell(page)).not.toContainText("second-tab");
+  expect(await screenText(shell(page))).not.toContain("second-tab");
 });
 
 test("a signed-in browser lets the next device in, and can remove it", async ({ browser }) => {

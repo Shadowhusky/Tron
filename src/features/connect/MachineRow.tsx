@@ -53,23 +53,24 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
           <small className={typed ? undefined : "font-mono"}>{busy && !open ? busy.text : address}</small>
         </button>
         {busy && !open ? (
-          <button type="button" className="button connect-cancel" data-kind="ghost" onClick={onBack}>Cancel</button>
+          <button type="button" className="button connect-cancel" onClick={onBack}>Cancel</button>
         ) : (
-          <button
-            key="options"
-            type="button"
-            className="icon-button connect-options"
-            aria-label={open ? `Close ${name}` : `Options for ${name}`}
-            title={open ? "Close (Esc)" : "Options"}
-            onClick={onOptions}
-          >
-            {open ? <X /> : <Ellipsis />}
-          </button>
+          <>
+            <button
+              type="button"
+              className="icon-button connect-options"
+              aria-label={open ? `Close ${name}` : `Options for ${name}`}
+              title={open ? "Close (Esc)" : "Options"}
+              onClick={onOptions}
+            >
+              {open ? <X /> : <Ellipsis />}
+            </button>
+            <span className="connect-slot">
+              <span>{result}</span>
+              <i className="button" data-kind="primary" aria-hidden>Connect</i>
+            </span>
+          </>
         )}
-        <span className="connect-slot">
-          <span>{busy && !open ? "Connecting" : result}</span>
-          <i className="button" data-kind="primary" aria-hidden>Connect</i>
-        </span>
       </div>
       {active && open && (
         <div className="connect-body">

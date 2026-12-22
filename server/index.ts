@@ -30,6 +30,8 @@ import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
 import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
+import { power, wake } from "./power.js";
+import files from "../shared/files.cjs";
 
 const cliAgents = new CliAgentManager();
 
@@ -554,13 +556,17 @@ const pagesIn = (clients: Iterable<string>, device: string) =>
   new Set([...clients].map(partsOf).filter(([its]) => its === device).map(([, page]) => page));
 
 /** Whether somebody is still at the other end. A page that is just closing may still have something to say first. */
-const answers = (ws: WebSocket) =>
+const answers = (ws: WebSocket, within = 1000) =>
   new Promise<boolean>((resolve) => {
     ws.once("pong", () => resolve(true));
     ws.once("close", () => resolve(false));
-    setTimeout(() => resolve(false), 1000);
+    setTimeout(() => resolve(false), within);
     ws.ping();
   });
+power.on("wake", (within: number) => {
+  ssh.checkSSHSessions(within);
+  for (const ws of wss.clients) void answers(ws, within).then((here) => here || ws.terminate());
+});
 
 const silent = new WeakSet<WebSocket>();
 setInterval(() => {
@@ -752,7 +758,14 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
   "devices.code": () => ({ ...door.code.make(), addresses: addressesOf(HOST, PORT) }),
   "devices.remove": (id) => putOut(String(id)),
 };
-answerApp(deviceChannels);
+answerApp({
+  ...deviceChannels,
+  "power.wake": () => wake(5000),
+  "power.sleep": () => {
+    files.flushAll();
+    terminal.getSessionHistory().saveAll();
+  },
+});
 
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([

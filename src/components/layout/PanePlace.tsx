@@ -3,6 +3,8 @@ import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useDisplayCwd } from "../../hooks/useDisplayCwd";
 import { usePortForwards } from "../../hooks/usePortForwards";
+import { BranchMenu } from "../../features/changes/components/BranchMenu";
+import { useCopyPlace } from "../../features/changes/copies";
 import { PortForwardsChip } from "../../features/ssh/components/PortForwardsChip";
 import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
@@ -22,6 +24,7 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
   const { sessions, refreshCwd } = useLayout();
   const session = sessions.get(sessionId);
   const shown = useDisplayCwd(session);
+  const copyOf = useCopyPlace(sessionId);
   const [branch, setBranch] = useState("");
   const [picking, setPicking] = useState(false);
   const cwd = session?.cwd || "~";
@@ -49,9 +52,9 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
   return (
     <>
       <button type="button" className="pane-path" data-testid="cwd-display" title={`${cwd}\nGo to another folder`} onClick={pick}>
-        <bdi>{shown}</bdi>
+        <bdi>{copyOf ?? shown}</bdi>
       </button>
-      {branch && <span title={`Branch ${branch}`}>{branch}</span>}
+      {session?.sshProfileId ? branch && <span title={`Branch ${branch}`}>{branch}</span> : <BranchMenu sessionId={sessionId} branch={branch} />}
       <Once when={picking}>
         <FolderPickerModal
           show={picking}

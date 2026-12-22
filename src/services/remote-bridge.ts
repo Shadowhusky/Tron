@@ -12,6 +12,8 @@
 import { StreamCursor } from "./streamCursor";
 import { dropTronToken, tronToken } from "./savedHosts";
 import { SignInNeeded, type Needs } from "./signIn";
+import { onWake, WAKE_ANSWER_MS } from "./wake";
+import { IPC } from "../constants/ipc";
 type Listener = (...args: any[]) => void;
 
 interface PendingInvoke {
@@ -630,35 +632,10 @@ export async function reviveRemoteSession(
   }
 }
 
-// --- Visibility Change Handler ---
-// When the tab is hidden for >2s (mobile sleep, tab switch), the remote WS
-// may have silently died. On resume, send an immediate health-check ping
-// to all remote connections so zombie sockets are detected quickly instead
-// of waiting up to 30s for the next scheduled heartbeat.
-
-let _visibilityHandlerInstalled = false;
-
-function installVisibilityHandler(): void {
-  if (_visibilityHandlerInstalled || typeof document === "undefined") return;
-  _visibilityHandlerInstalled = true;
-
-  window.addEventListener("online",()=>{for(const conn of connections.values())void conn.checkHealth()});
-  let hiddenSince = 0;
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      hiddenSince = Date.now();
-      return;
-    }
-    const elapsed = hiddenSince ? Date.now() - hiddenSince : 0;
-    hiddenSince = 0;
-    if (elapsed < 2000) return; // short tab switch — skip
-
-    console.log(`[Remote] Tab visible after ${Math.round(elapsed / 1000)}s, checking remote connections...`);
-    for (const conn of connections.values()) {
-      conn.checkHealth();
-    }
-  });
-}
+/** After sleep or a long time out of sight, a connection may have died without a word. */
+const checkAfterWake = () => {
+  for (const conn of connections.values()) void conn.checkHealth(WAKE_ANSWER_MS);
+};
 
 // --- IPC Channel Routing ---
 
@@ -733,8 +710,7 @@ export function extractSessionId(channel: string, data: any): string | null {
 export function installRemoteRouting(): void {
   if (!window.electron?.ipcRenderer) return;
 
-  // Also install the visibility handler for remote health checks
-  installVisibilityHandler();
+  onWake(checkAfterWake);
 
   const ipc = window.electron.ipcRenderer;
 
@@ -785,8 +761,8 @@ export function installRemoteRouting(): void {
   // Wrap on — listen on both local and all remote connections
   wrapped.on = (channel: string, func: Listener): (() => void) => {
     const localCleanup = original.on(channel, func);
-    // Who may use another computer is its own business.
-    if (channel === "devices.changed") return localCleanup;
+    // Who may use another computer is its own business, and so is its sleep.
+    if (channel === IPC.DEVICES_CHANGED || channel === IPC.POWER_WAKE) return localCleanup;
     const entry = { channel, func };
     routedListeners.add(entry);
     for (const conn of connections.values()) conn.on(channel, func);

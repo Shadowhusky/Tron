@@ -237,6 +237,8 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
       case "thought":
         if (output && output !== PLACEHOLDER) thought += (thought && "\n\n") + output;
         return;
+      case "silent":
+        return;
       case "streaming": {
         const text = answerDraft(step);
         if (text) answer(text, { growing: true });
@@ -306,12 +308,13 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
     }
   });
 
-  if (now?.running) addLive(at, items, steps.at(-1), thought, since, now.pending);
+  const quiet = steps.at(-1)?.step === "silent" ? steps.at(-1) : undefined;
+  if (now?.running) addLive(at, items, steps.at(quiet ? -2 : -1), thought, since, now.pending, quiet);
   return items;
 }
 
-/** Makes sure a run always ends in one row that says what happens now. */
-function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, thought: string, since: number | undefined, pending: string | null) {
+/** Makes sure a run always ends in one row that says what happens now, also while the model sends nothing. */
+function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, thought: string, since: number | undefined, pending: string | null, quiet?: AgentStep) {
   const streaming = last?.step === "streaming" ? last : undefined;
   const draft = streaming && !streaming.payload?.plainText ? readDraft(streaming.output) : null;
   const key = `${at.section}.${items.length}`;
@@ -326,11 +329,11 @@ function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, 
     const source = { step: "executing", output: deed.subject, payload: draftPayload(streaming?.output ?? "") };
     read.set(source, { deed, changes: deed.kind === "edit" ? readDiff(source) : undefined });
     items.push(stepRow(at, key, source, "waiting", thought));
-  } else if (!running.length && !said) {
+  } else if (!running.length && (!said || quiet)) {
     const writing = !!draft && (draft.deed?.kind !== "run" || draft.tool === "run_in_terminal");
     const long = !writing && !!draft && draft.text.length > LONG_COMMAND;
-    const deed = long ? { ...THINKING, subject: "Writing a command" } : (writing && draft.deed) || THINKING;
-    const row = liveRow(key, deed, thought, since, at.cwd);
+    const deed = quiet ? { ...THINKING, subject: quiet.output } : long ? { ...THINKING, subject: "Writing a command" } : (writing && draft.deed) || THINKING;
+    const row = liveRow(key, deed, thought, quiet?.payload?.since ?? since, at.cwd);
     items.push((writing || long) && draft!.text ? { ...row, tail: draft!.text, code: draft!.code } : row);
   }
 }

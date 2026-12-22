@@ -27,6 +27,7 @@
   border-bottom: 1px solid var(--hair);
   background: none;
   font-size: 17px;
+  text-overflow: ellipsis;
   outline: none !important;
 }
 .palette > input::placeholder { color: var(--ink-3); }

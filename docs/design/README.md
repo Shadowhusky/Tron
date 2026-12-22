@@ -39,6 +39,20 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 
 A hairline (`--hair`) is for long lists and menu groups. Everything else is separated by space and tone.
 
+## Room
+
+Everything with an edge, which is a fill, a border or a ring, has the same room on every side. What the eye takes as the text runs from the top of a capital letter to the line it stands on, so that is what counts, not the CSS padding.
+
+- **A card** keeps its contents 16 px from every edge, its title included. A list row that opens into a card is already 56 px high, so its name does not move and has that room from the start.
+- **The box** has two lines. What has an edge of its own starts and ends 10 px from the box: the key, a command to approve, a thumbnail, a highlighted row. Text starts and ends at 22 px, inside those things too.
+- **A button in a corner** is as far from one edge as from the other.
+- **Wide things under each other** start and end on the same line. A field and the card below it do not differ by a few pixels.
+- **Text needs 10 px** to the edge of a panel, and 6 px to the side and 4 px above and below on a button or a chip. It sits in the middle of its button.
+- **A long text ends in dots or fades out.** It is never cut through a letter or a line, and never squeezed to a sliver: what gives way does so completely. A box of code shows whole lines.
+- **A dialog that is taller than the screen scrolls** and keeps its buttons in sight.
+
+`e2e/tests/27-spacing.spec.ts` and `28-spacing-touch.spec.ts` open every screen and measure all of this with `expectEvenGaps` from `e2e/helpers/gaps.ts`. A new screen, menu or dialog gets a line there.
+
 ## Workspace
 
 | Part | Size |
@@ -46,7 +60,7 @@ A hairline (`--hair`) is for long lists and menu groups. Everything else is sepa
 | Sidebar | 232 px. Machine row 30 px, session row 32 px, names aligned at 39 px |
 | Gap between sheets and around them | 8 px. Between two sheets the gap is the divider you drag |
 | Sheet header | 46 px, 52 px on touch. Name 600, then path and branch in `--ink-2`, tools at the right |
-| Text inset in sheets and box | 22 px, 16 px on phones |
+| Text inset in sheets and box | 22 px. On phones 16 px in sheets and 20 px in the box |
 | Conversation | 38% of the pane, between 340 and 560 px |
 | Box | 92 px at rest, 14 px corners. Text 17/26, control row 34 px |
 | Key | 34 px high, at least 84 px wide, 9 px corners |

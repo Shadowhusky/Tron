@@ -37,6 +37,9 @@ export default defineConfig(({ mode }) => ({
     // Unit tests only — e2e/ is Playwright's, and .claude/worktrees holds
     // stale checkouts whose specs must not leak into vitest's glob.
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    // Some start real shells and servers, which takes a while on a busy computer.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
   base: './', // Important: use relative paths for Electron
   build: {

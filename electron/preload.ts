@@ -122,6 +122,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "ssh.statusChange",
   "ssh.forwardsChanged",
   "devices.changed",
+  "power.wake",
   "updater.status",
   "updater.downloadProgress",
   "cliAgent.event",

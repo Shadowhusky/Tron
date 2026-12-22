@@ -1,7 +1,7 @@
 import { pause } from "../services/ai/agent/transport";
 import { canSendInput } from "../services/terminalLink";
 import { useState, useRef, useEffect, startTransition } from "react";
-import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig } from "../types";
+import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig, AgentStep } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
 import type { ToolUse } from "../services/mcp";
 import { readOnlyInstructions, withContext, type AssistantMode, type Attachment } from "../features/agent/assistant";
@@ -25,6 +25,8 @@ import { restartClock, stampTimes } from "../features/agent/stampTimes";
 import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 import { followRequest } from "../features/changes/requests";
+
+const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
 
 /**
  * Extracts agent orchestration logic from the terminal pane component.
@@ -636,6 +638,7 @@ System Paths:
           const summary = await aiService.summarizeContext(
             sessionHistory.slice(-contextLimit),
             "moderate",
+            controller.signal,
           );
           sessionHistory = `[CONTEXT SUMMARIZED]\n${summary}`;
         }
@@ -945,6 +948,9 @@ ${prompt}
           } else if (step === "following") {
             // Said once, and again only when the files changed since.
             setAgentThread((prev) => prev.filter((s) => s.step === step).at(-1)?.output === output ? prev : [...prev, { step, output }]);
+          } else if (step === "silent") {
+            // Said while the model sends nothing, taken back when it does.
+            setAgentThread((prev) => [...withoutSilence(prev), ...(output ? [{ step, output, payload }] : [])]);
           } else if (step === "clear_streaming") {
             // Remove leftover streaming entries (e.g. from guard-rejected responses)
             setAgentThread((prev) => {
@@ -1051,7 +1057,7 @@ ${prompt}
       setAgentThread((prev) => {
         // Remove leftover streaming entries and convert unfinished "thinking"
         // steps to "thought" so the fade animation triggers in AgentOverlay.
-        const cleaned = prev
+        const cleaned = withoutSilence(prev)
           .filter(s => s.step !== "streaming" && s.step !== "streaming_response")
           .map(s => s.step === "thinking" ? { ...s, step: "thought" as const } : s);
         return [...cleaned, { step: finalStep, output: finalOutput, payload: finalAnswer.payload }];
@@ -1081,7 +1087,10 @@ ${prompt}
         });
       }
     } catch (error: any) {
-      if (controller.signal.aborted) return true;
+      if (controller.signal.aborted) {
+        setAgentThread(withoutSilence);
+        return true;
+      }
       // Clear streaming buffer (don't flush stale data on error/abort)
       clearStreamBuffer();
       // Only treat as abort if the controller was explicitly aborted by stopAgent()
@@ -1091,7 +1100,7 @@ ${prompt}
         // Abort is handled by stopAgent() which already adds a "stopped" step.
         console.error(error);
         setAgentThread((prev) => [
-          ...prev
+          ...withoutSilence(prev)
             .filter(s => s.step !== "streaming" && s.step !== "streaming_response")
             .map(s => s.step === "thinking" ? { ...s, step: "thought" as const } : s),
           { step: "error", output: `Error: ${error.message}` },

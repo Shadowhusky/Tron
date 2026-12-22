@@ -120,10 +120,15 @@ function sweep(file) {
 const unsaved = new Set();
 let ending = false;
 
-/** Writes everything that is still on its way. From here on each change is written at once. */
+/** Writes everything that is still on its way, for example before the computer sleeps. */
+function flushAll() {
+  for (const writer of [...unsaved]) writer.flush();
+}
+
+/** The same, and from here on each change is written at once. */
 function finishWriting() {
   ending = true;
-  for (const writer of [...unsaved]) writer.flush();
+  flushAll();
 }
 process.on("exit", finishWriting);
 
@@ -188,4 +193,4 @@ class Writer {
   }
 }
 
-module.exports = { writeFile, writeFileLater, readJson, sweep, Writer, finishWriting };
+module.exports = { writeFile, writeFileLater, readJson, sweep, Writer, flushAll, finishWriting };
