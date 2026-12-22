@@ -51,6 +51,8 @@ test("whoever types on after the shortcut loses no letter, and the menu and the 
   await page.locator(sel.boxText).focus();
   const find = page.locator('[data-testid="terminal-find"]');
   const field = find.getByRole("textbox");
+  // On a slow computer the letters come while the page is still working.
+  await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 8 });
   for (const open of [
     () => page.keyboard.press(FIND),
     async () => {

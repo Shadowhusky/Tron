@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import type { LineColour } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -123,9 +123,9 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
 
   const run = (row: Row | undefined) => {
     if (!row) return;
-    onClose();
-    // After closing has handed focus back, so an action that moves it wins.
-    setTimeout(row.run, 0);
+    // Closing hands the focus back at once, and an action that moves it wins. What is typed next belongs to that.
+    flushSync(onClose);
+    row.run();
   };
 
   return (
