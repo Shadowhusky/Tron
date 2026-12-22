@@ -40,6 +40,8 @@
 .app[data-sidebar="drawer"] > .workspace { margin-left: max(var(--gap), env(safe-area-inset-left, 0px)); }
 .workspace-tab { position: absolute; inset: 0; z-index: 0; visibility: hidden; }
 .workspace-tab[data-active] { z-index: 1; visibility: visible; }
+/* Terminals out of sight get their output and their size, but draw nothing. */
+.workspace-tab:not([data-active]) .shell-screen { content-visibility: hidden; }
 
 .sheet {
   border: 1px solid var(--edge);
