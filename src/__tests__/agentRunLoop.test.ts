@@ -102,10 +102,12 @@ describe("runAgent — calls in the model's own format", () => {
     expect(result).toMatchObject({ success: true, message: SAID });
   });
 
-  it("asks again without JSON mode when a server has wiped the start of one, and never shows the rest", async () => {
+  it.each([
+    ["the start", (text: string) => " ".repeat(text.indexOf("[")) + text.slice(text.indexOf("["))],
+    ["all", (text: string) => " ".repeat(text.length)],
+  ])("asks again without JSON mode when a server has wiped %s of one, and never shows the rest", async (_, wiped) => {
     const asked: (boolean | undefined)[] = [];
-    // What DeepSeek's server makes of it: "If the model's output cannot be recognized as JSON, the API replaces the non-JSON content with spaces."
-    const wiped = (text: string) => " ".repeat(text.indexOf("[")) + text.slice(text.indexOf("["));
+    // DeepSeek's server: "If the model's output cannot be recognized as JSON, the API replaces the non-JSON content with spaces."
     const replies = [own("execute_command", "command", LOOK), own("final_answer", "content", SAID)];
     (svc as unknown as { streamOpenAIChat: (...a: unknown[]) => Promise<unknown> }).streamOpenAIChat = async (...a: unknown[]) => {
       const { json } = a[6] as Wanted;

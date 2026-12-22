@@ -2499,8 +2499,8 @@ ${rulesPrompt(rules)}`,
 
       if ((!action || !action.tool) && !(action && action._plan)) {
         parseFailures++;
-        // A server that was asked for JSON may have wiped a part of a call in the model's own format.
-        if (askJson && holdsNativeCall(responseText)) askJson = false;
+        // A server that was asked for JSON may have wiped a call in the model's own format, or a part of it.
+        if (askJson && (!responseText || holdsNativeCall(responseText))) askJson = false;
 
         // Remove the thought step that was just emitted for this failed parse attempt.
         // Without this, each silent retry creates a visible thought in the overlay,
