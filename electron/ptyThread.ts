@@ -7,7 +7,7 @@ import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { isPowerShell } from "../shared/shellIntegration.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
-import { whenStarted } from "../shared/shellStart.cjs";
+import { atPrompt } from "../shared/shellStart.cjs";
 import { startShell } from "../shared/startShell.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
@@ -91,7 +91,7 @@ function closeAll() {
 const calls = {
   create,
   foreground: (id: string) => programIn(sessions.get(id)),
-  started: (id: string) => whenStarted(outputs.get(id), folders.get(id)),
+  atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
   setHistory: (id: string, text: string) => {

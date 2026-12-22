@@ -2152,8 +2152,8 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       sessionId?: string;
       rawUserTask?: string;
       isAlternateBuffer?: () => boolean;
-      /** Settles when the shell shows its first prompt. Before that it looks busy. */
-      whenStarted?: () => Promise<void>;
+      /** Whether the shell waits at its prompt, once it has started. Null when it does not say. */
+      atPrompt?: () => Promise<boolean | null>;
       conversation?: Array<{ role: string; content: string }>;
       /** The folder the session was in when it was last seen. */
       lastFolder?: () => string | undefined;
@@ -2483,12 +2483,20 @@ ${rulesPrompt(rules)}`,
     /** Memoized projection of the log — the state every guard reads. */
     const runState = createRunStateView(runLog);
 
-    // Detect terminal state by reading recent output.
+    /**
+     * What the terminal shows, and whether a command can go in. The shell itself knows best that it waits at its prompt,
+     * whatever that looks like. The text is only a guess, for shells that say nothing and for one inside of another.
+     */
+    const lookAtTerminal = async (lines: number): Promise<{ output: string; state: TerminalState }> => {
+      const waits = await options?.atPrompt?.();
+      const output = (await readTerminal(lines)) || "";
+      return { output, state: waits ? "idle" : classifyTerminalOutput(output) };
+    };
+
     // If terminal is in alternate buffer, a TUI app (Claude Code, vim, etc.)
     // is definitely running — classify as "busy" even if output looks idle-ish.
     const detectTerminalState = async (): Promise<TerminalState> => {
-      const output = await readTerminal(20);
-      const state = classifyTerminalOutput(output);
+      const { state } = await lookAtTerminal(20);
       if (state === "idle" && options?.isAlternateBuffer?.()) {
         // Alternate buffer active but output looks idle — TUI is running
         // (e.g. Claude Code waiting for input, vim in normal mode)
@@ -2520,7 +2528,7 @@ ${rulesPrompt(rules)}`,
         await writeToTerminal(strategy.keys, true);
         for (let check = 0; check < 3; check++) {
           await pause(strategy.delay, signal);
-          const state = classifyTerminalOutput(await readTerminal(10) || "");
+          const { state } = await lookAtTerminal(10);
           if (state === "idle") {
             // Belt-and-suspenders: send Ctrl+U to wipe any partial input
             // that the shell may still hold even when classifyTerminal-
@@ -4244,16 +4252,13 @@ ${rulesPrompt(rules)}`,
         try {
           // Pre-flight check — catch running servers/TUI programs before writing to terminal
           if (!terminalBusy) {
-            await options?.whenStarted?.();
-            const pfOutput = await readTerminal(30);
+            const { output: pfOutput, state: pfState } = await lookAtTerminal(30);
             if (options?.isAlternateBuffer?.()) {
             onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
             history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
             consecutiveGuardBlocks++;
             continue;
           }
-          const pfState = classifyTerminalOutput(pfOutput || "");
-
             // Server/daemon or busy process — stop it first
             if (pfState === "server" || pfState === "busy") {
               onUpdate("executing", `Stopping ${pfState === "server" ? "server" : "process"} to run: ${(action.command || "").slice(0, 60)}…`, action);
@@ -4643,7 +4648,7 @@ ${rulesPrompt(rules)}`,
               identicalReadCount = 0;
             }
 
-            termState = classifyTerminalOutput(output || "");
+            termState = (await options?.atPrompt?.()) ? "idle" : classifyTerminalOutput(output || "");
             // If alternate buffer is active, a TUI is definitely running
             const inAltBuffer = options?.isAlternateBuffer?.() ?? false;
             if (inAltBuffer && termState === "idle") termState = "busy";
@@ -5292,16 +5297,13 @@ ${rulesPrompt(rules)}`,
         // Pre-flight check — catch running servers/TUI programs before sentinel-based exec
         let stoppedServerForExec = false;
         if (!terminalBusy) {
-          await options?.whenStarted?.();
-          const pfOutput = await readTerminal(30);
+          const { output: pfOutput, state: pfState } = await lookAtTerminal(30);
           if (options?.isAlternateBuffer?.()) {
             onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
             history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
             consecutiveGuardBlocks++;
             continue;
           }
-          const pfState = classifyTerminalOutput(pfOutput || "");
-
           // Server/daemon or busy process — stop it first so the command can
           // run in a shell. We deliberately do NOT emit any UI events for
           // the pre-flight stop: when the actual command's "executed" step

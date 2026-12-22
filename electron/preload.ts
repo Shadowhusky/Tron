@@ -6,7 +6,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "terminal.create",
   "terminal.sessionExists",
   "terminal.foreground",
-  "terminal.whenStarted",
+  "terminal.atPrompt",
   "terminal.checkCommand",
   "terminal.exec",
   "terminal.execInTerminal",

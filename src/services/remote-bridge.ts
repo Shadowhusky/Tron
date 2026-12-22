@@ -643,7 +643,7 @@ const SESSION_AS_DATA_CHANNELS = new Set([
   "ssh.forward.list",
   "terminal.sessionExists",
   "terminal.foreground",
-  "terminal.whenStarted",
+  "terminal.atPrompt",
   "terminal.getHistory",
   "terminal.getCwd",
   "terminal.clearHistory",

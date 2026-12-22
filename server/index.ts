@@ -820,7 +820,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.execInTerminal",
   "terminal.sessionExists",
   "terminal.foreground",
-  "terminal.whenStarted",
+  "terminal.atPrompt",
   "terminal.checkCommand",
   "rules.read",
   "project.files",
@@ -883,8 +883,8 @@ async function handleInvoke(
       return own(terminal.createSession(data || {}, clientId, pushEvent));
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
-    case "terminal.whenStarted":
-      return terminal.started(data);
+    case "terminal.atPrompt":
+      return terminal.atPrompt(data);
     case "terminal.foreground":
       return terminal.foreground(data);
     case "terminal.checkCommand":

@@ -1010,7 +1010,7 @@ ${prompt}
           sessionId,
           rawUserTask: prompt,
           isAlternateBuffer: () => isAlternateBuffer(sessionId),
-          whenStarted: () => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_WHEN_STARTED, sessionId).catch(() => {}),
+          atPrompt: () => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null),
           lastFolder: () => sessionRef.current?.cwd,
           checkToolUse,
           // Full, untruncated thread so read_history can recall anything the

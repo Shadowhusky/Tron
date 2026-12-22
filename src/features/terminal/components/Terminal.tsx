@@ -1031,6 +1031,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       const cmd = buildResumeCommand(brand, resumeSessionId);
       if (!cmd || !window.electron) return;
       const startedAt = Date.now();
+      let atPrompt = false;
+      void window.electron.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).then((waits) => (atPrompt = !!waits), () => {});
       // Starship/p10k prompts are a bare `❯` the generic idle classifier
       // doesn't know; accept one only when stable across two polls so a
       // mid-replay frame can't trigger the send.
@@ -1045,7 +1047,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         const lines = tail.split("\n").map((l) => l.trim()).filter(Boolean);
         const lastLine = lines[lines.length - 1] || "";
         barePromptTicks = /^[❯›]$/.test(lastLine) ? barePromptTicks + 1 : 0;
-        if (classifyTerminalOutput(tail) !== "idle" && barePromptTicks < 2) return;
+        if (!atPrompt && classifyTerminalOutput(tail) !== "idle" && barePromptTicks < 2) return;
         cancelAgentResume();
         window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: cmd + "\r" });
       }, 500);
@@ -1184,12 +1186,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
             term.write("\x1b[2J\x1b[H");
           }
 
-          // Web mode: flush early data that arrived during getHistory round-trip
-          if (earlyDataBuf && earlyDataBuf.length > 0) {
-            const early = earlyDataBuf.map((message) => message.data).join("");
-            // WebSocket history can already include the initial prompt.
-            if (usedSnapshot || pendingHistory || !history?.endsWith(early)) receive(early, earlyDataBuf.at(-1)?.at);
-          }
+          // Web mode: early data that arrived during the getHistory round-trip.
+          const early = earlyDataBuf?.map((message) => message.data).join("") ?? "";
+          const at = earlyDataBuf?.at(-1)?.at;
+          // Below a saved history goes all that the new shell has printed, also before anybody listened.
+          if (pendingHistory && history?.endsWith(early)) receive(history, at);
+          // WebSocket history can already include the initial prompt.
+          else if (early && (usedSnapshot || !history?.endsWith(early))) receive(early, at);
           earlyDataBuf = null; // switch to direct write mode
 
           // Electron mode: register listener after history (original behavior)

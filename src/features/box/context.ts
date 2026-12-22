@@ -19,6 +19,13 @@ export const describeThread = (thread: AgentStep[]) =>
 
 const lastLines = (text: string, n: number) => text.split("\n").slice(-n).join("\n");
 
+/** The marks of the shell say whether it waits at its prompt. Without any, the last lines have to do. */
+function isIdle(history: string, text: string) {
+  const prompt = history.lastIndexOf("\x1b]1337;TronPrompt\x07");
+  if (prompt > history.lastIndexOf("\x1b]1337;TronBlockStart;")) return true;
+  return classifyTerminalOutput(lastLines(text, 5)) === "idle";
+}
+
 export interface TerminalText {
   text: string;
   /** A program that draws the whole screen. Its output says nothing once it has been redrawn. */
@@ -32,7 +39,7 @@ export function readTerminal(history: string): TerminalText {
   return {
     text: program ? `[TUI program "${program}" is running — terminal output capped]\n${lastLines(text, 20)}` : text,
     program,
-    idle: classifyTerminalOutput(lastLines(text, 5)) === "idle",
+    idle: isIdle(history, text),
   };
 }
 

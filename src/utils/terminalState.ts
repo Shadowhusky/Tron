@@ -229,6 +229,15 @@ export function detectTuiProgram(output: string): string | null {
   return null;
 }
 
+/** The last line of a shell that waits, where it ends in none of the usual signs. */
+const OTHER_PROMPTS = [
+  /^➜\s+\S+(?:\s+git:\([^)]*\))?(?:\s+✗)?$/, // oh-my-zsh
+  /^\S+@\S+\s[^>]*>$/, // fish
+  /(?:^|\s)[➜λ»›▶]$/,
+  /^λ\s+\S+$/,
+  /[\ue0b0-\ue0bf]$/, // a coloured bar
+];
+
 /**
  * Classify terminal output into one of four states:
  * - "idle": shell prompt visible, ready for commands
@@ -245,7 +254,7 @@ export function classifyTerminalOutput(output: string): TerminalState {
   const lastLine = lines.filter(l => l.trim()).slice(-1)[0]?.trim() || "";
   // The compact zsh prompt can be the only text on the current line.
   // Match the final glyph only, never a selection such as "❯ 1. Yes".
-  if (/(?:^|\s)❯$/.test(lastLine)) return "idle";
+  if (/(?:^|\s)❯$/.test(lastLine) || OTHER_PROMPTS.some((p) => p.test(lastLine))) return "idle";
   // Never infer an idle shell from an earlier command above a password prompt.
   if (INPUT_PROMPT_PATTERNS.some(p => p.test(lastLine))) return "input_needed";
   // Shell prompt at end → process finished, terminal idle
@@ -255,9 +264,9 @@ export function classifyTerminalOutput(output: string): TerminalState {
   // Prompt ending with "> " only after a path-like prefix (bash custom prompts)
   if (/^[~\/][\w\/.-]*>\s*$/m.test(lastLines)) return "idle";
   // Windows PowerShell prompt: PS C:\Users\foo>  or  PS>
-  if (/^PS\s+[A-Z]:\\[^>]*>\s*$/m.test(lastLines)) return "idle";
+  if (/(?:^|\s)PS\s+[A-Z]:\\[^>]*>\s*$/m.test(lastLines)) return "idle";
   // Windows cmd.exe prompt: C:\Users\foo>
-  if (/^[A-Z]:\\[^>]*>\s*$/m.test(lastLines)) return "idle";
+  if (/(?:^|\s)[A-Z]:\\[^>]*>\s*$/m.test(lastLines)) return "idle";
   // Dev server / listener / daemon patterns → safe to Ctrl+C
   // Check a wider window (last 15 lines) because error output may push server URLs off screen
   const serverWindow = lines.slice(-15).join("\n");

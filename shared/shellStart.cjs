@@ -19,4 +19,10 @@ async function whenStarted(output, prompt) {
   while (output && isStarting(output, prompt)) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
 }
 
-module.exports = { whenStarted };
+/** Whether the shell waits at its prompt, once it has started. Null for one that does not say. */
+async function atPrompt(output, prompt) {
+  await whenStarted(output, prompt);
+  return prompt?.speaks ? prompt.atPrompt : null;
+}
+
+module.exports = { whenStarted, atPrompt };

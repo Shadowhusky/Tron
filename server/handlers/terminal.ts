@@ -9,7 +9,7 @@ import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
-import { whenStarted } from "../../shared/shellStart.cjs";
+import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild, startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -230,7 +230,7 @@ export function sessionExists(sessionId: string): boolean {
 export const foreground = (sessionId: string): string | null =>
   sshSessionIds.has(sessionId) ? null : programIn(sessions.get(sessionId));
 
-export const started = (sessionId: string) => whenStarted(outputs.get(sessionId), folders.get(sessionId));
+export const atPrompt = (sessionId: string) => shellStart.atPrompt(outputs.get(sessionId), folders.get(sessionId));
 
 export function createSession(
   { cols, rows, cwd, reconnectId }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string },

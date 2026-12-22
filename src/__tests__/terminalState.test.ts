@@ -24,6 +24,15 @@ describe("classifyTerminalOutput", () => {
     expect(classifyTerminalOutput("user@mac ~ %\nPassword: ")).toBe("input_needed");
   });
 
+  it.each([
+    ["oh-my-zsh", "➜  ~ "], ["oh-my-zsh in a repository", "➜  tron git:(feat/x) ✗ "], ["agnoster", " me@mac \ue0b0 ~/code \ue0b0 "], ["fish", "me@mac ~/c/tron (main)> "],
+    ["spaceship", "tron on  main via ⬢ v22\n➜ "], ["lambda", "λ ~/code "], ["nushell", "~/code/tron> "], ["conda in PowerShell", "(base) PS C:\\Users\\me> "], ["PowerShell twice", "PS D:\\a> PS D:\\a> "],
+  ])("knows the prompt of %s", (_, prompt) => expect(classifyTerminalOutput(`some output\n${prompt}`)).toBe("idle"));
+
+  it.each(["  ➜  press h + enter to show help", "  ➜  Local:   http://localhost:5173/", "copying a → b", "42 % done"])("takes no output for a prompt: %s", (line) =>
+    expect(classifyTerminalOutput(`some output\n${line}`)).not.toBe("idle"),
+  );
+
   it("detects zsh prompt ending with %", () => {
     expect(classifyTerminalOutput("user@macbook ~/project % ")).toBe("idle");
   });

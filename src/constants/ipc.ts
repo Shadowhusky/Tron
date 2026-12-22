@@ -6,7 +6,7 @@ export const IPC = {
   TERMINAL_CREATE: "terminal.create",
   TERMINAL_SESSION_EXISTS: "terminal.sessionExists",
   TERMINAL_FOREGROUND: "terminal.foreground",
-  TERMINAL_WHEN_STARTED: "terminal.whenStarted",
+  TERMINAL_AT_PROMPT: "terminal.atPrompt",
   TERMINAL_CHECK_COMMAND: "terminal.checkCommand",
   TERMINAL_EXEC: "terminal.exec",
   TERMINAL_GET_CWD: "terminal.getCwd",
