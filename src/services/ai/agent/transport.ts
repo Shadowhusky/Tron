@@ -222,6 +222,8 @@ export async function readAnthropic(
       throw new ProviderFailure(event.error.message || "Provider stream error");
     if (event.type === "message_stop") return text;
     if (event.delta?.stop_reason === "max_tokens") throw incomplete();
+    // Asked the same again, it would decline again.
+    if (event.delta?.stop_reason === "refusal") throw new ProviderFailure("The model declined to answer this request.", 403);
     if (event.type !== "content_block_delta") continue;
     if (event.delta?.thinking) onThinking?.(event.delta.thinking);
     if (event.delta?.text) {

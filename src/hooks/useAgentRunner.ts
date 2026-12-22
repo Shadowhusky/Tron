@@ -10,10 +10,10 @@ import { useAgent } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
 import { useConfig } from "../contexts/ConfigContext";
 import { IPC } from "../constants/ipc";
-import { cleanContextForAI } from "../utils/contextCleaner";
+import { cleanContextForAI, endOf } from "../utils/contextCleaner";
 import { buildOlderConversation } from "../utils/agentContext";
 import { finalizeThinking, retractThought } from "../utils/agentThread";
-import { contextCharsFor, conversationBudgetChars } from "../utils/modelContext";
+import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
 import { classifyCommand } from "../utils/dangerousCommand";
 import { isWindowsPath } from "../utils/platform";
 import { nameFromCommand } from "../utils/machines";
@@ -496,6 +496,7 @@ export function useAgentRunner(
           controller.signal,
           conversationHistory,
           readOnly ? readOnlyInstructions(mode) : undefined,
+          thinkingEnabled ? "own" : "little",
         );
         if (controller.signal.aborted) return true;
         flushStreamBuffer(); // Flush remaining buffer before finalizing
@@ -613,25 +614,17 @@ System Paths:
           }
         }
 
-        // 2. Context Compression
-        const contextLimit =
-          session?.aiConfig?.contextWindow ||
-          aiService.getConfig().contextWindow ||
-          16000;
-
+        // How much of all this goes along depends on the model. The agent can read more of the terminal itself.
+        const contextChars = contextCharsFor(
+          session?.aiConfig?.model || aiService.getConfig().model,
+          session?.aiConfig?.contextWindow || aiService.getConfig().contextWindow,
+        );
+        sessionHistory = endOf(sessionHistory, terminalBudgetChars(contextChars));
         if (session?.contextSummary) {
           // After summarization, terminal history was cleared — sessionHistory is only new output.
           sessionHistory = sessionHistory.trim()
             ? `[PREVIOUS CONTEXT SUMMARIZED]\n${session.contextSummary}\n\n[RECENT TERMINAL OUTPUT]\n${sessionHistory}`
             : `[PREVIOUS CONTEXT SUMMARIZED]\n${session.contextSummary}`;
-        } else if (sessionHistory.length > contextLimit) {
-          const summary = await aiService.summarizeContext(
-            sessionHistory.slice(-contextLimit),
-            session?.aiConfig,
-            "moderate",
-            controller.signal,
-          );
-          sessionHistory = `[CONTEXT SUMMARIZED]\n${summary}`;
         }
 
         // 3. Construct Augmented Prompt with Prior Agent Interactions
@@ -675,14 +668,8 @@ System Paths:
             break;
           }
         }
-        // How much of the earlier conversation we can afford depends on the
-        // model, not on a fixed 6-turn / 80-char rule. A 200k-token cloud model
-        // carries the whole thing verbatim; a small local model still gets the
-        // clipped summaries it can fit.
-        const contextChars = contextCharsFor(
-          session?.aiConfig?.model || aiService.getConfig().model,
-          session?.aiConfig?.contextWindow || aiService.getConfig().contextWindow,
-        );
+        // A big model carries the whole earlier conversation verbatim, a small
+        // local one still gets the clipped summaries it can fit.
         const olderInteractions = buildOlderConversation(
           nonCurrent.filter((i) => i !== lastAgent && i !== lastUserBeforeAgent),
           conversationBudgetChars(contextChars),
@@ -1002,7 +989,8 @@ ${prompt}
         },
         session?.aiConfig,
         controller.signal,
-        thinkingEnabled && modelSupportsThinking,
+        // Not known yet right after the start, and then the run finds out.
+        thinkingEnabled && (modelCapabilities?.includes("thinking") ?? true),
         currentContinuation || undefined,
         images,
         {

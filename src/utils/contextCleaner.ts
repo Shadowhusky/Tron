@@ -235,6 +235,13 @@ function truncateLongOutputs(
  * Uses a lightweight terminal emulator to resolve backspaces, overwrites,
  * and cursor movements, producing a clean "visual" history.
  */
+/** The end of what a terminal printed, from the start of a line. */
+export function endOf(text: string, longest: number): string {
+  if (text.length <= longest) return text;
+  const end = text.slice(-longest);
+  return `[Earlier output is left out]\n${end.slice(end.indexOf("\n") + 1)}`;
+}
+
 export function cleanContextForAI(rawHistory: string): string {
   // 1. Emulate terminal to handle \r, \b, and cursor moves
   let cleaned = emulateTerminal(rawHistory);

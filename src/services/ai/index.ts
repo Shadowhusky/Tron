@@ -32,10 +32,10 @@ import { describeSearchFailure, type SearchFailure } from "../../utils/searchFai
 import { smartQuotePaths } from "../../utils/commandClassifier";
 import { extractDirectory, isAbsolutePath, pathFrom } from "../../utils/platform";
 import { IPC } from "../../constants/ipc";
-import { contextCharsFor, conversationBudgetChars } from "../../utils/modelContext";
+import { charsToTokens, contextCharsFor, conversationBudgetChars, inferContextTokens, rememberWindow, windowIn, windowNamed } from "../../utils/modelContext";
 import { getRecentCompletedBlocks } from "../blocks";
 import { isRemoteSession } from "../remote-bridge";
-import { AGENT_TOOLS, AGENT_TOOL_NAMES, OTHER_PROGRAMS_TOOLS, ToolCallAssembler, missingToolArgs, invalidToolFields, type OpenAITool } from "./toolSchemas";
+import { AGENT_TOOLS, AGENT_TOOL_NAMES, OTHER_PROGRAMS_TOOLS, ToolCallAssembler, missingToolArgs, invalidToolFields } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
 import { deviceToken } from "../page";
@@ -46,6 +46,11 @@ import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/d
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
 import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
+import { makeRoom } from "./agent/room";
+import { claudeOf, claudeRequest, type Message, type Thought } from "./claude";
+import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
+import { oneLine, withPictures, type Answer, type Asked } from "./messages";
+import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
 import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
 import {
@@ -127,9 +132,9 @@ const CLOUD_PROVIDERS: Record<string, ProviderInfo> = {
   anthropic: {
     chatUrl: "https://api.anthropic.com/v1/messages",
     defaultModels: (DEFAULT_MODELS as Record<string, string[]>).anthropic || [],
-    placeholder: "claude-sonnet-5",
+    placeholder: "claude-opus-5-5",
     label: "Anthropic",
-    modelsUrl: "https://api.anthropic.com/v1/models",
+    modelsUrl: "https://api.anthropic.com/v1/models?limit=100",
     authStyle: "anthropic",
     filterModels: (models) =>
       models
@@ -290,56 +295,24 @@ function sanitizeError(msg: string): string {
     .replace(/\b(sk|ak|key|pat|ghp|gho|glpat|xoxb|xoxp)-[a-zA-Z0-9]{10,}\b/g, "$1-***");
 }
 
-/**
- * Detect models that require OpenAI's Responses API (/v1/responses).
- * GPT-5+ codex models and standalone codex-* models are Responses-only.
- */
-/** Runtime cache: models that need the Responses API (learned from API errors). */
+/** What OpenAI says about a model that only answers at /v1/responses, like the Codex ones. */
+const ONLY_RESPONSES = /not a chat model|only supported in v1\/responses/i;
+/** Such models, as far as they have been asked. */
 const responsesModelCache = new Set<string>();
 
 function isResponsesModel(model: string): boolean {
   return responsesModelCache.has(model.toLowerCase());
 }
 
-/**
- * Detect models that need the legacy /v1/completions endpoint
- * instead of /v1/chat/completions.
- * Only matches truly legacy models (davinci, babbage).
- */
-function isCompletionsModel(model: string): boolean {
-  const lower = model.toLowerCase();
-  if (isResponsesModel(lower)) return false;
-  return lower.includes("davinci") || lower.includes("babbage");
-}
+/** Models that take pictures, by what they are called on servers that do not say. */
+const SEES = /gpt-(4o|4\.1|[5-9])|gemini|kimi-k([3-9]|2\.[5-9])|vision|llava|pixtral|gemma-?[3-9]|qwen[\d.]*-?vl|qwen-?[3-9]\.[5-9]|glm-[\d.]+v/i;
 
-/** Convert chat messages array into a single prompt string for the completions API. */
-function messagesToPrompt(messages: any[]): string {
-  return messages
-    .map((m) => {
-      if (m.role === "system") return m.content;
-      if (m.role === "user") return `User: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)}`;
-      if (m.role === "assistant") return `Assistant: ${m.content}`;
-      return m.content;
-    })
-    .join("\n\n");
-}
+const OLLAMA = "http://localhost:11434";
+/** Tokens that a model gets there at least. The agent's instructions take about half of it. */
+const OLLAMA_ROOM = 16_384;
 
-/**
- * Convert chat messages into Responses API format.
- * System messages → `instructions` string, everything else → `input` array.
- */
-function messagesToResponsesInput(messages: any[]): { instructions: string; input: any[] } {
-  const systemParts: string[] = [];
-  const input: any[] = [];
-  for (const m of messages) {
-    if (m.role === "system") {
-      systemParts.push(typeof m.content === "string" ? m.content : JSON.stringify(m.content));
-    } else {
-      input.push({ role: m.role, content: m.content });
-    }
-  }
-  return { instructions: systemParts.join("\n\n"), input };
-}
+/** What the agent keeps in view, said again at the end of each request and taken out before the next. */
+const REMINDER = "[STATE_REMINDER]";
 
 /** The main process cannot see that a request was given up before its first byte, so it is told. */
 const throughApp = (door: string): typeof fetchModel => (url, init) => {
@@ -633,39 +606,16 @@ class AIService {
       }
     }
 
-    // Cloud providers: infer capabilities from known model names
-    const modelLower = (modelName || "").toLowerCase();
-
-    // Models that support reasoning/thinking via reasoning_content or extended_thinking
-    const thinkingModels = [
-      /\bdeepseek-reasoner\b/,   // DeepSeek R1
-      /\bkimi-k2/,               // Kimi K2 series
-      /\bqwq\b/,                 // Qwen QwQ reasoning
-      /\bqwen.*think/,           // Qwen thinking variants
-      /\bglm.*reason/,           // GLM reasoning
+    const whose = provider || this.config.provider;
+    return [
+      ...(this.thinks(whose, modelName) ? ["thinking"] : []),
+      ...(claudeOf(modelName) || canSee(whose, modelName) || (providerUsesBaseUrl(whose) && SEES.test(modelName)) ? ["vision"] : []),
     ];
-    const caps: string[] = [];
-    if (thinkingModels.some((p) => p.test(modelLower))) {
-      caps.push("thinking");
-    }
+  }
 
-    // Vision-capable cloud models
-    const visionModels = [
-      /\bgpt-4o\b/, /\bgpt-5/, /\bgpt-4\.1/,  // OpenAI vision models
-      /\bclaude-(opus|sonnet|haiku)-4/, /\bclaude-sonnet-4/, /\bclaude-opus-4/,  // Anthropic vision
-      /\bgemini/,                               // Gemini all support vision
-      /\bkimi-k2/,                              // Kimi K2 vision
-    ];
-    if (visionModels.some((p) => p.test(modelLower))) {
-      caps.push("vision");
-    }
-
-    // Merge runtime-detected thinking capability
-    if (!caps.includes("thinking") && this.isDetectedThinkingModel(provider || this.config.provider, modelName)) {
-      caps.push("thinking");
-    }
-
-    return caps;
+  /** Whether a model reasons before it answers, and can be told to do so or not. */
+  private thinks(provider: string, model: string): boolean {
+    return !!claudeOf(model) || canThink(provider, model) || this.isDetectedThinkingModel(provider, model);
   }
 
   async getModels(
@@ -722,6 +672,7 @@ class AIService {
         if (response.ok) {
           const data = await response.json();
           const allLmModels: any[] = data.models || data.data || [];
+          for (const entry of allLmModels) rememberWindow(entry.key || entry.id, windowIn(entry));
           return allLmModels
             .filter((m: any) => !m.type || m.type === "llm")
             .map((m: any) => {
@@ -752,6 +703,7 @@ class AIService {
         const response = await catalogFetch(`${url.endsWith("/v1") ? url : url + "/v1"}/models`, { headers });
         if (response.ok) {
           const data = await response.json();
+          for (const entry of data.data || []) rememberWindow(entry.id || entry.name, windowIn(entry));
           return (data.data || []).map((m: any) => ({
             name: m.id || m.name,
             provider: "openai-compat" as const,
@@ -772,6 +724,7 @@ class AIService {
         const response = await catalogFetch(`${url.endsWith("/v1") ? url : url + "/v1"}/models`, { headers });
         if (response.ok) {
           const data = await response.json();
+          for (const entry of data.data || []) rememberWindow(entry.id || entry.name, windowIn(entry));
           return (data.data || []).map((m: any) => ({
             name: m.id || m.name,
             provider: "anthropic-compat" as const,
@@ -807,6 +760,7 @@ class AIService {
             if (response.ok) {
               const data = await response.json();
               const rawModels = data.data || data.models || [];
+              for (const entry of rawModels) rememberWindow(entry.id || String(entry.name).replace("models/", ""), windowIn(entry));
               const filtered = info.filterModels
                 ? info.filterModels(rawModels)
                 : rawModels.map((m: any) => m.id || m.name);
@@ -901,75 +855,19 @@ class AIService {
     level: "brief" | "moderate" | "detailed" = "moderate",
     stop?: AbortSignal,
   ): Promise<string> {
-    const { provider, model, apiKey, baseUrl } = this.configOf(sessionConfig);
+    const cfg = this.configOf(sessionConfig);
     // A model that stops answering in the middle would otherwise hold up the request that waits for this.
     const signal = AbortSignal.any([AbortSignal.timeout(PAUSE), ...(stop ? [stop] : [])]);
-    const charLimit = level === "brief"
-      ? Math.round(history.length * 0.3)
-      : level === "moderate"
-        ? Math.round(history.length * 0.5)
-        : Math.round(history.length * 0.7);
-    const prompt = `Summarize the following terminal session history into at most ${charLimit} characters (~${level === "brief" ? "30" : level === "moderate" ? "50" : "70"}% of original length). Retain key actions, file changes, errors, and current state. Omit repetitive output and verbose logs.\n\n${history}`;
-
-    if (isCliAgentProvider(provider)) return (await cliComplete(provider, prompt)) || history;
+    const share = { brief: 0.3, moderate: 0.5, detailed: 0.7 }[level];
+    const longest = Math.round(history.length * share);
+    const prompt = `Summarize the following terminal session history into at most ${longest} characters (~${share * 100}% of original length). Retain key actions, file changes, errors, and current state. Omit repetitive output and verbose logs.\n\n${history}`;
 
     try {
-      if (provider === "ollama") {
-        const response = await proxyFetch(
-          `${baseUrl || "http://localhost:11434"}/api/generate`,
-          {
-            method: "POST",
-            headers: this.jsonHeaders(apiKey),
-            body: JSON.stringify({ model, prompt, stream: false }),
-            signal,
-          },
-          NEAR,
-        );
-        if (!response.ok) throw new Error(`Ollama: ${response.status}`);
-        const data = await response.json();
-        return data.response?.trim() || history;
-      }
-
-      const summaryMaxTokens = level === "brief" ? 500 : level === "moderate" ? 1000 : 2000;
-
-      if (
-        isAnthropicProtocol(provider) &&
-        (apiKey || provider === "anthropic-compat")
-      ) {
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({
-            model,
-            max_tokens: summaryMaxTokens,
-            messages: [{ role: "user", content: prompt }],
-          }),
-          signal,
-        });
-        const data = await response.json();
-        return data.content?.[0]?.text?.trim() || history;
-      }
-
-      // OpenAI-compatible providers (openai, deepseek, kimi, gemini, glm, lmstudio, openai-compat)
-      if (
-        isOpenAICompatible(provider) &&
-        (apiKey || providerUsesBaseUrl(provider))
-      ) {
-        const result = await this.openAIChatSimple(
-          provider,
-          model,
-          apiKey || "",
-          [{ role: "user", content: prompt }],
-          summaryMaxTokens,
-          providerUsesBaseUrl(provider) ? baseUrl : undefined,
-          signal,
-        );
-        return result || history;
-      }
+      return (await this.askShort(cfg, [{ role: "user", content: prompt }], { most: 500 + Math.ceil(longest / 2), signal })) || history;
     } catch (e) {
       console.warn("Context compression failed, using raw history", e);
+      return history;
     }
-    return history;
   }
 
   /**
@@ -1053,36 +951,10 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
 
   /** One short question outside the conversation. Null when no usable JSON came back. */
   private async askJson(cfg: AIConfig, prompt: string, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
-    const { provider, model, apiKey } = cfg;
-    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
-    const messages = [{ role: "user", content: prompt }];
-    const maxTokens = 200;
-    if (!provider || !model || signal?.aborted) return null;
-
-    let text = "";
+    if (!cfg.provider || !cfg.model || signal?.aborted) return null;
     try {
-      if (provider === "ollama") {
-        const response = await proxyFetch(`${baseUrl || "http://localhost:11434"}/api/generate`, {
-          method: "POST",
-          headers: this.jsonHeaders(apiKey),
-          body: JSON.stringify({ model, prompt, stream: false, format: "json" }),
-          signal,
-        });
-        if (!response.ok) throw new Error(`Ollama: ${response.status}`);
-        text = (await response.json()).response || "";
-      } else if (isAnthropicProtocol(provider) && (apiKey || provider === "anthropic-compat")) {
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({ model, max_tokens: maxTokens, messages }),
-          signal,
-        });
-        const data = await response.json();
-        text = data.content?.find((part: { type?: string }) => part.type === "text")?.text || "";
-      } else if (isOpenAICompatible(provider) && (apiKey || providerUsesBaseUrl(provider))) {
-        text = await this.openAIChatSimple(provider, model, apiKey || "", messages, maxTokens, baseUrl, signal);
-      }
-      const found = text.replace(/<think(ing)?>[\s\S]*?<\/think(ing)?>/gi, "").match(/\{[\s\S]*?\}/);
+      const text = await this.askShort(cfg, [{ role: "user", content: prompt }], { most: 200, json: true, signal });
+      const found = text.match(/\{[\s\S]*?\}/);
       return found ? JSON.parse(found[0]) : null;
     } catch (e) {
       console.warn("A short question to the model got no answer", e);
@@ -1090,40 +962,102 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     }
   }
 
+  /** A short answer outside of a run, as soon as the model can give it, and without what it thought. */
+  private async askShort(cfg: AIConfig, messages: Message[], wanted: Asked): Promise<string> {
+    const { content } = isCliAgentProvider(cfg.provider)
+      ? { content: await cliComplete(cfg.provider, messages.map((message) => message.content).join("\n\n")) }
+      : await this.ask(cfg, messages, { thought: "little", ...wanted });
+    return (content ?? "").replace(/<(think|thinking|thought)>[\s\S]*?(<\/\1>|$)/gi, "").trim();
+  }
+
+  /**
+   * One request to a model, in the language of its provider. Everything that is asked goes through here, so what a
+   * provider wants is known in one place. `messages` begin with the system prompt, if there is one.
+   */
+  private async ask(cfg: AIConfig, messages: Message[], { onToken, signal, lasts, passing, ...wanted }: Asked): Promise<Answer> {
+    const { provider, model, apiKey } = cfg;
+    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
+    if (provider === "ollama") return this.streamOllamaChat(cfg, messages, onToken, signal, wanted);
+    if (!apiKey && !providerUsesBaseUrl(provider)) {
+      throw new Error(`${CLOUD_PROVIDERS[provider]?.label || provider} requires an API key. Configure it in Settings.`);
+    }
+    if (!isAnthropicProtocol(provider)) return this.streamOpenAIChat(provider, model, apiKey || "", messages, onToken, signal, wanted, baseUrl);
+
+    const body = { ...claudeRequest(model, messages, { ...wanted, lasts, passing }), stream: true };
+    const response = await this.post(getAnthropicChatUrl(provider, baseUrl), this.anthropicHeaders(apiKey), body, signal);
+    let thinking = "";
+    const content = await readAnthropic(response, (text) => onToken?.(text), (text) => {
+      thinking += text;
+      onToken?.("", text);
+    });
+    return { content, thinking };
+  }
+
+  /** Sends a request, and again without what the server does not want to be sent. */
+  private async post(url: string, headers: Record<string, string>, body: Record<string, unknown>, signal?: AbortSignal, patience?: number): Promise<Response> {
+    const whom = `${url} ${body.model}`;
+    for (let request = adjusted(whom, body); ; ) {
+      const response = await proxyFetch(url, { method: "POST", headers, body: JSON.stringify(request), signal }, patience);
+      if (response.status !== 400 && response.status !== 422) return response;
+      const failure = await ProviderFailure.from(response);
+      const next = relent(whom, request, failure.message);
+      if (!next) throw failure;
+      request = next;
+    }
+  }
+
+  private ollamaRooms = new Map<string, Promise<number | undefined>>();
+
+  /**
+   * On most computers Ollama gives a model room for 4,096 tokens, and the instructions of the agent alone are more. So
+   * every request says how much it needs. It is always the same, because for another size the model is loaded again.
+   */
+  private ollamaRoom({ baseUrl, model, apiKey, contextWindow }: AIConfig): Promise<number | undefined> {
+    const address = baseUrl || OLLAMA;
+    const wanted = contextWindow ? charsToTokens(contextWindow) : OLLAMA_ROOM;
+    const key = [address, model, wanted].join(" ");
+    const headers = this.jsonHeaders(apiKey);
+    const get = async (path: string, body?: object) => {
+      const response = await proxyFetch(`${address}/api/${path}`, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers }, NEAR);
+      if (!response.ok) throw await ProviderFailure.from(response);
+      return response.json();
+    };
+    const given = async () => (await get("ps")).models?.find((loaded: { name: string }) => [model, `${model}:latest`].includes(loaded.name))?.context_length;
+    const find = async () => {
+      // Without a prompt it only loads the model, with as much room as the server gives by itself.
+      const now = (await given()) ?? (await get("generate", { model }), await given());
+      if (!now) return undefined;
+      const about = Object.entries((await get("show", { model })).model_info ?? {});
+      const most = about.find(([name]) => name.endsWith(".context_length"))?.[1];
+      const room = Math.min(Math.max(now, wanted), typeof most === "number" ? most : Infinity);
+      rememberWindow(model, room);
+      return room;
+    };
+    const room = this.ollamaRooms.get(key) ?? find();
+    this.ollamaRooms.set(key, room);
+    room.catch(() => this.ollamaRooms.delete(key));
+    return room;
+  }
+
   /** Stream an Ollama /api/chat response. Returns content and thinking text. */
   private async streamOllamaChat(
-    baseUrl: string,
-    model: string,
-    messages: any[],
+    cfg: AIConfig,
+    messages: Message[],
     onToken?: (token: string, thinking?: string) => void,
     signal?: AbortSignal,
-    format?: string,
-    think: boolean = true,
-    apiKey?: string,
-  ): Promise<{ content: string; thinking: string }> {
-    const body: any = { model, messages, stream: true, think };
-    if (format) body.format = format;
-    // If model rejects think+format combo, the 400 retry below drops both
-
-    const headers = this.jsonHeaders(apiKey);
+    { thought = "own", json, most }: Wanted = {},
+  ): Promise<Answer> {
+    const { model, apiKey } = cfg;
+    const room = await this.ollamaRoom(cfg);
+    signal?.throwIfAborted();
+    const body = {
+      model, messages, stream: true,
+      ...(thought !== "own" && { think: thought === "much" }),
+      ...(json && { format: "json" }),
+      options: { num_predict: most ? most + 4_000 : 8_192, ...(room && { num_ctx: room }) },
+    };
     // Ollama loads a model when it is first asked for, wherever it runs.
-    let response = await proxyFetch(`${baseUrl}/api/chat`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    }, NEAR);
-
-    // Retry without format/think if model still returns 400
-    if (response.status === 400 && (body.format || body.think)) {
-      const retryBody: any = { model, messages, stream: true };
-      response = await proxyFetch(`${baseUrl}/api/chat`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(retryBody),
-        signal,
-      }, NEAR);
-    }
+    const response = await this.post(`${cfg.baseUrl || OLLAMA}/api/chat`, this.jsonHeaders(apiKey), body, signal, NEAR);
 
     let fullText = "", thinkingText = "";
     for await (const line of modelLines(response)) {
@@ -1163,21 +1097,6 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     return "/v1/chat/completions";
   }
 
-  /** Resolve the legacy completions URL for non-chat models (codex, davinci, etc.). */
-  private getOpenAICompletionsUrl(provider: string, baseUrl?: string): string {
-    if (baseUrl) {
-      const url = baseUrl.replace(/\/+$/, "");
-      if (url.endsWith("/completions") && !url.endsWith("/chat/completions"))
-        return url;
-      if (url.endsWith("/v1")) return `${url}/completions`;
-      return `${url}/v1/completions`;
-    }
-    // Derive from the chatUrl by stripping /chat/completions → /completions
-    const chatUrl = CLOUD_PROVIDERS[provider]?.chatUrl;
-    if (chatUrl) return chatUrl.replace("/chat/completions", "/completions");
-    return "/v1/completions";
-  }
-
   /** Resolve the Responses API URL for codex models. */
   private getOpenAIResponsesUrl(provider: string, baseUrl?: string): string {
     if (baseUrl) {
@@ -1191,66 +1110,6 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     return "/v1/responses";
   }
 
-  /** Non-streaming OpenAI-compatible chat completion. */
-  private async openAIChatSimple(
-    provider: string,
-    model: string,
-    apiKey: string,
-    messages: any[],
-    maxTokens?: number,
-    baseUrl?: string,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    const useResponses = isResponsesModel(model);
-    const useCompletions = !useResponses && isCompletionsModel(model);
-
-    let url: string;
-    let body: any;
-
-    if (useResponses) {
-      url = this.getOpenAIResponsesUrl(provider, baseUrl);
-      const { instructions, input } = messagesToResponsesInput(messages);
-      body = { model, input, stream: false, store: false };
-      if (instructions) body.instructions = instructions;
-      if (maxTokens) body.max_output_tokens = maxTokens;
-    } else if (useCompletions) {
-      url = this.getOpenAICompletionsUrl(provider, baseUrl);
-      body = { model, prompt: messagesToPrompt(messages), stream: false };
-      if (maxTokens) body.max_tokens = maxTokens;
-    } else {
-      url = this.getOpenAIChatUrl(provider, baseUrl);
-      body = { model, messages, stream: false };
-      if (maxTokens) body.max_tokens = maxTokens;
-    }
-
-    const response = await proxyFetch(url, {
-      method: "POST",
-      headers: this.jsonHeaders(apiKey || undefined),
-      body: JSON.stringify(body),
-      signal,
-    }, provider === "lmstudio" ? NEAR : patienceFor(url));
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      // "not a chat model" → learn this model needs Responses API, retry
-      if (/not a chat model/i.test(errText) && !isResponsesModel(model)) {
-        responsesModelCache.add(model.toLowerCase());
-        return this.openAIChatSimple(provider, model, apiKey, messages, maxTokens, baseUrl, signal);
-      }
-      throw new Error(
-        `${CLOUD_PROVIDERS[provider]?.label || provider} server error (${response.status}): ${errText.slice(0, 200)}`,
-      );
-    }
-    const data = await response.json();
-    // Responses API returns output_text; Chat API returns choices[0].message.content; Completions returns choices[0].text
-    return (
-      data.output_text?.trim() ||
-      data.output?.[0]?.content?.[0]?.text?.trim() ||
-      data.choices?.[0]?.message?.content?.trim() ||
-      data.choices?.[0]?.text?.trim() ||
-      ""
-    );
-  }
-
   /** Streaming OpenAI-compatible chat completion. Returns { content, thinking }. */
   private async streamOpenAIChat(
     provider: string,
@@ -1259,79 +1118,23 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     messages: any[],
     onToken?: (token: string, thinking?: string) => void,
     signal?: AbortSignal,
-    responseFormat?: string,
+    wanted: Wanted = {},
     baseUrl?: string,
-    thinking?: boolean,
-    tools?: OpenAITool[],
-    maxTokens?: number,
-  ): Promise<{ content: string; thinking: string }> {
+  ): Promise<Answer> {
+    const again = () => {
+      responsesModelCache.add(model.toLowerCase());
+      return this.streamOpenAIChat(provider, model, apiKey, messages, onToken, signal, wanted, baseUrl);
+    };
     const useResponses = isResponsesModel(model);
-    const useCompletions = !useResponses && isCompletionsModel(model);
-
-    let url: string;
-    let body: any;
-
-    if (useResponses) {
-      url = this.getOpenAIResponsesUrl(provider, baseUrl);
-      const { instructions, input } = messagesToResponsesInput(messages);
-      body = { model, input, stream: true, store: false };
-      if (instructions) body.instructions = instructions;
-    } else if (useCompletions) {
-      url = this.getOpenAICompletionsUrl(provider, baseUrl);
-      body = { model, prompt: messagesToPrompt(messages), stream: true };
-    } else {
-      url = this.getOpenAIChatUrl(provider, baseUrl);
-      body = { model, messages, stream: true };
-    }
-
-    // Only send response_format for cloud providers that support json_object (chat completions only).
-    if (!useCompletions && !useResponses && responseFormat === "json" && !providerUsesBaseUrl(provider)) {
-      body.response_format = { type: "json_object" };
-    }
-    // Native function-calling declarations (chat completions only). The
-    // server then parses tool-trained models' native calls and streams
-    // `tool_calls`, which parseOpenAIStream folds back into agent JSON.
-    if (!useCompletions && !useResponses && tools && tools.length > 0) {
-      body.tools = tools;
-    }
-
-    // Bound generation. Without a cap a model that falls into a repetition
-    // loop generates until it exhausts its own context — minutes of garbage at
-    // local-inference speeds, then five silent parse retries doing the same.
-    // That is what "the agent is stuck" looked like.
-    if (maxTokens && maxTokens > 0) {
-      if (useResponses) body.max_output_tokens = maxTokens;
-      else body.max_tokens = maxTokens;
-    }
-
-    // Enable reasoning/thinking for providers that support it
-    if (thinking && !useCompletions) {
-      // DeepSeek reasoning models
-      if (provider === "deepseek" || model.includes("deepseek")) {
-        body.enable_search = false; // required for reasoning
-      }
-      // OpenAI o-series models
-      if (model.match(/^o[1-9]|^o3/)) {
-        body.reasoning_effort = "medium";
-      }
-    }
-
-    // Note: chat_template_kwargs removed — most providers reject unknown fields.
-
-    const response = await proxyFetch(url, {
-      method: "POST",
-      headers: this.jsonHeaders(apiKey || undefined),
-      body: JSON.stringify(body),
-      signal,
-    }, provider === "lmstudio" ? NEAR : patienceFor(url));
-
-    if (!response.ok) {
-      const failure = await ProviderFailure.from(response);
-      if (/not a chat model/i.test(failure.message) && !useResponses) {
-        responsesModelCache.add(model.toLowerCase());
-        return this.streamOpenAIChat(provider, model, apiKey, messages, onToken, signal, responseFormat, baseUrl, thinking, tools, maxTokens);
-      }
-      throw failure;
+    const url = useResponses ? this.getOpenAIResponsesUrl(provider, baseUrl) : this.getOpenAIChatUrl(provider, baseUrl);
+    const body = chatRequest(provider, model, messages, wanted, useResponses);
+    let response: Response;
+    try {
+      response = await this.post(url, this.jsonHeaders(apiKey || undefined), body, signal, provider === "lmstudio" ? NEAR : patienceFor(url));
+      if (!response.ok) throw await ProviderFailure.from(response);
+    } catch (error) {
+      if (!useResponses && ONLY_RESPONSES.test((error as Error).message)) return again();
+      throw error;
     }
 
     // Fallback: If the server returned a 200 but it's a flat JSON error instead of a stream
@@ -1341,11 +1144,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       const errJson = await response.json();
       if (errJson.error) {
         const errMsg = errJson.error.message || String(errJson.error);
-        // "not a chat model" → learn this model needs Responses API, retry automatically
-        if (/not a chat model/i.test(errMsg) && !isResponsesModel(model)) {
-          responsesModelCache.add(model.toLowerCase());
-          return this.streamOpenAIChat(provider, model, apiKey, messages, onToken, signal, responseFormat, baseUrl, thinking, tools, maxTokens);
-        }
+        if (ONLY_RESPONSES.test(errMsg) && !useResponses) return again();
         throw new Error(`API Error: ${errMsg}`);
       }
       if (errJson.base_resp && errJson.base_resp.status_code !== 0) {
@@ -1366,7 +1165,8 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       // Responses API non-streaming fallback
       if (errJson.status==="incomplete" || errJson.status==="failed") throw incomplete();
       if (errJson.output_text || errJson.output) {
-        const text = errJson.output_text || errJson.output?.[0]?.content?.[0]?.text || "";
+        const said = errJson.output?.find((item: { type?: string }) => item.type === "message");
+        const text = errJson.output_text || said?.content?.map((part: { text?: string }) => part.text ?? "").join("") || "";
         return { content: text, thinking: "" };
       }
       throw new Error(
@@ -1377,7 +1177,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     return this.parseOpenAIStream(response, onToken);
   }
 
-  /** Parse an SSE stream from an OpenAI-compatible API (chat completions, legacy completions, or Responses API). */
+  /** Parse an SSE stream from an OpenAI-compatible API (chat completions or Responses API). */
   private async parseOpenAIStream(
     response: Response,
     onToken?: (token: string, thinking?: string) => void,
@@ -1444,15 +1244,10 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         // Skip non-delta Responses API events (response.created, response.completed, etc.)
         if (currentEventType.startsWith("response.")) continue;
 
-        // Chat completions / Legacy completions format
+        // Chat completions format
         const delta = chunk.choices?.[0]?.delta;
-        const completionText = chunk.choices?.[0]?.text;
 
-        if (completionText) {
-          // Legacy completions API format
-          fullText += completionText;
-          if (onToken) onToken(completionText);
-        } else if (delta) {
+        if (delta) {
           // Chat completions API format
           // Handle reasoning_content (DeepSeek, GLM, Kimi K2)
           if (delta.reasoning_content) {
@@ -1487,7 +1282,6 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     options?: { thinking?: boolean; onThinking?: (text: string) => void; /** The prompt is a command that failed, with its output. */ failed?: boolean },
   ): Promise<string> {
     const cfg = this.configOf(sessionConfig);
-    const { provider, model, apiKey, baseUrl } = cfg;
 
     const contextLines = [
       context?.cwd ? `CWD: ${context.cwd}` : "",
@@ -1510,508 +1304,64 @@ Omit COMMAND line if no command applies (greetings, conceptual questions).`;
 ${task}
 NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 15 words.`;
 
-    if (isCliAgentProvider(provider)) {
-      const text = (await cliComplete(provider, `${systemPrompt}\n\nUser request: ${prompt}`)) || "";
+    if (isCliAgentProvider(cfg.provider)) {
+      const text = (await cliComplete(cfg.provider, `${systemPrompt}\n\nUser request: ${prompt}`)) || "";
       if (text) onToken?.(text);
       return text;
     }
-
-    try {
-      if (provider === "ollama") {
-        const controller = new AbortController();
-        // Abort on external signal (stop button) too
-        if (signal) signal.addEventListener("abort", () => controller.abort(), { once: true });
-        const ollamaBase = baseUrl || "http://localhost:11434";
-
-        try {
-          // Use chat endpoint with think:false — thinking models output <think> tags
-          // via /api/generate which corrupt the COMMAND:/TEXT: format.
-          // Fall back to /api/generate if /api/chat returns 404 (old models without chat template).
-          let result: string;
-          try {
-            const thinkEnabled = options?.thinking ?? false;
-            const chatResult = await this.streamOllamaChat(
-              ollamaBase,
-              model,
-              [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: prompt },
-              ],
-              (token, thinking) => {
-                if (thinking && options?.onThinking) options.onThinking(thinking);
-                if (token && onToken) onToken(token);
-              },
-              controller.signal,
-              undefined, // no format constraint
-              thinkEnabled,
-              apiKey,
-            );
-            result = chatResult.content;
-          } catch (chatErr: any) {
-            // Fallback to /api/generate for models without chat support
-            if (chatErr.message?.includes("404")) {
-              const resp = await proxyFetch(`${ollamaBase}/api/generate`, {
-                method: "POST",
-                headers: this.jsonHeaders(apiKey),
-                body: JSON.stringify({
-                  model,
-                  prompt: `${systemPrompt}\n\nUser request: ${prompt}\nCommand:`,
-                  stream: false,
-                }),
-                signal: controller.signal,
-              });
-              if (!resp.ok) throw chatErr;
-              const data = await resp.json();
-              // Strip <think>...</think> tags from thinking models
-              result = (data.response || "").replace(/<think>[\s\S]*?<\/think>/g, "");
-            } else {
-              throw chatErr;
-            }
-          }
-          return result.trim();
-        } catch (fetchError: any) {
-          if (fetchError.name === "AbortError") {
-            // User-initiated abort (stop button) — propagate as AbortError
-            const abortErr = new DOMException("Advice generation stopped", "AbortError");
-            throw abortErr;
-          }
-          throw fetchError;
-        }
-      }
-
-      if (isAnthropicProtocol(provider)) {
-        if (!apiKey && provider === "anthropic")
-          throw new Error("Anthropic API Key required");
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({
-            model: model,
-            max_tokens: 4096,
-            system: systemPrompt,
-            messages: [{ role: "user", content: prompt }],
-          }),
-          signal,
-        });
-        if (!response.ok) {
-          const errText = await response.text().catch(() => "");
-          throw new Error(`Anthropic error (${response.status}): ${errText.slice(0, 200)}`);
-        }
-        const data = await response.json();
-        // Find the text block (skip thinking blocks if model returned them)
-        const textBlock = data.content?.find((b: any) => b.type === "text");
-        return (textBlock?.text || data.content?.[0]?.text || "").trim();
-      }
-
-      // OpenAI-compatible providers (openai, deepseek, kimi, gemini, glm, lmstudio, openai-compat)
-      if (isOpenAICompatible(provider)) {
-        if (!apiKey && !providerUsesBaseUrl(provider))
-          throw new Error(
-            `${CLOUD_PROVIDERS[provider]?.label || provider} API Key required`,
-          );
-        const thinkEnabled = options?.thinking ?? false;
-        const result = await this.streamOpenAIChat(
-          provider,
-          model,
-          apiKey || "",
-          [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: prompt },
-          ],
-          (token, thinking) => {
-            if (thinking && options?.onThinking) options.onThinking(thinking);
-            if (token && onToken) onToken(token);
-          },
-          signal,
-          undefined,
-          providerUsesBaseUrl(provider) ? baseUrl : undefined,
-          thinkEnabled,
-        );
-        if (result.thinking && options?.onThinking) {
-          // Ensure thinking text was delivered (some paths accumulate without callback)
-        }
-        return result.content.trim();
-      }
-
-      throw new Error(
-        `Provider ${provider} not supported for command generation.`,
-      );
-    } catch (e: any) {
-      console.error(`Error generating command with ${provider}:`, e);
-      throw e;
-    }
+    const { content } = await this.ask(cfg, [{ role: "system", content: systemPrompt }, { role: "user", content: prompt }], {
+      onToken: (token, thinking) => {
+        if (thinking) options?.onThinking?.(thinking);
+        if (token) onToken?.(token);
+      },
+      signal,
+      thought: options?.thinking ? "much" : "little",
+      most: 1000,
+    });
+    return content.trim();
   }
 
-  async generatePlaceholder(
-    context: string,
-    _partialInput?: string,
-    sessionConfig?: AIConfig,
-    signal?: AbortSignal,
-    onToken?: (text: string) => void,
-  ): Promise<string> {
+  /** What somebody probably types next. Empty when the model has no idea, or takes too long for one. */
+  async generatePlaceholder(context: string, sessionConfig?: AIConfig, signal?: AbortSignal): Promise<string> {
     const cfg = this.configOf(sessionConfig);
-    const provider = cfg.provider;
-    const model = cfg.model;
-    const apiKey = cfg.apiKey;
-    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
-    if (!model) return "";
     // Spawning a CLI on every typing pause is too slow and burns plan usage.
-    if (isCliAgentProvider(provider)) return "";
-
-    const systemPrompt = `You predict what the user will type next in a terminal. Based on the recent terminal output, suggest a short one-line command or action. Output ONLY the suggestion text, nothing else. Do not use backticks. Keep it under 60 characters. If unsure, output an empty string.`;
-    const userContent = `Recent terminal output:\n${context.slice(-500)}`;
-
-    // Combine caller signal (cancellation) with a 15s timeout (local models can be slow to load)
-    const timeout = AbortSignal.timeout(15000);
-    const combinedSignal = signal
-      ? AbortSignal.any([signal, timeout])
-      : timeout;
-
+    if (!cfg.model || isCliAgentProvider(cfg.provider)) return "";
+    const instructions = `You predict what the user will type next in a terminal. Based on the recent terminal output, suggest a short one-line command or action. Output ONLY the suggestion text, nothing else. Do not use backticks. Keep it under 60 characters. If unsure, output an empty string.`;
+    const patience = AbortSignal.timeout(15_000);
     try {
-      if (provider === "ollama") {
-        const ollamaBase = baseUrl || "http://localhost:11434";
-        // Try chat endpoint first (think:false suppresses thinking tags),
-        // fall back to generate for models without chat template.
-        let response = await proxyFetch(`${ollamaBase}/api/chat`, {
-          method: "POST",
-          headers: this.jsonHeaders(apiKey),
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userContent },
-            ],
-            think: false,
-            stream: false,
-          }),
-          signal: combinedSignal,
-        });
-        let raw = "";
-        if (response.ok) {
-          const data = await response.json();
-          raw = data.message?.content || "";
-        } else {
-          // Fallback to /api/generate
-          response = await proxyFetch(`${ollamaBase}/api/generate`, {
-            method: "POST",
-            headers: this.jsonHeaders(apiKey),
-            body: JSON.stringify({
-              model,
-              prompt: `${systemPrompt}\n\n${userContent}\n\nSuggestion:`,
-              stream: false,
-            }),
-            signal: combinedSignal,
-          });
-          if (!response.ok) return "";
-          const data = await response.json();
-          raw = (data.response || "").replace(/<think>[\s\S]*?<\/think>/g, "");
-        }
-        const result = raw.trim().replace(/^`+|`+$/g, "");
-        return result.length <= 80 ? result : "";
-      }
-
-      if (
-        isAnthropicProtocol(provider) &&
-        (apiKey || provider === "anthropic-compat")
-      ) {
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({
-            model,
-            max_tokens: 100,
-            system: systemPrompt,
-            messages: [{ role: "user", content: userContent }],
-          }),
-          signal: combinedSignal,
-        });
-        const data = await response.json();
-        const result = (data.content?.[0]?.text || "")
-          .trim()
-          .replace(/^`+|`+$/g, "")
-          .split("\n")[0];
-        return result.length <= 80 ? result : "";
-      }
-
-      // OpenAI-compatible providers (including lmstudio) — stream so placeholder appears progressively
-      if (
-        isOpenAICompatible(provider) &&
-        (apiKey || providerUsesBaseUrl(provider))
-      ) {
-        const messages = [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ];
-        // Track whether we're past the thinking phase
-        let pastThinking = false;
-        let thinkBuffer = "";
-        const result = await this.streamOpenAIChat(
-          provider,
-          model,
-          apiKey || "",
-          messages,
-          onToken
-            ? (token) => {
-              if (!token) return;
-              // Buffer tokens until we detect end of thinking (models embed thinking in content)
-              if (!pastThinking) {
-                thinkBuffer += token;
-                // Check if thinking ended: <think>/<thinking>/<thought>...</close> pattern
-                const closeRe = /<\/(think|thinking|thought)>/i;
-                if (closeRe.test(thinkBuffer)) {
-                  const afterThink = thinkBuffer.split(closeRe).pop()?.trim() || "";
-                  if (afterThink) onToken(afterThink);
-                  pastThinking = true;
-                } else if (thinkBuffer.length > 500) {
-                  // No think tags — likely inline thinking. Don't stream anything until done.
-                  pastThinking = false;
-                }
-                return;
-              }
-              onToken(token);
-            }
-            : undefined,
-          combinedSignal,
-          undefined,
-          baseUrl,
-          false, // disable thinking for placeholder
-        );
-        // Strip thinking from final content
-        let raw = result.content.trim();
-        raw = raw.replace(/<(think|thinking|thought)>[\s\S]*?<\/(think|thinking|thought)>/gi, "").trim();
-        // If multi-line (inline thinking), take last short line
-        const lines = raw.split("\n").map(l => l.trim()).filter(l => l.length > 0);
-        const lastClean = lines.length > 1
-          ? (lines.filter(l => l.length <= 80 && !/^[\d*\-•]/.test(l) && !l.includes(":")).pop() || lines[lines.length - 1])
-          : (lines[0] || "");
-        const clean = lastClean.replace(/^`+|`+$/g, "").trim();
-        return clean.length <= 80 ? clean : "";
-      }
+      const text = await this.askShort(
+        cfg,
+        [{ role: "system", content: instructions }, { role: "user", content: `Recent terminal output:\n${context.slice(-500)}` }],
+        { most: 100, signal: signal ? AbortSignal.any([signal, patience]) : patience },
+      );
+      return oneLine(text.replace(/`/g, ""), 80);
     } catch {
-      // Silently fail — placeholder is non-critical
+      return "";
     }
-    return "";
   }
 
-  /** Generate a very short tab title (2-5 words) from the user's prompt. Uses streaming, no token limit. */
-  async generateTabTitle(
-    prompt: string,
-    sessionConfig?: AIConfig,
-  ): Promise<string> {
-    const cfg = this.configOf(sessionConfig);
-    const provider = cfg.provider;
-    const model = cfg.model;
-    const apiKey = cfg.apiKey;
-    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
-    const systemPrompt = `Generate a short tab name that summarizes the conversation below. Output ONLY the name, nothing else.`;
-
-    // Strip thinking artifacts and extract a clean short title
-    const cleanTitle = (raw: string): string => {
-      let text = raw.trim();
-      text = text.replace(/<(think|thinking|thought)>[\s\S]*?<\/(think|thinking|thought)>/gi, "").trim();
-      const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 0);
-      if (lines.length > 1) {
-        const candidate = lines.filter(l => l.length >= 2 && l.length <= 30 && !/^[\d*\-•]/.test(l) && !l.includes(":")).pop();
-        if (candidate) text = candidate;
-      }
-      text = text.replace(/^["'`*]+|["'`*]+$/g, "");
-      return text.length >= 2 && text.length <= 30 ? text : "";
-    };
-
-    if (isCliAgentProvider(provider)) {
-      return cleanTitle((await cliComplete(provider, `${systemPrompt}\n\n${prompt}`)) || "");
-    }
-
-    const abortCtrl = new AbortController();
-    const timeout = setTimeout(() => abortCtrl.abort(), 30000);
-    const messages = [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: `[USER PROMPT]: ${prompt.slice(0, 200)}` },
-    ];
-
-    // Shared streaming callback: strips thinking on the fly, aborts once we have a valid title
-    let contentAcc = "";
-    let inThink = false;
-    const earlyResult = { value: "" };
-    const onToken = (token: string, thinking?: string) => {
-      // If native thinking field (e.g. ollama), skip it
-      if (thinking) return;
-      if (!token) return;
-      // Detect and skip thinking tags embedded in content
-      if (!inThink && /<(think|thinking|thought)>/i.test(token)) {
-        inThink = true;
-        return;
-      }
-      if (inThink) {
-        if (/<\/(think|thinking|thought)>/i.test(token)) {
-          inThink = false;
-          const after = token.split(/<\/(think|thinking|thought)>/i).pop()?.trim() || "";
-          if (after) contentAcc += after;
-        }
-        return;
-      }
-      contentAcc += token;
-      // Check if we have a valid title yet — abort early if so
-      const candidate = cleanTitle(contentAcc);
-      if (candidate) {
-        earlyResult.value = candidate;
-        abortCtrl.abort();
-      }
-    };
-
+  /** A name of a few words. Without one a session is called after its folder. */
+  private async nameFor(cfg: AIConfig, instructions: string, about: string): Promise<string> {
+    if (!cfg.model) return "";
     try {
-      if (provider === "ollama") {
-        await this.streamOllamaChat(
-          baseUrl || "http://localhost:11434", model, messages,
-          onToken, abortCtrl.signal, undefined, false, apiKey,
-        );
-        return earlyResult.value || cleanTitle(contentAcc);
-      }
-
-      if (
-        isAnthropicProtocol(provider) &&
-        (apiKey || provider === "anthropic-compat")
-      ) {
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({
-            model, max_tokens: 4096, stream: true, system: systemPrompt,
-            messages: [{ role: "user", content: prompt.slice(0, 200) }],
-          }),
-          signal: abortCtrl.signal,
-        });
-        if (!response.ok) return "";
-        const reader = response.body?.getReader();
-        if (!reader) return "";
-        const decoder = new TextDecoder();
-        let buf = "";
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buf += decoder.decode(value, { stream: true });
-            const lines = buf.split("\n"); buf = lines.pop() || "";
-            for (const line of lines) {
-              if (!line.startsWith("data: ")) continue;
-              try {
-                const evt = JSON.parse(line.slice(6));
-                if (evt.type === "content_block_delta") onToken(evt.delta?.text || "");
-              } catch { /* skip */ }
-            }
-            if (earlyResult.value) break;
-          }
-        } finally { reader.releaseLock(); }
-        return earlyResult.value || cleanTitle(contentAcc);
-      }
-
-      if (
-        isOpenAICompatible(provider) &&
-        (apiKey || providerUsesBaseUrl(provider))
-      ) {
-        await this.streamOpenAIChat(
-          provider, model, apiKey || "", messages,
-          onToken, abortCtrl.signal, undefined, baseUrl,
-        );
-        return earlyResult.value || cleanTitle(contentAcc);
-      }
+      const text = await this.askShort(cfg, [{ role: "system", content: instructions }, { role: "user", content: about }], { most: 60, signal: AbortSignal.timeout(30_000) });
+      const name = oneLine(text.replace(/["'`*]/g, "").replace(/[.\s]+$/, ""), 30);
+      return name.length >= 2 ? name : "";
     } catch {
-      // Abort or timeout — return whatever we collected
-      if (earlyResult.value) return earlyResult.value;
-      return cleanTitle(contentAcc);
-    } finally {
-      clearTimeout(timeout);
+      return "";
     }
-    return "";
   }
 
-  /**
-   * Generate a tab name from terminal history context (2-4 words).
-   * Used for auto-naming tabs after ~60s of activity. Fire-and-forget safe.
-   */
-  async generateTabName(
-    context: string,
-    sessionConfig?: AIConfig,
-  ): Promise<string> {
-    const cfg = this.configOf(sessionConfig);
-    const provider = cfg.provider;
-    const model = cfg.model;
-    const apiKey = cfg.apiKey;
-    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
-    if (!model) return "";
+  /** Names a session after what was asked in it. */
+  generateTabTitle(prompt: string, sessionConfig?: AIConfig): Promise<string> {
+    const instructions = `Generate a short tab name (2-5 words, max 30 characters) that summarizes the conversation below. Output ONLY the name, nothing else.`;
+    return this.nameFor(this.configOf(sessionConfig), instructions, `[USER PROMPT]: ${prompt.slice(0, 200)}`);
+  }
 
-    const systemPrompt = `Based on the terminal history below, generate a short descriptive tab name (2-4 words, max 25 chars). Output ONLY the name, no quotes, no punctuation. Examples: "Node Server", "Git Rebase", "Docker Build", "Python Tests".`;
-    const userContent = context.slice(-500);
-    const signal = AbortSignal.timeout(10000);
-
-    if (isCliAgentProvider(provider)) {
-      const name = ((await cliComplete(provider, `${systemPrompt}\n\nTerminal history:\n${userContent}`)) || "").trim();
-      return name.length <= 25 ? name.replace(/^["'`]+|["'`.]+$/g, "") : "";
-    }
-
-    try {
-      if (provider === "ollama") {
-        const response = await proxyFetch(
-          `${baseUrl || "http://localhost:11434"}/api/generate`,
-          {
-            method: "POST",
-            headers: this.jsonHeaders(apiKey),
-            body: JSON.stringify({
-              model,
-              prompt: `${systemPrompt}\n\nTerminal history:\n${userContent}\n\nTab name:`,
-              stream: false,
-            }),
-            signal,
-          },
-        );
-        if (!response.ok) return "";
-        const data = await response.json();
-        const result = (data.response || "").trim().replace(/^["'`]+|["'`]+$/g, "");
-        return result.length > 0 && result.length <= 30 ? result : "";
-      }
-
-      if (
-        isAnthropicProtocol(provider) &&
-        (apiKey || provider === "anthropic-compat")
-      ) {
-        const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-          method: "POST",
-          headers: this.anthropicHeaders(apiKey),
-          body: JSON.stringify({
-            model,
-            max_tokens: 15,
-            system: systemPrompt,
-            messages: [{ role: "user", content: userContent }],
-          }),
-          signal,
-        });
-        const data = await response.json();
-        const result = (data.content?.[0]?.text || "").trim().replace(/^["'`]+|["'`]+$/g, "");
-        return result.length > 0 && result.length <= 30 ? result : "";
-      }
-
-      if (
-        isOpenAICompatible(provider) &&
-        (apiKey || providerUsesBaseUrl(provider))
-      ) {
-        const result = await this.openAIChatSimple(
-          provider,
-          model,
-          apiKey || "",
-          [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userContent },
-          ],
-          undefined,
-          baseUrl,
-        );
-        const clean = result.replace(/^["'`]+|["'`]+$/g, "");
-        return clean.length > 0 && clean.length <= 30 ? clean : "";
-      }
-    } catch {
-      // Non-critical
-    }
-    return "";
+  /** Names a session after what happened in its terminal. */
+  generateTabName(context: string, sessionConfig?: AIConfig): Promise<string> {
+    const instructions = `Based on the terminal history below, generate a short descriptive tab name (2-4 words, max 25 chars). Output ONLY the name, no quotes, no punctuation. Examples: "Node Server", "Git Rebase", "Docker Build", "Python Tests".`;
+    return this.nameFor(this.configOf(sessionConfig), instructions, `Terminal history:\n${context.slice(-500)}`);
   }
 
   /**
@@ -2026,112 +1376,18 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     signal?: AbortSignal,
     conversationHistory?: { role: "user" | "assistant"; content: string }[],
     instructions?: string,
+    thought: Thought = "little",
   ): Promise<string> {
     const cfg = this.configOf(sessionConfig);
-    const provider = cfg.provider;
-    const model = cfg.model;
-    const apiKey = cfg.apiKey;
-    const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
-
     const systemPrompt = instructions ??
       "You are a helpful vision assistant. Describe what you see in the user's image(s) and answer their question. Be detailed and specific.";
-
-    // Build prior conversation messages (text only — previous images not re-sent)
-    const priorMessages = (conversationHistory || []).map((msg) => ({
-      role: msg.role,
-      content: msg.content,
-    }));
-
-    if (provider === "ollama") {
-      const userMsg: any = {
-        role: "user",
-        content: prompt,
-        ...(images.length ? { images: images.map((img) => img.base64) } : {}),
-      };
-      const result = await this.streamOllamaChat(
-        baseUrl || "http://localhost:11434",
-        model,
-        [{ role: "system", content: systemPrompt }, ...priorMessages, userMsg],
-        (token) => {
-          if (token) onToken(token);
-        },
-        signal,
-        undefined, // no JSON format
-        false, // no thinking
-        apiKey,
-      );
-      return result.content;
-    }
-
-    if (
-      isAnthropicProtocol(provider) &&
-      (apiKey || provider === "anthropic-compat")
-    ) {
-      const userContent = [
-        ...images.map((img) => ({
-          type: "image" as const,
-          source: {
-            type: "base64" as const,
-            media_type: img.mediaType,
-            data: img.base64,
-          },
-        })),
-        { type: "text" as const, text: prompt },
-      ];
-      const anthropicHistory = priorMessages.map((msg) => ({
-        role: msg.role as "user" | "assistant",
-        content: msg.content,
-      }));
-      const response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-        method: "POST",
-        headers: this.anthropicHeaders(apiKey),
-        body: JSON.stringify({
-          model,
-          max_tokens: 16384,
-          system: systemPrompt,
-          messages: [
-            ...anthropicHistory,
-            { role: "user", content: images.length ? userContent : prompt },
-          ],
-          stream: true,
-        }),
-        signal,
-      });
-      return readAnthropic(response, onToken);
-    }
-
-    // OpenAI-compatible providers
-    if (
-      isOpenAICompatible(provider) &&
-      (apiKey || providerUsesBaseUrl(provider))
-    ) {
-      const userContent = [
-        { type: "text" as const, text: prompt },
-        ...images.map((img) => ({
-          type: "image_url" as const,
-          image_url: { url: `data:${img.mediaType};base64,${img.base64}` },
-        })),
-      ];
-      const result = await this.streamOpenAIChat(
-        provider,
-        model,
-        apiKey || "",
-        [
-          { role: "system", content: systemPrompt },
-          ...priorMessages,
-          { role: "user", content: images.length ? userContent : prompt },
-        ],
-        (token) => {
-          if (token) onToken(token);
-        },
-        signal,
-        undefined, // no JSON format
-        baseUrl,
-      );
-      return result.content;
-    }
-
-    throw new Error(`Provider ${provider} not configured for answers.`);
+    const { content } = await this.ask(
+      cfg,
+      // Pictures of earlier questions are not sent again.
+      [{ role: "system", content: systemPrompt }, ...(conversationHistory ?? []), withPictures(cfg.provider, prompt, images)],
+      { onToken: (token) => token && onToken(token), signal, thought },
+    );
+    return content;
   }
 
   async runAgent(
@@ -2167,7 +1423,6 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     const cfg = this.configOf(sessionConfig);
     const provider = cfg.provider;
     const model = cfg.model;
-    const apiKey = cfg.apiKey;
     // Only send baseUrl for providers that use it — prevents Ollama localhost leak.
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     // These may first have to load the model, which can take minutes.
@@ -2177,10 +1432,6 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     // detection, not a hard step count (complex tasks legitimately need many
     // steps). Step limit only catches runaway cases arbiter also misses.
     const maxSteps = sessionConfig?.maxAgentSteps || 300;
-    /** Hard ceiling on one model response. A tool call is small; the headroom
-     *  is for write_file bodies. Without any cap a repetition loop runs until
-     *  the context window is full. */
-    const AGENT_MAX_TOKENS = 8192;
 
     // Initialize state — resume from continuation or start fresh
     let history: any[];
@@ -2202,7 +1453,11 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     /** Files are where the session is. `ssh` keeps them from being looked for on this computer once its connection is gone. */
     const askFiles = (channel: string, data: object) =>
       window.electron.ipcRenderer.invoke(channel, { ...data, sessionId: options?.sessionId, ssh: options?.isSSH });
-    const windowChars = contextCharsFor(model, cfg.contextWindow || this.config.contextWindow);
+    /** Asked each time, because some servers only tell when the model is loaded. */
+    const chosen = cfg.contextWindow || this.config.contextWindow;
+    const windowChars = () => contextCharsFor(model, chosen);
+    /** An unknown model is taken for an average one of today, until its server says otherwise. */
+    const windowTokens = () => (chosen || inferContextTokens(model) ? charsToTokens(windowChars()) : 32_768);
 
     const away = !!options?.isSSH || (!!options?.sessionId && isRemoteSession(options.sessionId));
     // Project servers are read from this computer, so a terminal elsewhere gets only the person's own.
@@ -2243,7 +1498,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       } catch {
         /* skill discovery is best-effort — never block agent startup */
       }
-      const rules = fitRules(await reading, conversationBudgetChars(windowChars));
+      const rules = fitRules(await reading, conversationBudgetChars(windowChars()));
       if (rules.length) onUpdate("following", rulesStep(rules));
       offered = await tooling;
 
@@ -2251,7 +1506,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
         {
           role: "system",
           content: `Terminal agent. Respond ONLY with one valid JSON tool call per turn.
-${skillsBlock}${toolsPrompt(offered, windowChars, away)}
+${skillsBlock}${toolsPrompt(offered, windowChars(), away)}
 ═══ TOOLS ═══
 
 {"tool":"execute_command","command":"..."}
@@ -2445,47 +1700,7 @@ ${agentPrompt}
 ${rulesPrompt(rules)}`,
         },
       ];
-      // Build first user message — include images if provided
-      if (images && images.length > 0) {
-        if (provider === "ollama") {
-          history.push({
-            role: "user",
-            content: prompt,
-            images: images.map((img) => img.base64),
-          });
-        } else if (isAnthropicProtocol(provider)) {
-          history.push({
-            role: "user",
-            content: [
-              ...images.map((img) => ({
-                type: "image",
-                source: {
-                  type: "base64",
-                  media_type: img.mediaType,
-                  data: img.base64,
-                },
-              })),
-              { type: "text", text: prompt },
-            ],
-          });
-        } else {
-          // OpenAI-compatible (openai, gemini, deepseek, kimi, qwen, glm, lmstudio, openai-compat)
-          history.push({
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              ...images.map((img) => ({
-                type: "image_url",
-                image_url: {
-                  url: `data:${img.mediaType};base64,${img.base64}`,
-                },
-              })),
-            ],
-          });
-        }
-      } else {
-        history.push({ role: "user", content: prompt });
-      }
+      history.push(withPictures(provider, prompt, images ?? []));
       runLog = createSessionLog();
       terminalBusy = false;
     }
@@ -2591,6 +1806,7 @@ ${rulesPrompt(rules)}`,
     // schemas cost ~1-2k prompt tokens, which overflows small local contexts
     // for models that never needed them (qwen3.8 @ 8k did exactly that).
     let useNativeTools = this.isNativeToolsModel(provider, model);
+    const thinks = provider === "ollama" || this.thinks(provider, model);
     const MAX_BLOCKED_REPEATS = 3;
     const MAX_BREAKER_TRIPS = 3;
     /** Unexpected internal errors caught by the per-step boundary. Bounded so a
@@ -2932,7 +2148,6 @@ ${rulesPrompt(rules)}`,
       // pushing a fresh one — keeps history bounded.
       // eslint-disable-next-line no-inner-declarations
       {
-        const SENTINEL = "[STATE_REMINDER]";
         // Drop any prior reminder so we can push a fresh one without growth.
         for (let k = history.length - 1; k >= 0; k--) {
           const m = history[k];
@@ -2940,12 +2155,13 @@ ${rulesPrompt(rules)}`,
             m &&
             m.role === "user" &&
             typeof m.content === "string" &&
-            m.content.startsWith(SENTINEL)
+            m.content.startsWith(REMINDER)
           ) {
             history.splice(k, 1);
             break;
           }
         }
+        makeRoom(history, windowTokens());
 
         // Scan recent history for <tool_use_error> blocks so we can show the
         // model what's already failed. Walks last 30 messages, dedupes by
@@ -2994,7 +2210,7 @@ ${rulesPrompt(rules)}`,
           failures.length > 0;
 
         if (hasState) {
-          const lines: string[] = [SENTINEL];
+          const lines: string[] = [REMINDER];
           if (agentTodos.length > 0) {
             lines.push("[PLAN]");
             for (let i = 0; i < agentTodos.length; i++) {
@@ -3154,132 +2370,33 @@ ${rulesPrompt(rules)}`,
         () => onUpdate("silent", ""),
       );
       try {
-        if (provider === "ollama") {
-          let thinkingAccumulated = "";
-          const thinkAcc = { value: "" };
-          const contentAcc = { value: "" };
-          const result = await this.streamOllamaChat(
-            baseUrl || "http://localhost:11434",
-            model,
-            history,
-            (token, thinking) => {
-              silence.heard();
-              if (thinking) {
-                if (!thinkingAccumulated && !thinkingEnabled) this.markModelAsThinking(provider, model);
-                thinkingAccumulated += thinking;
-                emitThinking(thinkingAccumulated);
-              }
-              if (token) {
-                interceptThinkingTokens(token, thinkAcc, contentAcc);
-              }
-            },
-            signal,
-            "json",
-            thinkingEnabled,
-            apiKey,
-          );
-          // Use intercepted content if thinking tags were detected in token stream
-          responseText = thinkAcc.value ? contentAcc.value : result.content;
-          if (thinkingAccumulated || thinkAcc.value) {
-            onUpdate("thinking_complete", thinkingAccumulated || thinkAcc.value);
-          } else {
-            onUpdate("thinking_done", "");
-          }
-        } else if (
-          isAnthropicProtocol(provider) &&
-          (apiKey || provider === "anthropic-compat")
-        ) {
-          // Anthropic Messages API with streaming
-          let contentAccumulated = "";
-          let thinkingAccumulated = "";
-          const anthropicBody: any = {
-            model,
-            max_tokens: thinkingEnabled ? 128000 : 16384,
-            system: history[0].content,
-            messages: history.slice(1),
-            stream: true,
-          };
-          if (thinkingEnabled) {
-            anthropicBody.thinking = { type: "enabled", budget_tokens: Math.min(32000, anthropicBody.max_tokens - 1024) };
-          }
-          let response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-            method: "POST",
-            headers: this.anthropicHeaders(apiKey),
-            body: JSON.stringify(anthropicBody),
-            signal,
-          });
-          if (thinkingEnabled && response.status === 400) {
-            await response.body?.cancel().catch(() => {});
-            delete anthropicBody.thinking;
-            anthropicBody.max_tokens = 16384;
-            response = await proxyFetch(getAnthropicChatUrl(provider, baseUrl), {
-              method: "POST", headers: this.anthropicHeaders(apiKey), body: JSON.stringify(anthropicBody), signal,
-            });
-          }
-          responseText = await readAnthropic(response, text => {
+        const thinkAcc = { value: "" };
+        const contentAcc = { value: "" };
+        let thought = "";
+        const reminder = history.map((message) => String(message.content).startsWith(REMINDER)).lastIndexOf(true);
+        const result = await this.ask(cfg, history, {
+          onToken: (token, thinking) => {
             silence.heard();
-            contentAccumulated += text;
-            onUpdate("streaming_response", contentAccumulated);
-          }, thought => {
-            silence.heard();
-            thinkingAccumulated += thought;
-            emitThinking(thinkingAccumulated);
-          });
-          if (thinkingAccumulated) {
-            onUpdate("thinking_complete", thinkingAccumulated);
-          } else {
-            onUpdate("thinking_done", "");
-          }
-        } else if (
-          isOpenAICompatible(provider) &&
-          (apiKey || providerUsesBaseUrl(provider))
-        ) {
-          // OpenAI-compatible cloud providers with streaming
-          let thinkingAccumulated = "";
-          // Reset interceptor state for this provider branch
-          _inThinkTag = false;
-          _tokenBuf = "";
-          const oaiThinkAcc = { value: "" };
-          const oaiContentAcc = { value: "" };
-          const result = await this.streamOpenAIChat(
-            provider,
-            model,
-            apiKey || "",
-            history,
-            (token, thinking) => {
-              silence.heard();
-              if (thinking) {
-                // reasoning_content from a model we didn't know reasons (e.g. a
-                // Harmony-format model on LM Studio) — show it, and remember the
-                // model so the thinking toggle appears from now on.
-                if (!thinkingAccumulated && !thinkingEnabled) this.markModelAsThinking(provider, model);
-                thinkingAccumulated += thinking;
-                emitThinking(thinkingAccumulated);
-              }
-              if (token) {
-                interceptThinkingTokens(token, oaiThinkAcc, oaiContentAcc);
-              }
-            },
-            signal,
-            "json",
-            baseUrl,
-            thinkingEnabled,
-            useNativeTools ? AGENT_TOOLS.filter((t) => offered.length || !OTHER_PROGRAMS_TOOLS.has(t.function.name)) : undefined,
-            // Generous enough for a large write_file, bounded enough that a
-            // degenerating model fails in seconds rather than minutes.
-            AGENT_MAX_TOKENS,
-          );
-          responseText = oaiThinkAcc.value ? oaiContentAcc.value : result.content;
-          if (thinkingAccumulated || oaiThinkAcc.value) {
-            onUpdate("thinking_complete", thinkingAccumulated || oaiThinkAcc.value);
-          } else {
-            onUpdate("thinking_done", "");
-          }
-        } else {
-          throw new Error(
-            `${CLOUD_PROVIDERS[provider]?.label || provider} requires an API key. Configure it in Settings.`,
-          );
-        }
+            if (thinking) {
+              // A model that nobody knew to reason. From now on it has the switch.
+              if (!thought && !thinks) this.markModelAsThinking(provider, model);
+              thought += thinking;
+              emitThinking(thought);
+            }
+            if (token) interceptThinkingTokens(token, thinkAcc, contentAcc);
+          },
+          signal,
+          json: true,
+          thought: !thinks ? "own" : thinkingEnabled ? "much" : "little",
+          lasts: true,
+          passing: reminder < 0 ? 0 : history.length - reminder,
+          tools: useNativeTools ? AGENT_TOOLS.filter((t) => offered.length || !OTHER_PROGRAMS_TOOLS.has(t.function.name)) : undefined,
+        });
+        responseText = thinkAcc.value ? contentAcc.value : result.content;
+        const reasoned = thought || thinkAcc.value;
+        onUpdate(reasoned ? "thinking_complete" : "thinking_done", reasoned);
+        // It is loaded now, so its list says with how much room.
+        if (i === 0 && provider === "lmstudio") void this.getModels(baseUrl, provider, cfg.apiKey);
       } catch (e: any) {
         silence.stop();
         if (signal?.aborted) {
@@ -3334,6 +2451,14 @@ ${rulesPrompt(rules)}`,
           /context (size|length|window)|exceed(s|ed)? .*context|maximum context|too many tokens|prompt is too long|input is too long/i.test(
             safeErrMsg,
           );
+        // Now it is known how much the model takes, and the oldest steps can go.
+        if (isContextOverflow) {
+          rememberWindow(model, windowNamed(safeErrMsg));
+          if (makeRoom(history, windowTokens(), true)) {
+            if (sawReasoning) onUpdate("retract_thought", "");
+            continue;
+          }
+        }
         // Degeneration is a property of the model, not a transient fault —
         // retrying it just repeats the same repetition loop. Fail once, with
         // advice the user can act on.
@@ -4061,7 +3186,7 @@ ${rulesPrompt(rules)}`,
           role: "user",
           content: answer.failed
             ? `<tool_use_error>${named} failed: ${answer.text.slice(0, 4000)}</tool_use_error>`
-            : toolAnswer(named, answer.text, !!answer.cut, conversationBudgetChars(windowChars)),
+            : toolAnswer(named, answer.text, !!answer.cut, conversationBudgetChars(windowChars())),
         });
         continue;
       }
@@ -4899,7 +4024,7 @@ ${rulesPrompt(rules)}`,
             );
             history.push({
               role: "user",
-              content: excerpt(content, { offset: action.offset, limit: action.limit, room: readingRoom(windowChars) }),
+              content: excerpt(content, { offset: action.offset, limit: action.limit, room: readingRoom(windowChars()) }),
             });
           } else {
             throw new Error(result.error || "Unknown read error");
@@ -5661,32 +4786,6 @@ ${rulesPrompt(rules)}`,
         }
       }
 
-      // Context compaction: compress old tool results to save context space
-      if (history.length > 30) {
-        for (let j = 2; j < history.length - 12; j++) {
-          const msg = history[j];
-          if (msg.role !== "user") continue;
-          const c = msg.content;
-          // Compress large command outputs
-          if (c.startsWith("Command Output:") && c.length > 500) {
-            const lines = c.split("\n");
-            msg.content = `Command Output (compressed): ${lines.slice(0, 3).join("\n")}\n...(${lines.length - 4} lines omitted)...\n${lines.slice(-2).join("\n")}`;
-          }
-          // Compress large file reads
-          if (
-            c.length > 2000 &&
-            !c.startsWith("CRITICAL") &&
-            !c.startsWith("LOOP") &&
-            !c.startsWith("REFLECTION") &&
-            !c.startsWith("BLOCKED")
-          ) {
-            msg.content =
-              c.slice(0, 800) +
-              `\n...(${c.length - 1000} chars compressed)...\n` +
-              c.slice(-200);
-          }
-        }
-      }
       } catch (stepErr: any) {
         if (signal?.aborted) throw stepErr; // user stop is not a bug
         unexpectedErrors++;

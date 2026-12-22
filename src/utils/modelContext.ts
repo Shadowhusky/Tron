@@ -12,8 +12,11 @@
  * from (log ddb57d1bbd).
  *
  * The configured value still wins when the user sets one — this only supplies
- * a better default for models we recognise.
+ * a better default for models we recognise. What a server says about its own
+ * model beats what the name suggests.
  */
+
+import { claudeOf } from "../services/ai/claude";
 
 /** Characters per token, averaged over English prose + code. Deliberately
  *  conservative: over-estimating tokens is what overflows a local model. */
@@ -22,8 +25,6 @@ const CHARS_PER_TOKEN = 3.5;
 /** Context window in TOKENS for model families we recognise. First match wins,
  *  so put more specific patterns first. */
 const KNOWN_CONTEXT_TOKENS: Array<[RegExp, number]> = [
-  // Anthropic
-  [/claude.*(opus|sonnet)[-_ ]?5/i, 200_000],
   [/claude|anthropic/i, 200_000],
   // OpenAI
   [/^o[1-9]|gpt-5|gpt-4\.1/i, 128_000],
@@ -46,9 +47,36 @@ const KNOWN_CONTEXT_TOKENS: Array<[RegExp, number]> = [
   [/minimax/i, 200_000],
 ];
 
+/** Context windows in tokens, by model, as servers have given them. */
+const told = new Map<string, number>();
+
+export function rememberWindow(model: string, tokens: number | undefined): void {
+  if (tokens) told.set(model, tokens);
+}
+
+interface ModelEntry {
+  loaded_instances?: { config?: { context_length?: number } }[];
+  max_input_tokens?: number;
+  inputTokenLimit?: number;
+  context_length?: number;
+  context_window?: number;
+  max_model_len?: number;
+  meta?: { n_ctx?: number };
+}
+
+/** The context window in an entry of a server's list of models. Each server has its own name for it. */
+export function windowIn(entry: ModelEntry): number | undefined {
+  // LM Studio loads a model with less than it could take, and only then says with how much.
+  if (entry.loaded_instances) return entry.loaded_instances[0]?.config?.context_length;
+  const given = [entry.max_input_tokens, entry.inputTokenLimit, entry.context_length, entry.context_window, entry.max_model_len, entry.meta?.n_ctx];
+  return given.find((tokens) => Number.isInteger(tokens) && tokens! > 0);
+}
+
 /** Best guess at a model's context window in tokens, or null if unrecognised. */
 export function inferContextTokens(model: string | undefined): number | null {
   if (!model) return null;
+  const known = told.get(model) ?? claudeOf(model)?.window;
+  if (known) return known;
   // An explicit size in the model id beats any table: "…-32k", "…-128k".
   const explicit = model.match(/[-_:@](\d{1,4})k\b/i);
   if (explicit) {
@@ -80,6 +108,15 @@ export function tokensToChars(tokens: number): number {
   return Math.round(tokens * CHARS_PER_TOKEN);
 }
 
+export const charsToTokens = (chars: number): number => Math.floor(chars / CHARS_PER_TOKEN);
+
+/** The window that a server names when it complains about a request that is too long for it. */
+export function windowNamed(complaint: string): number | undefined {
+  const [, size] = /(?:context (?:length|window|size)\D{0,30}|tokens > )(\d[\d,]*)/i.exec(complaint) ?? [];
+  const tokens = Number(size?.replace(/,/g, ""));
+  return tokens >= 1024 ? tokens : undefined;
+}
+
 /**
  * Characters of the total budget the prior conversation may occupy.
  *
@@ -91,6 +128,9 @@ export function conversationBudgetChars(totalChars: number): number {
   const share = Math.round(totalChars * 0.25);
   return Math.max(1_200, Math.min(share, 60_000));
 }
+
+/** Characters of what the terminal printed that go along with a request to the agent. */
+export const terminalBudgetChars = (totalChars: number): number => Math.max(4_000, Math.min(Math.round(totalChars * 0.2), 40_000));
 
 /** True when there is room to include prior turns verbatim rather than clipped. */
 export function canIncludeFullConversation(

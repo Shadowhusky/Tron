@@ -68,7 +68,7 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
       try {
         const history = stripAnsi((await window.electron?.ipcRenderer?.getHistory(sessionId)) ?? "").trim();
         if (history.length < 10 || stop.signal.aborted) return;
-        const text = await aiService.generatePlaceholder(history, undefined, config, stop.signal);
+        const text = await aiService.generatePlaceholder(history, config, stop.signal);
         if (text?.trim() && !stop.signal.aborted) setIdea({ after: block.id, text: text.trim() });
       } catch { /* the plain words stay */ }
     }, SETTLE);

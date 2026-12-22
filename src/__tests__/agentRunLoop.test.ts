@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { aiService } from "../services/ai/index";
 import { endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
+import type { Wanted } from "../services/ai/dialects";
 import { AGENT_TOOLS, OTHER_PROGRAMS_TOOLS } from "../services/ai/toolSchemas";
 
 /** Without tools of other programs switched on, the two that use them are not declared. */
@@ -23,7 +24,6 @@ type Stubbable = {
   ) => Promise<{ content: string; thinking: string }>;
   arbitrateAgentLoop: () => Promise<{ stuck: boolean; suggestion: string }>;
   asksForWork: (request: string, conversation: Msg[], cfg: AIConfig) => Promise<boolean>;
-  openAIChatSimple: () => Promise<string>;
   markModelAsThinking: (provider: string, model: string) => void;
 };
 const svc = aiService as unknown as Stubbable;
@@ -115,7 +115,7 @@ describe("runAgent — API errors", () => {
     svc.arbitrateAgentLoop = async () => ({ stuck: false, suggestion: "" });
     let n = 0;
     (svc as unknown as { streamOpenAIChat: (...a: unknown[]) => Promise<unknown> }).streamOpenAIChat = async (...a: unknown[]) => {
-      toolsSeen.push((a[9] as unknown[] | undefined)?.length);
+      toolsSeen.push((a[6] as Wanted).tools?.length);
       n++;
       if (n === 1) throw peg(); // native call rejected: no tools declared yet
       // With tools declared the server hands back the call as agent JSON.
@@ -1075,12 +1075,12 @@ describe("asksForWork", () => {
     ['<think>{"work": true}? No.</think>{"work": false}', false],
     ["x", false],
   ])("reads %s", async (reply, expected) => {
-    const chat = svc.openAIChatSimple;
-    svc.openAIChatSimple = async () => reply;
+    const chat = svc.streamOpenAIChat;
+    svc.streamOpenAIChat = async () => ({ content: reply, thinking: "" });
     try {
       expect(await judge.call(aiService, "rename total to sum", [], CFG)).toBe(expected);
     } finally {
-      svc.openAIChatSimple = chat;
+      svc.streamOpenAIChat = chat;
     }
   });
 });
