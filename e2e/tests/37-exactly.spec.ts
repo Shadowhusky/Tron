@@ -45,6 +45,18 @@ test("the box runs what it shows, whatever stands at the prompt of the terminal"
   await expectScreen(screen(page)).toMatch(/^three$/m);
 });
 
+test("lines that are sent right after each other run in that order", async ({ page }) => {
+  await prompt(page);
+  // The first one has to clear this away, which takes a moment.
+  await screen(page).click();
+  await page.keyboard.type("half a line");
+  for (const word of ["first", "second", "third"]) {
+    await box(page).fill(`echo the-${word}`);
+    await box(page).press("Enter");
+  }
+  await expectScreen(screen(page)).toMatch(/^the-first\s*$[^]*^the-second\s*$[^]*^the-third\s*$/m);
+});
+
 test("several lines and tabs arrive as they are", async ({ page, electronApp }) => {
   test.skip(onWindows, "PowerShell has no here-documents like these.");
   await prompt(page);

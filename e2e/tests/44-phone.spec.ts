@@ -71,6 +71,12 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
     await expect.poll(async () => Math.round(box.y - (await last()))).toBeGreaterThanOrEqual(0);
     expect(box.y - (await last())).toBeLessThan(40);
 
+    // A long text scrolls before it covers everything.
+    await text.fill(Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n"));
+    await expectTidy(page, `${name}, with a long text`);
+    expect(await room()).toBeGreaterThan(100);
+    await text.fill("");
+
     // A program has the keyboard now, and needs the keys that a phone does not have.
     await text.fill(asks(info.outputDir, "Go on? [Y/n] ", "\r"));
     await shown(page, sel.key).click();

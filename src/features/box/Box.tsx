@@ -130,6 +130,8 @@ export const Box = memo(function Box(props: BoxProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const secretField = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  /** A line whose program is still looked for. What is sent meanwhile goes behind it. */
+  const late = useRef<Promise<void> | null>(null);
 
   const [text, setText] = useDraft(props.draft, props.onDraft);
   const [choice, setChoice] = useState<Act | null>(null);
@@ -229,15 +231,17 @@ export const Box = memo(function Box(props: BoxProps) {
       setProblem(about);
     });
 
-  const ask = async (prompt: string, mode: AssistantMode, steer: boolean, typed = prompt): Promise<boolean> => {
+  /** `taken` left the box a moment ago. Without it the box still holds what is asked. */
+  const ask = async (prompt: string, mode: AssistantMode, steer: boolean, typed = prompt, taken?: string): Promise<boolean> => {
     if (models.isSuccess && !models.data.length && !managed) {
+      setText((now) => now || (taken ?? ""));
       setProblem(NO_MODEL);
       return false;
     }
-    const sent = { text, images: images.images, texts };
+    const sent = { text: taken ?? text, images: images.images, texts };
     const attachment = together(texts);
     if (typed) addToHistory(typed);
-    empty();
+    if (taken === undefined) empty();
     if (working) {
       if (steer && mode === "agent" && !along) onSteer(prompt);
       else queue.add({ type: "agent", content: prompt, images: sent.images, mode, attachment });
@@ -250,11 +254,11 @@ export const Box = memo(function Box(props: BoxProps) {
     return false;
   };
 
-  const deliver = useHandler((command: string, act: Act, steer: boolean) => {
+  const deliver = useHandler((command: string, act: Act, steer: boolean, gone = false) => {
     const value = command.trim();
     if (act === "suggest") return void find(value);
-    if (act !== "run") return void ask(value, act, steer);
-    empty();
+    if (act !== "run") return void ask(value, act, steer, value, gone ? command : undefined);
+    if (!gone) empty();
     if (taken && !working) return typeLine(sessionId, command);
     const line = command.replace(/^\n+|\s+$/g, "");
     if (working) queue.add({ type: "command", content: line });
@@ -277,8 +281,13 @@ export const Box = memo(function Box(props: BoxProps) {
     }
     const next = forced ?? settle(value);
     const known = next === "run" || forced || replying || along ? null : settled(value);
-    if (!known) return deliver(command, next, steer);
-    void known.then(() => field.current?.value === command && deliver(command, decide(value), steer));
+    if (along || (!known && !late.current)) return deliver(command, next, steer);
+    empty();
+    const mine = Promise.all([late.current, known]).then(() => deliver(command, known ? decide(value) : next, steer, true));
+    late.current = mine;
+    void mine.finally(() => {
+      if (late.current === mine) late.current = null;
+    });
   };
 
   const accept = (line: string) => {

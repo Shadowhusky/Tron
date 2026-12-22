@@ -223,6 +223,8 @@
 /* One row: the text, and the key beside it. */
 .box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: var(--edge); }
 .box[data-short] .composer { flex: 1; margin-bottom: 4px; }
+/* Three lines, or nothing would be left of what stands above. */
+.box[data-short] .composer :is(textarea, input, .composer-copy) { max-height: 78px; }
 .box[data-short] .box-fields > .box-row { flex-shrink: 0; margin-top: 0; }
 .box[data-short] :is(.box-machine, .box-model, .context-ring, .box-chips):not(.decision-row *) { display: none; }
 .box[data-short] .terminal-keys { flex: none; margin-left: 0; }

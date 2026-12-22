@@ -919,15 +919,18 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       press(keys);
       await settled;
     };
+    // Each waits for the one before. Otherwise a line that has nothing to clear would overtake one that has.
+    let turn = Promise.resolve();
+    const inTurn = (run: () => Promise<void>) => (turn = turn.then(run).catch(() => {}));
     const unregisterTypist = registerTypist(sessionId, {
-      empty,
-      async type(line) {
+      empty: () => inTurn(empty),
+      type: (line) => inTurn(async () => {
         // A shell that still starts shows the line twice, and may lose the Return.
         if (!marked) await (started ??= window.electron?.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null));
         await empty();
         // A tab would complete something, and each of several lines would run on its own.
         press(`${/[\t\r\n]/.test(line) ? asPaste(line, await pasteMode()) : line}\r`);
-      },
+      }),
       paste: (text) => void paste(text),
     });
 
