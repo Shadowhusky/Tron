@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/app";
+import { keyOf } from "../helpers/keys";
 import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { expectScreen, screenText } from "../helpers/screen";
@@ -25,7 +26,7 @@ test("bash tells Tron about each command: a failure is offered to the model and 
     await expectScreen(terminal).toContain("No such file");
     expect(await topRow()).not.toContain(line);
 
-    await page.locator(sel.boxText).press(process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Shift+ArrowUp");
+    await page.locator(sel.boxText).press(keyOf("jumpPrevCommand"));
     await expect.poll(topRow).toContain(line);
   } finally {
     model.stop();

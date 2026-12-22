@@ -4,6 +4,7 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectEvenGaps } from "../helpers/gaps";
+import { keyOf } from "../helpers/keys";
 import { startModel } from "../helpers/model";
 import { goTo, makeProject } from "../helpers/project";
 import { firstSession } from "../helpers/screen";
@@ -127,7 +128,7 @@ test("the settings", async ({ page, electronApp }) => {
 test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   test.setTimeout(90_000);
   await resize(electronApp, 1280, 720);
-  await page.keyboard.press("ControlOrMeta+t");
+  await page.keyboard.press(keyOf("newTab"));
   await expect(page.locator(sel.session)).toHaveCount(2);
   await expectEvenGaps(page, "two sessions");
   await page.locator(sel.session).first().click({ button: "right" });
@@ -141,7 +142,7 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.keyboard.type("nothing is called like this");
   await expectEvenGaps(page, "a search without results");
   await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+Shift+o");
+  await page.keyboard.press(keyOf("overview"));
   await expectEvenGaps(page, "every session at once");
   await page.keyboard.press("Escape");
   await send(page, "tron:toast", { message: "Files over 25 MB are left out." });
@@ -151,14 +152,14 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.keyboard.type("sleep 30");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  await page.keyboard.press("ControlOrMeta+w");
+  await page.keyboard.press(keyOf("closeTab"));
   await expect(page.getByRole("dialog")).toBeVisible();
   await expectEvenGaps(page, "the question before closing");
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByText("Bring back")).toBeVisible();
   await expectEvenGaps(page, "the notice after closing");
-  for (const split of ["ControlOrMeta+d", "ControlOrMeta+Shift+d"]) {
-    await page.keyboard.press(split);
+  for (const split of ["splitHorizontal", "splitVertical"] as const) {
+    await page.keyboard.press(keyOf(split));
     await expectEvenGaps(page, `the panes after ${split}`);
   }
 });

@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
+import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
@@ -216,7 +217,7 @@ test.describe("Terminal", () => {
       }, png);
     };
     for (let i = 0; i < 10; i++) {
-      await page.keyboard.press(i % 2 ? "ControlOrMeta+2" : "ControlOrMeta+1");
+      await page.keyboard.press(keyOf(i % 2 ? "switchTab2" : "switchTab1"));
       await expect.poll(middle).toBe(i % 2 ? "green" : "red");
     }
     expect(await contexts.evaluate((made) => made.count)).toBe(0);

@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
+import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
 
-const [CLOSE, BACK, SPLIT] =
-  process.platform === "darwin" ? ["Meta+W", "Meta+Shift+T", "Meta+D"] : ["Control+Shift+W", "Control+Shift+Z", "Control+Shift+D"];
+const [CLOSE, BACK, SPLIT] = [keyOf("closeTab"), keyOf("bringBack"), keyOf("splitHorizontal")];
 
 const activeId = (page: Page) =>
   page.evaluate(() => document.querySelector<HTMLElement>(".workspace-tab[data-active] [data-pane-session]:not([data-resting])")!.dataset.paneSession!);

@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/app";
+import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
 import { openSettings } from "../helpers/settings";
 
@@ -40,7 +41,7 @@ test.describe("Shortcuts", () => {
   test("keys that are taken are not given away without asking", async ({ page }) => {
     const taken = await page.locator(sel.hotkeyButton("openSettings")).innerText();
     await page.locator(sel.hotkeyButton("clearTerminal")).click();
-    await page.keyboard.press("ControlOrMeta+,");
+    await page.keyboard.press(keyOf("openSettings"));
     await expect(page.getByTestId("swap-keys")).toBeVisible();
     await page.keyboard.press("Escape");
     expect(await page.locator(sel.hotkeyButton("openSettings")).innerText()).toBe(taken);
