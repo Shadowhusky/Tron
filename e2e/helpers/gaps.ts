@@ -289,7 +289,9 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
       for (const [y, x, at] of [[t, l, "top left"], [t, r, "top right"], [b, l, "bottom left"], [b, r, "bottom right"]] as const) {
         if (at.startsWith("top") ? goesOn.up : goesOn.down) continue;
         const both = surface.sides[at.startsWith("top") ? 0 : 2] && surface.sides[at.endsWith("left") ? 3 : 1];
-        if (both && y < 20 && x < 20 && Math.abs(x - y) > 2.5) faults.push(`${nameOf(thing.el)} is ${x} and ${y} from the ${at}`);
+        // In the middle of a row it has no corner to match, only its own row.
+        const most = Math.abs(t - b) < 1.5 ? 5 : 2.5;
+        if (both && y < 20 && x < 20 && Math.abs(x - y) > most) faults.push(`${nameOf(thing.el)} is ${x} and ${y} from the ${at}`);
       }
     }
 

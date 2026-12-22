@@ -146,6 +146,7 @@ The container runs on port **3888** and auto-restarts on crash or system reboot.
 - Host filesystem mounted at `/host` (read-write)
 - Docker socket access for container management
 - `host.docker.internal` resolves to the host machine
+- Settings, sessions and signed-in devices are kept in a volume, so they outlive a rebuild
 
 **Connecting to host AI providers (e.g. LM Studio, Ollama):**
 

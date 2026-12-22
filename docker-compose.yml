@@ -13,6 +13,8 @@ services:
     volumes:
       - /:/host
       - /var/run/docker.sock:/var/run/docker.sock
+      # Settings, sessions and the devices that are signed in outlive a rebuild
+      - tron-data:/root/.tron
     # Privileged for full PTY and device access
     privileged: true
     # Keep hostname readable in terminal prompt
@@ -21,3 +23,6 @@ services:
     # environment:
     #   - TRON_MODE=gateway
     #   - TRON_SSH_ONLY=true
+
+volumes:
+  tron-data:
