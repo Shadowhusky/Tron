@@ -2,8 +2,9 @@
 // there without passing every kilobyte through Chromium's event loop, as the process's main thread has to.
 import * as pty from "node-pty";
 import { parentPort } from "worker_threads";
-import { readableHistory, stripSentinels } from "../shared/execOutput.cjs";
+import { drawableHistory, readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
+import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, ShellFolder } from "../shared/shellFolder.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
@@ -39,14 +40,11 @@ function create({ sessionId, shell, args, cols, rows, cwd, env }: ShellSpec) {
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }));
-  const createdAt = Date.now();
+  const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
     // Ended by Tron, and its place may be taken by a new shell already.
     if (sessions.get(sessionId) !== ptyProcess) return;
-    // A shell that fails at once must not leave a blank pane, and one that dies later says so.
-    output.push(Date.now() - createdAt < 3000 && exitCode !== 0
-      ? `\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${cwd}\x1b[0m\r\n`
-      : `\r\n\x1b[31m[Process exited with code ${exitCode}]\x1b[0m\r\n`);
+    output.push(lastWords({ code: exitCode, startedAt, folder: cwd }));
     outputs.close(sessionId);
     post({ type: "exit", id: sessionId, exitCode });
     post({ type: "ended", id: sessionId });
@@ -74,7 +72,7 @@ function close(id: string) {
 function historyOf(id: string) {
   if (!sessions.has(id)) return null;
   outputs.get(id)?.flush();
-  return stripSentinels(histories.text(id));
+  return drawableHistory(histories.text(id));
 }
 
 function closeAll() {

@@ -127,7 +127,10 @@
 .key[data-strong] > button { background: var(--fill); color: var(--on-fill); }
 .key[data-strong] > button:hover { background: color-mix(in srgb, var(--fill) 90%, var(--ink)); }
 .key[data-strong] > button:active { background: color-mix(in srgb, var(--fill) 86%, #000); }
-.key[data-danger] > button { background: var(--danger-fill); color: #fff; }
+/* Red also under the pointer: that is where it is while somebody decides. */
+.key[data-strong][data-danger] > button { background: var(--danger-fill); color: #fff; }
+.key[data-strong][data-danger] > button:hover { background: color-mix(in srgb, var(--danger-fill) 90%, #fff); }
+.key[data-strong][data-danger] > button:active { background: color-mix(in srgb, var(--danger-fill) 86%, #000); }
 @keyframes word { from { opacity: 0; } }
 
 .box-note { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 12px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }

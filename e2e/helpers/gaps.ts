@@ -15,12 +15,15 @@ const LINES = ".change-line";
 /** Waits until nothing moves any more, then expects the same room on every side of everything on screen. */
 export async function expectEvenGaps(page: Page, screen: string) {
   let last = "";
-  const isStill = async () => {
+  let still = 0;
+  // On a busy computer a movement can pause, so nothing may change over a few frames in a row.
+  const readAgain = async () => {
     const before = last;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     last = JSON.stringify(await page.evaluate(readGaps, { all: true, ignore: LINES }));
-    return before === last;
+    return (still = before === last ? still + 1 : 0);
   };
-  await expect.poll(isStill, { message: `${screen} keeps moving`, intervals: [150] }).toBe(true);
+  await expect.poll(readAgain, { message: `${screen} keeps moving`, intervals: [80] }).toBeGreaterThan(2);
   const faults = (JSON.parse(last) as Finding[]).flatMap(({ what, text, fault }) => (fault ? [`${what} (${text}): ${fault}`] : []));
   expect.soft(faults, screen).toEqual([]);
 }
@@ -152,7 +155,7 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
     return { left: line.left, right: line.right, top: base - cap, bottom: base };
   };
 
-  /** Text that does not fit ends in dots, or fades out. */
+  /** Text that does not fit ends in dots, or fades out. A field that has the focus shows no dots. */
   const ends = (el: Element) => {
     for (let at: Element | null = el, n = 0; at && n < 4; at = at.parentElement, n++) {
       const { textOverflow, maskImage } = getComputedStyle(at);
@@ -186,7 +189,7 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
     brush.font = fontOf(style).font;
     const width = brush.measureText(words.split("\n")[0]).width;
     const right = Math.min(inner.right, inner.left + width);
-    const fault = !el.value && el.tagName === "INPUT" && inner.left + width - inner.right > 2 && !ends(el) ? "cut off" : undefined;
+    const fault = !el.value && el.tagName === "INPUT" && inner.left + width - inner.right > 2 && (!ends(el) || el === document.activeElement) ? "cut off" : undefined;
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
     const top = el.tagName === "INPUT" ? (box.top + box.bottom - line) / 2 : box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
     items.push({ ...inkOf({ left: inner.left, right, top, bottom: top + line }, style), el, kind: "text", text: words, fault });

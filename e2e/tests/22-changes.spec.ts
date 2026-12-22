@@ -156,6 +156,7 @@ test("changes are read in the place of the conversation, and a comment goes to t
   const conversation = page.locator(sel.conversation);
   await expect(conversation).toContainText("It counts in cents now.");
   await expect(sheet).toBeHidden();
+  await expect(conversation.locator(".thread-head").last()).toHaveText("Say why in a comment.");
   expect(asked.at(-1)).toContain("Address these comments on the changes:");
   expect(asked.at(-1)).toContain("src/cart.ts, line 9");
   expect(asked.at(-1)).toContain("Say why in a comment.");

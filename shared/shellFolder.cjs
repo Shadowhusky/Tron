@@ -13,7 +13,7 @@ class ShellFolder {
   #blockEnd;
   #lookUp;
   #known = null;
-  /** The shell itself said so at its prompt, see `TronBlockEnd` in shellIntegration.ts. */
+  /** The shell itself said so at its prompt, see `TronBlockEnd` in shellScripts.cjs. */
   #told = false;
   #enteredAt = 0;
   #printedAt = 0;

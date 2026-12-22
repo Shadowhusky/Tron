@@ -9,6 +9,7 @@
  * with exponential backoff when the connection drops.
  */
 
+import { usualSize } from "./terminalSize";
 import { StreamCursor } from "./streamCursor";
 import { dropTronToken, tronToken } from "./savedHosts";
 import { SignInNeeded, type Needs } from "./signIn";
@@ -501,7 +502,7 @@ export async function connectRemote(serverUrl: string,signal?:AbortSignal): Prom
       if(owner!==connectionId)continue;
       void conn.invoke("terminal.sessionExists",id).then(async exists=>{
         if(exists||sessionRoutes.get(id)!==connectionId)return;
-        await createRemotePTY(connectionId,80,30,undefined,id);
+        await createRemotePTY(connectionId,undefined,id);
         window.dispatchEvent(new CustomEvent("tron:toast",{detail:{message:"The remote shell ended. A new shell is ready."}}));
       }).catch(()=>{
         if(sessionRoutes.get(id)===connectionId)window.dispatchEvent(new CustomEvent("tron:toast",{detail:{message:"Could not restore the remote shell. Check the connection."}}));
@@ -595,8 +596,6 @@ export function checkRemoteConnection(sessionId: string): Promise<boolean> {
 export async function reviveRemoteSession(
   sessionId: string,
   cwd?: string,
-  cols = 80,
-  rows = 30,
 ): Promise<{ ok: boolean; reconnected?: boolean }> {
   const connId = sessionRoutes.get(sessionId);
   if (!connId) return { ok: false };
@@ -625,7 +624,7 @@ export async function reviveRemoteSession(
   if (exists) return { ok: true, reconnected: true };
 
   try {
-    const result = await createRemotePTY(connId, cols, rows, cwd, sessionId);
+    const result = await createRemotePTY(connId, cwd, sessionId);
     return { ok: result.sessionId === sessionId, reconnected: result.reconnected };
   } catch {
     return { ok: false };
@@ -843,15 +842,13 @@ export function installRemoteRouting(): void {
  */
 export async function createRemotePTY(
   connectionId: string,
-  cols: number,
-  rows: number,
   cwd?: string,
   reconnectId?: string,
 ): Promise<{ sessionId: string; reconnected: boolean }> {
   const conn = connections.get(connectionId);
   if (!conn) throw new Error("Remote connection not found");
 
-  const result = await conn.invoke("terminal.create", { cols, rows, cwd, reconnectId });
+  const result = await conn.invoke("terminal.create", { ...usualSize(), cwd, reconnectId });
   // Server returns { sessionId, reconnected } or plain string
   const sessionId = typeof result === "object" && result?.sessionId
     ? result.sessionId

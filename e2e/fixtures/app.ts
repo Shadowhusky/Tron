@@ -6,6 +6,8 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 type AppFixture = {
+  /** More environment for the app, e.g. `test.use({ appEnv: { SHELL: "/bin/bash" } })`. */
+  appEnv: Record<string, string>;
   electronApp: ElectronApplication;
   page: Page;
 };
@@ -39,11 +41,12 @@ async function dismissOnboarding(page: Page): Promise<void> {
   await page.reload();
 }
 
-export function launchTron(profilePath: string): Promise<ElectronApplication> {
+export function launchTron(profilePath: string, env: Record<string, string> = {}): Promise<ElectronApplication> {
   // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
   // (e.g. from a prior Tron web server fork) and prevents Electron from loading
   // its main process modules (app, ipcMain, etc.).
-  const { ELECTRON_RUN_AS_NODE: _, ...cleanEnv } = process.env;
+  // ZDOTDIR of a Tron that runs the tests would lead zsh to that Tron's startup files.
+  const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["ELECTRON_RUN_AS_NODE", "ZDOTDIR"].includes(name)));
   const main = path.resolve(__dirname, "../../dist-electron/main.js");
   // Saved sessions, shell files and the keychain belong to whoever runs the tests.
   const home = path.join(profilePath, "home");
@@ -51,7 +54,7 @@ export function launchTron(profilePath: string): Promise<ElectronApplication> {
   fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
     args: ["--mute-audio", "--use-mock-keychain", main, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless"])],
-    env: { ...cleanEnv, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
+    env: { ...cleanEnv, ...env, HOME: home, CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "no-tailscale") },
   });
 }
 
@@ -65,7 +68,9 @@ export async function quitTron(app: ElectronApplication): Promise<void> {
 }
 
 export const test = base.extend<AppFixture>({
-  electronApp: async ({ }, use) => {
+  appEnv: [{}, { option: true }],
+
+  electronApp: async ({ appEnv }, use) => {
     // Isolate test data from the user's real application data
     const profilePath = fs.mkdtempSync(path.join(__dirname, "../.test-profile-"));
 
@@ -73,11 +78,11 @@ export const test = base.extend<AppFixture>({
     const { TEST_PROVIDER: provider, TEST_MODEL: model, TEST_BASE_URL: baseUrl, TEST_API_KEY: apiKey } = process.env;
     const aiConfig = provider && model ? { provider, model, baseUrl, apiKey, contextWindow: 4000, maxAgentSteps: 100 } : undefined;
     fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({
-      webServer: { enabled: false }, autoUpdate: false, theme: "dark", viewMode: "terminal",
+      webServer: { enabled: false }, autoUpdate: false, desktopNotifications: false, theme: "dark", viewMode: "terminal",
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
     }));
 
-    const app = await launchTron(profilePath);
+    const app = await launchTron(profilePath, appEnv);
     try {
       await use(app);
     } finally {

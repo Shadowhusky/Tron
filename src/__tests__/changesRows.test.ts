@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type changes from "../../shared/changes.cjs";
-import { composeRequest, differing, gapKey, labelOf, rowsOf, type LineRow, type Note, type Row } from "../features/changes/rows";
+import { composeRequest, headingOf, differing, gapKey, labelOf, rowsOf, type LineRow, type Note, type Row } from "../features/changes/rows";
 
 const file = (path: string, hunks: changes.Hunk[] | null, more: Partial<changes.ChangedFile> = {}): changes.ChangedFile => ({
   path,
@@ -93,6 +93,15 @@ describe("what a comment says", () => {
   it("names the lines by their numbers now, or by the ones they had", () => {
     expect(labelOf("src/cart.ts", [{ sign: "+", is: 9, text: "" }, { sign: "+", is: 10, text: "" }])).toBe("cart.ts 9–10");
     expect(labelOf("src/cart.ts", [{ sign: "-", was: 4, text: "" }])).toBe("cart.ts, removed 4");
+  });
+
+  it("is headed by the words of the person, however much goes along", () => {
+    const fence = { id: "1", path: "a.md", lines: [{ sign: "+" as const, is: 9, text: "```" }, { sign: "+" as const, is: 10, text: "" }], text: "Why\n\na fence?" };
+    const other = { id: "2", path: "x.ts", lines: [{ sign: "-" as const, was: 3, text: "gone" }], text: " Keep this. " };
+    expect(headingOf(composeRequest([other], ""))).toBe("Keep this.");
+    expect(headingOf(composeRequest([fence, other], "Also run the tests"))).toBe("Also run the tests\nWhy\n\na fence?\nKeep this.");
+    expect(headingOf("Fix the total")).toBe("Fix the total");
+    expect(headingOf("")).toBe("");
   });
 
   it("puts what was typed first and quotes every line", () => {

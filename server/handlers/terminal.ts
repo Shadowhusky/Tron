@@ -5,11 +5,11 @@ import { randomUUID } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { completionCommand } from "./completions.js";
-import { applyShellIntegrationEnv } from "./shellIntegration.js";
-import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import shellIntegration from "../../shared/shellIntegration.cjs";
+import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, ShellFolder } from "../../shared/shellFolder.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
@@ -98,38 +98,6 @@ try {
 }
 
 type IPty = import("node-pty").IPty;
-
-/** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
-function detectShell(): { shell: string; args: string[] } {
-  if (os.platform() === "win32") {
-    const winCandidates = ["pwsh.exe", "powershell.exe", "cmd.exe"];
-    for (const candidate of winCandidates) {
-      try {
-        require("child_process").execSync(`where ${candidate}`, { stdio: "ignore" });
-        return { shell: candidate, args: candidate === "cmd.exe" ? [] : ["-NoLogo"] };
-      } catch { /* not found, try next */ }
-    }
-    return { shell: "cmd.exe", args: [] };
-  }
-  const candidates = [
-    process.env.SHELL,
-    "/bin/zsh",
-    "/usr/bin/zsh",
-    "/bin/bash",
-    "/usr/bin/bash",
-    "/bin/sh",
-  ].filter(Boolean) as string[];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const isZsh = candidate.endsWith("/zsh");
-        return { shell: candidate, args: isZsh ? ["+o", "PROMPT_SP"] : [] };
-      }
-    } catch { }
-  }
-  return { shell: "/bin/sh", args: [] };
-}
 
 const sessions = new Map<string, IPty>();
 const histories = new HistoryStore(() => path.join(os.homedir(), ".tron", "terminal-history"));
@@ -302,7 +270,7 @@ export function createSession(
     return { sessionId: reconnectId, reconnected: true };
   }
 
-  const { shell, args: shellArgs } = detectShell();
+  const { shell, args: shellArgs } = shellIntegration.detectShell();
   // Reuse old session ID when reconnecting after server restart (matches Electron behavior)
   const sessionId = reconnectId || randomUUID();
 
@@ -330,19 +298,19 @@ export function createSession(
     safeCwd = os.homedir();
   }
 
-  // Shell-integration env (ZDOTDIR → block markers) — same injection the
-  // Electron path does; enables blocks, long-command notifications, and
-  // block-based context for web-mode sessions.
+  // Markers around every command, as in the app: blocks, long-command
+  // notifications and block-based context for web-mode sessions.
   const baseEnv = {
     ...process.env,
     ...(os.platform() !== "win32" ? { PROMPT_EOL_MARK: "" } : {}),
   } as Record<string, string>;
-  const ptyProcess = pty.spawn(shell, shellArgs, {
+  const started = shellIntegration.integrate(shell, shellArgs, baseEnv, path.join(os.homedir(), ".tron", "shell-init"));
+  const ptyProcess = pty.spawn(shell, started.args, {
     name: "xterm-256color",
     cols: cols || 80,
     rows: rows || 30,
     cwd: safeCwd,
-    env: applyShellIntegrationEnv(baseEnv, shell),
+    env: started.env,
   });
 
   histories.open(sessionId);
@@ -354,15 +322,11 @@ export function createSession(
   const push: EventPusher = (channel, data) => (sessionPushEvents.get(sessionId) || pushEvent)(channel, data);
   const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }));
 
-  const createdAt = Date.now();
+  const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
     const current = sessions.get(sessionId);
     if (current && current !== ptyProcess) return; // its client is back and has a new shell
-    // If the shell exited within 3 seconds, it likely failed to start.
-    // Push a visible error to the terminal so the user doesn't see a blank screen.
-    if (Date.now() - createdAt < 3000 && exitCode !== 0) {
-      output.push(`\r\n\x1b[31m[Shell exited with code ${exitCode}]\x1b[0m\r\n\x1b[33mCWD was: ${safeCwd}\x1b[0m\r\n`);
-    }
+    if (current) output.push(lastWords({ code: exitCode, startedAt, folder: safeCwd }));
     output.end();
     push("terminal.exit", { id: sessionId, exitCode });
     if (!current) return; // ended by us, and the history file stays
@@ -528,7 +492,7 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 export function getHistory(sessionId: string): string {
   // The page draws the history first: what is in it must not arrive again afterwards.
   outputs.get(sessionId)?.flush();
-  return stripSentinels(histories.text(sessionId));
+  return drawableHistory(histories.text(sessionId));
 }
 
 export function setHistory(sessionId: string, history: string): void {
@@ -544,7 +508,7 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
     if (sshSession) return sshSession.getSystemInfo();
     return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
   }
-  const { shell } = detectShell();
+  const { shell } = shellIntegration.detectShell();
   const shellName = path.basename(shell).replace(/\.exe$/i, "");
   return {
     platform: os.platform(),

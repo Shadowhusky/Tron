@@ -81,6 +81,11 @@ describe("readableHistory", () => {
     expect(readableHistory(history, 3)).toBe("100%\r\nls\r\nthree\r");
   });
 
+  it("keeps a last line without a newline, which zsh moves out of the prompt's way", () => {
+    const history = `lost${" ".repeat(80)}\r\r\x1b]1337;TronBlockEnd;1;1;0;%2F\x07\x1b]1337;TronPrompt\x07\r\x1b[J~ ❯ `;
+    expect(readableHistory(history)).toBe("lost\r\n~ ❯ ");
+  });
+
   it("says when there is nothing", () => {
     expect(readableHistory("")).toBe("(No terminal output yet)");
     expect(readableHistory("\x1b[2J\r\n")).toBe("(No output)");

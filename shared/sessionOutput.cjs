@@ -81,4 +81,11 @@ class SessionOutput {
   }
 }
 
-module.exports = { SessionOutput };
+/** What a terminal says at the end of its shell. One that ends right away often could not start where it was told to. */
+function lastWords({ code, startedAt, folder }) {
+  if (!code) return "\r\n\x1b[2m[Process exited]\x1b[0m\r\n";
+  if (Date.now() - startedAt >= 3000) return `\r\n\x1b[31m[Process exited with code ${code}]\x1b[0m\r\n`;
+  return `\r\n\x1b[31m[The shell ended right away with code ${code}]\x1b[0m\r\nIt was started in ${folder}\r\n`;
+}
+
+module.exports = { SessionOutput, lastWords };

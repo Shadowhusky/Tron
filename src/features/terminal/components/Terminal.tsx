@@ -1,4 +1,5 @@
 import { installLocalEcho } from "../localEcho";
+import { noteSize } from "../../../services/terminalSize";
 import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { MotionValue } from "framer-motion";
@@ -41,6 +42,7 @@ import { registerReaders } from "../readers";
 import { alignCells } from "../cells";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
+import { watchProgramStatus } from "../statusSignal";
 import { FAILURE_TICK, FIND_COLOURS, terminalColours } from "../theme";
 import { TerminalFind } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -481,7 +483,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // the normal buffer (TUI exit) we force those modes off. This is written to
     // xterm only (updates its mode state so it stops emitting) — nothing is
     // sent to the PTY. Universal: works local, SSH, and web/remote (unlike the
-    // shell-integration block markers, which are local-zsh only).
+    // shell-integration block markers, which only local shells print).
     const disposableBufferChange = term.buffer.onBufferChange(({ type }) => {
       setAlternateBuffer(sessionId, type === "alternate");
       if (type === "normal") term.write(INPUT_REPORT_RESET);
@@ -502,8 +504,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     }
 
 
-    // Shell-integrated blocks (Warp pattern #1). Tron's injected zsh
-    // hook emits OSC 1337 markers around every command:
+    // Shell-integrated blocks (Warp pattern #1). Tron's shell integration
+    // (zsh, bash, fish, PowerShell) emits OSC 1337 markers around every command:
     //   ESC ] 1337 ; TronBlockStart ; <pid> ; <id> ; <urlenc cmd> BEL
     //   ESC ] 1337 ; TronBlockEnd   ; <pid> ; <id> ; <exit> ; <urlenc cwd> BEL
     // xterm's parser strips the OSC sequence so it never renders as text.
@@ -589,6 +591,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     const confirmDrawn = createConfirmer((at) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_DRAWN, { id: sessionId, at }));
     const pictures = createPictureGate(term);
+    const programStatus = watchProgramStatus(term, sessionId);
     const receive = (data: string, at?: number) => {
       captureBlocks(data);
       pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
@@ -961,6 +964,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           Number.isInteger(cols) &&
           Number.isInteger(rows)
         ) {
+          noteSize(el, cols, rows);
           window.electron.ipcRenderer.send(IPC.TERMINAL_RESIZE, {
             id: sessionId,
             cols,
@@ -1155,7 +1159,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
               );
               if (safeHistory) {
                 captureBlocks(safeHistory);
-                term.write(safeHistory);
+                programStatus.replay(() => term.write(safeHistory));
               }
             }
           }
@@ -1414,6 +1418,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
       pictures.dispose();
+      programStatus.dispose();
       stopWebgl();
       stopAligning();
       term.dispose();

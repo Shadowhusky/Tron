@@ -8,7 +8,14 @@ import { readScreenBuffer } from "../../services/terminalBuffer";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
 import { overlay, slideDown } from "../../utils/motion";
+import { isTouchDevice } from "../../utils/platform";
 import { extractContextSnippet, getTabContext } from "../../utils/tabSwitcher";
+
+/** For finding a session, and for everything. */
+const HINT = {
+  whole: ["Find a session by name or by what it printed", "Find a session or a command, or ask something"],
+  short: ["Find a session", "Find something, or ask"],
+};
 
 export interface PaletteAction {
   id: string;
@@ -137,7 +144,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
         aria-expanded
         aria-controls="palette-rows"
         aria-activedescendant={rows[current] ? `palette-${current}` : undefined}
-        placeholder={sessionsOnly ? "Find a session by name or by what it printed" : "Find a session or a command, or ask something"}
+        placeholder={HINT[isTouchDevice() ? "short" : "whole"][sessionsOnly ? 0 : 1]}
         spellCheck={false}
         autoComplete="off"
         data-testid={sessionsOnly ? "tab-search-input" : "command-palette-input"}

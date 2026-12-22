@@ -1,0 +1,42 @@
+name: Tests
+on:
+  workflow_dispatch:
+  push:
+    branches: ["next/**"]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Shells
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh fish
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx vitest run
+      - run: npx playwright install --with-deps chromium-headless-shell
+        if: success() || failure()
+      - name: The app on Linux
+        if: (success() || failure()) && runner.os == 'Linux'
+        run: xvfb-run -a npx playwright test --config e2e/playwright.config.ts --reporter=list
+        env:
+          SHELL: /usr/bin/zsh
+      - name: The app on Windows
+        if: (success() || failure()) && runner.os == 'Windows'
+        run: npx playwright test --config e2e/playwright.config.ts --reporter=list

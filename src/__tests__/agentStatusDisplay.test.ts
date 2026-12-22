@@ -7,8 +7,13 @@ import {
   formatElapsed,
   layoutSessionOrder,
   stepAgentWatch,
+  stepSignalWatch,
+  MIN_WORKING_MS,
+  SIGNAL_NOTICE_EVERY_MS,
   type AgentWatch,
+  type SignalWatch,
 } from "../utils/agentStatusDisplay";
+import type { StatusState } from "../features/terminal/programStatus";
 import type { Tab } from "../types";
 
 describe("isAgentTitle", () => {
@@ -188,5 +193,40 @@ describe("stepAgentWatch", () => {
 
   it("stays quiet while idle from the start", () => {
     expect(run([[idle, 0], [idle, 60_000]])).toEqual([]);
+  });
+});
+
+describe("stepSignalWatch", () => {
+  const run = (steps: [StatusState, number][]) => {
+    let watch: SignalWatch | undefined;
+    const events: string[] = [];
+    for (const [state, at] of steps) {
+      const step = stepSignalWatch(watch, state, at);
+      watch = step.watch;
+      if (step.event) events.push(`${step.event}@${at}`);
+    }
+    return { watch, events };
+  };
+
+  it("tells at once when the program waits for someone, and once while it waits", () => {
+    expect(run([["working", 0], ["blocked", 500], ["blocked", 1000]]).events).toEqual(["needs-approval@500"]);
+  });
+
+  it("tells that it finished when it says done after real work", () => {
+    expect(run([["working", 0], ["done", MIN_WORKING_MS]]).events).toEqual([`finished@${MIN_WORKING_MS}`]);
+    expect(run([["working", 0], ["done", MIN_WORKING_MS - 1]]).events).toEqual([]);
+    expect(run([["working", 0], ["idle", MIN_WORKING_MS], ["done", MIN_WORKING_MS * 2]]).events).toEqual([]);
+    expect(run([["done", 0], ["done", MIN_WORKING_MS]]).events).toEqual([]);
+  });
+
+  it("counts the turn from its start through waiting, and rests when it stops", () => {
+    const { watch } = run([["working", 100], ["blocked", 200], ["working", 300]]);
+    expect(watch?.turnStart).toBe(100);
+    expect(run([["working", 100], ["error", 200]]).watch?.turnStart).toBeNull();
+  });
+
+  it("asks for at most one notice of a kind in the time it is allowed", () => {
+    const flood = Array.from({ length: 40 }, (_, i): [StatusState, number] => [i % 2 ? "blocked" : "working", i * 500]);
+    expect(run(flood).events).toEqual(["needs-approval@500", `needs-approval@${500 + SIGNAL_NOTICE_EVERY_MS}`]);
   });
 });

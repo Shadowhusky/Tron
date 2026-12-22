@@ -192,11 +192,21 @@ export function rowsOf(files: changes.ChangedFile[], { closed, shown, notes }: S
   return [...away.map((note): NoteRow => ({ kind: "note", key: `note${note.id}`, path: note.path, note, gone: true })), ...rows];
 }
 
+const COMMENTS = "Address these comments on the changes:";
+
 /** The text that goes out: what was typed, then every comment with the lines it is about. */
 export function composeRequest(notes: Note[], typed: string): string {
   const parts = notes.map(({ path, lines, text }) => {
     const quote = lines.map((line) => `${line.sign}${line.text}`).join("\n");
     return `${whereOf(path, lines)}\n\`\`\`diff\n${quote}\n\`\`\`\n${text.trim()}`;
   });
-  return [typed.trim(), "Address these comments on the changes:", ...parts].filter(Boolean).join("\n\n");
+  return [typed.trim(), COMMENTS, ...parts].filter(Boolean).join("\n\n");
+}
+
+/** What a person reads of a request: with comments, their own words and not the lines that go along for the model. */
+export function headingOf(request: string): string {
+  const at = request.indexOf(COMMENTS);
+  if (at < 0) return request;
+  const comments = request.slice(at).matchAll(/\n```diff\n[\s\S]*?\n```\n([\s\S]*?)(?=\n\n[^\n]+\n```diff\n|$)/g);
+  return [request.slice(0, at), ...[...comments].map(([, text]) => text)].map((text) => text.trim()).filter(Boolean).join("\n") || request;
 }
