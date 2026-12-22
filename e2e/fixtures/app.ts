@@ -45,7 +45,8 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
   // Remove ELECTRON_RUN_AS_NODE from env — it may be set by the user's shell
   // (e.g. from a prior Tron web server fork) and prevents Electron from loading
   // its main process modules (app, ipcMain, etc.).
-  const { ELECTRON_RUN_AS_NODE: _, ...cleanEnv } = process.env;
+  // ZDOTDIR of a Tron that runs the tests would lead zsh to that Tron's startup files.
+  const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !["ELECTRON_RUN_AS_NODE", "ZDOTDIR"].includes(name)));
   const main = path.resolve(__dirname, "../../dist-electron/main.js");
   // Saved sessions, shell files and the keychain belong to whoever runs the tests.
   const home = path.join(profilePath, "home");

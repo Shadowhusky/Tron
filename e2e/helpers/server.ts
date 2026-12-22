@@ -17,7 +17,7 @@ export const freePort = () =>
     });
   });
 
-const NOT_FOR_TESTS = ["TRON_PASSWORD", "TRON_OPEN", "TRON_MODE", "TRON_SSH_ONLY", "TRON_ORIGINS", "TRON_DESKTOP", "ELECTRON_RUN_AS_NODE"];
+const NOT_FOR_TESTS = ["TRON_PASSWORD", "TRON_OPEN", "TRON_MODE", "TRON_SSH_ONLY", "TRON_ORIGINS", "TRON_DESKTOP", "ELECTRON_RUN_AS_NODE", "ZDOTDIR"];
 
 /** A server without the app, with a home of its own. */
 export class TestServer {
