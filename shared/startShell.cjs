@@ -1,4 +1,5 @@
 const os = require("node:os");
+const { version } = require("../package.json");
 
 const WINDOWS = process.platform === "win32";
 /** Tron uses the console of a current Windows Terminal, which node-pty brings along, unless it is told otherwise. */
@@ -25,7 +26,12 @@ function guarded(shell) {
   return shell;
 }
 
-const QUESTION = "\x1b[c";
+/** What programs look at to learn which terminal they are in and how many colours it has. */
+const TERMINAL = { TERM_PROGRAM: "Tron", TERM_PROGRAM_VERSION: version, COLORTERM: "truecolor" };
+
+/** Other sequences may come first, and in pieces, but no text. */
+const QUESTION = /^((?:\x1b\[[\d;?]*[a-zA-Z])*?)\x1b\[c/;
+const SEQUENCES = /^(?:\x1b\[[\d;?]*[a-zA-Z])*$/;
 /** What xterm.js says of itself when it can show pictures. */
 const ANSWER = "\x1b[?62;4;9;22c";
 /** For the console the shell starts at the top of an empty screen. What was put back in the terminal moves up. */
@@ -37,15 +43,15 @@ const FRESH = "\x1b[2J\x1b[H";
  */
 function introduced(shell) {
   const onData = shell.onData;
-  let first = true;
+  let starting = true;
   let asked = false;
   onData((data) => {
-    asked = first && data.startsWith(QUESTION);
-    first = false;
+    asked = starting && QUESTION.test(data);
+    starting &&= !asked && SEQUENCES.test(data);
     if (asked) shell.write(ANSWER);
   });
   Object.defineProperty(shell, "onData", {
-    value: (listener) => onData((data) => listener(asked ? FRESH + data.slice(QUESTION.length) : data)),
+    value: (listener) => onData((data) => listener(asked ? data.replace(QUESTION, `$1${FRESH}`) : data)),
   });
   return shell;
 }
@@ -55,7 +61,7 @@ function introduced(shell) {
  * there it is only used when the newer one does not start.
  */
 function startShell(pty, shell, args, options) {
-  const start = (more) => pty.spawn(shell, args, { name: "xterm-256color", ...options, ...more });
+  const start = (more) => pty.spawn(shell, args, { name: "xterm-256color", ...options, env: { ...options.env, ...TERMINAL }, ...more });
   if (!WINDOWS) return start();
   const open = (useConptyDll) => introduced(guarded(start({ useConptyDll })));
   if (!OWN) return open(false);

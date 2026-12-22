@@ -71,7 +71,7 @@ class Session {
   private term: pty.IPty;
   private kind: Kind;
 
-  constructor(shell: string, kind: Kind, home: string, envExtra: Record<string, string> = {}) {
+  constructor(shell: string, kind: Kind, home: string, envExtra: Record<string, string> = {}, login: string[] = []) {
     this.kind = kind;
     const env: Record<string, string> = windows
       ? { ...(process.env as Record<string, string>), ...envExtra }
@@ -86,7 +86,7 @@ class Session {
           PROMPT_EOL_MARK: "",
           ...envExtra,
         };
-    const args = posix(kind) ? [] : ["-NoLogo"];
+    const args = [...login, ...(posix(kind) ? [] : ["-NoLogo"])];
     const started = shellIntegration.integrate(shell, args, env, path.join(home, "shell-init"));
     this.term = startShell(pty, shell, started.args, { cols: 120, rows: 40, cwd: home, env: started.env });
     this.term.onData((data) => {
@@ -167,6 +167,15 @@ const PROMPTS: Record<Kind, Record<string, string>> = {
   zsh: { ".zshrc": `PROMPT='${READY}%# '\n` },
   fish: { ".config/fish/config.fish": `function fish_prompt; printf '${READY}> '; end\n` },
   pwsh: { ".config/powershell/Microsoft.PowerShell_profile.ps1": `function prompt { '${READY}> ' }\n` },
+  powershell: {},
+};
+
+/** Files that only a login reads. An app from the Dock has the PATH of Homebrew from there or not at all. */
+const LOGINS: Record<Kind, Record<string, string>> = {
+  bash: { ".bash_profile": `export EARLY=early LATE=late\n[ -r ~/.bashrc ] && . ~/.bashrc\n` },
+  zsh: { ".zprofile": "export EARLY=early\n", ".zlogin": "export LATE=late\n" },
+  fish: { ".config/fish/conf.d/login.fish": "status is-login; and set -gx EARLY early; and set -gx LATE late\n" },
+  pwsh: { ".profile": "export EARLY=early LATE=late\n" },
   powershell: {},
 };
 
@@ -357,6 +366,20 @@ for (const kind of KINDS) {
             expect(session.out.slice(posixMode)).not.toContain("attempted assignment");
           }
           expect(session.out).not.toMatch(/unbound variable|parameter not set|command not found|syntax error/);
+        } finally {
+          session.close();
+        }
+      });
+
+      it.skipIf(windows)("reads the files of a login, and still prints markers", async () => {
+        const home = makeHome(`${kind}-${shells.indexOf(shell)}-login`, { ...PROMPTS[kind], ...LOGINS[kind] });
+        const session = new Session(shell, kind, home, {}, ["-l"]);
+        try {
+          await session.ready();
+          const from = session.out.length;
+          const [early, late] = kind === "pwsh" ? ["$env:EARLY", "$env:LATE"] : ["$EARLY", "$LATE"];
+          expect(ended(await session.run(`echo "${early}-${late}."`))?.code).toBe(0);
+          expect(session.out.slice(from)).toContain("early-late.");
         } finally {
           session.close();
         }

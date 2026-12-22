@@ -56,10 +56,16 @@ describe("pickShell", () => {
 
   it("takes the person's SHELL first, then zsh, bash and sh", () => {
     const { pickShell } = fresh();
-    expect(pickShell("darwin", "/opt/homebrew/bin/fish", only("/opt/homebrew/bin/fish", "/bin/zsh"))).toEqual({ shell: "/opt/homebrew/bin/fish", args: [] });
     expect(pickShell("linux", "/gone/zsh", only("/usr/bin/zsh", "/bin/bash"))).toEqual({ shell: "/usr/bin/zsh", args: [] });
     expect(pickShell("linux", undefined, only("/usr/bin/bash"))).toEqual({ shell: "/usr/bin/bash", args: [] });
     expect(pickShell("linux", undefined, only())).toEqual({ shell: "/bin/sh", args: [] });
+  });
+
+  it("starts a login shell on a Mac, as other terminals do, where the shell knows of such a thing", () => {
+    const { pickShell } = fresh();
+    expect(pickShell("darwin", "/opt/homebrew/bin/fish", only("/opt/homebrew/bin/fish", "/bin/zsh"))).toEqual({ shell: "/opt/homebrew/bin/fish", args: ["-l"] });
+    expect(pickShell("darwin", undefined, only("/bin/zsh"))).toEqual({ shell: "/bin/zsh", args: ["-l"] });
+    expect(pickShell("darwin", "/opt/homebrew/bin/elvish", only("/opt/homebrew/bin/elvish"))).toEqual({ shell: "/opt/homebrew/bin/elvish", args: [] });
   });
 });
 
@@ -120,7 +126,7 @@ describe("integrate", () => {
       ZDOTDIR: folder,
       TRON_USER_ZDOTDIR: "/home/someone/.config/zsh",
     });
-    for (const name of [".zshenv", ".zprofile", ".zshrc"]) expect(fs.existsSync(path.join(folder, name))).toBe(true);
+    for (const name of [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"]) expect(fs.existsSync(path.join(folder, name))).toBe(true);
   });
 
   it.skipIf(!posix)("does not let a nested Tron's zsh source its own startup files", () => {

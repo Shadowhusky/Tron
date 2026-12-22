@@ -34,6 +34,9 @@ import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
 import { appListed, askAboutApp, away as awayFromApp, letGoAll, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
+import { setLanguage } from "../shared/language.cjs";
+
+setLanguage();
 
 const cliAgents = new CliAgentManager();
 
@@ -817,6 +820,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.execInTerminal",
   "terminal.sessionExists",
   "terminal.foreground",
+  "terminal.whenStarted",
   "terminal.checkCommand",
   "rules.read",
   "project.files",
@@ -879,6 +883,8 @@ async function handleInvoke(
       return own(terminal.createSession(data || {}, clientId, pushEvent));
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
+    case "terminal.whenStarted":
+      return terminal.started(data);
     case "terminal.foreground":
       return terminal.foreground(data);
     case "terminal.checkCommand":

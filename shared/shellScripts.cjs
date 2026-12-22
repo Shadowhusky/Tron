@@ -550,7 +550,7 @@ if (Get-Module -Name PSReadLine) {
 
 /** The files of each kind of shell, by name. */
 module.exports = {
-  zsh: { ".zshenv": sourceUserFile(".zshenv"), ".zprofile": sourceUserFile(".zprofile"), ".zshrc": zshrc },
+  zsh: { ...Object.fromEntries([".zshenv", ".zprofile", ".zlogin", ".zlogout"].map((name) => [name, sourceUserFile(name)])), ".zshrc": zshrc },
   bash: { "tron.bash": bash },
   fish: { "tron.fish": fish },
   powershell: { "tron.ps1": powershell },

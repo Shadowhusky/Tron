@@ -31,6 +31,7 @@ import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
 import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
+import { setLanguage } from "../shared/language.cjs";
 
 // In dev mode, use a separate userData directory so the dev app doesn't
 // conflict with a running packaged app (LevelDB locks on localStorage).
@@ -347,6 +348,7 @@ const showWindow = () => {
 
 app.whenReady().then(async () => {
   if (!firstCopy) return;
+  setLanguage(app.getSystemLocale());
   watchPower();
   serveModelProxy();
   limitWebPages();

@@ -15,13 +15,17 @@ function shellKind(shell) {
 
 const isPowerShell = (shell) => shellKind(shell).startsWith("p");
 
+/** As in every terminal on a Mac. An app from the Dock knows nothing that only the files of a login set, like the PATH of Homebrew. */
+const asLogin = (shell) => (/^(?:zsh|bash|fish|pwsh|sh|ksh)$/.test(path.basename(shell)) ? ["-l"] : []);
+
 function pickShell(platform, preferred, exists) {
   if (platform === "win32") {
     const shell = ["pwsh.exe", "powershell.exe"].find(exists) || "cmd.exe";
     return { shell, args: shell === "cmd.exe" ? [] : ["-NoLogo"] };
   }
   const candidates = [preferred, "/bin/zsh", "/usr/bin/zsh", "/bin/bash", "/usr/bin/bash", "/bin/sh"];
-  return { shell: candidates.find((candidate) => candidate && exists(candidate)) || "/bin/sh", args: [] };
+  const shell = candidates.find((candidate) => candidate && exists(candidate)) || "/bin/sh";
+  return { shell, args: platform === "darwin" ? asLogin(shell) : [] };
 }
 
 function onPath(program) {
