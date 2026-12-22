@@ -47,6 +47,13 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   const predicted = screen.locator(".pending-echo");
   await expect(predicted).toHaveText("echo PEER_TEST", { timeout: 450 });
   console.log("Typing including key delays", Date.now() - start, "ms");
+  // Its box has room for the 14 letters and the cursor. Each stands in its cell, where the answer will draw it.
+  const [letters, box] = await predicted.evaluate((layer) => {
+    const text = document.createRange();
+    text.selectNodeContents(layer);
+    return [text.getBoundingClientRect().width, layer.getBoundingClientRect().width];
+  });
+  expect(Math.abs(letters - (box * 14) / 15)).toBeLessThan(0.3);
   expect(await screenText(screen)).not.toContain("PEER_TEST");
   await expect(predicted).toBeHidden();
   await expectScreen(screen).toContain("echo PEER_TEST");

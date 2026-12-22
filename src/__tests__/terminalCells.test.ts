@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wholePixels } from "../features/terminal/cells";
+import { letterLine, wholePixels } from "../features/terminal/cells";
 
 describe("wholePixels", () => {
   it.each([
@@ -17,5 +17,18 @@ describe("wholePixels", () => {
     expect(Math.floor(cell * dpr)).toBe(Math.round(width * dpr));
     expect(cell * dpr - Math.round(width * dpr)).toBeLessThan(1e-3);
     expect(Math.abs(cell - width) * dpr).toBeLessThanOrEqual(0.5 + 1e-6);
+  });
+});
+
+describe("letterLine", () => {
+  // The font's metrics as Chromium rounds them for 13 px, and how many device pixels WebGL draws the letters lower.
+  it.each([
+    [1, 13, 4, 18, 1],
+    [1.25, 16, 5, 23, 1],
+    [1.5, 20, 6, 27, 1],
+    [2, 26, 8, 36, 0],
+    [3, 39, 12, 54, 0],
+  ])("at a pixel ratio of %s the page sets the letters where WebGL draws them", (dpr, ascent, descent, row, lower) => {
+    expect(letterLine(ascent, descent, 17 * dpr, 1.06)).toBe(row + 2 * lower);
   });
 });

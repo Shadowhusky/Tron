@@ -1,10 +1,37 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
+
+/** How far a picture has to move to lie over another one, in pixels to the right and down. */
+const moved = (page: Page, before: Buffer, after: Buffer) =>
+  page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (data) => {
+          const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          canvas.drawImage(image, 0, 0);
+          return canvas.getImageData(0, 0, image.width, image.height);
+        }),
+      );
+      let best = { apart: Infinity, by: [0, 0] };
+      for (let dx = -3; dx <= 3; dx++)
+        for (let dy = -3; dy <= 3; dy++) {
+          let apart = 0;
+          for (let y = 3; y < a.height - 3; y++)
+            for (let x = 3; x < a.width - 3; x++)
+              apart += Math.abs(a.data[(y * a.width + x) * 4 + 1] - b.data[((y - dy) * a.width + x - dx) * 4 + 1]);
+          if (apart < best.apart) best = { apart, by: [dx, dy] };
+        }
+      return best.by;
+    },
+    [before.toString("base64"), after.toString("base64")],
+  );
 
 const fastWebgl = () => !!document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
 
@@ -126,6 +153,13 @@ test.describe("Terminal", () => {
     await expect(first).toHaveAttribute("data-renderer", "webgl");
     const size = () => first.locator(".xterm-screen").evaluate((screen) => [screen.style.width, screen.style.height]);
     const before = await size();
+    await page.locator(sel.boxText).fill("clear; yes 'Hamburgefonstiv 0123 ' | tr -d '\\n' | head -c $((COLUMNS * 3))");
+    await page.keyboard.press("Enter");
+    await waitForTerminalOutput(page, "Hamburgefonstiv 0123 Hamburgefonstiv", 15_000);
+    await page.waitForTimeout(300);
+    const { x, y, width } = (await first.locator(".xterm-screen").boundingBox())!;
+    const ends = () => Promise.all([x, x + width - 200].map((left) => page.screenshot({ clip: { x: Math.round(left), y: Math.round(y), width: 200, height: 54 } })));
+    const [left, right] = await ends();
 
     await first.locator(".xterm-screen canvas").evaluateAll((canvases) => {
       for (const canvas of canvases as HTMLCanvasElement[]) {
@@ -134,6 +168,8 @@ test.describe("Terminal", () => {
     });
     await expect(first).not.toHaveAttribute("data-renderer", /./, { timeout: 10_000 });
     expect(await size()).toEqual(before);
+    const [leftNow, rightNow] = await ends();
+    expect([await moved(page, left, leftNow), await moved(page, right, rightNow)]).toEqual([[0, 0], [0, 0]]);
     const textarea = page.locator(sel.boxText);
     await textarea.fill("echo after_the_loss");
     await textarea.press("Enter");

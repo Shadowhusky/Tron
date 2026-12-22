@@ -8,7 +8,7 @@
 .shell .xterm { letter-spacing: 0; height: 100%; padding: 6px calc(var(--inset) - 14px) 8px var(--inset); }
 .shell .xterm-viewport { background: none !important; }
 /* Where WebGL draws them, so that nothing moves when a terminal changes renderer. */
-.shell .xterm-rows span { text-underline-position: under; }
+.shell .xterm-rows span { line-height: var(--letter-line, inherit); text-underline-position: under; }
 @media (min-resolution: 2dppx) { .shell .xterm-rows span { text-decoration-thickness: 0.5px; } }
 .shell .xterm-scrollable-element {
   width: calc(100% + 2 * var(--inset) - 14px);
@@ -51,6 +51,6 @@
 @media (pointer: coarse) { .find input { width: 132px; font-size: 16px; } }
 
 /* What was typed over a slow connection, shown before the shell sends it back. */
-.pending-echo { position: absolute; z-index: 8; display: flex; align-items: center; background: var(--bg); color: var(--ink); font-variant-ligatures: none; white-space: pre; pointer-events: none; }
+.pending-echo { position: absolute; z-index: 8; display: flex; letter-spacing: var(--letter-spacing); line-height: var(--letter-line); overflow: hidden; background: var(--bg); color: var(--ink); font-variant-ligatures: none; white-space: pre; pointer-events: none; }
 .pending-echo[hidden] { display: none; }
-.pending-echo::after { content: ""; width: 1ch; height: 100%; background: var(--line); }
+.pending-echo::after { content: ""; width: calc(1ch + var(--letter-spacing)); height: 100%; background: var(--line); }

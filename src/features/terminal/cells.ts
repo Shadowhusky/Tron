@@ -1,7 +1,9 @@
 import type { Terminal } from "@xterm/xterm";
 
 type Size = { width: number; height: number };
+type WidthCache = { _measureElements: HTMLElement[]; _measure(text: string, variant: number): number };
 type Core = {
+  _renderService?: { _renderer?: { value?: { _widthCache?: WidthCache } } };
   _charSizeService?: { measure(): void; _measureStrategy?: { measure(): Readonly<Size> } };
   _coreBrowserService?: { dpr: number; onDprChange(listener: () => void): { dispose(): void } };
 };
@@ -14,19 +16,61 @@ export function wholePixels(width: number, dpr: number) {
 }
 
 /**
+ * The line height that puts the letters where WebGL draws them in the row. It rounds the space above them up and the
+ * page rounds it down. Everything in device pixels: the font's own `ascent` and `descent`, the measured `height`.
+ */
+export function letterLine(ascent: number, descent: number, height: number, lineHeight: number) {
+  const letter = Math.ceil(height);
+  const row = Math.floor(letter * lineHeight);
+  const above = lineHeight === 1 ? 0 : Math.round((row - letter) / 2);
+  const lower = above + letter - descent - (ascent + Math.floor((row - ascent - descent) / 2));
+  return row + 2 * lower;
+}
+
+let canvas: CanvasRenderingContext2D | null = null;
+
+function fontAt(size: number, family: string) {
+  canvas ??= document.createElement("canvas").getContext("2d");
+  if (!canvas) return null;
+  canvas.font = `${size}px ${family}`;
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = canvas.measureText("W");
+  return { ascent: fontBoundingBoxAscent, descent: fontBoundingBoxDescent };
+}
+
+const REPEAT = 32;
+
+/** xterm measures 32 letters in whole pixels. What that is off by adds up to several pixels along a wide row. */
+function measureExactly(cache: WidthCache) {
+  Object.getPrototypeOf(cache)._measure = function (this: WidthCache, text: string, variant: number) {
+    const element = this._measureElements[variant];
+    element.textContent = text.repeat(REPEAT);
+    return (parseFloat(getComputedStyle(element).width) || 0) / REPEAT;
+  };
+}
+
+/**
  * WebGL draws a character on whole device pixels and drops the fraction of its width, the DOM renderer keeps it. With the
- * width rounded for both, a terminal keeps its columns and every letter its place when it changes renderer.
+ * width rounded for both, a terminal keeps its columns and every letter its place when it changes renderer. What the page
+ * needs to put letters into cells is in `--letter-spacing` and `--letter-line`, see terminal.css.
  */
 export function alignCells(term: Terminal) {
   const core = (term as unknown as { _core?: Core })._core;
   const service = core?._charSizeService;
   const strategy = service?._measureStrategy;
   const browser = core?._coreBrowserService;
+  const widths = core?._renderService?._renderer?.value?._widthCache;
+  if (widths) measureExactly(widths);
   if (!service || !strategy || !browser) return () => {};
   const measure = strategy.measure.bind(strategy);
   strategy.measure = () => {
     const { width, height } = measure();
-    return { width: wholePixels(width, browser.dpr), height };
+    const { dpr } = browser;
+    const cell = wholePixels(width, dpr);
+    const { fontSize = 13, fontFamily = "monospace", lineHeight = 1 } = term.options;
+    const font = fontAt(fontSize * dpr, fontFamily);
+    term.element?.style.setProperty("--letter-spacing", `${cell - width}px`);
+    if (font) term.element?.style.setProperty("--letter-line", `${letterLine(font.ascent, font.descent, height * dpr, lineHeight) / dpr}px`);
+    return { width: cell, height };
   };
   service.measure();
   // A zoom or another display changes the number of device pixels.
