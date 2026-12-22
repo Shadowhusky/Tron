@@ -210,6 +210,7 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - Settings shows the addresses and the port, and lets you choose who can open them
 - Use this computer’s shell from a phone, a tablet or another computer. Each device has its own sessions
 - Devices sign in once, with a QR code or a code you type. See [Signing in](#signing-in)
+- The terminals open in the app are there too, marked "In the app". Opening one shows the same shell. SSH sessions of the app stay in the app
 - After sleep, terminals on other machines are checked at once and reconnect in place
 
 ### Reconnecting in a browser

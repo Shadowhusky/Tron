@@ -113,6 +113,28 @@ Each request is a heading, followed by what was done and then the answer.
 - Answer: 14.5/1.6, `--ink`.
 - Steps of earlier requests fold into one row.
 
+## Changes
+
+- The number at the right end of the head (`+13 −6`) opens and closes the sheet with everything that changed. It is there while the folder has changes that are not committed. The sheet takes the place and the width of the conversation, so the terminal never resizes for it.
+- What is new is bright on a field and has its number. What is gone is faint and has none. Only the sign has a colour.
+- A press marks a line, dragging or Shift marks several. While something is marked, what is written in the box belongs to it and the key says Add. While comments wait, the key says Send. The conversation is headed by the person's own words, not by the instruction the model gets.
+- **Undo** stands under the answer that changed files. It asks nothing, because Redo brings the change back. A file somebody edited since then stays as it is and is named.
+- **A copy** is opened from the branch in the head. It is named after its session, and its head says "Copy of" the original. Bringing back takes everything or nothing. Throwing away asks only when something would be lost. What takes more than a second says so in a notice, and the result takes its place.
+- Sessions over SSH have none of this, and a head narrower than 520 px has no room for the branch.
+
+## What the agent uses and waits for
+
+- A **tool** is off until somebody switches it on. The question before it is used shows the tool's own name, its server and what it gets, name by name. Titles and descriptions come from the server, so they are never part of the question.
+- After a failed command the empty box offers the way on in the grey text that is there anyway, with Tab behind it. It names the model that would get the output, and it goes when somebody types.
+- A model that has sent nothing for 15 seconds gets a live row that says what is awaited ("Waiting for qwen3 to start") and for how long. When Tron gives up, the last words name the model and what to do.
+
+## Signing in
+
+- A browser signs in on a page that works like everything else: the text above, one box below, and the key says what Enter does. The eighth character sends the code.
+- A wrong code makes the next try wait. A wait of up to four seconds is sat out without a word; only a longer one is shown.
+- "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
+- On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy. Its size follows whoever typed last. Closing it there only lets go of it.
+
 ## Machines
 
 A machine is this computer, an SSH host, or another computer running Tron. Each gets a colour that stays the same for as long as the machine is known, and that people can change. This computer is green. Anything named like production is red. The rest take the next free colour from blue, pink, orange, teal, sky and slate.
