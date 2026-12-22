@@ -2324,8 +2324,9 @@ ${skillsBlock}${toolsPrompt(offered, contextCharsFor(model, cfg.contextWindow ||
   it's pre-segmented by command, free of ANSI artefacts, and returns
   exit codes explicitly. read_terminal is for monitoring an in-flight
   command; get_recent_blocks is for understanding history. Available
-  ONLY in zsh sessions where Tron's shell-integration is loaded; falls
-  back to "(no blocks recorded)" otherwise.
+  in local zsh, bash, fish and PowerShell sessions where Tron's
+  shell-integration is loaded; falls back to "(no blocks recorded)"
+  otherwise.
 
 {"tool":"read_history","query":"<optional keywords>"}
   Recall earlier turns of THIS conversation, in full. The conversation shown to
@@ -3850,7 +3851,7 @@ ${rulesPrompt(rules)}`,
 
       if (action.tool === "get_recent_blocks") {
         // Pull structured shell blocks captured by the OSC-1337 markers
-        // that Tron's zsh shell-integration emits around every command.
+        // that Tron's shell-integration emits around every command.
         // This is the structured replacement for regex-strip-ANSI
         // scrollback feeds — clean cmd/exit/cwd/output triples.
         try {
@@ -3860,7 +3861,7 @@ ${rulesPrompt(rules)}`,
           if (blocks.length === 0) {
             history.push({
               role: "user",
-              content: `(No shell blocks recorded — this can happen on bash/fish/PowerShell, or before the user has run any commands. Use read_terminal to read raw scrollback instead.)`,
+              content: `(No shell blocks recorded — this can happen in cmd.exe, over SSH, or before the user has run any commands. Use read_terminal to read raw scrollback instead.)`,
             });
           } else {
             const formatted = blocks

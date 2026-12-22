@@ -101,8 +101,8 @@ import path from "path";
 import { randomUUID, randomBytes } from "crypto";
 import { exec, ChildProcess } from "child_process";
 import { sshSessionIds, sshSessions } from "./ssh";
-import { applyShellIntegrationEnv } from "./shellIntegration";
-import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import shellIntegration from "../../shared/shellIntegration.cjs";
+import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
@@ -111,41 +111,6 @@ import { completionCommand } from "./completions";
 import { Outputs } from "./outputs";
 import { pageOwner } from "./pageOwner";
 import { ShellHost } from "./shells";
-
-/** Detect the best available shell. Avoids posix_spawnp failures on systems without /bin/zsh. */
-function detectShell(): { shell: string; args: string[] } {
-  if (os.platform() === "win32") {
-    // Prefer PowerShell 7+ (pwsh), fall back to Windows PowerShell, then cmd
-    const winCandidates = ["pwsh.exe", "powershell.exe", "cmd.exe"];
-    for (const candidate of winCandidates) {
-      try {
-        require("child_process").execSync(`where ${candidate}`, { stdio: "ignore" });
-        return { shell: candidate, args: candidate === "cmd.exe" ? [] : ["-NoLogo"] };
-      } catch { /* not found, try next */ }
-    }
-    return { shell: "cmd.exe", args: [] };
-  }
-  // Prefer user's SHELL env, then try common paths
-  const candidates = [
-    process.env.SHELL,
-    "/bin/zsh",
-    "/usr/bin/zsh",
-    "/bin/bash",
-    "/usr/bin/bash",
-    "/bin/sh",
-  ].filter(Boolean) as string[];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        const isZsh = candidate.endsWith("/zsh");
-        return { shell: candidate, args: isZsh ? ["+o", "PROMPT_SP"] : [] };
-      }
-    } catch { }
-  }
-  // Ultimate fallback
-  return { shell: "/bin/sh", args: [] };
-}
 
 /** SSH sessions. This computer's shells run in `host`. */
 const sessions = new Map<string, IPty>();
@@ -398,7 +363,7 @@ export function registerTerminalHandlers(
         return { sessionId: reconnectId, reconnected: true };
       }
 
-      const { shell, args: shellArgs } = detectShell();
+      const { shell, args: shellArgs } = shellIntegration.detectShell();
       // Reuse old session ID when reconnecting after app restart
       const sessionId = reconnectId || randomUUID();
 
@@ -422,18 +387,16 @@ export function registerTerminalHandlers(
           safeCwd = os.homedir();
         }
 
-        // Inject Tron shell-integration env (sets ZDOTDIR for zsh →
-        // a Tron-managed .zshrc that emits OSC block markers around
-        // every command). No-op for bash/fish/PowerShell in v1.
-        const env = applyShellIntegrationEnv(cleanEnv, shell);
+        // Markers around every command (zsh, bash, fish, PowerShell).
+        const started = shellIntegration.integrate(shell, shellArgs, cleanEnv, path.join(app.getPath("userData"), "shell-init"));
         const created = await host.call("create", {
           sessionId,
           shell,
-          args: shellArgs,
+          args: started.args,
           cols: cols || 80,
           rows: rows || 30,
           cwd: safeCwd,
-          env,
+          env: started.env,
         });
         host.sessions.add(sessionId);
         return created;
@@ -592,7 +555,7 @@ export function registerTerminalHandlers(
       if (sshSession) return sshSession.getSystemInfo();
       return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
     }
-    const { shell } = detectShell();
+    const { shell } = shellIntegration.detectShell();
     const shellName = path.basename(shell).replace(/\.exe$/i, "");
     return {
       platform: os.platform(),
@@ -642,7 +605,7 @@ export function registerTerminalHandlers(
     outputs.get(sessionId)?.flush();
     // A restored pane whose SSH host is unreachable has no live session yet —
     // show its output from the previous run.
-    return stripSentinels(histories.text(sessionId));
+    return drawableHistory(histories.text(sessionId));
   });
 
   // Inject saved terminal history into a session (used when loading sync tabs)

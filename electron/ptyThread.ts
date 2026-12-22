@@ -2,7 +2,7 @@
 // there without passing every kilobyte through Chromium's event loop, as the process's main thread has to.
 import * as pty from "node-pty";
 import { parentPort } from "worker_threads";
-import { readableHistory, stripSentinels } from "../shared/execOutput.cjs";
+import { drawableHistory, readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, ShellFolder } from "../shared/shellFolder.cjs";
@@ -66,7 +66,7 @@ function close(id: string) {
 function historyOf(id: string) {
   if (!sessions.has(id)) return null;
   outputs.get(id)?.flush();
-  return stripSentinels(histories.text(id));
+  return drawableHistory(histories.text(id));
 }
 
 function closeAll() {

@@ -57,6 +57,15 @@ describe("terminal context", () => {
     ).toEqual(["one", "two"]);
   });
 
+  it("leaves out what zsh prints before the next prompt", () => {
+    const capture = createBlockCapture(id);
+    const padding = (mark = "", width = 0) => `${mark}${" ".repeat(80 - width)}\r${" ".repeat(width)}\r`;
+    capture(start + "lost" + padding() + end);
+    capture(start + "hi\r\n" + padding() + "\x1b]2;title\x07" + end);
+    capture(start + "mark" + padding("\x1b[1m%\x1b[0m", 1) + end);
+    expect(getRecentCompletedBlocks(id, 3).map((block) => block.output)).toEqual(["lost", "hi\r\n", "mark"]);
+  });
+
   it("never attaches partial results or unrelated text", () => {
     const capture = createBlockCapture(id);
     capture(start + "unrelated");
