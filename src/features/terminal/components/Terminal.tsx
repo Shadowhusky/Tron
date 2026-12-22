@@ -20,7 +20,7 @@ import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
 import { createBlockCapture, clearBlocks, runningCommand, type Block } from "../../../services/blocks";
-import { isElectronApp, isMacOS, isTouchDevice, normalizePath } from "../../../utils/platform";
+import { isElectronApp, isMacOS, isWindows, isTouchDevice, normalizePath } from "../../../utils/platform";
 import { isRemoteSession } from "../../../services/remote-bridge";
 import { smartUnwrapSelection, joinHardWrappedLink } from "../../../utils/textUnwrap";
 import {
@@ -701,12 +701,18 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       // calls webContents.copy() which does fire one, masking the gap locally).
       // Copying here, inside the real keydown gesture, makes the execCommand
       // fallback work even in insecure contexts (http://<lan-ip>) where
-      // navigator.clipboard is undefined. Plain Ctrl+C (no shift) stays SIGINT.
+      // navigator.clipboard is undefined. Plain Ctrl+C (no shift) stays SIGINT,
+      // except on Windows, where it copies what is selected and only then stops.
+      const plainCopies = isWindows() && !e.shiftKey;
       const copyCombo = isMacOS()
         ? e.metaKey && !e.ctrlKey && !e.altKey
-        : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
+        : e.ctrlKey && (e.shiftKey || plainCopies) && !e.altKey && !e.metaKey;
       if (e.type === "keydown" && (e.key === "c" || e.key === "C") && copyCombo && term.hasSelection()) {
         writeClipboardText(smartUnwrapSelection(term.getSelection(), term.cols));
+        if (plainCopies) {
+          e.preventDefault();
+          term.clearSelection();
+        }
         return false;
       }
       // Block Ctrl+V / Cmd+V from being sent to PTY as raw \x16 (^V).

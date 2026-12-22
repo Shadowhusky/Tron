@@ -339,3 +339,20 @@ test("Shift+Enter begins a new line for an agent, and is Return for everything e
   await presses("\x1b]0;✳ Claude Code\x07");
   await expectScreen(screen(page)).toContain('answer:"\\u001b\\r"');
 });
+
+test("Ctrl+C copies a selection on Windows, and stops the program without one", async ({ page }) => {
+  test.skip(!onWindows, "Elsewhere it always stops.");
+  await page.evaluate(() => void Object.assign(navigator.clipboard, { writeText: async (text: string) => void Object.assign(window, { copied: text }) }));
+  await runFromBox(page, program(`console.log("kingfisher"); setInterval(() => {}, 1000);`));
+  await expectScreen(screen(page)).toMatch(/^kingfisher\s*$/m);
+  const at = (await screenText(screen(page))).split("\n").findIndex((line) => line.startsWith("kingfisher"));
+  const rows = (await screenText(screen(page))).split("\n").length;
+  const area = (await screen(page).boundingBox())!;
+  await screen(page).dblclick({ position: { x: 30, y: ((at + 0.5) * area.height) / rows } });
+  await page.keyboard.press("Control+c");
+  await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toBe("kingfisher");
+  await page.waitForTimeout(500);
+  await expectScreen(screen(page)).toMatch(/kingfisher\s*$/);
+  await page.keyboard.press("Control+c");
+  await expectScreen(screen(page)).toMatch(/>\s*$/);
+});
