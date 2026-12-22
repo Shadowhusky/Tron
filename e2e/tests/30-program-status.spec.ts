@@ -4,28 +4,22 @@ import type { ElectronApplication } from "@playwright/test";
 import { test, expect, launchTron, quitTron } from "../fixtures/app";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { onWindows, removeFolder } from "../helpers/shell";
+import { asks, oldConsole, onWindows, removeFolder, runsNode } from "../helpers/shell";
 import { runsIn } from "../helpers/terminal";
 
 // Programs that speak the Program Status Protocol (OSC 7501) say themselves whether they work or wait for someone.
 
 /** The line that starts a program: one for bash, or on Windows one for Node. */
-function program(profile: string, bash: string, node: string) {
-  if (!onWindows) return `bash -c '${bash}'`;
-  const file = path.join(profile, `${node.length}.cjs`);
-  fs.writeFileSync(file, node);
-  return `& "${process.execPath}" "${file}"`;
-}
+const program = (profile: string, bash: string, node: string) => (onWindows ? runsNode(profile, node) : `bash -c '${bash}'`);
 
 /** Reports each line that starts with `state=`, and prints every other line. */
 const reporter = (profile: string) =>
   program(
     profile,
-    String.raw`stty -echo; while read -r s; do case $s in state=*) printf "\e]7501;%s\a" "$s";; *) echo "$s";; esac; done`,
-    String.raw`require("node:readline").createInterface({ input: process.stdin }).on("line", (s) => process.stdout.write(s.startsWith("state=") ? "\x1b]7501;" + s + "\x07" : s + "\n"));`,
+    String.raw`stty -echo; echo listening; while read -r s; do case $s in state=*) printf "\e]7501;%s\a" "$s";; *) echo "$s";; esac; done`,
+    String.raw`console.log("listening"); require("node:readline").createInterface({ input: process.stdin }).on("line", (s) => process.stdout.write(s.startsWith("state=") ? "\x1b]7501;" + s + "\x07" : s + "\n"));`,
   );
-const ASKER = String.raw`bash -c 'printf "\e]7501;?\a"; IFS= read -rs -d "\\" r; printf "answer:%q\n" "$r"'`;
-const ANSWER = String.raw`answer:$'\E]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\E'`;
+const ANSWER = String.raw`answer:"\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u001b\\"`;
 
 /** A profile whose notices stay inside the hidden window. */
 function quietProfile() {
@@ -49,9 +43,9 @@ test("a program is shown as it says it is, and its screen is not guessed at mean
     const page = await opened(app);
     const screen = page.locator(".xterm-screen");
     const box = page.locator(sel.boxText);
-    // The console of Windows lets reports through, and keeps the answer to a question.
-    if (!onWindows) {
-      await box.fill(ASKER);
+    // The console that comes with Windows lets reports through, and keeps the answer to a question.
+    if (!oldConsole) {
+      await box.fill(asks(profile, "\x1b]7501;?\x07", "\x1b\\"));
       await box.press("Enter");
       await expectScreen(screen, 15_000).toContain(ANSWER);
     }
@@ -63,6 +57,7 @@ test("a program is shown as it says it is, and its screen is not guessed at mean
     };
     await screen.click();
     await say(reporter(profile));
+    await expectScreen(screen).toMatch(/^listening\s*$/m);
     await say("state=working");
     await expect(row.locator(".spinner")).toBeVisible();
     await say("state=blocked:kind=permission");

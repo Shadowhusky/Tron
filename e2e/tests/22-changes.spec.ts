@@ -203,7 +203,8 @@ test("work goes on in a copy, comes back all at once or not at all, and the copy
   await expect(branch).toHaveText("main-copy");
   const copy = project.git("worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice(9)).map((top) => path.normalize(top)).find((top) => top !== project.top)!;
   const cart = path.join(copy, "src/cart.ts");
-  fs.writeFileSync(cart, fs.readFileSync(cart, "utf8").replace("  let sum = 0\n", "  let sum = 0 // cents\n"));
+  // Without the end of the line, which git may have written in its own way.
+  fs.writeFileSync(cart, fs.readFileSync(cart, "utf8").replace("  let sum = 0", "  let sum = 0 // cents"));
   fs.writeFileSync(path.join(copy, "new.txt"), "Made in the copy.\n");
 
   await branch.click();

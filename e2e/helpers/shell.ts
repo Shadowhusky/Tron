@@ -1,13 +1,41 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 
 /** Tests type into zsh or bash, and into PowerShell on Windows. Both read `$((6*7))` and `sleep 5`. */
 export const onWindows = process.platform === "win32";
+
+/** Windows' own console answers programs itself and keeps pictures. Tron uses a newer one, unless it is told not to. */
+export const oldConsole = onWindows && process.env.TRON_CONSOLE === "system";
 
 /** Variables that give whatever a test starts a home of its own. */
 export const homeAt = (folder: string) => ({ HOME: folder, ...(onWindows && { USERPROFILE: folder }) });
 
 export const setVariable = (name: string, value: string) => (onWindows ? `$${name}='${value}'` : `${name}=${value}`);
+
+/** Prints a file of the folder the shell is in, with every control character in it. */
+export const print = (file: string) => (onWindows ? `[Console]::WriteLine([IO.File]::ReadAllText("$PWD\\${file}"))` : `cat ${file}; echo`);
+
+/** The line that runs a small Node program, which is written to `folder` first. */
+export function runsNode(folder: string, code: string) {
+  const file = path.join(folder, `program-${code.length}.cjs`);
+  fs.writeFileSync(file, code);
+  return `${onWindows ? "& " : ""}"${process.execPath}" "${file}"`;
+}
+
+/** Asks the terminal something and prints the answer, which is over at `last`. */
+export const asks = (folder: string, question: string, last: string) =>
+  runsNode(
+    folder,
+    `let said = "";
+process.stdin.setRawMode(true).on("data", (data) => {
+  said += data;
+  if (!said.endsWith(${JSON.stringify(last)})) return;
+  console.log("answer:" + JSON.stringify(said));
+  process.exit();
+});
+process.stdout.write(${JSON.stringify(question)});`,
+  );
 
 /** Prints a number on each line. */
 export const count = (from: number, to: number) => (onWindows ? `${from}..${to}` : `seq ${from} ${to}`);

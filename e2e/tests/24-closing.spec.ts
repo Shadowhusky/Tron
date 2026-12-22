@@ -14,6 +14,9 @@ const ask = (page: Page, channel: string, id: string) =>
   page.evaluate(([channel, id]) => (window as any).electron.ipcRenderer.invoke(channel, id), [channel, id]);
 const printed = async (page: Page) => (await ask(page, "terminal.getHistory", await activeId(page))) as string;
 
+/** The last lines a terminal holds, also those above the screen. */
+const drawn = async (page: Page) => page.evaluate((id) => window.__tronScreen?.(id, 200) ?? "", await activeId(page));
+
 const run = async (page: Page, command: string) => {
   await page.keyboard.type(command);
   await page.keyboard.press("Enter");
@@ -77,6 +80,11 @@ test("a session that has ended comes back with what it showed", async ({ page })
   await page.keyboard.press(BACK);
   await expect(sessions(page)).toHaveCount(2);
   await expect.poll(() => printed(page)).toContain("remember-42");
+
+  // Its new shell goes on below.
+  await panes(page).click();
+  await run(page, "echo go-on-$((40+3))");
+  await expect.poll(() => drawn(page)).toMatch(/remember-42[^]*go-on-43/);
 });
 
 test("a session that has just started does not take the keyboard from a newer one", async ({ page }) => {
