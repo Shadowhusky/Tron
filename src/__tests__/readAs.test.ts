@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { madeBy } from "../features/box/programs";
 import { readAs } from "../features/box/readAs";
-import { forgetPrograms, invalidateScannedCommands, loadScannedCommands, rememberProgram } from "../utils/commandClassifier";
+import { forgetPrograms, getCommandCompletions, invalidateScannedCommands, loadScannedCommands, onMachine, rememberMade, rememberProgram } from "../utils/commandClassifier";
 
 // What people type every day, and what they ask. The programs that a Mac has are known, as after a scan.
 const SCANNED =
@@ -242,6 +242,25 @@ describe("reading what is typed", () => {
     ["alias -g L='| less'", ["L"]],
     ["echo alias=x (nothing)", []],
   ])("learns what is made by %s", (command, names) => expect(madeBy(command)).toEqual(names));
+
+  it("asks each computer for the programs that it has", () => {
+    const there = (text: string) => onMachine("ssh:web", () => readAs(text));
+    loadScannedCommands(["kestrel"]);
+    expect(readAs("kestrel list")).toBe("run");
+    expect(getCommandCompletions("kest")).toEqual(["kestrel"]);
+    expect(there("kestrel list")).toBeNull();
+    expect(onMachine("ssh:web", () => getCommandCompletions("kest"))).toEqual([]);
+    rememberProgram("kestrel", false, "ssh:web");
+    rememberProgram("occ", true, "ssh:web");
+    expect(there("kestrel list")).toBe("agent");
+    expect(there("occ status")).toBe("run");
+    expect(readAs("occ status")).toBeNull();
+    // What everybody knows is known everywhere, and so is what somebody has made here.
+    expect(there("git status")).toBe("run");
+    rememberMade("gst");
+    expect(there("gst now")).toBe("run");
+    invalidateScannedCommands();
+  });
 
   it("waits for an answer about a name it does not know", () => {
     expect(readAs("greet world")).toBeNull();

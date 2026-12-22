@@ -142,11 +142,11 @@ export const Box = memo(function Box(props: BoxProps) {
   const images = useImages(setProblem);
   const lookup = useLookup(sessionId, sessions.get(sessionId)?.aiConfig);
   const recall = useRecall();
-  const lines = useSuggestions(sessionId, text);
   const notes = useNotes(sessionId);
 
   const config = sessions.get(sessionId)?.aiConfig;
   const machine = machineOf(sessionId);
+  const lines = useSuggestions(sessionId, machine.key, text);
   const managed = isCliAgentProvider(config?.provider || aiService.getConfig().provider);
   const touch = isTouchDevice();
   const searching = !!lines.search;
@@ -162,7 +162,7 @@ export const Box = memo(function Box(props: BoxProps) {
   if (!hiding && secret) setSecret("");
 
   // No answer is looked up as if it were a command.
-  const { act: read, decide } = useAct(asked ? "" : shown, choice);
+  const { act: read, decide, settled } = useAct(asked ? "" : shown, choice, sessionId, machine.key);
   // The first letters of a command are not a question yet.
   const begun = !choice && lines.items.length > 0 && /^[^\sA-Z]+$/.test(shown) && !isDefinitelyNaturalLanguage(shown);
   const settle = (value: string, by: (text: string) => Act = decide): Act => {
@@ -250,6 +250,17 @@ export const Box = memo(function Box(props: BoxProps) {
     return false;
   };
 
+  const deliver = useHandler((command: string, act: Act, steer: boolean) => {
+    const value = command.trim();
+    if (act === "suggest") return void find(value);
+    if (act !== "run") return void ask(value, act, steer);
+    empty();
+    if (taken && !working) return typeLine(sessionId, command);
+    const line = command.replace(/^\n+|\s+$/g, "");
+    if (working) queue.add({ type: "command", content: line });
+    else onRun(line);
+  });
+
   const send = (forced?: Act, steer = false) => {
     const command = lines.ghost && lines.items[0].note ? lines.items[0].line : shown;
     const value = command.trim();
@@ -265,13 +276,9 @@ export const Box = memo(function Box(props: BoxProps) {
       return onSlash(value === "/clear" ? "clear" : "log");
     }
     const next = forced ?? settle(value);
-    if (next === "suggest") return void find(value);
-    if (next !== "run") return void ask(value, next, steer);
-    empty();
-    if (taken && !working) return typeLine(sessionId, command);
-    const line = command.replace(/^\n+|\s+$/g, "");
-    if (working) queue.add({ type: "command", content: line });
-    else onRun(line);
+    const known = next === "run" || forced || replying || along ? null : settled(value);
+    if (!known) return deliver(command, next, steer);
+    void known.then(() => field.current?.value === command && deliver(command, decide(value), steer));
   };
 
   const accept = (line: string) => {

@@ -273,8 +273,8 @@ export function closeSession(id: string) {
   }
 }
 
-export async function checkCommand(command: string, sessionId?: string): Promise<boolean> {
-  if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? false;
+export async function checkCommand(command: string, sessionId?: string): Promise<boolean | null> {
+  if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? null;
   return shellWords.exists(command);
 }
 

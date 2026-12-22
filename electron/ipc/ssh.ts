@@ -2,7 +2,7 @@ import connections from "../../shared/connections.cjs";
 import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
 import type { Client, ConnectConfig } from "ssh2";
-import { completeOver } from "../../shared/shellWords.cjs";
+import { completeOver, existsOver } from "../../shared/shellWords.cjs";
 import { tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
 import { execOver } from "../../shared/sshExec.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
@@ -314,11 +314,9 @@ class SSHSession implements PtyLike {
     return completeOver((command) => this.exec(command, 5000), prefix).catch(() => []);
   }
 
-  async checkCommand(command: string): Promise<boolean> {
-    try {
-      const result = await this.exec(`which ${command}`, 5000);
-      return result.exitCode === 0;
-    } catch { return false; }
+  /** Null when nobody could be asked. */
+  checkCommand(command: string): Promise<boolean | null> {
+    return existsOver((line) => this.exec(line, 8000), command).catch(() => null);
   }
 }
 

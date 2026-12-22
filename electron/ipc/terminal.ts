@@ -223,7 +223,7 @@ export function registerTerminalHandlers(
     const command = typeof data === "string" ? data : data.command;
     const sessionId = typeof data === "object" ? data.sessionId : undefined;
 
-    if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? false;
+    if (sessionId && sshSessionIds.has(sessionId)) return sshSessions.get(sessionId)?.checkCommand(command) ?? null;
     return shellWords.exists(command);
   });
 

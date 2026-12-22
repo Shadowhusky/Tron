@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useHistory } from "../../contexts/HistoryContext";
-import { getCommandCompletions } from "../../utils/commandClassifier";
+import { getCommandCompletions, onMachine } from "../../utils/commandClassifier";
 import { isTouchDevice } from "../../utils/platform";
 import { shellHistory } from "./programs";
 import { fromHistory, searchHistory, stillFitting, withCompletions, type Suggestion } from "./suggest";
@@ -15,7 +15,7 @@ const NONE: State = { items: [], open: null };
 const PAUSE = isTouchDevice() ? 400 : 80;
 
 /** Offers whole lines for what is being typed, and looks through everything typed before. */
-export function useSuggestions(sessionId: string, text: string) {
+export function useSuggestions(sessionId: string, machine: string, text: string) {
   const { history } = useHistory();
   const [state, setState] = useState(NONE);
   const shell = useRef<string[]>([]);
@@ -52,7 +52,7 @@ export function useSuggestions(sessionId: string, text: string) {
   const look = async (value: string, earlier: Suggestion[]) => {
     const alone = !/\S\s/.test(value);
     const found = (await window.electron?.ipcRenderer?.getCompletions?.(value.trimStart(), undefined, sessionId).catch(() => [])) ?? [];
-    const names = alone ? getCommandCompletions(value.trim(), 8) : [];
+    const names = alone ? onMachine(machine, () => getCommandCompletions(value.trim(), 8)) : [];
     return withCompletions(value, earlier, [...names, ...found], alone ? "program" : "shell");
   };
 

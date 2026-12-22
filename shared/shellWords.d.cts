@@ -5,6 +5,7 @@ export function stopHidden(): void;
 /** Every command: programs, and what the shell brings or the person made. */
 export function commands(): Promise<string[]>;
 export function exists(command: string): Promise<boolean>;
+export function existsOver(exec: (command: string) => Promise<{ exitCode: number }>, command: string): Promise<boolean>;
 /** How a line could go on: names of commands for its first word, whole lines with a file at the end for later ones. */
 export function complete(line: string, folder: string): Promise<string[]>;
 export function completeOver(exec: (command: string) => Promise<{ stdout: string }>, line: string): Promise<string[]>;

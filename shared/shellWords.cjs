@@ -89,12 +89,22 @@ async function look(command) {
   return (await runHidden(`which ${command}`)).exitCode === 0;
 }
 
+/** One that begins with a line would be an option of the program that looks for it. */
+const NAME = /^[\w.][\w.-]*$/;
+
 /** Whether there is a command of this name. */
 async function exists(command) {
-  if (!/^[a-zA-Z0-9._-]+$/.test(command)) return false;
+  if (!NAME.test(command)) return false;
   if ((await known)?.includes(command)) return true;
   if (!looked.has(command)) looked.set(command, look(command));
   return looked.get(command);
+}
+
+/** The same on a machine reached through SSH. Its login shell knows more than the one that runs single commands. */
+async function existsOver(exec, command) {
+  if (!NAME.test(command)) return false;
+  const look = 'command -v "$1" >/dev/null 2>&1 || "${SHELL:-/bin/sh}" -lic "command -v $1" </dev/null >/dev/null 2>&1';
+  return (await exec(`sh -c '${look}' tron ${command}`)).exitCode === 0;
 }
 
 /**
@@ -225,4 +235,4 @@ async function typedBefore() {
   return last.lines;
 }
 
-module.exports = { runHidden, stopHidden, commands, exists, complete, completeOver, lastWord, withName, remembered, typedBefore };
+module.exports = { runHidden, stopHidden, commands, exists, existsOver, complete, completeOver, lastWord, withName, remembered, typedBefore };

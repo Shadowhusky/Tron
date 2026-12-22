@@ -3,7 +3,7 @@ import { describeApproval } from "../features/box/approval";
 import { keyState } from "../features/box/keyState";
 import { asksAboutIt, readAs } from "../features/box/readAs";
 import { rememberProgram } from "../utils/commandClassifier";
-import { completeLine, fromHistory, withCompletions } from "../features/box/suggest";
+import { completeLine, fromHistory, stillFitting, withCompletions } from "../features/box/suggest";
 
 const quiet = { act: "agent", fixed: false, filled: false, working: false, replying: false, searching: false, looking: false, here: true } as const;
 
@@ -79,6 +79,14 @@ describe("suggestions", () => {
     expect(completeLine("cat src/ma", "main.ts")).toBe("cat src/main.ts");
     expect(completeLine("cat src/ma", "src/main.ts")).toBe("cat src/main.ts");
     expect(completeLine("gi", "git")).toBe("git");
+  });
+
+  it("offers nothing for an empty box, also when something was just deleted", () => {
+    const items = fromHistory("ip", ["ipconfig getifaddr en0"], []);
+    expect(items).toHaveLength(1);
+    expect(stillFitting("i", items)).toEqual(items);
+    expect(stillFitting("", items)).toEqual([]);
+    expect(stillFitting(" ", items)).toEqual([]);
   });
 
   it("offers the newest line first and each line once", () => {

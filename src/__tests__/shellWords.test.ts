@@ -104,6 +104,22 @@ describe("how a line could go on", () => {
   }, 60_000); // It starts some thirty shells.
 });
 
+describe.skipIf(windows)("whether another machine has a program", () => {
+  it("is found out in its login shell too, and never runs what was typed", async () => {
+    const home = path.join(base, "far");
+    put("far/bin/kestrel", "#!/bin/sh\n");
+    fs.chmodSync(path.join(home, "bin/kestrel"), 0o755);
+    put("far/.profile", 'PATH="$HOME/bin:$PATH"\n');
+    const there = (command: string) =>
+      new Promise<{ exitCode: number }>((done) => exec(command, { cwd: home, env: { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh" } }, (error) => done({ exitCode: error ? Number(error.code) || 1 : 0 })));
+    expect(await words.existsOver(there, "ls")).toBe(true);
+    expect(await words.existsOver(there, "kestrel")).toBe(true);
+    expect(await words.existsOver(there, "tron-no-such-command")).toBe(false);
+    for (const word of ["$(touch ran)", "`touch ran`", "a;touch ran", "a'$(touch ran)'", "-v"]) expect(await words.existsOver(there, word)).toBe(false);
+    expect(fs.existsSync(path.join(home, "ran"))).toBe(false);
+  });
+});
+
 describe.skipIf(windows)("what a shell remembers", () => {
   it("is read out of zsh's own form, newest first", async () => {
     const meta = (text: string) => Buffer.from([...Buffer.from(text)].flatMap((b) => (b === 0 || (b >= 0x83 && b <= 0xa2) ? [0x83, b ^ 0x20] : [b])));

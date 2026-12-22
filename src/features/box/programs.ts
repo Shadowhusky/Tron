@@ -1,6 +1,8 @@
 import { STORAGE_KEYS } from "../../constants/storage";
 import { subscribeBlocks } from "../../services/blocks";
-import { forgetPrograms, loadScannedCommands, rememberProgram } from "../../utils/commandClassifier";
+import { IPC } from "../../constants/ipc";
+import { forgetPrograms, loadScannedCommands, rememberMade, rememberProgram } from "../../utils/commandClassifier";
+import { LOCAL_MACHINE } from "../../utils/machines";
 
 const FRESH_FOR = 10 * 60_000;
 /** The first shell starts undisturbed. */
@@ -21,6 +23,20 @@ export async function rescanPrograms() {
   } catch { /* full, the next start scans again */ }
 }
 
+const asking = new Map<string, Promise<void>>();
+
+/** Finds out whether a computer has a program. The same question is asked once at a time. */
+export function lookForProgram(name: string, sessionId: string, machine: string): Promise<void> {
+  const key = `${machine}\0${name}`;
+  const ipc = window.electron?.ipcRenderer;
+  const ask = async () => {
+    const exists = await (machine === LOCAL_MACHINE ? ipc?.checkCommand?.(name) : ipc?.invoke(IPC.TERMINAL_CHECK_COMMAND, { command: name, sessionId }));
+    if (typeof exists === "boolean") rememberProgram(name, exists, machine);
+  };
+  if (!asking.has(key)) asking.set(key, ask().catch(() => {}).finally(() => asking.delete(key)));
+  return asking.get(key)!;
+}
+
 const MADE = /(?:^|[;&|\n]\s*)(?:function\s+([\w.-]+)|([\w.-]+)\s*\(\s*\)|alias\s+(?:-\w+\s+)?([\w.-]+)=)/g;
 
 /** The functions and aliases that a command makes. No shell but the one it runs in knows them. */
@@ -30,7 +46,7 @@ export const madeBy = (command: string) => [...command.matchAll(MADE)].map(([, .
 export function scanPrograms() {
   if (started) return;
   started = true;
-  subscribeBlocks((_, blocks) => madeBy(blocks.at(-1)?.command ?? "").forEach((name) => rememberProgram(name, true)));
+  subscribeBlocks((_, blocks) => madeBy(blocks.at(-1)?.command ?? "").forEach(rememberMade));
   let age = Infinity;
   try {
     const names = localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS);

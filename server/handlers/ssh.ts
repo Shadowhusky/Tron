@@ -3,7 +3,7 @@ import project from "../../shared/project.cjs";
 import { Client, ClientChannel, ConnectConfig } from "ssh2";
 import { randomUUID } from "crypto";
 import path from "path";
-import { completeOver } from "../../shared/shellWords.cjs";
+import { completeOver, existsOver } from "../../shared/shellWords.cjs";
 import { tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
 import { execOver } from "../../shared/sshExec.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
@@ -327,14 +327,9 @@ export class SSHSession implements PtyLike {
     return completeOver((command) => this.exec(command, 5000), prefix).catch(() => []);
   }
 
-  /** Check if a command exists on the remote. */
-  async checkCommand(command: string): Promise<boolean> {
-    try {
-      const result = await this.exec(`which ${command}`, 5000);
-      return result.exitCode === 0;
-    } catch {
-      return false;
-    }
+  /** Null when nobody could be asked. */
+  checkCommand(command: string): Promise<boolean | null> {
+    return existsOver((line) => this.exec(line, 8000), command).catch(() => null);
   }
 }
 

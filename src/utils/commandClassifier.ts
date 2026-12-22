@@ -1,3 +1,5 @@
+import { LOCAL_MACHINE } from "./machines";
+
 // Common English glue words that never appear as shell arguments
 const NL_INDICATORS = new Set([
   "the",
@@ -526,21 +528,40 @@ export function invalidateScannedCommands() {
   scannedCommands = null;
 }
 
-/** Names that were looked for one by one, and the functions that somebody has just made. */
-const lookedFor = new Map<string, boolean>();
+/** Names that were looked for one by one, by computer. */
+const lookedFor = new Map<string, Map<string, boolean>>();
+/** The functions and aliases that somebody has made meanwhile. */
+const made = new Set<string>();
+let machine = LOCAL_MACHINE;
 
-/** Keeps the answer to whether a program exists. */
-export const rememberProgram = (name: string, exists: boolean) => void lookedFor.set(name, exists);
+/** Reads a text as the computer it is meant for would. The scan only knows this one. */
+export function onMachine<T>(key: string, read: () => T): T {
+  const before = machine;
+  machine = key;
+  try {
+    return read();
+  } finally {
+    machine = before;
+  }
+}
+
+/** Keeps the answer to whether a program exists on a computer. */
+export function rememberProgram(name: string, exists: boolean, on = LOCAL_MACHINE) {
+  lookedFor.set(on, (lookedFor.get(on) ?? new Map()).set(name, exists));
+}
+export const rememberMade = (name: string) => void made.add(name);
 
 /** Something may have been installed. */
 export const forgetPrograms = () => lookedFor.clear();
 
 /** Undefined for a name that nobody has looked for. */
-export const programExists = (name: string) => lookedFor.get(name);
+export const programExists = (name: string) => made.has(name) || lookedFor.get(machine)?.get(name);
+
+const scannedHere = () => (machine === LOCAL_MACHINE ? scannedCommands : null);
 
 /** Check if a word is in the scanned commands list. */
 export function isScannedCommand(word: string): boolean {
-  return scannedCommands?.has(word.toLowerCase()) ?? false;
+  return scannedHere()?.has(word.toLowerCase()) ?? false;
 }
 
 export function isKnownExecutable(word: string): boolean {
@@ -556,7 +577,8 @@ export function getCommandCompletions(prefix: string, limit = 10): string[] {
   const lower = prefix.toLowerCase();
   const matches: string[] = [];
   // Exact match first — so the user can just Tab/Enter to confirm
-  if (UNAMBIGUOUS_COMMANDS.has(lower) || scannedCommands?.has(lower)) {
+  const scanned = scannedHere();
+  if (UNAMBIGUOUS_COMMANDS.has(lower) || scanned?.has(lower)) {
     matches.push(lower);
   }
   // Static list (instant, most common)
@@ -565,8 +587,8 @@ export function getCommandCompletions(prefix: string, limit = 10): string[] {
     if (matches.length >= limit) return matches;
   }
   // Then scanned commands
-  if (scannedCommands) {
-    for (const cmd of scannedCommands) {
+  if (scanned) {
+    for (const cmd of scanned) {
       if (cmd.startsWith(lower) && cmd !== lower && !UNAMBIGUOUS_COMMANDS.has(cmd)) {
         matches.push(cmd);
       }
