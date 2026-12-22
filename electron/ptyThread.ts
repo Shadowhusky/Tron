@@ -7,6 +7,7 @@ import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { isPowerShell } from "../shared/shellIntegration.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
+import { startShell } from "../shared/startShell.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
 import { Sizes } from "./ipc/sizes";
@@ -37,7 +38,7 @@ function post(message: unknown) {
 
 function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSpec) {
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
-  const ptyProcess = pty.spawn(shell, args, { name: "xterm-256color", cols, rows, cwd, env });
+  const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env });
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells, startedIn: cwd, powershell: isPowerShell(shell) }));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }));

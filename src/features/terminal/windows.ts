@@ -7,11 +7,11 @@ import type { Terminal } from "@xterm/xterm";
 export function suitWindows(term: Terminal, sessionId: string) {
   term.options.scrollOnEraseInDisplay = true;
   term.options.windowsPty = { backend: "conpty" };
-  // How it wraps lines changed with Windows 11.
+  // How it wraps lines changed with Windows 11. An older server only tells which Windows it runs on.
   void window.electron?.ipcRenderer
     ?.getSystemInfo?.(sessionId)
-    .then(({ platform, release }) => {
-      const build = Number(release.split(".")[2]);
+    .then(({ platform, release, consoleBuild }) => {
+      const build = consoleBuild ?? Number(release.split(".")[2]);
       if (platform === "win32" && build) term.options.windowsPty = { backend: "conpty", buildNumber: build };
     })
     .catch(() => {});

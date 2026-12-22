@@ -10,6 +10,7 @@ import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
+import { consoleBuild, startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // =============================================================================
@@ -285,13 +286,7 @@ export function createSession(
     ...(os.platform() !== "win32" ? { PROMPT_EOL_MARK: "" } : {}),
   } as Record<string, string>;
   const started = shellIntegration.integrate(shell, shellArgs, baseEnv, path.join(os.homedir(), ".tron", "shell-init"));
-  const ptyProcess = pty.spawn(shell, started.args, {
-    name: "xterm-256color",
-    cols: cols || 80,
-    rows: rows || 30,
-    cwd: safeCwd,
-    env: started.env,
-  });
+  const ptyProcess = startShell(pty, shell, started.args, { cols: cols || 80, rows: rows || 30, cwd: safeCwd, env: started.env });
 
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells: started.tells, startedIn: safeCwd, powershell: shellIntegration.isPowerShell(shell) }));
@@ -398,7 +393,7 @@ export function setHistory(sessionId: string, history: string): void {
   }
 }
 
-export async function getSystemInfo(sessionId?: string): Promise<{ platform: string; arch: string; shell: string; release: string }> {
+export async function getSystemInfo(sessionId?: string): Promise<{ platform: string; arch: string; shell: string; release: string; consoleBuild?: number }> {
   // SSH session: get remote system info
   if (sessionId && sshSessionIds.has(sessionId)) {
     const sshSession = sshSessions.get(sessionId);
@@ -412,6 +407,7 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
     arch: os.arch(),
     shell: shellName,
     release: os.release(),
+    consoleBuild,
   };
 }
 

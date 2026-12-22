@@ -34,6 +34,7 @@ interface Window {
         arch: string;
         shell: string;
         release: string;
+        consoleBuild?: number;
       }>;
       selectFolder: (defaultPath?: string) => Promise<string | null>;
       readConfig: () => Promise<Record<string, unknown> | null>;

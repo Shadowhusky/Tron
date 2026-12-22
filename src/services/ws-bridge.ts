@@ -545,6 +545,7 @@ export function initWebSocketBridge() {
           arch: string;
           shell: string;
           release: string;
+          consoleBuild?: number;
         }>,
       execInTerminal: (sessionId: string, command: string) =>
         invoke("terminal.execInTerminal", { sessionId, command }),

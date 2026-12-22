@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as pty from "node-pty";
 import shellIntegration from "../../shared/shellIntegration.cjs";
+import { startShell } from "../../shared/startShell.cjs";
 
 // Real shells through node-pty, each with a home of its own. Shells missing here are
 // skipped by name; TRON_TEST_SHELLS (a PATH-style list of shell binaries) adds others.
@@ -87,7 +88,7 @@ class Session {
         };
     const args = posix(kind) ? [] : ["-NoLogo"];
     const started = shellIntegration.integrate(shell, args, env, path.join(home, "shell-init"));
-    this.term = pty.spawn(shell, started.args, { name: "xterm-256color", cols: 120, rows: 40, cwd: home, env: started.env });
+    this.term = startShell(pty, shell, started.args, { cols: 120, rows: 40, cwd: home, env: started.env });
     this.term.onData((data) => {
       this.out += data;
       // xterm.js answers these; fish waits for the first, PowerShell for the second.

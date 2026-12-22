@@ -5,6 +5,7 @@
  *   node scripts/check-package.mjs release/linux-unpacked/tron
  */
 import { _electron } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -69,6 +70,9 @@ try {
     window.electron.ipcRenderer.send("terminal.write", { id: tabs[0].activeSessionId, data: "echo tron-check\r" });
   });
   await within("command", async () => (await history()).split("tron-check").length > 2 && "it ran and answered");
+  // Without it Tron would use the one of the system, where pictures and answers for programs get lost.
+  if (process.platform === "win32")
+    await within("console", async () => /OpenConsole\.exe/.exec(execFileSync("tasklist", ["/FI", "IMAGENAME eq OpenConsole.exe"], { encoding: "utf8" }))?.[0]);
   await within("web server", async () => /<title>[^<]*/.exec(await (await fetch(`http://127.0.0.1:${port}/`)).text())?.[0].slice(7));
 } finally {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((win) => win.destroy())).catch(() => {});

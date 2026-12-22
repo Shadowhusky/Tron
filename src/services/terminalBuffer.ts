@@ -112,7 +112,7 @@ export function unregisterScrollReader(sessionId: string) {
 
 // Tests and measurements read terminals here.
 Object.assign(globalThis, {
-  __tronScreen: (sessionId: string) => readViewportText(sessionId),
+  __tronScreen: (sessionId: string, lines?: number) => (lines ? readScreenBuffer(sessionId, lines) : readViewportText(sessionId)),
   __tronScroll: (sessionId: string) => scrollReaders.get(sessionId)?.() ?? null,
 });
 

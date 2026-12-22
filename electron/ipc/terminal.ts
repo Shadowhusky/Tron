@@ -106,6 +106,7 @@ import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
+import { consoleBuild } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
 import { Outputs } from "./outputs";
@@ -355,6 +356,7 @@ export function registerTerminalHandlers(
       arch: os.arch(),
       shell: shellName,
       release: os.release(),
+      consoleBuild,
     };
   });
 

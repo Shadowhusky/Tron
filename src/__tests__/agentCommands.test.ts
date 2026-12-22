@@ -6,6 +6,7 @@ import * as pty from "node-pty";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { SessionHistory } from "../../shared/sessionHistory.cjs";
 import { ShellFolder } from "../../shared/shellFolder.cjs";
+import { startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // The agent's commands in real shells, each with a home of its own.
@@ -36,7 +37,7 @@ async function open(shell: string, env: Record<string, string> = {}) {
     ? (process.env as Record<string, string>)
     : { HOME: home, PATH: [path.dirname(shell), "/usr/bin", "/bin"].join(":"), TERM: "xterm-256color", LANG: "en_US.UTF-8", BASH_SILENCE_DEPRECATION_WARNING: "1", POWERSHELL_TELEMETRY_OPTOUT: "1", POWERSHELL_UPDATECHECK: "Off" };
   const started = shellIntegration.integrate(shell, path.basename(shell).startsWith("p") ? ["-NoLogo"] : [], { ...own, ...env }, path.join(home, "init"));
-  const term = pty.spawn(shell, started.args, { name: "xterm-256color", cols: 100, rows: 30, cwd: home, env: started.env });
+  const term = startShell(pty, shell, started.args, { cols: 100, rows: 30, cwd: home, env: started.env });
   const folder = new ShellFolder(term.pid, async () => null, { tells: started.tells, powershell: shellIntegration.isPowerShell(shell) });
   const history = new SessionHistory();
   const seen = { out: "", typed: "" };

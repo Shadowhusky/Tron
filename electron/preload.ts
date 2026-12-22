@@ -259,6 +259,7 @@ const electronAPI = {
         arch: string;
         shell: string;
         release: string;
+        consoleBuild?: number;
       }>,
     // System
     testAIConnection: (config: {
