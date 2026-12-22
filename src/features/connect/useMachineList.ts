@@ -29,16 +29,19 @@ interface State {
 
 type Action = { source: Source; rows?: Rows; why?: Why } | "settle";
 
-let cached: Rows = {};
-
 const nothing: State = { rows: {}, whys: {}, shown: [], known: [], fresh: false };
-const start = (): State => (cached.ssh ? { ...nothing, rows: cached, shown: ORDER, known: ORDER } : nothing);
+
+/** What the page knew when it was last open. It shows that until it knows better. */
+let last: Pick<State, "rows" | "whys"> = nothing;
+
+const start = (): State => (last.rows.ssh ? { ...nothing, ...last, shown: ORDER, known: ORDER } : nothing);
 
 function reduce(state: State, action: Action): State {
   if (action === "settle") return state.shown.length ? state : { ...state, shown: ORDER.filter((s) => state.known.includes(s)) };
   const { source, rows, why } = action;
   const next = { ...state, whys: { ...state.whys, [source]: why }, known: [...new Set([...state.known, source])], fresh: state.fresh || source === "saved" };
-  if (rows) next.rows = cached = { ...state.rows, ...rows };
+  if (rows) next.rows = { ...state.rows, ...rows };
+  last = { rows: next.rows, whys: next.whys };
   if (state.shown.length) next.shown = [...new Set([...state.shown, source])];
   else if (next.known.length === ORDER.length) next.shown = ORDER;
   return next;

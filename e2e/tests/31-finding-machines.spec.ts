@@ -39,6 +39,19 @@ test("Tron says what is wrong with Tailscale, and the machines appear once it ru
   await expect(connect).toContainText("Other ways to connect");
   await expectEvenGaps(page, "Tailscale signed out");
 
+  // Opened again, the page says so at once.
+  await connect.getByRole("button", { name: "Back" }).click();
+  await expect(connect).toBeHidden();
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const page = document.querySelector('[data-testid="connect-page"]');
+      if (page) (window as { saw?: string[] }).saw = [...((window as { saw?: string[] }).saw ?? []), page.textContent ?? ""];
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await connectPage(page);
+  await expect(card).toContainText("Tailscale is signed out");
+  expect((await page.evaluate(() => (window as { saw?: string[] }).saw!)).filter((text) => text.includes("No other machine"))).toEqual([]);
+
   tailscale.says({ BackendState: "Stopped" });
   await card.getByRole("button", { name: "Look again" }).click();
   await expect(card).toContainText("Tailscale is not running");
@@ -54,6 +67,7 @@ test("Tron says what is wrong with Tailscale, and the machines appear once it ru
 test("a page without machines shows the ways to get some", async ({ page }) => {
   const connect = await connectPage(page);
   await expect(connect.locator(".connect-ways b")).toHaveText(["SSH", "Tailscale", "Tron on another computer"]);
+  await expect(connect.locator(".connect-ways")).toContainText("Put it on your machines, and they appear here by themselves.");
   await expect(connect.getByRole("button", { name: "Get Tailscale" })).toBeVisible();
   await expectEvenGaps(page, "no machines");
   await page.locator(sel.remoteAddress).fill("root@203.0.113.7");
