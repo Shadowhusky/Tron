@@ -314,7 +314,7 @@ export function createSession(
   });
 
   histories.open(sessionId);
-  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), started.tells));
   sessionOwners.set(sessionId, clientId);
   sessionPushEvents.set(sessionId, pushEvent);
 

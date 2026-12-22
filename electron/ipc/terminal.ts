@@ -398,6 +398,7 @@ export function registerTerminalHandlers(
           rows: rows || 30,
           cwd: safeCwd,
           env: started.env,
+          tells: started.tells,
         });
         host.sessions.add(sessionId);
         return created;

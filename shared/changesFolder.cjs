@@ -8,6 +8,9 @@ const LIMITS = { files: 20_000, bytes: 200 * MB, file: 20 * MB };
 /** Some file systems only note the second something changed, or every other one. */
 const SETTLED = 2500;
 
+/** Linux and Windows give a new folder the time of their last tick. */
+const TICK = 16;
+
 /** Whether two looks at a file saw the same thing. Where its content was not kept, only the same time and size will do. */
 const same = (a, b) => a === b || (!!a && !!b && a.mode === b.mode && (a.oid && b.oid ? a.oid === b.oid : !!a.stamp && a.stamp === b.stamp));
 
@@ -396,7 +399,7 @@ class Folder {
       for (let up = path.posix.dirname(name); up !== "."; up = path.posix.dirname(up)) {
         if (made.has(up) || gone.has(up)) break;
         const stat = await lstat(this.path(up));
-        if (after ? stat?.isDirectory() && !(stat.birthtimeMs > 0 && stat.birthtimeMs < at) : !stat?.isDirectory()) (after ? made : gone).add(up);
+        if (after ? stat?.isDirectory() && !(stat.birthtimeMs > 0 && stat.birthtimeMs < at - TICK) : !stat?.isDirectory()) (after ? made : gone).add(up);
       }
     }
     return { made: [...made], gone: [...gone] };

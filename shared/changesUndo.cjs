@@ -8,7 +8,7 @@ const { same } = require("./changesFolder.cjs");
 /** Git only knows whether a file can be run. The rest stays as it is now, or as new files are made here. */
 function permissions({ mode, perm }, now) {
   if (perm !== undefined) return perm;
-  if (!now) return null;
+  if (!now || now.mode === "120000") return null;
   return mode === "100755" ? now.perm | ((now.perm & 0o444) >> 2) : now.perm & ~0o111;
 }
 

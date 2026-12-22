@@ -34,11 +34,11 @@ function post(message: unknown) {
   parentPort!.postMessage(message);
 }
 
-function create({ sessionId, shell, args, cols, rows, cwd, env }: ShellSpec) {
+function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSpec) {
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
   const ptyProcess = pty.spawn(shell, args, { name: "xterm-256color", cols, rows, cwd, env });
   histories.open(sessionId);
-  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId))));
+  folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), tells));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }));
   const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {

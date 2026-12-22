@@ -38,6 +38,38 @@ describe("ShellFolder", () => {
     expect(await folder.get()).toBe("/looked/up");
   });
 
+  it("waits for a shell that says where it is, also while it starts, and once for a program that does not", async () => {
+    vi.useFakeTimers();
+    try {
+      const lookUp = vi.fn(async () => "/looked/up");
+      const folder = new ShellFolder(7, lookUp, true);
+      const answer = async (ms: number, does?: () => void) => {
+        const asked = Date.now();
+        let took = 0;
+        const known = folder.get().then((where) => ((took = Date.now() - asked), where));
+        await vi.advanceTimersByTimeAsync(ms);
+        does?.();
+        await vi.advanceTimersByTimeAsync(5000);
+        return [await known, Math.round(took / 100) * 100];
+      };
+      folder.typed("cd a\r");
+      folder.printed("cd a\r\n");
+      expect(await answer(1500, () => folder.printed(says(7, "/a")))).toEqual(["/a", 1500]);
+      folder.typed("cd b\r");
+      folder.printed("cd b\r\n");
+      expect(await answer(300, () => folder.printed(says(7, "/b")))).toEqual(["/b", 300]);
+      folder.typed("vim\r");
+      folder.printed("~\r\n");
+      expect(await answer(0)).toEqual(["/looked/up", 500]);
+      folder.typed("\r");
+      folder.printed("~\r\n");
+      expect(await answer(0)).toEqual(["/looked/up", 100]);
+      expect(lookUp).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not remember an answer that something overtook", async () => {
     let answer: (folder: string) => void = () => {};
     const lookUp = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
@@ -60,7 +92,7 @@ describe("ShellFolder", () => {
 });
 
 interface Terminals {
-  createSession(options: { cwd: string }, clientId: string, push: () => void): { sessionId: string };
+  createSession(options: { cwd: string }, clientId: string, push: (channel: string, event: { data: string }) => void): { sessionId: string };
   writeToSession(id: string, data: string): void;
   getCwd(id: string): Promise<string | null>;
   cleanupAllServerSessions(): void;
@@ -84,13 +116,16 @@ describe.runIf(process.platform !== "win32")("the folder right after a cd", () =
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 9, retryDelay: 50 });
   });
 
-  for (const shell of ["/bin/zsh", "/bin/sh"]) {
+  for (const shell of ["/bin/zsh", "/bin/bash", "/bin/sh"]) {
     it.runIf(fs.existsSync(shell))(`is the new one in ${shell}`, async () => {
       vi.stubEnv("SHELL", shell);
-      const { sessionId } = terminals.createSession({ cwd: home }, "test", () => {});
+      const said: string[] = [];
+      const { sessionId } = terminals.createSession({ cwd: home }, "test", (_channel, { data }) => said.push(data));
       const type = (line: string) => terminals.writeToSession(sessionId, `${line}\r`);
-      type("echo ready");
-      await vi.waitFor(async () => expect(await terminals.getCwd(sessionId)).toBe(home));
+      if (shell === "/bin/sh") {
+        type("echo rea''dy");
+        await vi.waitFor(() => expect(said.join("")).toContain("ready"));
+      }
 
       type(`cd "目录 it's"`);
       expect(await terminals.getCwd(sessionId)).toBe(path.join(home, "目录 it's"));

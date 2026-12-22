@@ -31,12 +31,14 @@ function onPath(program) {
   }
 }
 
-let detected;
+const detected = new Map();
 
 /** The shell for new sessions. Looked for once: on Windows each look starts a process. */
 function detectShell() {
-  detected ??= pickShell(process.platform, process.env.SHELL, process.platform === "win32" ? onPath : fs.existsSync);
-  return { shell: detected.shell, args: [...detected.args] };
+  const preferred = process.env.SHELL;
+  if (!detected.has(preferred)) detected.set(preferred, pickShell(process.platform, preferred, process.platform === "win32" ? onPath : fs.existsSync));
+  const { shell, args } = detected.get(preferred);
+  return { shell, args: [...args] };
 }
 
 function upToDate(file, text) {
@@ -116,8 +118,8 @@ const START = { zsh, bash, fish, pwsh: powershell, powershell };
 
 /**
  * The arguments and environment that make `shell` print Tron's markers, for spawning it
- * in a terminal. The scripts go into `folder`, readable only by their owner. Unchanged
- * for other shells, and when TRON_SHELL_INTEGRATION is 0.
+ * in a terminal, which `tells` then says. The scripts go into `folder`, readable only by
+ * their owner. Unchanged for other shells, and when TRON_SHELL_INTEGRATION is 0.
  */
 function integrate(shell, args, env, folder) {
   const kind = shellKind(shell);
@@ -132,7 +134,7 @@ function integrate(shell, args, env, folder) {
     console.warn("[Tron] shell-integration setup failed:", error);
     return { args, env };
   }
-  return { args: started.args, env: { ...started.env, TRON_SHELL_INTEGRATION: "1" } };
+  return { args: started.args, env: { ...started.env, TRON_SHELL_INTEGRATION: "1" }, tells: true };
 }
 
 module.exports = { detectShell, integrate, pickShell, shellKind };

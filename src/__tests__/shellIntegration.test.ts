@@ -66,15 +66,17 @@ describe("pickShell", () => {
 describe("detectShell", () => {
   it("looks once and keeps the answer", () => {
     const saved = process.env.SHELL;
+    const looks = vi.spyOn(fs, "existsSync");
     try {
       process.env.SHELL = "/bin/sh";
       const shells = fresh();
       const first = shells.detectShell();
-      process.env.SHELL = "/bin/bash";
-      expect(shells.detectShell()).toEqual(first);
+      const count = looks.mock.calls.length;
       shells.detectShell().args.push("--changed");
       expect(shells.detectShell()).toEqual(first);
+      expect(looks).toHaveBeenCalledTimes(count);
     } finally {
+      looks.mockRestore();
       process.env.SHELL = saved;
     }
   });
@@ -110,6 +112,7 @@ describe("integrate", () => {
   it("points zsh at our startup files and remembers the person's own folder", () => {
     const shells = fresh();
     expect(shells.integrate("/bin/zsh", [], env, folder)).toEqual({
+      tells: true,
       args: [],
       env: { ...env, ZDOTDIR: folder, TRON_SHELL_INTEGRATION: "1" },
     });

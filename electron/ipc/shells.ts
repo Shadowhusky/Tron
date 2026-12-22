@@ -11,6 +11,8 @@ export interface ShellSpec {
   rows: number;
   cwd: string;
   env: Record<string, string>;
+  /** Whether the shell says at its prompt which folder it is in. */
+  tells?: boolean;
 }
 
 /** `screen` names who typed or wants the size, for the size follows the screen that typed last. */

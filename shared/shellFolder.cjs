@@ -3,8 +3,9 @@ const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const { promisify } = require("node:util");
 
-/** How long a shell may take to answer an Enter, and when its answer counts as complete. */
+/** How long a shell may take to answer an Enter, and when its answer counts as complete. A new one starts first. */
 const ANSWER_MS = 500;
+const START_MS = 3000;
 const QUIET_MS = 60;
 const LOOK_MS = 10;
 
@@ -15,14 +16,18 @@ class ShellFolder {
   #known = null;
   /** The shell itself said so at its prompt, see `TronBlockEnd` in shellScripts.cjs. */
   #told = false;
+  /** Whether that is to be expected after the next Enter: "starting" until it has happened once. */
+  #tells;
+  #startedAt = Date.now();
   #enteredAt = 0;
   #printedAt = 0;
   #looking = null;
 
-  constructor(pid, lookUp) {
+  constructor(pid, lookUp, tells = false) {
     // Text that only looks like a message of the shell does not know its process id.
     this.#blockEnd = `\x1b]1337;TronBlockEnd;${pid};`;
     this.#lookUp = lookUp;
+    this.#tells = tells && "starting";
   }
 
   /** Plain text waits for an Enter and changes nothing. */
@@ -42,6 +47,8 @@ class ShellFolder {
   async get() {
     while (this.#known === null && this.#isAnswering()) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
     if (this.#known !== null) return this.#known;
+    // Something else reads what is typed.
+    if (this.#enteredAt) this.#tells = false;
     const looking = (this.#looking ??= this.#lookUp());
     const folder = await looking;
     if (this.#looking === looking) {
@@ -58,6 +65,7 @@ class ShellFolder {
     try {
       this.#known = decodeURIComponent(folder);
       this.#told = true;
+      this.#tells = true;
       this.#enteredAt = 0;
     } catch {
       // Not UTF-8.
@@ -72,7 +80,8 @@ class ShellFolder {
 
   #isAnswering() {
     const now = Date.now();
-    const answered = this.#printedAt >= this.#enteredAt && now - this.#printedAt > QUIET_MS;
+    if (this.#tells === "starting" && this.#enteredAt && now - this.#startedAt < START_MS) return true;
+    const answered = !this.#tells && this.#printedAt >= this.#enteredAt && now - this.#printedAt > QUIET_MS;
     return now - this.#enteredAt < ANSWER_MS && !answered;
   }
 }

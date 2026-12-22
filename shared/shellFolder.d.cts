@@ -1,5 +1,5 @@
 export class ShellFolder {
-  constructor(pid: number, lookUp: () => Promise<string | null>);
+  constructor(pid: number, lookUp: () => Promise<string | null>, tells?: boolean);
   typed(data: string): void;
   printed(text: string): void;
   get(): Promise<string | null>;
