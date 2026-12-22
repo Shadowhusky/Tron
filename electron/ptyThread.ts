@@ -5,7 +5,7 @@ import { parentPort } from "worker_threads";
 import { drawableHistory, readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
-import { lookUpFolder, ShellFolder } from "../shared/shellFolder.cjs";
+import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
 import { Sizes } from "./ipc/sizes";
@@ -19,7 +19,7 @@ const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(te
 const sizes = new Sizes((id, cols, rows) => sessions.get(id)?.resize(cols, rows));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id) };
+  return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id), powershell: process.platform === "win32" };
 });
 
 /** All input goes through here: an Enter can change the folder, and the size follows the screen that types. */
@@ -87,7 +87,7 @@ function closeAll() {
 
 const calls = {
   create,
-  foreground: (id: string) => sessions.get(id)?.process || null,
+  foreground: (id: string) => programIn(sessions.get(id)),
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
   setHistory: (id: string, text: string) => {

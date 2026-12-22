@@ -431,6 +431,11 @@ if status is-interactive; and test "$TRON_SHELL_INTEGRATION" != 0; and not set -
         __tron_branch
         printf '\\x1b]1337;TronPrompt\\x07'
     end
+
+    # A line with a mistake is not run, and stays where it is.
+    function __tron_posterror --on-event fish_posterror
+        printf '\\x1b]1337;TronRefused\\x07'
+    end
 end
 `;
 

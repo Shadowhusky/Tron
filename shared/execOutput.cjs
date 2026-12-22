@@ -1,4 +1,6 @@
-// What an agent's command printed, and the marker that Tron adds behind it to know when it is done.
+// What an agent's command printed, and how Tron knows that it is done: by the markers its shells print around every
+// command, or anywhere else by a marker that it adds behind the command.
+const { SessionHistory } = require("./sessionHistory.cjs");
 
 /** Remove COMPLETE OSC sequences (ESC ] ... BEL|ST), payload included. */
 function stripOscSequences(text) {
@@ -19,6 +21,7 @@ const ECHOED = new RegExp(
   `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $?")}`,
   "g",
 );
+const POWERSHELL_ECHOED = new RegExp(`(?:;${GAP})?(?: ${GAP})?${literal("Write-Host")}(?: ${GAP})+"${GAP}${literal("__TRON_DONE_")}(?:${GAP}[^"\\r\\n\\x1B])*${GAP}"`, "g");
 const HALF_ECHOED = /(?:; ?p?r?i?n?t?f?|; printf .{0,45}|__(?:T|TR|TRO|TRON|TRON_|TRON_D|TRON_DO|TRON_DON|TRON_DONE|TRON_DONE_[a-z0-9]*_{0,2}%?)?)$/;
 const GAPS = new RegExp(GAP, "g");
 
@@ -26,7 +29,7 @@ const GAPS = new RegExp(GAP, "g");
 function stripSentinels(text) {
   return text
     .replace(ECHOED, "")
-    .replace(/(?:; )?Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "")
+    .replace(POWERSHELL_ECHOED, "")
     // The newline before it is printf's own. The one after it puts the prompt on a new line.
     .replace(/\n?__TRON_DONE_[a-z0-9]+__(?:\d+|%d)/g, "");
 }
@@ -55,10 +58,7 @@ function endsInsideSentinel(text) {
  * printf'd sentinel output when zle redraws didn't erase the echo.
  */
 function cleanExecCapture(output, sentinel) {
-  let captured = stripOscSequences(output);
-  captured = captured.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "");
-  // Handle \r overwrites (keep only text after last \r on each segment)
-  captured = captured.replace(/[^\n]*\r(?!\n)/g, "");
+  let captured = withoutControls(output);
 
   const sentinelEscaped = sentinel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const sentinelOut = captured.match(new RegExp(`${sentinelEscaped}\\d`));
@@ -73,52 +73,142 @@ function cleanExecCapture(output, sentinel) {
   }
 
   // Strip any remaining sentinel fragments (Unix printf + Windows Write-Host)
-  captured = captured.replace(/; printf '\\n__TRON_DONE_[^']*' \$\?/g, "");
+  captured = captured.replace(ECHOED, "");
   captured = captured.replace(/; printf [^\n]*$/m, "");
-  captured = captured.replace(/; Write-Host ["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
+  captured = captured.replace(POWERSHELL_ECHOED, "");
   captured = captured.replace(/; Write-Host [^\n]*$/m, "");
   captured = captured.replace(/__TRON_DONE_[a-z0-9]+__(?:%d|\d+)?/g, "");
-  captured = captured.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-  captured = captured.trim();
+  return forModel(captured);
+}
 
-  if (captured.length > 8000) {
-    captured = captured.slice(0, 4000) + "\n...(truncated)...\n" + captured.slice(-4000);
-  }
-  return captured;
+/** The text of an output as somebody reads it: no colours, and only the last state of a line that was drawn over. */
+function withoutControls(output) {
+  return stripOscSequences(output)
+    .replace(/\x1B(?:[ -/]+[0-~]|[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
+    .replace(/[^\n]*\r(?!\n)/g, "");
+}
+
+function forModel(text) {
+  const plain = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").trim();
+  return plain.length > 8000 ? `${plain.slice(0, 4000)}\n...(truncated)...\n${plain.slice(-4000)}` : plain;
 }
 
 const KEPT = 100_000;
 
-/** What a command prints: its beginning and its end. A model reads 8,000 characters of it, however much there is. */
-class ExecCapture {
-  #marker;
-  #reach;
-  #recent = "";
+/** The beginning and the end of what a command prints. A model reads 8,000 characters of it, however much there is. */
+class Excerpt {
   #start = "";
   #end = "";
   #shortened = false;
 
+  add(text) {
+    if (this.#start.length < KEPT) this.#start += text;
+    else this.#end += text;
+    if (this.#end.length > 2 * KEPT) {
+      this.#end = this.#end.slice(-KEPT);
+      this.#shortened = true;
+    }
+  }
+
+  get text() {
+    return this.#start + (this.#shortened ? "\n" : "") + this.#end;
+  }
+}
+
+/** Up to the marker that Tron added behind the command. */
+class ExecCapture {
+  #sentinel;
+  #marker;
+  #reach;
+  #recent = "";
+  #excerpt = new Excerpt();
+
   constructor(sentinel) {
+    this.#sentinel = sentinel;
     // The character after the code shows that all of its digits have arrived.
     this.#marker = new RegExp(`${sentinel}(\\d+)\\D`);
     this.#reach = sentinel.length + 12;
   }
 
-  /** Returns the exit code once the marker behind the command has arrived. */
+  /** Returns the exit code once the marker has arrived. */
   add(data) {
     this.#recent = this.#recent.slice(-this.#reach) + data;
-    if (this.#start.length < KEPT) this.#start += data;
-    else this.#end += data;
-    if (this.#end.length > 2 * KEPT) {
-      this.#end = this.#end.slice(-KEPT);
-      this.#shortened = true;
-    }
+    this.#excerpt.add(data);
     const code = this.#marker.exec(this.#recent)?.[1];
     return code === undefined ? null : Number(code);
   }
 
   get text() {
-    return this.#start + (this.#shortened ? "\n" : "") + this.#end;
+    return this.#excerpt.text;
+  }
+
+  get output() {
+    return cleanExecCapture(this.text, this.#sentinel);
+  }
+}
+
+/** Something waits for input: a program, or a shell inside of the shell. */
+const WAITS = 124;
+const SHELL_MARKER = /\x1b\]1337;Tron(\w+);?([^\x07]*)\x07/g;
+const NOT_READ = /(?:parse|syntax) error|event not found|unexpected/i;
+
+/** Between the markers of a shell of Tron's own, see shellScripts.cjs. Several lines at once can bring several starts. */
+class BlockCapture {
+  /** Another shell inside of the shell took over. */
+  waits = false;
+  /** The shell could not read the line and left it where it was. */
+  leftBehind = false;
+  #whole = new SessionHistory();
+  #excerpt = new Excerpt();
+  #started = false;
+  #code = null;
+
+  /** Returns the exit code once the shell waits at its prompt again. */
+  add(data) {
+    const text = this.#whole.add(data);
+    let from = 0;
+    if (text.includes("\x1b]1337;Tron")) {
+      for (const { 0: marker, 1: kind, 2: fields, index } of text.matchAll(SHELL_MARKER)) {
+        this.#keep(text.slice(from, index + marker.length));
+        from = index + marker.length;
+        if (kind === "BlockStart") this.#start();
+        else if (kind === "BlockEnd") this.#code = Number(fields.split(";")[2]);
+        else if (kind === "Refused") this.leftBehind = true;
+        if (kind === "Prompt" || kind === "Refused") return this.#result;
+      }
+    }
+    this.#keep(text.slice(from));
+    return null;
+  }
+
+  get text() {
+    return this.#excerpt.text;
+  }
+
+  get output() {
+    // Before the first start stands only the line itself.
+    const text = withoutControls(withoutPromptPadding(this.text));
+    return forModel(this.#started ? text : text.slice(text.indexOf("\n") + 1));
+  }
+
+  #start() {
+    if (!this.#started) this.#excerpt = new Excerpt();
+    this.#started = true;
+    this.#code = null;
+  }
+
+  /** What stands between the end and the prompt belongs to the prompt. */
+  #keep(text) {
+    if (this.#code === null) this.#excerpt.add(text);
+  }
+
+  get #result() {
+    if (this.leftBehind) return 1;
+    if (this.#code !== null) return this.#code;
+    this.waits = this.#started;
+    if (this.waits) return WAITS;
+    // The shell did not run the line, or bash ran one again that it does not keep twice in its history.
+    return NOT_READ.test(this.output) ? 1 : 0;
   }
 }
 
@@ -187,12 +277,8 @@ function drawableHistory(history) {
 /** The last `lines` lines of a terminal's history as plain text, for the agent. */
 function readableHistory(history, lines = 100) {
   if (!history) return "(No terminal output yet)";
-  const clean = stripSentinels(
-    stripOscSequences(withoutPromptPadding(history))
-      .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, "")
-      .replace(/[^\n]*\r(?!\n)/g, ""),
-  ).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+  const clean = stripSentinels(withoutControls(withoutPromptPadding(history))).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
   return clean.split("\n").filter((line) => line.trim() !== "").slice(-lines).join("\n") || "(No output)";
 }
 
-module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, readableHistory, drawableHistory, withoutPromptPadding };
+module.exports = { stripOscSequences, stripSentinels, endsInsideSentinel, cleanExecCapture, ExecCapture, BlockCapture, WAITS, readableHistory, drawableHistory, withoutPromptPadding };

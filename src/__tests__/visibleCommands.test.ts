@@ -37,7 +37,7 @@ describe("VisibleCommands", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(fake.typed.at(-1)).toMatch(/^ls; printf '\\n__TRON_DONE_[a-z0-9]+__%d\\n' \$\?\r$/);
     fake.print(`ls; printf '\\n${fake.marker()}%d\\n' $?\r\nfile.txt\r\n\r\n${fake.marker()}3\r\n`);
-    await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 3 });
+    await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 3, running: false });
     expect(fake.hidden).toEqual([true, false]);
   });
 
@@ -48,7 +48,7 @@ describe("VisibleCommands", () => {
     await vi.advanceTimersByTimeAsync(100);
     fake.print("package name: ");
     await vi.advanceTimersByTimeAsync(8_000);
-    await expect(first).resolves.toEqual({ stdout: "package name:", exitCode: 124 });
+    await expect(first).resolves.toEqual({ stdout: "package name:", exitCode: 124, running: true });
 
     void commands.run("a", "ls");
     await vi.advanceTimersByTimeAsync(0);
@@ -63,13 +63,82 @@ describe("VisibleCommands", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(60_100);
-    await expect(running).resolves.toEqual({ stdout: "", exitCode: 124 });
+    await expect(running).resolves.toEqual({ stdout: "", exitCode: 124, running: true });
+  });
+
+  it("types what PowerShell understands on Windows, and only there", async () => {
+    const fake = fakeSession();
+    const running = new VisibleCommands(() => ({ ...fake.session, powershell: true })).run("a", "dir");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.typed.slice(0, 2)).toEqual(["\x1b", "\x1b"]);
+    expect(fake.typed.at(-1)).toMatch(/^dir; Write-Host "__TRON_DONE_[a-z0-9]+__\$\(.*\)"\r$/);
+    fake.print(`PS C:\\> dir\x1b[37m; \x1b[93mWrite-Host \x1b[36m"${fake.marker()}$(\x1b[92mif\x1b[37m($?){0})"\x1b[m\r\nfile.txt\r\n${fake.marker()}0\r\n`);
+    await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 0, running: false });
+  });
+
+  describe("at the prompt of a shell that prints markers", () => {
+    const START = (command: string) => `\x1b]1337;TronBlockStart;42;1;${encodeURIComponent(command)}\x07`;
+    const END = (code: number) => `\x1b]1337;TronBlockEnd;42;1;${code};%2Ftmp\x07`;
+    const PROMPT = "\x1b]1337;TronPrompt\x07";
+    const atPrompt = (more = {}) => {
+      const fake = fakeSession();
+      const prompt = { atPrompt: true, takesPastes: true, ...more };
+      return { ...fake, prompt, commands: new VisibleCommands(() => ({ ...fake.session, prompt })) };
+    };
+
+    it("types the command as it is and reads what stands between them", async () => {
+      const t = atPrompt();
+      const running = t.commands.run("a", "ls");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.typed).toEqual(["\x15", "\x15", "ls\r"]);
+      t.print(`ls\r\r\n${START("ls")}\x1b[32mfile.txt\x1b(B\x1b[m\r\n%${" ".repeat(79)}\r \r${END(2)}`);
+      await vi.advanceTimersByTimeAsync(10);
+      t.print(PROMPT);
+      await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 2, running: false });
+      expect(t.hidden).toEqual([]);
+    });
+
+    it("pastes several lines, which cannot end the paste themselves", async () => {
+      const t = atPrompt();
+      void t.commands.run("a", "cat <<EOF\none\x1b[201~\nEOF\n");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.typed.at(-1)).toBe("\x1b[200~cat <<EOF\rone[201~\rEOF\x1b[201~\r");
+      const old = atPrompt({ takesPastes: false });
+      void old.commands.run("a", "cat <<EOF\none\nEOF");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(old.typed.at(-1)).toMatch(/^cat <<EOF\none\nEOF\nprintf '\\n__TRON_DONE_[a-z0-9]+__%d\\n' \$\?\r$/);
+    });
+
+    it("stops a program that still runs before the next command, but not one that has ended meanwhile", async () => {
+      const t = atPrompt();
+      const first = t.commands.run("a", "npm install");
+      await vi.advanceTimersByTimeAsync(100);
+      t.print(`${START("npm install")}working`);
+      t.prompt.atPrompt = false;
+      await vi.advanceTimersByTimeAsync(8_000);
+      await expect(first).resolves.toMatchObject({ stdout: "working", running: true });
+      t.typed.length = 0;
+      t.prompt.atPrompt = true;
+      void t.commands.run("a", "ls");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.typed).toEqual(["\x15", "\x15", "ls\r"]);
+    });
+
+    it("clears a line that the shell could not read and left there", async () => {
+      const t = atPrompt();
+      const running = t.commands.run("a", "echo )");
+      await vi.advanceTimersByTimeAsync(100);
+      t.print("echo )\r\nfish: Unexpected ')'\r\n\x1b]1337;TronRefused\x07");
+      await expect(running).resolves.toEqual({ stdout: "fish: Unexpected ')'", exitCode: 1, running: false });
+      expect(t.typed.at(-1)).toBe("\x03");
+    });
   });
 
   it("says so when the session does not exist", async () => {
     await expect(new VisibleCommands(() => undefined).run("gone", "ls")).resolves.toEqual({
       stdout: "",
       exitCode: 1,
+      running: false,
       error: "No PTY session found",
     });
   });

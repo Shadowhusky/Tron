@@ -22,7 +22,7 @@ interface Window {
       execInTerminal: (
         sessionId: string,
         command: string,
-      ) => Promise<{ stdout: string; exitCode: number }>;
+      ) => Promise<{ stdout: string; exitCode: number; running?: boolean }>;
       testAIConnection: (config: {
         provider: string;
         model: string;

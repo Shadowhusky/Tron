@@ -27,6 +27,9 @@ test("the agent waits for a yes and runs exactly one command in an idle shell", 
   await expect(conversation).toContainText("Verified the directory.");
   await expectScreen(page.locator(".xterm-screen").first()).toContain("pwd");
   expect(turns).toBe(2);
+  // Nothing but the command, so nothing else gets into the history of the shell.
+  const printed = await page.evaluate((id) => window.electron!.ipcRenderer.getHistory(id), await firstSession(page));
+  expect(printed).toMatch(/TronBlockStart;\d+;\d+;pwd\x07/); // eslint-disable-line no-control-regex
 });
 
 test("the key of a risky command is red, also under the pointer and when it asks again", async ({ page }) => {

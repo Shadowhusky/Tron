@@ -243,7 +243,7 @@ export function cleanContextForAI(rawHistory: string): string {
   // Strip the `printf` echo which may contain literal '%d'
   cleaned = cleaned.replace(/;?\s*printf\s+['"]?\\n__TRON_DONE_[a-z0-9]+__(?:%d|\d+)\\n['"]?\s*\$\?/g, "");
   // Windows Write-Host echo
-  cleaned = cleaned.replace(/;?\s*Write-Host\s+["']__TRON_DONE_[^"']*\$LASTEXITCODE["']/g, "");
+  cleaned = cleaned.replace(/;?\s*Write-Host\s+["']__TRON_DONE_[^"']*["']/g, "");
   // Sentinel output itself
   cleaned = cleaned.replace(/__TRON_DONE_[a-z0-9]+__(?:\d+|%d)\n?/g, "");
 

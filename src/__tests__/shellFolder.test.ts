@@ -83,6 +83,19 @@ describe("ShellFolder", () => {
     expect(await second).toBe("/new");
   });
 
+  it("knows when the shell waits at its prompt, and whether it takes a paste", () => {
+    const folder = new ShellFolder(42, async () => null, true);
+    expect([folder.atPrompt, folder.takesPastes]).toEqual([false, false]);
+    folder.printed("\x1b]1337;TronPrompt\x07$ \x1b[?2004h");
+    expect([folder.atPrompt, folder.takesPastes]).toEqual([true, true]);
+    folder.printed("ls\r\n\x1b[?2004l\x1b]1337;TronBlockStart;42;1;ls\x07file\r\n");
+    expect([folder.atPrompt, folder.takesPastes]).toEqual([false, false]);
+    folder.printed("more\r\n");
+    expect(folder.atPrompt).toBe(false);
+    folder.printed("\x1b]1337;TronBlockEnd;42;1;0;%2F\x07\x1b]1337;TronPrompt\x07$ ");
+    expect(folder.atPrompt).toBe(true);
+  });
+
   it("reads the prompt on Windows, where nobody else knows the folder", () => {
     const old = "PS C:\\Users\\sam> cd work\r\n";
     expect(folderInPrompt(`${old}\x1b[?25l\x1b[32mPS C:\\Users\\sam\\work>\x1b[0m \x1b[?25h`)).toBe("C:\\Users\\sam\\work");

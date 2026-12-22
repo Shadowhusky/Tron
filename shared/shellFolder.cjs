@@ -1,4 +1,4 @@
-// Which folder a shell is in.
+// Which folder a shell is in, and whether it waits at its prompt.
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const { promisify } = require("node:util");
@@ -9,8 +9,15 @@ const START_MS = 3000;
 const QUIET_MS = 60;
 const LOOK_MS = 10;
 
+const MARKER = "\x1b]1337;Tron";
+const PASTES = "\x1b[?2004";
+
 /** What it knows holds only for as long as nothing has happened in the shell that could change it. */
 class ShellFolder {
+  /** Only shells that print Tron's markers say so, and no program that runs in them. */
+  atPrompt = false;
+  /** Whether several lines can be pasted as one piece. */
+  takesPastes = false;
   #blockEnd;
   #lookUp;
   #known = null;
@@ -39,6 +46,12 @@ class ShellFolder {
 
   printed(text) {
     this.#printedAt = Date.now();
+    if (text.includes(MARKER)) {
+      const prompt = text.lastIndexOf(`${MARKER}Prompt\x07`);
+      const start = text.lastIndexOf(`${MARKER}BlockStart;`);
+      if (prompt !== start) this.atPrompt = prompt > start;
+    }
+    if (text.includes(PASTES)) this.takesPastes = text[text.lastIndexOf(PASTES) + PASTES.length] === "h";
     if (text.includes(this.#blockEnd)) this.#hear(text);
     else if (!this.#told) this.#forget();
   }
@@ -111,4 +124,7 @@ async function lookUpFolder(pid, printed) {
   }
 }
 
-module.exports = { ShellFolder, folderInPrompt, lookUpFolder };
+/** The program that has a terminal, or null when nobody can tell: on Windows node-pty gives the name of the terminal. */
+const programIn = (shell) => (process.platform === "win32" ? null : shell?.process || null);
+
+module.exports = { ShellFolder, folderInPrompt, lookUpFolder, programIn };

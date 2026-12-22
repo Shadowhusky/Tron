@@ -89,7 +89,8 @@ export class AgentStore {
         const d = (e as CustomEvent).detail as
           | { sessionId: string; command: string; exitCode: number; durationMs: number }
           | undefined;
-        if (!d) return;
+        // An agent says itself when it is done.
+        if (!d || this.states.get(d.sessionId)?.isAgentRunning) return;
         const hiddenSession = !this.activeSessionIdsForNotifs.has(d.sessionId);
         if (!hiddenSession && appFocused()) return;
         const secs = Math.round(d.durationMs / 1000);
