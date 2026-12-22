@@ -202,14 +202,14 @@ export const Box = memo(function Box(props: BoxProps) {
       setProblem(about);
     });
 
-  const ask = async (prompt: string, mode: AssistantMode, steer: boolean): Promise<boolean> => {
+  const ask = async (prompt: string, mode: AssistantMode, steer: boolean, typed = prompt): Promise<boolean> => {
     if (models.isSuccess && !models.data.length && !managed) {
       setProblem(NO_MODEL);
       return false;
     }
     const sent = { text, images: images.images, texts };
     const attachment = together(texts);
-    if (prompt) addToHistory(prompt);
+    if (typed) addToHistory(typed);
     empty();
     if (working) {
       if (steer && mode === "agent" && !along) onSteer(prompt);
@@ -230,7 +230,7 @@ export const Box = memo(function Box(props: BoxProps) {
       if (notes.add(value)) write("");
       return field.current?.focus();
     }
-    if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer), empty);
+    if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
     if (!value && !images.images.length) return field.current?.focus();
     if (!online) return;
     if (value === "/clear" || value === "/log") {

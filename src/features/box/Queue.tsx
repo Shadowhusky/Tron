@@ -3,6 +3,7 @@ import { Reorder, useDragControls } from "framer-motion";
 import { CornerDownRight, GripVertical, ImageIcon, X } from "lucide-react";
 import type { AttachedImage } from "../../types";
 import type { AssistantMode, Attachment } from "../agent/assistant";
+import { headingOf } from "../changes/rows";
 import { keepFocus } from "./Key";
 
 /** Something to do once the agent is free. */
@@ -67,7 +68,7 @@ function Row({ item, working, actions }: RowProps) {
         />
       ) : (
         <button type="button" className="queue-text" data-mono={item.type === "command" || undefined} title="Change this" onClick={() => edit(true)}>
-          {item.content || "Look at the images"}
+          {headingOf(item.content) || "Look at the images"}
         </button>
       )}
       {!!item.images?.length && <span className="queue-count"><ImageIcon aria-hidden />{item.images.length}</span>}

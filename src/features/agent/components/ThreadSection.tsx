@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MadeLine } from "../../changes/components/MadeLine";
 import { useRow } from "../../changes/requests";
+import { headingOf } from "../../changes/rows";
 import type { EndingItem, PlanItem, Section, StepRow, TextItem, ThreadItem } from "../threadModel";
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
@@ -163,7 +164,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
   return (
     <article className="thread-part" data-last={last || undefined} data-folds={folds || undefined}>
       <header className="thread-head" ref={head}>
-        <Heading text={prompt || "Commands you ran"} />
+        <Heading text={headingOf(prompt) || "Commands you ran"} />
         {pinned && <PinnedPlan todos={plan!.todos} />}
       </header>
       <div className="thread-body">
