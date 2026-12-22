@@ -36,7 +36,6 @@
     "compression": "^1.8.1",
     "dotenv": "^17.3.1",
     "duck-duck-scrape": "^2.2.7",
-    "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.8.3",
     "express": "^5.2.1",
     "http-proxy-middleware": "^3.0.5",

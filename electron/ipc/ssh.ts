@@ -1,7 +1,7 @@
 import connections from "../../shared/connections.cjs";
 import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
-import { Client, ClientChannel, ConnectConfig } from "ssh2";
+import type { Client, ClientChannel, ConnectConfig } from "ssh2";
 import { completionCommand } from "./completions";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { openOutput } from "./terminal";
@@ -130,7 +130,7 @@ class SSHSession implements PtyLike {
 
   constructor() {
     this.pid = nextSyntheticPid--;
-    this.client = new Client();
+    this.client = connections.newClient();
   }
 
   get connected() { return this._connected; }
@@ -526,7 +526,7 @@ export function registerSSHHandlers(
 
   ipcMain.handle("ssh.testConnection", async (_event, config: any) => {
     const trust = connections.verify(config, readProfiles());
-    const client = new Client();
+    const client = connections.newClient();
     const connectConfig: ConnectConfig = {
       ...trust.options,
       host: config.host,

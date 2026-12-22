@@ -1,6 +1,7 @@
 import type { Client, ConnectConfig } from "ssh2";
 type Target = { host: string; port: number; fingerprint?: string };
 declare const connections: {
+  newClient(): Client;
   discover(
     source: string,
     refresh?: boolean,

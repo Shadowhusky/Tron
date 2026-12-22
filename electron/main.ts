@@ -31,11 +31,6 @@ import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent
 import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
 
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (require("electron-squirrel-startup")) {
-  app.quit();
-}
-
 // In dev mode, use a separate userData directory so the dev app doesn't
 // conflict with a running packaged app (LevelDB locks on localStorage).
 if (!app.isPackaged && process.env.NODE_ENV !== "test" && process.env.NODE_ENV !== "production") {

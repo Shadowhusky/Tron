@@ -7,7 +7,8 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { Client } = require("ssh2");
+/** Takes a while to load, so it is not loaded before somebody connects. */
+const newClient = () => new (require("ssh2").Client)();
 const run = promisify(execFile);
 const clean = (s) =>
   typeof s === "string"
@@ -257,7 +258,7 @@ function verify(config, profiles) {
 // Stop at server identification. No password, agent or key file is used.
 function inspectHost(config) {
   const addr = endpoint(config);
-  const client = new Client();
+  const client = newClient();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => finish(null, "SSH handshake timed out. Check the host and port."),
@@ -303,6 +304,7 @@ function check(client, within) {
   }
 }
 module.exports = {
+  newClient,
   devices,
   aliases,
   discover,
