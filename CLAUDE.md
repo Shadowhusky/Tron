@@ -361,13 +361,10 @@ npm run test:e2e         # Playwright E2E tests
 ## Releasing
 
 ```bash
-npm run release:mac      # Build + publish macOS (dmg + zip)
-npm run release:win      # Build + publish Windows (nsis exe)
-npm run release:linux    # Build + publish Linux (AppImage + deb)
-npm run release:all      # All platforms in sequence
+npm run release:mac      # Build + upload macOS (dmg + zip) in one go
 ```
 
-All `release:*` scripts use `--publish always` which automatically uploads artifacts **and** the `latest-mac.yml` / `latest.yml` / `latest-linux.yml` files to the GitHub release. These yml files are required by `electron-updater` for auto-update checks — without them, the in-app updater can't find new versions.
+The steps are under Workflow. `release:win`, `release:linux` and `release:all` make broken packages when they run on a Mac. Every release needs `latest-mac.yml`, `latest.yml` and `latest-linux.yml` beside its packages: `electron-updater` finds new versions through them.
 
 ### Packaging details (`electron-builder.yml`)
 
@@ -412,7 +409,7 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - `ZDOTDIR` of a Tron that runs the tests leads zsh to that Tron's files; scripts start with `env -u ZDOTDIR`. `TRON_TEST_SHELLS=/a/bash:/b/fish` adds real shells to `shellMarkers.test.ts`.
 - `SHOW_UI=true` shows the window. Linux needs it (under `xvfb-run`): a hidden window gets one frame a second there. `TRON_TEST_PACKAGE=release/linux-unpacked/tron` runs the suite against a finished package
 - Press shortcuts with `keyOf("newTab")` (`e2e/helpers/keys.ts`) and type into shells with the words in `e2e/helpers/shell.ts`: Windows starts PowerShell, and programs of Git for Windows between two commands disturb what is typed ahead
-- Every push to `next/**` runs all tests on Linux and Windows (`.github/workflows/tests.yml`). Pictures and traces of failed app tests are kept there for three days: `gh run download <id>`
+- Every push to `next/**` runs all tests on Linux, Windows and a Mac (`.github/workflows/tests.yml`). Pictures and traces of failed app tests are kept there for three days: `gh run download <id>`
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
@@ -423,6 +420,13 @@ All `release:*` scripts use `--publish always` which automatically uploads artif
 - Update `CLAUDE.md` periodically to reflect new architecture, patterns, and conventions
 - `dist-electron`, `dist-react` and `dist-server` are build output and not in git
 - Electron decides the oldest macOS (`LSMinimumSystemVersion` in its Info.plist, 13 for Electron 45). Say so in `latest-mac.yml` too, as a Darwin version (`minimumSystemVersion: 22.0.0`), or older Macs download an update that cannot start
-- To release: bump version with `npm version patch/minor`, commit, tag, push. **Before building packages**, run the full test suite: `npm run lint && npm run build:react && npm run test:e2e` (E2E tests run against the production build). Only after all tests pass, run `source .env && GH_TOKEN=$(gh auth token) npm run release:mac` (macOS needs `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` from `.env` for notarization), then notarize the disk image too, which `electron-builder` does not do: `xcrun notarytool submit … --wait`, `xcrun stapler staple`, renew its `sha512` and `size` in `latest-mac.yml`, and upload both with `--clobber`. Then push `main` and build Windows and Linux on their own systems: `gh workflow run desktop-artifacts.yml --ref main`, `gh run download <id>`, and `gh release upload vX.Y.Z` with those files and `latest.yml`/`latest-linux.yml`. Packages for them made on a Mac contain a macOS `node-pty`, and the `.deb` is empty. Then `gh release edit vX.Y.Z --draft=false --latest` to publish.
+- To release, in this order. Nothing is public before the last two steps:
+  1. `npm version minor --no-git-tag-version`, commit, push to a branch `next/…`. `tests.yml` runs all tests on Linux, Windows and a Mac on that commit. `npm run lint` is up to you.
+  2. `gh workflow run desktop-artifacts.yml --ref next/…`, then `gh run download <id>`. Windows and Linux are only packaged there: packages for them made on a Mac contain a macOS `node-pty`, and the `.deb` is empty. Rename `Tron Setup X.exe` to `Tron-Setup-X.exe`, as `latest.yml` calls it.
+  3. On the Mac `npm run build`, then `set -a; . .env; set +a; npx electron-builder --mac --publish never` into a folder without spaces in its path. `.env` has `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. Every file of the app is signed on its own, which takes minutes, half an hour on a busy Mac.
+  4. Notarize the disk image too, which `electron-builder` does not do: `xcrun notarytool submit … --wait`, `xcrun stapler staple`. Renew its `sha512` and `size` in `latest-mac.yml` and add `minimumSystemVersion`.
+  5. `gh release create vX.Y.Z --draft --notes-file …` with all ten files. Try the finished app: `TRON_TEST_PACKAGE=…/Tron.app/Contents/MacOS/Tron npx playwright test …`, and `env -i … open -n -g -a …/Tron.app <folder>`.
+  6. Push `main`, tag, push the tag, `gh release edit vX.Y.Z --draft=false --latest`.
+  7. `gh workflow run update.yml -f from=<the one before> -f to=X.Y.Z` lets a real older Tron find, fetch and install it on clean computers. The pictures it takes are kept for five days.
 - Update website after release: edit `tron-website/src/release.json` (version + asset URLs) and `tron-website/index.html` (`softwareVersion` in JSON-LD), commit, push. Cloudflare Pages auto-deploys. The `fetch-release.mjs` script can auto-fetch from GitHub API but only works after the release is published (not draft).
 - To re-release same version (e.g. hotfix): delete the GitHub release (`gh release delete vX.Y.Z --yes`), delete and re-create the tag (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z && git tag vX.Y.Z && git push origin vX.Y.Z`), then run the release commands again.
