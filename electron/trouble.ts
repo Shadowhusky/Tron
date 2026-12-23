@@ -18,6 +18,8 @@ export function noteTrouble(what: string, error?: unknown) {
 
 /** Every window and SSH session depends on this process, so one bad socket or file must not end it. Before there is a window, it does. */
 export function watchForTrouble(started: () => boolean) {
+  // Whoever started Tron may be gone. Then each line it prints fails, and the line that says so fails too, without end.
+  for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
   process.on("uncaughtException", (error) => {
     noteTrouble("uncaught", error);
     if (started()) return;

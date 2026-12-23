@@ -131,6 +131,22 @@ test("a computer that shuts down does not wait for an answer from Tron", async (
   await removeFolder(profile);
 });
 
+test("Tron goes on when whoever started it is gone and nobody hears what it prints", async ({ electronApp, page }) => {
+  await screen(page).toMatch(/[❯%$#>]\s*$/);
+  const { stdout, stderr } = electronApp.process();
+  stdout!.destroy();
+  stderr!.destroy();
+  // The second line comes when the first has failed.
+  for (const line of ["one", "two"]) {
+    await electronApp.evaluate((_, line) => console.error(line), line);
+    await page.waitForTimeout(300);
+  }
+  await shell(page, "echo goes-$((40+2))\r");
+  await screen(page).toContain("goes-42");
+  const log = path.join(await electronApp.evaluate(({ app }) => app.getPath("userData")), "logs", "trouble.log");
+  expect(fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "").not.toContain("EPIPE");
+});
+
 test("when the shells' own process ends, the window stays and a new shell starts", async ({ electronApp, page }) => {
   await shell(page, "echo first-shell\r");
   await screen(page).toContain("first-shell");

@@ -38,6 +38,7 @@ process.parentPort.on("message", ({ data, ports }) => {
   else shells.postMessage(data);
 });
 
-// Every shell would end with this process.
+// Every shell would end with this process. Nobody may be there to hear about it, see `watchForTrouble`.
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 process.on("uncaughtException", (error) => console.error("[Terminal] Error in the shells' process:", error));
 process.on("unhandledRejection", (error) => console.error("[Terminal] Error in the shells' process:", error));

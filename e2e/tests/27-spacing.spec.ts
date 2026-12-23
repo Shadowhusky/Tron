@@ -229,6 +229,8 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.keyboard.press("Enter");
   const id = (await page.locator("[data-pane-session]").locator("visible=true").first().getAttribute("data-pane-session"))!;
   await expect.poll(() => runsIn(page, id, "sleep")).toBe(true);
+  // The page hears of it a little later than the process of the shells.
+  await page.waitForTimeout(500);
   await page.keyboard.press(keyOf("closeTab"));
   await expect(page.getByRole("dialog")).toBeVisible();
   await expectTidy(page, "the question before closing");

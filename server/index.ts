@@ -1184,6 +1184,8 @@ process.on("disconnect", shutdownHandler);
 
 // Prevent server crashes from unhandled stream/network errors — log and continue.
 // Fatal startup errors (e.g. EADDRINUSE) should still crash.
+// Whoever started this may be gone. Then each line it prints fails, and the line that says so fails too, without end.
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 process.on("uncaughtException", (err) => {
   if (!serverStarted) {
     console.error("[Tron Web] Fatal startup error:", err.message);
