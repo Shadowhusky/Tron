@@ -12,7 +12,7 @@ import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
 import { asks, count } from "../helpers/shell";
-import { typeInTerminal } from "../helpers/terminal";
+import { runsIn, typeInTerminal } from "../helpers/terminal";
 
 // What a person sees as tidy: nothing too close to an edge, as much room on one side as on the other, nothing cut off
 // and nothing on top of something else. Every screen that can be opened belongs in here.
@@ -227,7 +227,8 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   await page.locator(".xterm-screen:visible").first().click();
   await page.keyboard.type("sleep 30");
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(500);
+  const id = (await page.locator("[data-pane-session]").locator("visible=true").first().getAttribute("data-pane-session"))!;
+  await expect.poll(() => runsIn(page, id, "sleep")).toBe(true);
   await page.keyboard.press(keyOf("closeTab"));
   await expect(page.getByRole("dialog")).toBeVisible();
   await expectTidy(page, "the question before closing");
