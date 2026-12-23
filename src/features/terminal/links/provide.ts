@@ -77,7 +77,12 @@ export function provideLinks(term: Terminal, { disk, around, openPage, openFile 
     if (!found || Date.now() - found.at > FRESH_MS) {
       const taken = new Set(pages.flatMap(({ spots }) => spots.map(({ row, at }) => `${row}:${at}`)));
       const isTaken = ({ row, at }: Spot) => taken.has(`${row}:${at}`);
-      found = { at: Date.now(), links: findFiles(rows, row, where, disk, isTaken).catch(() => []) };
+      const links = findFiles(rows, row, where, disk, isTaken).catch(() => {
+        // The computer did not answer. That says nothing about the next time.
+        known.delete(key);
+        return [];
+      });
+      found = { at: Date.now(), links };
       known.delete(key);
       known.set(key, found);
       if (known.size > MOST_KNOWN) known.delete(known.keys().next().value!);

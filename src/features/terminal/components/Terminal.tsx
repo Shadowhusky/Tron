@@ -427,15 +427,19 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       term.write("", goOn);
     };
     let redrawing: ReturnType<typeof setInterval> | undefined;
-    /** For a Tron that keeps no pictures. The kernel tells a program only about a size that is new, and one that is busy has to see both. */
+    /**
+     * For a Tron that keeps no pictures. The kernel tells a program only about a size that is new, and one that is busy
+     * has to see both. On Windows the console answers in its place, so nobody knows when the program has.
+     */
     const redrawProgram = (then = () => {}) => {
+      const least = onWindowsRef.current ? 400 : 50;
       const { cols, rows } = term;
       const from = performance.now();
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: cols - 1, rows });
       clearInterval(redrawing);
       redrawing = setInterval(() => {
         const waited = performance.now() - from;
-        if (waited < 50 || (receivedAt < from && waited < 600)) return;
+        if (waited < least || (receivedAt < from && waited < 600)) return;
         clearInterval(redrawing);
         window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols, rows });
         then();
