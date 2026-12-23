@@ -15,6 +15,7 @@ import { dropTronToken, tronToken } from "./savedHosts";
 import { SignInNeeded, type Needs } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
 import { IPC } from "../constants/ipc";
+import { newId } from "../utils/id";
 type Listener = (...args: any[]) => void;
 
 interface PendingInvoke {
@@ -64,7 +65,7 @@ class RemoteConnection {
   constructor(url: string, token = "") {
     this.url = url;
     this.token = token;
-    this.clientToken = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+    this.clientToken = newId();
   }
 
   // ---- WebSocket URL ----
@@ -352,7 +353,7 @@ class RemoteConnection {
       return Promise.reject(new Error(`Remote server unreachable: ${this.url}`));
     }
     return new Promise((resolve, reject) => {
-      const id = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const id = newId();
       const timer = setTimeout(() => {
         this.pendingInvokes.delete(id);
         reject(new Error(`Remote IPC invoke timeout: ${channel}`));
@@ -470,7 +471,7 @@ const routedListeners = new Set<{ channel: string; func: Listener }>();
 
 /** Connect to a remote Tron server. Returns a connection ID. */
 export async function connectRemote(serverUrl: string,signal?:AbortSignal): Promise<string> {
-  const connectionId = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  const connectionId = newId();
   const token = await tronToken(serverUrl);
   const conn = new RemoteConnection(serverUrl, token);
   signal?.throwIfAborted();

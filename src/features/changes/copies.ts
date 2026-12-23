@@ -8,7 +8,8 @@ import { leaves, machineKey } from "../../utils/machines";
 import { ask, ChangesError } from "./ask";
 import { useSummary } from "./look";
 import { sayFiles, sayLeft, sayNames } from "./madeText";
-import { lookAgain, newId } from "./requests";
+import { lookAgain } from "./requests";
+import { newId } from "../../utils/id";
 
 type Why = changes.LeftAlone["why"];
 

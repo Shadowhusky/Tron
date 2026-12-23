@@ -30,6 +30,7 @@ import { searchQualityHint } from "../../utils/searchQuality";
 import { looksDegenerate } from "../../utils/degeneration";
 import { describeSearchFailure, type SearchFailure } from "../../utils/searchFailure";
 import { asCommand } from "../../utils/commandText";
+import { newId } from "../../utils/id";
 import { extractDirectory, isAbsolutePath, pathFrom } from "../../utils/platform";
 import { IPC } from "../../constants/ipc";
 import { charsToTokens, contextCharsFor, conversationBudgetChars, inferContextTokens, rememberWindow, windowIn, windowNamed } from "../../utils/modelContext";
@@ -338,7 +339,7 @@ const REMINDER = "[STATE_REMINDER]";
 
 /** The main process cannot see that a request was given up before its first byte, so it is told. */
 const throughApp = (door: string): typeof fetchModel => (url, init) => {
-  const address = `${door}?id=${crypto.randomUUID()}&to=${encodeURIComponent(url)}`;
+  const address = `${door}?id=${newId()}&to=${encodeURIComponent(url)}`;
   init?.signal?.addEventListener("abort", () => void fetch(`${address}&stop`).catch(() => {}), { once: true });
   return fetch(address, init);
 };

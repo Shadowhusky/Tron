@@ -49,6 +49,7 @@ import { PaneHead } from "./PaneHead";
 import { PaneMenu } from "./PaneMenu";
 import { PaneLinks, PanePlace } from "./PanePlace";
 import { PaneState } from "./PaneState";
+import { writeClipboardText } from "../../utils/clipboard";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const ChangesSheet = onDemand(() => import("../../features/changes/components/ChangesSheet").then((m) => ({ default: m.ChangesSheet })));
@@ -208,7 +209,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         contextSummary: session?.contextSummary,
       });
       if (!saved.success || !saved.filePath) return say(`The log could not be saved: ${saved.error || "unknown error"}`);
-      const copied = await navigator.clipboard.writeText(saved.filePath).then(() => true, () => false);
+      const copied = await writeClipboardText(saved.filePath);
       say(`Session log saved: **${saved.logId}**\n\n${saved.filePath}${copied ? "\n\nPath copied to clipboard." : ""}`);
     } catch (e) {
       say(`The log could not be saved: ${(e as Error).message}`);

@@ -9,6 +9,7 @@ import { describeForward, forwardLocalAddress } from "../../../utils/portForward
 import { cleanConnectError } from "../../../utils/reconnect";
 import { PortForwardForm } from "./PortForwardForm";
 import { useFloating } from "../../../hooks/useFloating";
+import { writeClipboardText } from "../../../utils/clipboard";
 
 interface PortForwardsChipProps {
   sessionId: string;
@@ -143,7 +144,7 @@ function ForwardRow({ forward, machine, canOpenLocally, onStop }: ForwardRowProp
           className="icon-button"
           title="Copy address"
           aria-label={`Copy ${name}`}
-          onClick={() => navigator.clipboard?.writeText(address).then(() => setCopied(true), () => {})}
+          onClick={() => void writeClipboardText(address).then(setCopied)}
         >
           {copied ? <Check /> : <Copy />}
         </button>

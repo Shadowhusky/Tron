@@ -3,6 +3,7 @@ import type { BoxQueue } from "../features/box/Box";
 import type { QueueItem } from "../features/box/Queue";
 import { aiService } from "../services/ai";
 import { useHandler } from "./useHandler";
+import { newId } from "../utils/id";
 
 const AGAIN = 800;
 const WATCH = 2000;
@@ -17,7 +18,7 @@ interface Options {
   onSteer: (text: string) => void;
 }
 
-const withId = (item: Omit<QueueItem, "id">): QueueItem => ({ ...item, id: crypto.randomUUID() });
+const withId = (item: Omit<QueueItem, "id">): QueueItem => ({ ...item, id: newId() });
 const onlyText = (item: QueueItem) => !item.images?.length && !item.attachment && (!item.mode || item.mode === "agent");
 
 /** What was sent while the agent was busy. An item leaves the queue only once it has really started. */

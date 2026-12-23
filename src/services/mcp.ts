@@ -1,4 +1,5 @@
 import { IPC } from "../constants/ipc";
+import { newId } from "../utils/id";
 
 export interface ToolLine {
   name: string;
@@ -71,7 +72,7 @@ export const describeTool = (id: string, tool: string, cwd?: string) =>
 
 /** Asks again while the tool still works. Stopping the agent stops the call. */
 export async function callTool(id: string, tool: string, args: Record<string, unknown>, cwd: string | undefined, signal?: AbortSignal): Promise<ToolAnswer> {
-  const callId = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const callId = newId();
   const cancel = () => void invoke(IPC.MCP_CANCEL, { callId }).catch(() => {});
   signal?.addEventListener("abort", cancel, { once: true });
   try {

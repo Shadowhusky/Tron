@@ -1,23 +1,22 @@
-/**
- * Clipboard write with a fallback that works in insecure contexts.
- * navigator.clipboard is undefined on plain-http origins (remote/web mode
- * served over http://<lan-ip>), so fall back to a hidden textarea +
- * execCommand("copy"), which still works there for user-triggered events.
- */
-export function writeClipboardText(text: string): void {
-  const deviceCopy = (t: string) => {
-    const ta = document.createElement("textarea");
-    ta.value = t;
-    ta.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0";
-    document.body.appendChild(ta);
-    ta.focus({ preventScroll: true });
-    ta.select();
-    try { document.execCommand("copy"); } catch { /* ignored */ }
-    ta.remove();
-  };
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).catch(() => deviceCopy(text));
-  } else {
-    deviceCopy(text);
+/** The old way, which also works on a page that came over plain http, as long as somebody has just pressed something. */
+function copyAsBefore(text: string): boolean {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0";
+  document.body.append(field);
+  field.focus({ preventScroll: true });
+  field.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    field.remove();
   }
+}
+
+/** Copies a text, and says whether that worked. */
+export async function writeClipboardText(text: string): Promise<boolean> {
+  if (!navigator.clipboard?.writeText) return copyAsBefore(text);
+  return navigator.clipboard.writeText(text).then(() => true, () => copyAsBefore(text));
 }

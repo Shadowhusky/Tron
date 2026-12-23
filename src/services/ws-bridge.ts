@@ -11,6 +11,7 @@ import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, sett
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
 import { onSameComputer } from "../utils/platform";
+import { newId } from "../utils/id";
 
 type Listener = (...args: any[]) => void;
 
@@ -47,7 +48,7 @@ let sentAgain = false;
 /** The token this socket signed in with. */
 let offered = "";
 /** Each load of the page is another visit, which tells a tab from its copy. */
-const visit = uuid();
+const visit = newId();
 
 /** Null while this page may be used, or before the server has said. */
 export const theDoor = () => door;
@@ -159,9 +160,7 @@ function getClientToken(): string {
     /* blocked storage */
   }
   if (!token) {
-    token =
-      crypto.randomUUID?.() ??
-      Math.random().toString(36).slice(2) + Date.now().toString(36);
+    token = newId();
     try {
       localStorage.setItem(key, token);
     } catch {
@@ -176,13 +175,6 @@ function getWsUrl(): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const token = getClientToken();
   return `${proto}//${location.host}/ws?v=2&token=${encodeURIComponent(token)}${stream.query()}`;
-}
-
-function uuid(): string {
-  return (
-    crypto.randomUUID?.() ??
-    Math.random().toString(36).slice(2) + Date.now().toString(36)
-  );
 }
 
 /** Signs in with what there is: a token, a code, or nothing where nobody has to. */
@@ -377,7 +369,7 @@ function invoke(channel: string, data?: any): Promise<any> {
     );
   }
   return new Promise((resolve, reject) => {
-    const id = uuid();
+    const id = newId();
     // 120s for long-running commands (docker build, npm install, etc.)
     // Short timeout caused premature failures for legitimate operations.
     const timer = setTimeout(() => {

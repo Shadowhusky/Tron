@@ -7,6 +7,7 @@ import { onConnectionChange } from "../../ws-bridge";
 import { isElectronApp } from "../../../utils/platform";
 import { createClaudeNormalizer, createCodexNormalizer, type CliAgentEvent } from "./normalize";
 import { CLI_AGENT_PROVIDERS, type CliAgentProvider, type CliKind } from "./providers";
+import { newId } from "../../../utils/id";
 
 export interface CliPermissionRequest {
   tool: string;
@@ -75,7 +76,7 @@ export function runCliAgent(o: CliRunOptions): Promise<CliRunResult> {
   const kind: CliKind = CLI_AGENT_PROVIDERS[o.provider].kind;
   const normalize = kind === "claude" ? createClaudeNormalizer() : createCodexNormalizer();
   // randomUUID only exists in secure contexts — not for http://<LAN-ip> web clients.
-  const runId = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const runId = newId();
 
   return new Promise<CliRunResult>((resolve, reject) => {
     let result: Extract<CliAgentEvent, { type: "result" }> | null = null;

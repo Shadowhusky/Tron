@@ -34,15 +34,9 @@ import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../util
 import { readLayout, savedLayout } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
+import { newId as uuid } from "../utils/id";
 import { isElectronApp } from "../utils/platform";
 import { connectRemote, disconnectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
-
-// --- Mock UUID if crypto not avail in browser (though we use electron) ---
-function uuid() {
-  return typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : Math.random().toString(36).substring(2);
-}
 
 /** How long a closed session goes on, ready to come back. */
 const COMES_BACK_MS = 10_000;

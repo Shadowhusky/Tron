@@ -3,7 +3,6 @@ import type { RemoteServerProfile, SSHConnectionConfig } from "../../types";
 
 export type SshProfile = SSHConnectionConfig & { savedPassword?: string; savedPassphrase?: string };
 
-export const newId = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 async function read<T>(channel: string): Promise<T[]> {
   const rows = await window.electron.ipcRenderer.invoke(channel);

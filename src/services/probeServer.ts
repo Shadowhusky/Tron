@@ -1,4 +1,5 @@
 import { SignInNeeded, introduceTron, waitsBriefly, type Introduction, type Needs } from "./signIn";
+import { newId } from "../utils/id";
 
 export interface Probe {
   kind: string;
@@ -17,7 +18,6 @@ export interface Pass {
 }
 
 const NOT_TRON = "Something answered there, but it is not Tron. Check the port.";
-const pageOf = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -86,7 +86,7 @@ function knock(origin: string, signal: AbortSignal | undefined, pass: Pass | und
         // Opening took about two round trips.
         if (!pass) return void ((kind = "Tron"), done((performance.now() - opened) / 2));
         if (needs && !pass.token && !pass.code) return fail(new SignInNeeded({ host, needs, app }));
-        return socket.send(JSON.stringify({ type: "signin", ...pass, page: pageOf(), visit: pageOf(), device }));
+        return socket.send(JSON.stringify({ type: "signin", ...pass, page: newId(), visit: newId(), device }));
       }
       if (message?.type === "refused") return fail(new SignInNeeded({ host, needs: needs ?? "code", app }, message as never));
       if (message?.type !== "mode" || !["local", "gateway"].includes(String(message.mode))) return fail(new Error(NOT_TRON));

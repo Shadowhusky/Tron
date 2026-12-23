@@ -3,6 +3,7 @@ import type changes from "../../../shared/changes.cjs";
 import type { CliAgentEvent } from "../../services/ai/cliAgent/normalize";
 import { ask, ChangesError } from "./ask";
 import { sayNote } from "./madeText";
+import { newId } from "../../utils/id";
 
 /** What a request did to the files, and a sentence about what it left alone. */
 export interface Row extends changes.Made { note: string }
@@ -56,11 +57,6 @@ export async function turn(sessionId: string, id: string, way: "undo" | "redo") 
   show(id, await ask(sessionId, way, { id }), way);
   lookAgain(sessionId);
 }
-
-// Not every browser has randomUUID: a page that came over plain http does without.
-export const newId = () =>
-  crypto.randomUUID?.() ??
-  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16));
 
 const pathsOf = (input: Record<string, unknown>) =>
   [input.file_path, input.notebook_path, ...(Array.isArray(input.paths) ? input.paths : [])].filter((path): path is string => typeof path === "string");

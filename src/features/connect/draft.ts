@@ -1,7 +1,8 @@
 import type { SSHConnectionConfig } from "../../types";
 import type { Listed } from "./machineList";
-import { newId, pinnedKey, type SshProfile } from "./profiles";
+import { pinnedKey, type SshProfile } from "./profiles";
 import { parseTarget, TRON_PORT, tronUrl, validPort } from "./target";
+import { newId } from "../../utils/id";
 
 /** The form of an open row. */
 export interface Draft {
