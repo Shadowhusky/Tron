@@ -81,7 +81,10 @@ const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
 async function open(program) {
   const app = await _electron.launch({ executablePath: program, args: ["--mute-audio", ...(platform === "linux" ? ["--no-sandbox"] : [])], env, timeout: 120_000 });
   const page = await app.firstWindow();
-  await page.waitForSelector("#root", { state: "attached", timeout: 60_000 });
+  // Only somebody who watches the page, like this script, is asked whether it may go.
+  page.on("dialog", (question) => question.accept().catch(() => {}));
+  // The window begins with an empty document.
+  await page.waitForFunction(() => !!window.electron?.ipcRenderer && !!document.querySelector(".xterm-screen, .setup, [data-testid='onboarding-wizard']"), null, { timeout: 90_000 });
   return { app, page };
 }
 const ask = (page, channel) => page.evaluate((name) => window.electron.ipcRenderer.invoke(name), channel);

@@ -108,6 +108,9 @@ class Session {
   /** Waits until a new prompt is on the screen and the shell reads again. */
   async ready(from = 0) {
     await expect.poll(() => this.prompts(from), { timeout: 60_000 }).toBeGreaterThan(0);
+    if (posix(this.kind)) return;
+    // PowerShell asks the terminal for the cursor after its prompt. On a Mac it loses what is typed before the answer.
+    for (let seen = -1; seen !== this.out.length; await new Promise((done) => setTimeout(done, 200))) seen = this.out.length;
   }
 
   /** Types a line, waits for the next prompt and returns the markers in between. */
