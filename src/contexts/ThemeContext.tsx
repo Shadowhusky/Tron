@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useLayoutEffect, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
+import { softly } from "../utils/softly";
 import { useConfig } from "./ConfigContext";
 
 type Theme = "dark" | "light" | "system" | "modern";
@@ -12,6 +13,16 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType | null>(null);
+
+/** Every colour changes together. Without this, whatever fades between its own colours would trail behind. */
+function holdStill() {
+  const rule = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: "*, ::before, ::after { transition: none !important; }" }));
+  return () => {
+    // Asking for a style applies the new ones.
+    void getComputedStyle(document.body).color;
+    rule.remove();
+  };
+}
 
 export const useTheme = () => {
   const context = useContext(ThemeContext);
@@ -40,12 +51,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded]);
 
-  const setTheme = (newTheme: Theme) => {
-    setThemeState(newTheme);
-    // localStorage = fast cache for next load; config = persistent source of truth
-    localStorage.setItem(STORAGE_KEYS.THEME, newTheme);
-    updateConfig({ theme: newTheme });
-  };
+  const setTheme = (newTheme: Theme) =>
+    softly(() => {
+      setThemeState(newTheme);
+      // localStorage = fast cache for next load; config = persistent source of truth
+      localStorage.setItem(STORAGE_KEYS.THEME, newTheme);
+      updateConfig({ theme: newTheme });
+    });
 
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
     // Synchronously resolve initial theme to prevent flash
@@ -63,6 +75,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useLayoutEffect(() => {
     const root = window.document.documentElement;
+    const release = holdStill();
     root.classList.remove("light", "dark", "modern");
 
     let effective: ResolvedTheme;
@@ -80,6 +93,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     root.classList.add(effective === "modern" ? "dark" : effective);
+    release();
     setResolvedTheme(effective);
     // Keep localStorage in sync as fast cache
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
@@ -90,13 +104,16 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     if (theme !== "system") return;
 
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => {
-      const root = window.document.documentElement;
-      root.classList.remove("light", "dark");
-      const newResolved = mediaQuery.matches ? "dark" : "light";
-      root.classList.add(newResolved);
-      setResolvedTheme(newResolved);
-    };
+    const handleChange = () =>
+      softly(() => {
+        const root = window.document.documentElement;
+        const release = holdStill();
+        root.classList.remove("light", "dark");
+        const newResolved = mediaQuery.matches ? "dark" : "light";
+        root.classList.add(newResolved);
+        release();
+        setResolvedTheme(newResolved);
+      });
 
     mediaQuery.addEventListener("change", handleChange);
     return () => mediaQuery.removeEventListener("change", handleChange);

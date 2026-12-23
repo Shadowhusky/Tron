@@ -3,7 +3,7 @@
 .file-save[data-modified] { background: var(--fill); color: var(--on-fill); font-weight: 600; }
 .file-save[data-modified]:hover { background: var(--fill); color: var(--on-fill); filter: brightness(1.07); }
 .file-save:disabled { opacity: 1; }
-.file-wait { animation: page-show 0s .4s backwards; }
+.file-wait { animation: arrive 0s .4s backwards; }
 
 .file-text { position: absolute; inset: 0; font-size: 13.5px; }
 .file-text .tok-comment { color: var(--ink-3); }

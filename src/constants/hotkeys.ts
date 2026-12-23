@@ -98,8 +98,13 @@ const ELSEWHERE: HotkeyMap = {
 export const defaultsFor = (command: boolean): HotkeyMap => (command ? MAC : ELSEWHERE);
 export const DEFAULT_HOTKEYS = defaultsFor(hasCommandKey);
 
-/** Fills in what is missing. Keys saved as they were on a Mac become the ones for this keyboard. */
+/**
+ * Fills in what is missing. Keys saved as they were on a Mac become the ones for this keyboard. What is new in a version
+ * gets no keys that somebody has given to something else.
+ */
 export function withDefaults(saved: Partial<HotkeyMap> = {}, command = hasCommandKey): HotkeyMap {
-  const chosen = Object.entries(saved).filter(([id, combo]) => command || combo !== MAC[id]);
-  return { ...defaultsFor(command), ...Object.fromEntries(chosen) } as HotkeyMap;
+  const chosen = Object.fromEntries(Object.entries(saved).filter(([id, combo]) => command || combo !== MAC[id]));
+  const taken = new Set(Object.values(chosen));
+  const free = Object.entries(defaultsFor(command)).map(([id, combo]) => [id, taken.has(combo) ? "" : combo]);
+  return { ...Object.fromEntries(free), ...chosen } as HotkeyMap;
 }

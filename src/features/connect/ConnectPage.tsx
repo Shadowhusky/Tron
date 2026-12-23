@@ -271,7 +271,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
           {looking && !text.trim() && (
             <p className="connect-quiet"><i className="spinner" aria-hidden />Looking for more machines</p>
           )}
-          {!empty && (
+          {ready && !empty && (
             <p className="connect-foot">
               To connect to Tron on another computer, open Remote access in its Settings and press Add a device there.
             </p>

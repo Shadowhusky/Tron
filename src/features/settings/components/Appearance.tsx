@@ -10,6 +10,7 @@ import { Looks } from "./Looks";
 export function Appearance() {
   const { config, hotkeys, updateConfig } = useConfig();
   const docks = useSidebarDocks();
+  const call = formatHotkey(hotkeys.goToBox) || "the button at its top right";
   return (
     <>
       <Looks />
@@ -40,7 +41,7 @@ export function Appearance() {
         )}
         <SwitchRow
           label="Show the box you type in"
-          note={`Without it you type straight into the terminal, and ${formatHotkey(hotkeys.goToBox)} brings it when you need it.`}
+          note={`Without it you type straight into the terminal, and ${call} brings it when you need it.`}
           on={!config.hidePanelInput}
           testId="toggle-input"
           onChange={(on) => updateConfig({ hidePanelInput: !on })}
@@ -48,7 +49,7 @@ export function Appearance() {
         {!config.hidePanelInput && !isTouchDevice() && (
           <SwitchRow
             label="Make room for other programs"
-            note={`Claude Code, vim and others have a place to type of their own. The box steps aside while they run, and ${formatHotkey(hotkeys.goToBox)} brings it back.`}
+            note={`Claude Code, vim and others have a place to type of their own. The box steps aside while they run, and ${call} brings it back.`}
             on={!config.boxStays}
             testId="toggle-room"
             onChange={(on) => updateConfig({ boxStays: !on })}

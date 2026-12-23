@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { showSection, useCurrentSection } from "../currentSection";
 import { sections } from "../sections";
 import { useSettingsTab } from "../useSettingsTab";
+import { softly } from "../../../utils/softly";
 
 /** Takes the place of the sessions in the sidebar while settings are open. */
 export function SettingsNav() {
@@ -25,7 +26,7 @@ export function SettingsNav() {
     const list = sections();
     const next = list[list.findIndex((s) => s.id === current) + step];
     if (!next) return;
-    showSection(next.id);
+    softly(() => showSection(next.id));
     focusRow(next.id);
   };
 
@@ -43,7 +44,7 @@ export function SettingsNav() {
           data-testid={`settings-nav-${id}`}
           data-section={id}
           aria-current={id === current ? "page" : undefined}
-          onClick={() => showSection(id)}
+          onClick={() => softly(() => showSection(id))}
         >
           {label}
         </button>

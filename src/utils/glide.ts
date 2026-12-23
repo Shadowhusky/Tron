@@ -54,3 +54,18 @@ export const fadeAway = (el: HTMLElement, host: Element | null, up = 0) =>
 
 /** The way back from `unroll`. */
 export const rollUp = (el: HTMLElement, host: Element | null) => goAs(el, host, [OPEN, COVERED], { duration: SETTLE_MS, easing: settle() });
+
+/** A ref for what floats above everything, like a menu. The menu itself is gone at once, and with it its hold on the keys. */
+export const fadesOut = (el: HTMLElement | null) => () => {
+  if (!el?.isConnected || still()) return;
+  const { top, left, width, height } = el.getBoundingClientRect();
+  const ghost = el.cloneNode(true) as HTMLElement;
+  ghost.classList.add("ghost");
+  ghost.inert = true;
+  ghost.removeAttribute("role");
+  Object.assign(ghost.style, { top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${height}px`, maxHeight: "none" });
+  ghost.style.setProperty("position", "fixed", "important");
+  document.body.append(ghost);
+  const end = () => ghost.remove();
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out", fill: "forwards" }).finished.then(end, end);
+};

@@ -179,7 +179,7 @@ export function registerTerminalHandlers(
           tells: started.tells,
         });
         host.sessions.add(sessionId);
-        return created;
+        return { ...created, cwd: safeCwd };
       } catch (e) {
         console.error("Failed to create PTY session:", e);
         throw e;

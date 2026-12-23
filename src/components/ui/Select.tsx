@@ -1,6 +1,7 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown } from "lucide-react";
+import { useFloating } from "../../hooks/useFloating";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -38,7 +39,7 @@ function moveBetween(e: KeyboardEvent<HTMLElement>) {
 
 export function Select<T extends string>({ label, value, options, testId, onChange }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
-  const list = useRef<HTMLDivElement>(null);
+  const [list, hold] = useFloating();
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
@@ -68,7 +69,7 @@ export function Select<T extends string>({ label, value, options, testId, onChan
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          ref={list}
+          ref={hold}
           role="listbox"
           aria-label={label}
           align="start"

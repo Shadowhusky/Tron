@@ -27,6 +27,8 @@ interface SidebarProps {
   onDone?: () => void;
   /** Takes the place of the sessions, above the same foot. */
   cover?: ReactNode;
+  /** Stand between the sessions and the foot. */
+  notices?: ReactNode;
 }
 
 interface MachineProps extends TabActions {
@@ -120,7 +122,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, onDone, cover }: SidebarProps) {
+export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, onDone, cover, notices }: SidebarProps) {
   const { tabs, createTab, closeTabs, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
@@ -200,6 +202,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
         ))}
       </motion.div>
       {cover}
+      {notices}
       <div className="sidebar-foot">
         <button type="button" className="connect-machine" data-testid="connect-machine" onClick={then(onConnect)}>
           Connect a machine

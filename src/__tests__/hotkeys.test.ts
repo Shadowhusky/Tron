@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { withDefaults } from "../constants/hotkeys";
 import { eventToCombo, keyNames, matchesHotkey } from "../hooks/useHotkey";
 import { acceleratorOf } from "../services/summon";
 
 const press = (key: string, code = "", held: string[] = []) =>
   ({ key, code, metaKey: held.includes("meta"), ctrlKey: held.includes("ctrl"), shiftKey: held.includes("shift"), altKey: held.includes("alt") }) as KeyboardEvent;
+
+it("a shortcut that is new in a version takes no keys that somebody has given to something else", () => {
+  expect(withDefaults({}, true).goToBox).toBe("meta+l");
+  expect(withDefaults({ clearTerminal: "meta+l" }, true)).toMatchObject({ clearTerminal: "meta+l", goToBox: "" });
+  expect(withDefaults({ clearTerminal: "meta+l", goToBox: "meta+j" }, true)).toMatchObject({ clearTerminal: "meta+l", goToBox: "meta+j" });
+});
 
 describe("shortcuts on keyboards of the world", () => {
   it.each([

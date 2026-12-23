@@ -3,6 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Star } from "lucide-react";
 import { useRealMove } from "../../../hooks/useRealMove";
 import { isTouchDevice } from "../../../utils/platform";
+import { fadesOut } from "../../../utils/glide";
 
 const MOST = 100;
 
@@ -41,6 +42,7 @@ export function ModelMenu(props: ModelMenuProps) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={fadesOut}
           role="dialog"
           aria-label={`Models of ${provider}`}
           align="start"

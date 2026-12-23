@@ -11,11 +11,12 @@ import { useThere, useWholeHeight } from "./useSheets";
 const SAID = "tron_box_steps_aside";
 const OFTEN_ENOUGH = 2;
 
+/** `keys` is empty when somebody uses them for something else. */
 function sayWhy(program: string, keys: string) {
   const times = Number(localStorage.getItem(SAID)) || 0;
   if (times >= OFTEN_ENOUGH) return;
   localStorage.setItem(SAID, String(times + 1));
-  toast(`The box makes room for ${program}. ${keys} brings it back.`);
+  toast(`The box makes room for ${program}. ${keys || "The button at the top right"} brings it back.`);
 }
 const toast = (message?: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 

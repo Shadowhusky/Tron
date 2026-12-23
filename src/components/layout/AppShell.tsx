@@ -39,6 +39,7 @@ import { Overview } from "./Overview";
 import { Sidebar } from "./Sidebar";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
+import { softly } from "../../utils/softly";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
@@ -52,6 +53,8 @@ interface Palette {
   open: boolean;
   query: string;
   sessionsOnly: boolean;
+  /** How often it was opened. Each time it starts afresh, but it stays the same while it closes. */
+  times: number;
 }
 
 /** The session wheel: opens while its keys are held. The keys never reach the terminal. */
@@ -97,10 +100,13 @@ export function AppShell() {
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);
   const [connect, setConnect] = useState<Wanted | null>(null);
-  const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false });
+  const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false, times: 0 });
+  const openPalette = useCallback((query: string, sessionsOnly = false) => setPalette(({ times }) => ({ open: true, query, sessionsOnly, times: times + 1 })), []);
+  const closePalette = useCallback(() => setPalette((now) => ({ ...now, open: false })), []);
 
   const connecting = !!connect && !settingUp;
-  const closeConnect = useCallback(() => setConnect(null), []);
+  const openConnect = useCallback((machine: Wanted) => softly(() => setConnect(machine)), []);
+  const closeConnect = useCallback(() => softly(() => setConnect(null)), []);
   const [connectedFrom, setConnectedFrom] = useState(activeSessionId);
   if (connectedFrom !== activeSessionId) {
     setConnectedFrom(activeSessionId);
@@ -132,14 +138,14 @@ export function AppShell() {
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on<{ profileId?: string } & Wanted>("tron:open-ssh-modal", ({ profileId, ...how }) => setConnect({ ssh: profileId, ...how })),
-      on<{ id?: string; url?: string } & Wanted>("tron:open-remote-modal", ({ id, url, ...how }) => setConnect({ remote: id ?? url, ...how })),
+      on<{ profileId?: string } & Wanted>("tron:open-ssh-modal", ({ profileId, ...how }) => openConnect({ ssh: profileId, ...how })),
+      on<{ id?: string; url?: string } & Wanted>("tron:open-remote-modal", ({ id, url, ...how }) => openConnect({ remote: id ?? url, ...how })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
-      on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
+      on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => openPalette(query)),
       on("tron:toggleSidebar", toggleSidebar),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [revealSession, toggleSidebar]);
+  }, [openConnect, openPalette, revealSession, toggleSidebar]);
 
   useEffect(() => void (isLoaded && setSummon(hotkeys.summon)), [isLoaded, hotkeys.summon]);
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
@@ -154,12 +160,12 @@ export function AppShell() {
   const openOverview = useCallback(() => setOverview(true), []);
   const closeOverview = useCallback(() => setOverview(false), []);
   useHotkey("overview", () => setOverview((on) => !on));
-  useHotkey("commandPalette", () => setPalette((p) => ({ open: !p.open || p.sessionsOnly, query: "", sessionsOnly: false })));
-  useHotkey("tabSearch", () => setPalette((p) => ({ open: !p.open || !p.sessionsOnly, query: "", sessionsOnly: true })));
-  useHotkey("splitWith", () => setPalette({ open: true, query: "split with", sessionsOnly: false }));
+  useHotkey("commandPalette", () => (palette.open && !palette.sessionsOnly ? closePalette() : openPalette("")));
+  useHotkey("tabSearch", () => (palette.open && palette.sessionsOnly ? closePalette() : openPalette("", true)));
+  useHotkey("splitWith", () => openPalette("split with"));
   const focusPane = usePaneFocus();
 
-  const onConnect = useCallback(() => setConnect({}), []);
+  const onConnect = useCallback(() => openConnect({}), [openConnect]);
   const onOpenSaved = useCallback(() => setSaved(true), []);
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
@@ -222,6 +228,7 @@ export function AppShell() {
   if (!ready) return null;
 
   const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onSave };
+  const beside = docked && !hideSidebar;
   return (
     <div
       ref={desk}
@@ -233,7 +240,7 @@ export function AppShell() {
     >
       {docked ? (
         <div className="sidebar-dock" data-hidden={hideSidebar || undefined} inert={hideSidebar || overview}>
-          <Sidebar onDone={closeConnect} {...sidebar} cover={settings.active && <SettingsNav />} />
+          <Sidebar onDone={connecting ? closeConnect : undefined} {...sidebar} cover={settings.active && <SettingsNav />} notices={beside && <Notices hidden={onScreen} place="sidebar" />} />
         </div>
       ) : (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Sessions">
@@ -265,25 +272,25 @@ export function AppShell() {
             </Suspense>
           </div>
         )}
-        <Notices hidden={onScreen} />
+        {!beside && <Notices hidden={onScreen} place="corner" />}
       </main>
 
       <AnimatePresence>
         {overview && (
           <Suspense key="overview" fallback={null}>
-            <Overview onClose={closeOverview} onSearch={(query) => setPalette({ open: true, query, sessionsOnly: true })} />
+            <Overview onClose={closeOverview} onSearch={(query) => openPalette(query, true)} />
           </Suspense>
         )}
       </AnimatePresence>
       <Once when={palette.open}>
         <CommandPalette
-          key={palette.open ? `${palette.sessionsOnly}:${palette.query}` : "closed"}
+          key={palette.times}
           open={palette.open}
           initialQuery={palette.query}
           sessionsOnly={palette.sessionsOnly}
           actions={actions}
           onAsk={onAsk}
-          onClose={() => setPalette((p) => ({ ...p, open: false }))}
+          onClose={closePalette}
         />
       </Once>
       {wheel.open && (

@@ -29,7 +29,7 @@ test.describe("Shortcuts", () => {
     const keys = page.locator(sel.hotkeyButton("clearTerminal"));
     const before = (await keys.textContent()) ?? "";
     await keys.click();
-    await page.keyboard.press("Control+Shift+L");
+    await page.keyboard.press("Control+Shift+Y");
     await expect(page.getByText("Press the new keys")).toHaveCount(0);
     await expect(keys).not.toHaveText(before);
 

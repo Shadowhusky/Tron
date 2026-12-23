@@ -205,6 +205,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   // Used to set the `reconnected` flag accurately — avoids false positives when
   // a fresh PTY is created with the same session ID after grace period expiry.
   const livePtyReconnectsRef = useRef(new Set<string>());
+  /** The folder a shell began in names its session until the shell says where it is. */
+  const startedIn = useRef(new Map<string, string>());
 
   // Helper: Create a new PTY and return its ID (with retry for flaky mobile connections)
   const createPTY = async (
@@ -218,6 +220,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const parseResult = (result: any): string => {
       if (typeof result === "object" && result?.sessionId) {
         if (result.reconnected) livePtyReconnectsRef.current.add(result.sessionId);
+        if (result.cwd) startedIn.current.set(result.sessionId, result.cwd);
         return result.sessionId;
       }
       return result as string;
@@ -672,7 +675,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         id: sessionId,
         title: "Terminal",
         aiConfig: defaultConfig,
-        cwd,
+        cwd: cwd ?? startedIn.current.get(sessionId),
       }),
     );
 

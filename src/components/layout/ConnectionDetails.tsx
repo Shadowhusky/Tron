@@ -10,6 +10,7 @@ import {
   reconnectNow,
   watchLatency,
 } from "../../services/ws-bridge";
+import { fadesOut } from "../../utils/glide";
 
 /** How the browser and the computer running Tron are getting along. */
 export default function ConnectionDetails({ compact }: { compact: boolean }) {
@@ -25,7 +26,7 @@ export default function ConnectionDetails({ compact }: { compact: boolean }) {
         {!compact && <span className="link-speed">{!online ? "Offline" : latency === null ? "" : speed}</span>}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="menu link-info tron-pop" side="top" align="end" sideOffset={8} collisionPadding={8} aria-label="Web connection">
+        <Popover.Content ref={fadesOut} className="menu link-info tron-pop" side="top" align="end" sideOffset={8} collisionPadding={8} aria-label="Web connection">
           <b>{online ? `Connected to ${host}` : `Reconnecting to ${host}`}</b>
           <dl>
             <dt>Address</dt>

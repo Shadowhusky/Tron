@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import type { AgentTodo } from "../../../types";
 import { Mark } from "./ThreadParts";
+import { fadesOut } from "../../../utils/glide";
 
 const SAID = { completed: "Done", in_progress: "Now", pending: "To do" };
 
@@ -32,7 +33,7 @@ export function PinnedPlan({ todos }: { todos: AgentTodo[] }) {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="plan-pop tron-pop" align="start" sideOffset={4} collisionPadding={8}>
+        <Popover.Content ref={fadesOut} className="plan-pop tron-pop" align="start" sideOffset={4} collisionPadding={8}>
           <PlanRows todos={todos} />
         </Popover.Content>
       </Popover.Portal>

@@ -77,6 +77,10 @@
 .ghost { position: absolute !important; right: auto !important; bottom: auto !important; margin: 0 !important; pointer-events: none; }
 .ghost, .ghost * { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .ink { animation: none; } }
+
+/* A large part of the window changes: the old picture fades into the new one. Nobody has to wait for it to press something. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; animation-timing-function: ease-out; }
 @media (prefers-reduced-motion: reduce) {
   :is(.spin, .spinner) { animation-duration: 3s; }
 }
@@ -117,6 +121,12 @@
 .notice[data-kind="failed"] { --line: var(--danger); }
 .notice[data-kind="closed"] .dot { background: var(--ink-3); }
 .notice > .button[data-kind] { flex-shrink: 0; min-height: 32px; padding: 5px 10px; color: var(--ink); }
+/* Next to the sessions they lie flat, with what can be done on a line of its own. */
+.notices[data-place="sidebar"] { position: static; flex-shrink: 0; gap: 0; width: auto; padding: 0 8px; }
+.notices[data-place="sidebar"] .notice { flex-wrap: wrap; margin-top: 8px; padding: 2px 4px 2px 0; border-radius: 10px; background: var(--here); box-shadow: var(--here-shadow); }
+.notices[data-place="sidebar"] .notice > :first-child { flex: 1 1 calc(100% - 40px); }
+.notices[data-place="sidebar"] .notice > .icon-button { order: 1; align-self: flex-start; }
+.notices[data-place="sidebar"] .notice > .button { order: 2; min-height: 28px; margin: -5px 0 5px 21px; padding: 3px 10px; font-size: 13px; }
 
 .wheel {
   position: fixed;

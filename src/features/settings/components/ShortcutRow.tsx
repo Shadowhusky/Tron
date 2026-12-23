@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { DEFAULT_HOTKEYS } from "../../../constants/hotkeys";
 import { useConfig } from "../../../contexts/ConfigContext";
@@ -6,13 +6,14 @@ import { useSummonTaken } from "../../../services/summon";
 import { isElectronApp, isMacOS } from "../../../utils/platform";
 import { clashOf, keptByBrowser, type Shortcut } from "../shortcuts";
 import { Keys, Recorder } from "./Recorder";
+import { useFloating } from "../../../hooks/useFloating";
 
 const inBrowserTab = () => !isElectronApp() && !matchMedia("(display-mode: standalone)").matches;
 
 export function ShortcutRow({ shortcut }: { shortcut: Shortcut }) {
   const { hotkeys, updateHotkey } = useConfig();
   const [open, setOpen] = useState(false);
-  const panel = useRef<HTMLDivElement>(null);
+  const [panel, hold] = useFloating();
   const { id, label, desktop } = shortcut;
   const combo = hotkeys[id];
   const clash = clashOf(id, combo, hotkeys);
@@ -45,7 +46,7 @@ export function ShortcutRow({ shortcut }: { shortcut: Shortcut }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          ref={panel}
+          ref={hold}
           aria-label={`New keys for ${label}`}
           align="end"
           sideOffset={6}

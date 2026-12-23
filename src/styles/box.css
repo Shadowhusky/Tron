@@ -17,7 +17,7 @@
 }
 .box[data-offered] { background: color-mix(in srgb, var(--raised), var(--ink) 7%); }
 .box-inner { position: absolute; right: 0; bottom: 0; left: 0; }
-.box-fields { padding: 13px var(--edge) var(--edge) var(--inset); cursor: text; }
+.box-fields { padding: 13px var(--edge) var(--edge) var(--inset); transition: opacity .15s ease-out; cursor: text; }
 /* While something else is asked, what was typed waits here and keeps the keyboard. */
 .box-fields[data-away] { position: absolute; inset: 0; z-index: -1; opacity: 0; pointer-events: none; overflow: hidden; }
 
@@ -115,7 +115,7 @@
 }
 .key-main { gap: 7px; min-width: 88px; padding: 0 13px; border-radius: 9px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .key-main:not(:last-child) { border-radius: 9px 3px 3px 9px; }
-.key-main > span { animation: word .14s ease-out; }
+.key-main > span { animation: arrive .14s ease-out; }
 .key-more { width: 23px; border-radius: 3px 9px 9px 3px; }
 .key-more svg { width: 13px; height: 13px; stroke-width: 2; }
 .key .return-sign { width: 15px; height: 15px; }
@@ -133,8 +133,8 @@
 .key[data-strong][data-danger] > button { background: var(--danger-fill); color: #fff; }
 .key[data-strong][data-danger] > button:hover { background: color-mix(in srgb, var(--danger-fill) 90%, #fff); }
 .key[data-strong][data-danger] > button:active { background: color-mix(in srgb, var(--danger-fill) 86%, #000); }
-@keyframes word { from { opacity: 0; } }
 
+.box-note, .queue { animation: arrive .18s ease-out; }
 .box-note { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 12px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 .box-note > span { min-width: 0; overflow-wrap: anywhere; }
 .text-button { flex-shrink: 0; height: 26px; margin-inline: -7px; padding: 0 7px; border-radius: 6px; color: var(--ink); font-size: 13.5px; font-weight: 500; }
@@ -183,7 +183,7 @@
 .attachment > button:not(:last-child) { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment > button:not(:last-child):hover { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
 
-.decision { padding: 15px var(--edge) var(--edge) var(--inset); animation: word .18s ease-out; }
+.decision { padding: 15px var(--edge) var(--edge) var(--inset); animation: arrive .18s ease-out; }
 .decision > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
 .decision-what { margin: 10px 0 0 calc(-1 * var(--text)); padding: 9px var(--text); max-height: 40cqh; border-radius: 9px; background: var(--field); overflow-y: auto; user-select: text; }
 .decision-what > * { overflow-wrap: anywhere; white-space: pre-wrap; }

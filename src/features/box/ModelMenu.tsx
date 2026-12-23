@@ -14,6 +14,7 @@ import type { AIModel } from "../../types";
 import { isTouchDevice } from "../../utils/platform";
 import { keepFocus } from "./Key";
 import { configFor } from "./useSessionContext";
+import { fadesOut } from "../../utils/glide";
 
 const MOST_FOUND = 50;
 const MOST_OF_EACH = 3;
@@ -90,6 +91,7 @@ export const ModelMenu = memo(function ModelMenu({ sessionId, thinks, open, onOp
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={fadesOut}
           role="dialog"
           aria-label="Models"
           data-testid="model-menu"

@@ -10,8 +10,7 @@
 /* A page that names no background counts on white. */
 .page-body > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: white; color-scheme: light; }
 /* No white flash while a page starts, but a page that never finishes is still shown. */
-.page-body > iframe[data-loading] { animation: page-show 0s 3s backwards; }
-@keyframes page-show { from { opacity: 0; } }
+.page-body > iframe[data-loading] { animation: arrive 0s 3s backwards; }
 .page-note {
   position: absolute;
   inset: 0;

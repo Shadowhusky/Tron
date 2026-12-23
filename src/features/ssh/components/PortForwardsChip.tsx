@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowLeftRight, Check, Copy, ExternalLink, X } from "lucide-react";
 import { useMachines } from "../../../contexts/MachineContext";
@@ -8,6 +8,7 @@ import { isTouchDevice } from "../../../utils/platform";
 import { describeForward, forwardLocalAddress } from "../../../utils/portForward";
 import { cleanConnectError } from "../../../utils/reconnect";
 import { PortForwardForm } from "./PortForwardForm";
+import { useFloating } from "../../../hooks/useFloating";
 
 interface PortForwardsChipProps {
   sessionId: string;
@@ -22,7 +23,7 @@ export function PortForwardsChip({ sessionId, forwards, canOpenLocally, classNam
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState("");
   const machine = useMachines().machineOf(sessionId);
-  const content = useRef<HTMLDivElement>(null);
+  const [content, hold] = useFloating();
 
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -68,7 +69,7 @@ export function PortForwardsChip({ sessionId, forwards, canOpenLocally, classNam
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
-          ref={content}
+          ref={hold}
           tabIndex={-1}
           side="bottom"
           align="end"

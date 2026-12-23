@@ -386,7 +386,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               data-testid="call-box"
               aria-label="The box you type in"
               aria-pressed={!hidden}
-              title={`${hidden ? "Bring the box" : "Put the box away"} (${formatHotkey(hotkeys.goToBox)})`}
+              title={`${hidden ? "Bring the box" : "Put the box away"}${hotkeys.goToBox && ` (${formatHotkey(hotkeys.goToBox)})`}`}
               onClick={() => (hidden ? toBox() : place.dismiss())}
             >
               <BoxSign />

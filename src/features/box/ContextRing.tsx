@@ -5,6 +5,7 @@ import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { keepFocus } from "./Key";
 import { useCurrentModel } from "./ModelMenu";
 import { useSessionContext } from "./useSessionContext";
+import { fadesOut } from "../../utils/glide";
 
 const SHOWN = 50_000;
 const AROUND = 2 * Math.PI * 6;
@@ -39,7 +40,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
           </button>
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label="What the model can see" data-testid="context-sheet" {...focus}>
+          <Popover.Content ref={fadesOut} side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label="What the model can see" data-testid="context-sheet" {...focus}>
             <header>
               <b>What the model can see</b>
               <span>{percent}%</span>

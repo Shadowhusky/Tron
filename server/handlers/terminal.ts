@@ -160,7 +160,7 @@ export function createSession(
   { cols, rows, cwd, reconnectId }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string },
   clientId: string,
   pushEvent: EventPusher
-): { sessionId: string; reconnected: boolean } {
+): { sessionId: string; reconnected: boolean; cwd?: string } {
   if (!pty) {
     throw new Error("Local terminals not available (node-pty not loaded)");
   }
@@ -245,7 +245,7 @@ export function createSession(
 
   sessions.set(sessionId, ptyProcess);
   sessionCreationOrder.push(sessionId);
-  return { sessionId, reconnected: false };
+  return { sessionId, reconnected: false, cwd: safeCwd };
 }
 
 /** All input goes through here: an Enter can change the folder. */

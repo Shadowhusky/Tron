@@ -38,14 +38,13 @@
 .changes-head > .icon-button { margin-left: auto; }
 .changes-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: calc(48px + var(--grow, 0px)); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
 .changes ::-webkit-scrollbar-thumb { background: var(--thumb); }
-.changes-rows { position: relative; width: 100%; }
+.changes-rows { position: relative; width: 100%; animation: arrive .16s ease-out; }
 .changes-rows > * { position: absolute; top: 0; left: 0; width: 100%; }
 .changes-rows > [data-stuck] { position: sticky; z-index: 2; }
 .change-probe { position: absolute; visibility: hidden; font: 400 var(--size) / var(--line) var(--font-mono); white-space: pre; pointer-events: none; }
 .changes-empty { padding: 14px var(--inset); color: var(--ink-2); font-size: 14px; line-height: 20px; }
-.changes-empty[data-late] { animation: changes-late .2s .3s both; }
+.changes-empty[data-late] { animation: arrive .2s .3s both; }
 .changes-more { padding: 6px var(--inset); color: var(--ink-3); font-size: 13px; }
-@keyframes changes-late { from { opacity: 0; } }
 
 .change-file { z-index: 1; background: var(--bg); }
 .change-name { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row-head); padding: 0 var(--inset); font-size: 13.5px; text-align: left; }
