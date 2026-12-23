@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["next/**"]
+    paths-ignore: ["**.md", ".github/workflows/update.yml", "scripts/check-update.mjs"]
 permissions:
   contents: read
 concurrency:

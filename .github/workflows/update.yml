@@ -20,10 +20,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-22.04, windows-latest]
+        from: [the one before]
+        include:
+          # Whoever has not updated for a while comes from much further back.
+          - os: macos-latest
+            from: 1.9.1
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
-      FROM: ${{ inputs.from || '1.12.2' }}
+      FROM: ${{ matrix.from != 'the one before' && matrix.from || inputs.from || '1.12.2' }}
       TO: ${{ inputs.to || '1.13.0' }}
     defaults:
       run:
@@ -49,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: update-${{ runner.os }}
+          name: update-${{ runner.os }}-from-${{ env.FROM }}
           path: update-results/
           retention-days: 5

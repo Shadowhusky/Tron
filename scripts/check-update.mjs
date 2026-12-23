@@ -99,19 +99,28 @@ const output = (page) =>
     return (await Promise.all(tabs.map((tab) => window.electron.ipcRenderer.invoke("terminal.getHistory", tab.activeSessionId)))).join("\n");
   });
 
+const MODEL = { provider: "openai-compat", model: "some-model", baseUrl: "http://127.0.0.1:9", apiKey: "sk-of-the-old-one" };
+const MACHINE = { id: "old-1", name: "Old box", host: "127.0.0.1", port: 9, username: "sam", authMethod: "password", saveCredentials: true, savedPassword: "old password" };
+
 const program = await here.install();
 await until(`Tron ${from} is installed`, () => here.version() === from || platform === "linux");
 const { app, page } = await open(program);
-await page.evaluate(async () => {
-  await window.electron.ipcRenderer.writeConfig({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false } });
+await page.evaluate(async ([model, machine]) => {
+  const { provider, ...entry } = model;
+  const { ipcRenderer } = window.electron;
+  await ipcRenderer.writeConfig({ configured: true, tutorialCompleted: true, theme: "light", webServer: { enabled: false }, ai: model, providerConfigs: { [provider]: entry } });
+  await ipcRenderer.invoke("ssh.profiles.write", [machine]);
   localStorage.setItem("tron_configured", "true");
   localStorage.setItem("tron_tutorial_completed", "true");
-});
+}, [MODEL, MACHINE]);
 await page.reload();
 await page.waitForSelector(".xterm-screen", { timeout: 60_000 });
-await page.waitForTimeout(3000);
-await page.locator('[data-testid="box-text"]').fill("echo king''fisher");
-await page.keyboard.press("Enter");
+await page.waitForTimeout(4000);
+// Not through the page, because that looked different in every version.
+await page.evaluate(() => {
+  const { tabs } = JSON.parse(Object.entries(localStorage).find(([name]) => name.startsWith("tron_layout_v1"))[1]);
+  window.electron.ipcRenderer.send("terminal.write", { id: tabs[0].activeSessionId, data: "echo king''fisher\r" });
+});
 await until("a session with some output", async () => /kingfisher/.test(await output(page)));
 
 const state = async () => {
@@ -168,6 +177,20 @@ await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.tes
   await next.page.screenshot({ path: path.join(pictures, `3-afterwards-${platform}.png`) });
   throw error;
 });
+const { config, machines } = await next.page.evaluate(async () => {
+  const { ipcRenderer } = window.electron;
+  return { config: await ipcRenderer.readConfig(), machines: await ipcRenderer.invoke("ssh.profiles.read") };
+});
+const kept = {
+  look: config.theme === "light",
+  model: config.ai?.provider === MODEL.provider && config.ai.model === MODEL.model && config.ai.baseUrl === MODEL.baseUrl,
+  "its key": config.ai?.apiKey === MODEL.apiKey && config.providerConfigs?.[MODEL.provider]?.apiKey === MODEL.apiKey,
+  machine: machines?.length === 1 && machines[0].name === MACHINE.name,
+  "its password": machines?.[0]?.savedPassword === MACHINE.savedPassword,
+};
+const lost = Object.keys(kept).filter((what) => !kept[what]);
+if (lost.length) throw new Error(`Lost on the way: ${lost.join(", ")}`);
+console.log(`ok  it still has: ${Object.keys(kept).join(", ")}`);
 await next.page.waitForTimeout(3000);
 if (platform === "darwin") {
   const names = (await next.page.locator(".session-row").allInnerTexts()).map((name) => name.split("\n")[0]);
