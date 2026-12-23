@@ -80,7 +80,7 @@ describe.each(places.filter(([where]) => where !== "through busybox"))("a text %
   it("finds the files of the project by their names, but not those that git leaves out", async () => {
     const { top: found, files } = await named(["Panes.tsx", "compose.ts", "[id].tsx", "日报.md", "absent.ts"], path.join(top, "src"));
     expect(fs.realpathSync.native(found!)).toBe(top);
-    expect([...files!].sort()).toEqual(["[id].tsx", "src/components/layout/Panes.tsx", "src/compose.ts", "web/src/compose.ts", "日报.md"].sort());
+    expect([...files!].sort()).toEqual(["[id].tsx", "src/components/layout/Panes.tsx", "src/compose.ts", "web/src/compose.ts", "日报.md"].map(path.normalize).sort());
     expect(await named([])).toMatchObject({ files: [] });
   });
 
@@ -105,7 +105,7 @@ describe("a text here", () => {
     await named("a.md");
     fs.writeFileSync(path.join(top, "src", "Fresh.ts"), "x");
     await new Promise((resolve) => setTimeout(resolve, 5100));
-    expect((await named("Fresh.ts")).files).toEqual(["src/Fresh.ts"]);
+    expect((await named("Fresh.ts")).files).toEqual([path.join("src", "Fresh.ts")]);
   }, 15_000);
 
   it.runIf(process.platform === "darwin")("does not make macOS ask for a folder that the session has nothing to do with", () => {

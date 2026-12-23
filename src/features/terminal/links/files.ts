@@ -202,8 +202,8 @@ function fits(file: string, { parts, cut, head }: Wanted): number {
   // Dots can stand for the first letters of a name.
   const partly = cut && same === parts.length - 1 && !!names[same]?.endsWith(parts[same]);
   const all = same === parts.length || partly;
-  const starts = head.replace(/^~[\\/]/, "").replace(/^\.[\\/]/, "");
-  if (cut) return all && file.includes(starts) ? parts.length : 0;
+  const starts = head.replace(/^~[\\/]/, "").replace(/^\.[\\/]/, "").split(/[\\/]/).join("/");
+  if (cut) return all && file.split(/[\\/]/).join("/").includes(starts) ? parts.length : 0;
   // In a container or on a server the same files lie in another folder. Those of a package are not the project's.
   return all || (same >= 2 && !parts.slice(same).some((part) => /\s|^(?:node_modules|site-packages|registry)$/.test(part))) ? same : 0;
 }
@@ -215,7 +215,7 @@ async function findByName(pieces: Piece[], { folders }: Around, disk: Disk): Pro
   if (!wanted.length || !folders.length) return found;
   const { top, files } = await disk.named(folders[0], [...new Set(wanted.map(({ parts }) => parts[0]))]);
   const here = folders[0].slice(join(top, "").length);
-  const far = (file: string) => (file.startsWith(here) ? 0 : 1000) + file.split("/").length;
+  const far = (file: string) => (file.startsWith(here) ? 0 : 1000) + file.split(/[\\/]/).length;
   for (const one of wanted) {
     const matches = files.map((file) => ({ file, same: fits(join(top, file), one) })).filter(({ same }) => same > 0);
     const best = Math.max(...matches.map(({ same }) => same));

@@ -108,7 +108,7 @@ describe("a file on the screen", () => {
     expect(await to(`${top}/My Project/notes for today.md is new`.replaceAll("\\", "/"))).toEqual(["My Project/notes for today.md"]);
     expect(await to("app/(auth)/[id]/page.tsx (routes/$id.tsx) packages/@shop/ui/index.css")).toEqual(["app/(auth)/[id]/page.tsx", "routes/$id.tsx", "packages/@shop/ui/index.css"]);
     expect(await to("已保存到文档/日报.md，请查看a.md已保存")).toEqual(["文档/日报.md", "a.md"]);
-    expect(await to("docs/party 🎉.md:2 and docs/cafe\u0301.md")).toEqual(process.platform === "darwin" ? ["docs/party 🎉.md:2", "docs/café.md"] : ["docs/party 🎉.md:2"]);
+    expect(await to("docs/party 🎉.md:2 and docs/cafe\u0301.md")).toEqual(process.platform !== "linux" ? ["docs/party 🎉.md:2", "docs/café.md"] : ["docs/party 🎉.md:2"]);
     expect(await to('"docs/caf\\303\\251.md" | 2 +-')).toEqual(["docs/café.md"]);
   });
 

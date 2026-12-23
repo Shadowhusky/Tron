@@ -184,7 +184,8 @@ async function named({ folder, names }, home = os.homedir()) {
       files = look();
     }
   }
-  return { top, files: files.slice(0, MOST_FOUND) };
+  // git writes them with / on Windows too.
+  return { top: path.normalize(top), files: files.slice(0, MOST_FOUND).map((file) => path.normalize(file)) };
 }
 
 const NAMED = `cd "$at" 2>/dev/null || exit 1; case $(pwd -P) in / | "$(cd -P && pwd -P)") exit 0 ;; esac; shift 2; [ $# -gt 0 ] || exit 0; top=$(git rev-parse --show-toplevel 2>/dev/null); if [ "$top" ]; then cd "$top" || exit 1; printf "%s\\0" "$top"; for n; do set -- "$@" ":(glob)**/$n"; shift; done; git -c core.fsmonitor=false ls-files -z -co --exclude-standard -- "$@" 2>/dev/null; else printf "%s\\0" "$(pwd -P)"; for n; do set -- "$@" -o -name "$n"; shift; done; shift; find . \\( ${NOT_LISTED.map((name) => `-name "${name}"`).join(" -o ")} \\) -prune -o ! -type d \\( "$@" \\) -exec printf "%s\\0" {} + 2>/dev/null; fi; :`;
