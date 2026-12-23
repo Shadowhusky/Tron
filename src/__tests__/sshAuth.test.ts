@@ -5,14 +5,15 @@ import path from "node:path";
 import { Server, utils, type AuthContext } from "ssh2";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentInConfig, tryToSignIn } from "../../shared/sshAuth.cjs";
+import { sshKey } from "./fixtures/sshKeys";
 
 // A machine of our own that takes only the ways in a test gives it.
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-ssh-auth-"));
 const file = (name: string) => path.join(home, ".ssh", name);
-const mine = utils.generateKeyPairSync("ed25519");
-const other = utils.generateKeyPairSync("ed25519");
-const locked = utils.generateKeyPairSync("ed25519", { passphrase: "open sesame", cipher: "aes256-ctr", rounds: 16 });
+const mine = sshKey();
+const other = sshKey();
+const locked = sshKey({ passphrase: "open sesame", cipher: "aes256-ctr", rounds: 16 });
 
 let server: Server;
 let tried: string[] = [];
@@ -27,7 +28,7 @@ const takesKey = (pair: { public: string }) => (ctx: AuthContext) => (isKey(ctx,
 
 beforeAll(async () => {
   vi.spyOn(os, "homedir").mockReturnValue(home);
-  server = new Server({ hostKeys: [utils.generateKeyPairSync("ed25519").private] }, (client) => {
+  server = new Server({ hostKeys: [sshKey().private] }, (client) => {
     client.on("error", () => {});
     client.on("authentication", (ctx) => {
       if (tried.at(-1) !== ctx.method) tried.push(ctx.method);

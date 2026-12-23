@@ -5,6 +5,7 @@ import os from "os";
 import path from "path";
 import { Server, utils, type Connection, type ServerChannel } from "ssh2";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { sshKey } from "./fixtures/sshKeys";
 
 interface Session {
   connect(config: Record<string, unknown>, cols: number, rows: number): Promise<void>;
@@ -17,7 +18,7 @@ interface Session {
 }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-ssh-"));
-const hostKey = utils.generateKeyPairSync("ed25519");
+const hostKey = sshKey();
 let server: Server;
 let shell: ServerChannel;
 let connection: Connection;

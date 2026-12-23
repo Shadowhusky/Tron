@@ -5,7 +5,7 @@
  *   node scripts/check-update.mjs 1.12.2 1.13.0
  */
 import { _electron } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -131,10 +131,16 @@ await page.waitForTimeout(platform === "darwin" ? 15_000 : 1000); // a Mac still
 const old = app.process();
 await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.quitAndInstall")).catch(() => {});
 await until("the old one has ended", () => old.exitCode !== null || old.signalCode !== null, 90);
+if (platform === "win32" && from.localeCompare("1.13.0", "en", { numeric: true }) <= 0) {
+  // Up to 1.13.0 the installer asks its questions again. Nobody is here to answer, so it goes on as later versions start it.
+  const installer = path.join(process.env.LOCALAPPDATA, "tron-updater", "pending", `Tron-Setup-${to}.exe`);
+  await until("the installer has started", () => run("tasklist").includes(`Tron-Setup-${to}`));
+  run("taskkill", "/F", "/T", "/IM", path.basename(installer));
+  spawn(installer, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" }).unref();
+}
 await until(`Tron ${to} is in its place`, () => here.version() === to, 180);
 if (here.whole) console.log(`ok  ${here.whole()}`);
-// The installer for Windows waits for a press on "Finish" at its end.
-if (platform !== "win32") await until("it came back by itself", () => running(here.after()), 90);
+await until("it came back by itself", () => running(here.after()), 90);
 await wait(12_000);
 
 if (platform === "darwin") {
@@ -145,8 +151,9 @@ if (platform === "darwin") {
   run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
 }
 if (platform === "win32") for (const name of ["Tron.exe", `Tron-Setup-${to}.exe`, "installer.exe"]) try { run("taskkill", "/F", "/T", "/IM", name); } catch { /* was not running */ }
-else run("pkill", "-f", here.after());
-await wait(4000);
+// An AppImage runs from a place of its own, under the name it has there.
+else run("pkill", "-f", platform === "linux" ? "/tmp/.mount_Tron" : here.after());
+await wait(6000);
 
 const next = await open(here.after());
 await next.page.waitForSelector(".xterm-screen", { timeout: 60_000 });

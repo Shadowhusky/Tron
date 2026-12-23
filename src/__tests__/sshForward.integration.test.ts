@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import net from "net";
-import { Client, Server, utils } from "ssh2";
+import { Client, Server } from "ssh2";
 import { ForwardManager, type ForwardRecord } from "../../electron/ipc/sshForward";
+import { sshKey } from "./fixtures/sshKeys";
 
 // A real ssh2 client talking to an in-process ssh2 server that implements
 // direct-tcpip (-L / -D) and tcpip-forward (-R), plus a TCP echo service.
@@ -61,7 +62,7 @@ beforeAll(async () => {
   echo = net.createServer((s) => s.pipe(s));
   echoPort = await listen(echo);
 
-  const hostKey = utils.generateKeyPairSync("ed25519").private;
+  const hostKey = sshKey().private;
   sshServer = new Server({ hostKeys: [hostKey] }, (conn) => {
     conn.on("authentication", (ctx) => ctx.accept());
     conn.on("ready", () => {

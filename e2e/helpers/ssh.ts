@@ -5,15 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import ssh2 from "ssh2";
+import { sshKey } from "../../src/__tests__/fixtures/sshKeys";
 import { expect } from "../fixtures/app";
 import { sel } from "./selectors";
 import { removeFolder } from "./shell";
-
-/** One in a few hundred keys that ssh2 makes is one that it cannot read. */
-function hostKey(): string {
-  const key = ssh2.utils.generateKeyPairSync("ed25519").private;
-  return ssh2.utils.parseKey(key) instanceof Error ? hostKey() : key;
-}
 
 /**
  * Another computer, reached over SSH: its commands really run, in a home folder of its own. The terminal shows
@@ -22,7 +17,7 @@ function hostKey(): string {
 export async function startMachine(screen: string) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron machine's ")));
   const clients = new Set<ssh2.Connection>();
-  const server = new ssh2.Server({ hostKeys: [hostKey()] }, (client) => {
+  const server = new ssh2.Server({ hostKeys: [sshKey().private] }, (client) => {
     clients.add(client);
     client.on("error", () => {}).on("close", () => clients.delete(client));
     client.on("authentication", (ctx) => ctx.accept());

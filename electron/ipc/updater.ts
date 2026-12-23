@@ -98,7 +98,8 @@ export function registerUpdaterHandlers(getMainWindow: () => BrowserWindow | nul
     allowQuit();
     set({ status: "installing" });
     quitting = setTimeout(() => app.exit(0), QUIT_AT_LATEST_MS);
-    (await load()).quitAndInstall(false, true);
+    // On Windows the installer would ask all its questions again, and wait for "Finish".
+    (await load()).quitAndInstall(process.platform === "win32", true);
   });
 
   ipcMain.handle("updater.getStatus", () => state);

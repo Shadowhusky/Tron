@@ -5,17 +5,18 @@ import ssh2 from "ssh2";
 import { expect, test } from "../fixtures/app";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { sshKey } from "../../src/__tests__/fixtures/sshKeys";
 
 // A machine that takes nothing but one key, as many servers do.
 
-const mine = ssh2.utils.generateKeyPairSync("ed25519", { passphrase: "open sesame", cipher: "aes256-ctr", rounds: 16 });
-const open = ssh2.utils.generateKeyPairSync("ed25519");
+const mine = sshKey({ passphrase: "open sesame", cipher: "aes256-ctr", rounds: 16 });
+const open = sshKey();
 let server: ssh2.Server;
 let address = "";
 
 test.beforeAll(async () => {
   const taken = [mine, open].map((pair) => ssh2.utils.parseKey(pair.public)).map((key) => (key as ssh2.ParsedKey).getPublicSSH());
-  server = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync("ed25519").private] }, (client) => {
+  server = new ssh2.Server({ hostKeys: [sshKey().private] }, (client) => {
     client.on("error", () => {});
     client
       .on("authentication", (ctx) => {
