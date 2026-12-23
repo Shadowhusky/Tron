@@ -1,0 +1,54 @@
+name: Update
+# After a release: does the one before find it, install it, and keep what was there?
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "The release before, for example 1.12.2"
+        required: true
+      to:
+        description: "The newest release"
+        required: true
+  push:
+    branches: ["next/**"]
+    paths: [".github/workflows/update.yml", "scripts/check-update.mjs"]
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      FROM: ${{ inputs.from || '1.12.2' }}
+      TO: ${{ inputs.to || '1.13.0' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: What an AppImage needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libfuse2
+      - name: Update on a Mac and on Windows
+        if: runner.os != 'Linux'
+        run: node scripts/check-update.mjs "$FROM" "$TO"
+      - name: Update on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/check-update.mjs "$FROM" "$TO"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-${{ runner.os }}
+          path: update-results/
+          retention-days: 5

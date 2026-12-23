@@ -1,0 +1,159 @@
+/**
+ * A real update: installs one release, lets it find, fetch and install the newest one, and opens that.
+ * It uses the real folders of whoever runs it, so it only runs on the computers of GitHub.
+ *
+ *   node scripts/check-update.mjs 1.12.2 1.13.0
+ */
+import { _electron } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+const [from, to] = process.argv.slice(2);
+if (!process.env.GITHUB_ACTIONS) throw new Error("This installs Tron for real, so it only runs on GitHub.");
+if (!/^\d+\.\d+\.\d+$/.test(from) || !/^\d+\.\d+\.\d+$/.test(to)) throw new Error("Which versions? node scripts/check-update.mjs 1.12.2 1.13.0");
+
+const { platform } = process;
+const folder = fs.mkdtempSync(path.join(os.homedir(), "tron-update-"));
+const pictures = path.resolve("update-results");
+fs.mkdirSync(pictures, { recursive: true });
+const run = (program, ...args) => execFileSync(program, args, { encoding: "utf8" }).trim();
+const running = (what) => {
+  try {
+    return platform === "win32" ? /Tron\.exe/.test(run("tasklist", "/FI", "IMAGENAME eq Tron.exe")) : !!run("pgrep", "-f", what);
+  } catch {
+    return false;
+  }
+};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function until(what, look, seconds = 60) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(500)) {
+    const found = await look();
+    if (found) return console.log(`ok  ${what}${found === true ? "" : `: ${found}`}`);
+  }
+  throw new Error(`${what}: not after ${seconds} s`);
+}
+
+async function download(name) {
+  const file = path.join(folder, name);
+  const answer = await fetch(`https://github.com/Shadowhusky/Tron/releases/download/v${from}/${name}`);
+  if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+  await pipeline(Readable.fromWeb(answer.body), fs.createWriteStream(file));
+  return file;
+}
+
+/** How each system installs a release, which version is there afterwards, and what starts it. */
+const systems = {
+  darwin: {
+    async install() {
+      run("ditto", "-xk", await download(`Tron-${from}-arm64-mac.zip`), "/Applications");
+      return "/Applications/Tron.app/Contents/MacOS/Tron";
+    },
+    version: () => run("defaults", "read", "/Applications/Tron.app/Contents/Info.plist", "CFBundleShortVersionString"),
+    after: () => "/Applications/Tron.app/Contents/MacOS/Tron",
+    whole: () => run("codesign", "--verify", "--deep", "--strict", "/Applications/Tron.app") || "its signature is whole",
+  },
+  linux: {
+    async install() {
+      const file = await download(`Tron-${from}.AppImage`);
+      fs.chmodSync(file, 0o755);
+      return file;
+    },
+    version: () => (fs.existsSync(systems.linux.after()) ? to : from),
+    after: () => path.join(folder, `Tron-${to}.AppImage`),
+  },
+  win32: {
+    async install() {
+      run(await download(`Tron-Setup-${from}.exe`), "/S", "/currentuser");
+      return systems.win32.after();
+    },
+    version: () => run("powershell", "-NoProfile", "-Command", `(Get-Item '${systems.win32.after()}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`).split(".").slice(0, 3).join("."),
+    after: () => ["tron", "Tron"].map((name) => path.join(process.env.LOCALAPPDATA, "Programs", name, "Tron.exe")).find((file) => fs.existsSync(file)) ?? "",
+  },
+};
+const here = systems[platform];
+
+const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env;
+async function open(program) {
+  const app = await _electron.launch({ executablePath: program, args: ["--mute-audio", ...(platform === "linux" ? ["--no-sandbox"] : [])], env, timeout: 120_000 });
+  const page = await app.firstWindow();
+  await page.waitForSelector("#root", { state: "attached", timeout: 60_000 });
+  return { app, page };
+}
+const ask = (page, channel) => page.evaluate((name) => window.electron.ipcRenderer.invoke(name), channel);
+const output = (page) =>
+  page.evaluate(async () => {
+    const saved = Object.entries(localStorage).find(([name]) => name.startsWith("tron_layout_v1"));
+    const { tabs = [] } = JSON.parse(saved?.[1] ?? "{}");
+    return (await Promise.all(tabs.map((tab) => window.electron.ipcRenderer.invoke("terminal.getHistory", tab.activeSessionId)))).join("\n");
+  });
+
+const program = await here.install();
+await until(`Tron ${from} is installed`, () => here.version() === from || platform === "linux");
+const { app, page } = await open(program);
+await page.evaluate(async () => {
+  await window.electron.ipcRenderer.writeConfig({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false } });
+  localStorage.setItem("tron_configured", "true");
+  localStorage.setItem("tron_tutorial_completed", "true");
+});
+await page.reload();
+await page.waitForSelector(".xterm-screen", { timeout: 60_000 });
+await page.waitForTimeout(3000);
+await page.locator('[data-testid="box-text"]').fill("echo king''fisher");
+await page.keyboard.press("Enter");
+await until("a session with some output", async () => /kingfisher/.test(await output(page)));
+
+const state = async () => {
+  const now = await ask(page, "updater.getStatus");
+  if (now.status === "error") throw new Error(`The updater says: ${now.lastError}`);
+  return now;
+};
+await ask(page, "updater.checkForUpdates");
+await until(`Tron ${from} finds Tron ${to}`, async () => {
+  const { status, updateInfo } = await state();
+  return status === "available" && updateInfo?.version === to && `${updateInfo.releaseNotes.length} characters of notes`;
+});
+await page.waitForTimeout(1500);
+await page.screenshot({ path: path.join(pictures, `1-offered-${platform}.png`) });
+await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.downloadUpdate"));
+await until("it is downloaded", async () => (await state()).status === "downloaded", 400);
+await page.waitForTimeout(platform === "darwin" ? 15_000 : 1000); // a Mac still unpacks it
+const closed = app.waitForEvent("close", { timeout: 90_000 });
+await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.quitAndInstall")).catch(() => {});
+await closed;
+console.log("ok  it made way for the installer");
+await until(`Tron ${to} is in its place`, () => here.version() === to, 180);
+if (here.whole) console.log(`ok  ${here.whole()}`);
+// The installer for Windows waits for a press on "Finish" at its end.
+if (platform !== "win32") await until("it came back by itself", () => running(here.after()), 90);
+await wait(12_000);
+
+if (platform === "darwin") {
+  const project = path.join(os.homedir(), "my project");
+  fs.mkdirSync(project, { recursive: true });
+  run("open", "-a", "Tron", project);
+  await wait(8000);
+  run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
+}
+if (platform === "win32") for (const name of ["Tron.exe", `Tron-Setup-${to}.exe`, "installer.exe"]) try { run("taskkill", "/F", "/T", "/IM", name); } catch { /* was not running */ }
+else run("pkill", "-f", here.after());
+await wait(4000);
+
+const next = await open(here.after());
+await next.page.waitForSelector(".xterm-screen", { timeout: 60_000 });
+const version = await next.app.evaluate(({ app }) => app.getVersion());
+if (version !== to) throw new Error(`Tron ${version} was opened`);
+await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.test(await output(next.page)));
+await next.page.waitForTimeout(3000);
+if (platform === "darwin") {
+  const names = (await next.page.locator(".session-row").allInnerTexts()).map((name) => name.split("\n")[0]);
+  if (!names.includes("my project")) throw new Error(`The folder that was handed to it is not there: ${names.join(", ")}`);
+  console.log("ok  the folder it was given by the system has a session");
+}
+await next.page.screenshot({ path: path.join(pictures, `3-afterwards-${platform}.png`) });
+await next.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((win) => win.destroy())).catch(() => {});
+await next.app.close().catch(() => {});
