@@ -159,15 +159,34 @@ if (platform === "darwin") {
   run("open", "-a", "Tron", project);
   await wait(8000);
   run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
+  // The Dock keeps the icon of the old version. What makes it look again?
+  const REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+  for (const [name, ...command] of [["touched", "touch", "/Applications/Tron.app"], ["registered", REGISTER, "-f", "/Applications/Tron.app"]]) {
+    run(...command);
+    await wait(6000);
+    run("screencapture", "-x", path.join(pictures, `2-the-dock-${name}.png`));
+  }
 }
-if (platform === "win32") for (const name of ["Tron.exe", `Tron-Setup-${to}.exe`, "installer.exe"]) try { run("taskkill", "/F", "/T", "/IM", name); } catch { /* was not running */ }
+// Ended as people end it: Windows closes the window, the others tell the main part.
+if (platform === "win32") {
+  const end = (...how) => {
+    try {
+      run("taskkill", ...how, "/IM", "Tron.exe");
+    } catch {
+      // Parts without a window cannot be asked, and in the end none is left.
+    }
+  };
+  end();
+  await wait(8000);
+  end("/F", "/T");
+}
 // An AppImage runs from a place of its own. Only the main part is told to end, and that ends the others.
 else if (platform === "linux") run("sh", "-c", "ps -eo pid,args | grep '/tmp/.mount_Tron' | grep -v -e --type= -e grep | awk '{print $1}' | xargs -r kill");
 else run("pkill", "-f", here.after());
 await wait(6000);
 
 const next = await open(here.after());
-await next.page.waitForSelector(".xterm-screen", { timeout: 60_000 });
+await next.page.locator(".xterm-screen").locator("visible=true").first().waitFor({ timeout: 60_000 });
 const version = await next.app.evaluate(({ app }) => app.getVersion());
 if (version !== to) throw new Error(`Tron ${version} was opened`);
 await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.test(await output(next.page)), 30).catch(async (error) => {
