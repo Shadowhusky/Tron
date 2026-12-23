@@ -1173,8 +1173,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       const isAnswer = !isTyped;
       isTyped = false;
       if ((isPast && isAnswer) || !canSendInput(sessionId)) return;
-      echo?.type(data);
-      if (term.buffer.active.type === "normal") typedLine.typed(data, shellTells());
+      if (!isAnswer) {
+        echo?.type(data);
+        if (term.buffer.active.type === "normal") typedLine.typed(data, shellTells());
+      }
 
       // Real user input claims the session — abort any pending AI-CLI
       // auto-resume. Escape-prefixed data (DA/DSR responses, arrows) ignored.

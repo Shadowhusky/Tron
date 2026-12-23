@@ -16,8 +16,11 @@ test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 test("local feedback precedes remote echo, and reconnect never replays a draft", async ({
   page,
 }) => {
-  // As in Debian's zsh and oh-my-zsh.
-  fs.writeFileSync(path.join(server.home, ".zshrc"), "zle-line-init() { printf '\\e[?1h\\e=' }\nzle-line-finish() { printf '\\e[?1l\\e>' }\nzle -N zle-line-init\nzle -N zle-line-finish\n");
+  // The kind of keys of Debian's zsh and oh-my-zsh. Like fish and the console of Windows it wants to know who has the focus.
+  fs.writeFileSync(
+    path.join(server.home, ".zshrc"),
+    "zle-line-init() { printf '\\e[?1h\\e=\\e[?1004h' }\nzle-line-finish() { printf '\\e[?1l\\e>\\e[?1004l' }\nzle -N zle-line-init\nzle -N zle-line-finish\nbindkey '\\e[I' redisplay\nbindkey '\\e[O' redisplay\n",
+  );
   let delay = 0,
     connected = true,
     peer: WebSocketRoute | undefined;
@@ -31,7 +34,7 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
     const server = ws.connectToServer();
     ws.onMessage((data) => {
       const msg = JSON.parse(String(data));
-      if (msg.channel === "terminal.write") writes.push(msg.data.data);
+      if (msg.channel === "terminal.write" && !["\x1b[I", "\x1b[O"].includes(msg.data.data)) writes.push(msg.data.data);
       server.send(data);
     });
     server.onMessage((data) => {
@@ -77,6 +80,10 @@ test("local feedback precedes remote echo, and reconnect never replays a draft",
   await expect(lost).toBeHidden();
   await expect(cmd).toHaveValue("echo KEEP_DRAFT");
   expect(writes.join("")).not.toContain("KEEP_DRAFT");
+  // Whoever clicked into the terminal has not begun a line there that would have to be given up.
+  await cmd.press("Enter");
+  await expect.poll(() => countOnScreen(screen, "KEEP_DRAFT")).toBe(2);
+  expect(writes.join("")).toBe("echo PEER_TEST\recho KEEP_DRAFT\r");
 });
 
 test("cancel a stalled handshake, then sign in to another Tron and use its terminal", async ({

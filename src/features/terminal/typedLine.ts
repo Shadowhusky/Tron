@@ -1,7 +1,3 @@
-/** What xterm tells a program by itself: where the cursor is, what it can do, that it has the focus. */
-// eslint-disable-next-line no-control-regex
-const REPLY = /^\x1b(?:\[[?>=]?[\d;]*\$?[cnRIOy]|[\]P])/;
-
 /** So long a shell may take to say that it runs a line. */
 const MOMENT = 2000;
 
@@ -13,9 +9,8 @@ export function createTypedLine() {
   let line: "empty" | "begun" | "open" = "empty";
   let sent = 0;
   return {
-    /** What goes to the terminal as keys. `tells`: the shell reads it, and says when it takes a line. */
+    /** What somebody types, and not what the terminal answers a program itself. `tells`: the shell reads it, and says when it takes a line. */
     typed(data: string, tells: boolean) {
-      if (REPLY.test(data)) return;
       // eslint-disable-next-line no-control-regex
       if (/[\x03\x04]$/.test(data)) line = "empty";
       else if (data.endsWith("\r")) {

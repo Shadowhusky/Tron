@@ -60,12 +60,6 @@ describe("what stands at the prompt", () => {
     line.typed("a\r", false);
     expect(line.clearing(false, false)).toBeNull();
   });
-
-  it("does not count what the terminal answers by itself", () => {
-    const line = createTypedLine();
-    for (const reply of ["\x1b[12;1R", "\x1b[?1;2c", "\x1b[I", "\x1b[O", "\x1b]11;rgb:0000/0000/0000\x1b\\"]) line.typed(reply, true);
-    expect(line.clearing(true, false)).toBeNull();
-  });
 });
 
 describe("a paste", () => {
