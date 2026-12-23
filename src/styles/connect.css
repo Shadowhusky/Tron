@@ -1,6 +1,6 @@
 /* Connect a machine: one field, one list, and the row that opens when a machine needs something. */
 .workspace-sheets { position: absolute; inset: 0; }
-.workspace-sheets[inert] { opacity: 0; }
+.workspace-sheets[inert] { opacity: 0; transition: opacity 0s var(--cover-time); }
 .connect-cover { position: absolute; inset: 0; }
 .connect { outline: none !important; }
 .connect-leave { margin-left: -8px; }

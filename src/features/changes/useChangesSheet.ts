@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useHandler } from "../../hooks/useHandler";
-import { softly } from "../../utils/softly";
 import { hideChanges, showChanges, useChanges } from "./sheet";
 
 type Face = "thread" | "changes";
@@ -37,7 +36,5 @@ export function useChangesSheet(sessionId: string, open: boolean, setOpen: (open
   });
   useEffect(leave, [open, leave]);
 
-  // In a place that is open already they fade into the conversation, and otherwise they come and go with it.
-  const change = (run: (sessionId: string) => void) => () => (open ? softly(() => run(sessionId)) : run(sessionId));
-  return { face, shown, toggle: change(shown ? hideChanges : showChanges), close: change(hideChanges) };
+  return { face, shown, toggle: () => (shown ? hideChanges : showChanges)(sessionId), close: () => hideChanges(sessionId) };
 }

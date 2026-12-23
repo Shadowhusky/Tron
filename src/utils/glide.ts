@@ -64,6 +64,7 @@ function leave(el: HTMLElement, host: Element, place: Place, frames: Keyframe[],
   ghost.inert = true;
   ghost.ariaHidden = "true";
   for (const [side, px] of Object.entries(place)) ghost.style.setProperty(side, `${px}px`);
+  if (host.matches(".app, body")) ghost.dataset.over = "";
   host.append(ghost);
   scrolls.forEach((top, i) => {
     if (top) parts[i].scrollTop = top;
@@ -84,13 +85,15 @@ export const fadeAway = (el: HTMLElement, host: Element | null, up = 0) =>
 /** The way back from `unroll`. */
 export const rollUp = (el: HTMLElement, host: Element | null) => goAs(el, host, [OPEN, COVERED], { duration: SETTLE_MS, easing: settle() });
 
-/** A ref for what floats above everything, like a menu. The menu itself is gone at once, and with it its hold on the keys. */
+/** A ref for what lies over something else, like a menu or a page. It is gone at once, and with it its hold on the keys. */
 export const fadesOut = (el: HTMLElement | null) => () => {
   if (!el?.isConnected || still()) return;
   const { top, left, width, height } = el.getBoundingClientRect();
   const scrolls = scrollsOf(el);
+  // The colour of the machine comes from there.
+  const host = el.closest(".app") ?? document.body;
   // It may stay and only get another ref.
   queueMicrotask(() => {
-    if (!el.isConnected) leave(el, document.body, { top, left, width, height }, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out" }, scrolls);
+    if (!el.isConnected) leave(el, host, { top, left, width, height }, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out" }, scrolls);
   });
 };

@@ -39,7 +39,7 @@ test.describe("Setup", () => {
     await expect(looks).toHaveAttribute("data-state", "open");
     for (const theme of ["light", "system", "modern", "dark"]) {
       await setup.locator(sel.themeButton(theme)).click();
-      expect(await stored(page, "tron_theme")).toBe(theme);
+      await expect.poll(() => stored(page, "tron_theme")).toBe(theme);
     }
 
     await page.locator(sel.onboardingNext).click();

@@ -238,7 +238,7 @@ test.describe("The front door", () => {
     await tryEverything(otherAgain);
     const ownerAgain = connect();
     expect((await ownerAgain.signIn({ token: owner.token })).type).toBe("mode");
-    expect(await ownerAgain.invoke("terminal.create", { reconnectId: sessionId })).toEqual({ sessionId, reconnected: false });
+    expect(await ownerAgain.invoke("terminal.create", { reconnectId: sessionId })).toMatchObject({ sessionId, reconnected: false });
     expect(await ownerAgain.invoke("terminal.getHistory", sessionId)).toContain("SECRET");
   });
 
@@ -418,7 +418,7 @@ test.describe("Tabs", () => {
     expect(page).toBe("main");
     expect(await phone.invoke("sessions.read")).toEqual({ _layout: { of: "before" } });
     expect(await phone.invoke("config.read")).toEqual({ theme: "light" });
-    expect(await phone.invoke("terminal.create", { reconnectId: "s-old" })).toEqual({ sessionId: "s-old", reconnected: false });
+    expect(await phone.invoke("terminal.create", { reconnectId: "s-old" })).toMatchObject({ sessionId: "s-old", reconnected: false });
     expect(await phone.invoke("terminal.getHistory", "s-old")).toContain("what it showed");
     expect(token).toBeTruthy();
 

@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { PaneHead } from "../../../components/layout/PaneHead";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { useLayout } from "../../../contexts/LayoutContext";
+import { useFloating } from "../../../hooks/useFloating";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
 import { spring } from "../../../utils/motion";
@@ -100,7 +101,7 @@ export default function SettingsPane() {
   });
   useLayoutEffect(() => takeRequest(), [pendingSettingsSection]);
 
-  const pane = useRef<HTMLDivElement>(null);
+  const [pane, hold] = useFloating();
   const onEscape = useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || pane.current?.closest("[inert]")) return;
     e.preventDefault();
@@ -116,14 +117,14 @@ export default function SettingsPane() {
   if (!compact) {
     const id = section ?? sections()[0].id;
     return (
-      <div ref={pane} className="pane settings drag-region" data-testid="settings-pane" data-beside={!docked || undefined}>
+      <div ref={hold} className="pane settings drag-region" data-testid="settings-pane" data-beside={!docked || undefined}>
         {!docked && <SettingsNav />}
         <Page key={id} id={id} />
       </div>
     );
   }
   return (
-    <div ref={pane} className="pane settings" data-testid="settings-pane" data-compact>
+    <div ref={hold} className="pane settings" data-testid="settings-pane" data-compact>
       <div className="settings-level" inert={!!section}>
         <PaneHead sessionId="settings" title="Settings" />
         <div className="settings-scroll">

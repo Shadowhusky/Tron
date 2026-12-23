@@ -18,7 +18,7 @@
 .notice[data-kind="blocked"] small { -webkit-line-clamp: none; }
 
 /* Changes. What is new is bright on a field, what is gone is faint. They lie over the conversation, which keeps its place. */
-.sheet[data-face="changes"] > .thread { visibility: hidden; }
+.sheet[data-face="changes"] > .thread { visibility: hidden; transition: visibility 0s var(--cover-time); }
 .changes {
   --size: 12.5px;
   --line: 20px;

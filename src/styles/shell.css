@@ -42,6 +42,10 @@
 .workspace-tab[data-active] { z-index: 1; visibility: visible; }
 /* Terminals out of sight get their output and their size, but draw nothing. */
 .workspace-tab:not([data-active]) .shell-screen { content-visibility: hidden; }
+/* A page comes over what was there as a solid surface, and can be used at once. What it covers stays until then. */
+.pane:is(.settings, .connect), .changes { animation: arrive var(--cover-time) ease-out; }
+.workspace-sheets[data-page] .workspace-tab:not([data-active]) { transition: visibility 0s var(--cover-time); }
+.workspace-sheets[data-page] .workspace-tab:not([data-active]) .shell-screen { transition: content-visibility 0s var(--cover-time) allow-discrete; }
 
 .sheet {
   border: 1px solid var(--edge);
@@ -75,12 +79,12 @@
 .ink { animation: ink var(--ink-time) ease-out backwards; }
 /* A picture of something that is gone, while it fades. */
 .ghost { position: absolute !important; right: auto !important; bottom: auto !important; max-height: none !important; margin: 0 !important; pointer-events: none; }
-body > .ghost { position: fixed !important; }
+.ghost[data-over] { position: fixed !important; }
+.ghost[data-over]:is(.pane, .changes) { z-index: 5; }
 .ghost, .ghost * { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .ink { animation: none; } }
 
-/* A large part of the window changes: the old picture fades into the new one. Nobody has to wait for it to press something. */
-::view-transition { pointer-events: none; }
+/* Another look: the old picture fades into the new one. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; animation-timing-function: ease-out; }
 @media (prefers-reduced-motion: reduce) {
   :is(.spin, .spinner) { animation-duration: 3s; }

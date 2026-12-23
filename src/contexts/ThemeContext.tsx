@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useLayoutEffect, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
-import { softly } from "../utils/softly";
+import { crossfade } from "../utils/crossfade";
 import { useConfig } from "./ConfigContext";
 
 type Theme = "dark" | "light" | "system" | "modern";
@@ -52,7 +52,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [isLoaded]);
 
   const setTheme = (newTheme: Theme) =>
-    softly(() => {
+    crossfade(() => {
       setThemeState(newTheme);
       // localStorage = fast cache for next load; config = persistent source of truth
       localStorage.setItem(STORAGE_KEYS.THEME, newTheme);
@@ -105,7 +105,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const handleChange = () =>
-      softly(() => {
+      crossfade(() => {
         const root = window.document.documentElement;
         const release = holdStill();
         root.classList.remove("light", "dark");

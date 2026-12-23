@@ -12,6 +12,7 @@ import { useReading } from "../reading";
 import { lineKey, rowsOf, type LineRow, type Row } from "../rows";
 import { chooseScope, editNote, mark, removeNote, useChanges, type Scope } from "../sheet";
 import { ChangeRow, type RowActions } from "./ChangeRow";
+import { fadesOut } from "../../../utils/glide";
 
 interface ChangesSheetProps {
   sessionId: string;
@@ -317,7 +318,7 @@ export function ChangesSheet({ sessionId, live, onClose, onMarked, onUse }: Chan
   const message = read.why ? sayWhy(read.why, scope) : read.reading && !read.reading.files.length && !notes.length ? sayNothing(scope, main) : null;
 
   return (
-    <section className="changes" aria-label="Changes" data-testid="changes">
+    <section ref={fadesOut} className="changes" aria-label="Changes" data-testid="changes">
       <header className="changes-head">
         <ScopeMenu sessionId={sessionId} scope={scope} main={main} last={last} />
         {read.reading && <span className="change-count">{sayAmount(read.reading)}</span>}

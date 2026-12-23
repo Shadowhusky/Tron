@@ -21,6 +21,7 @@ import { useLatency } from "./useLatency";
 import { useMachineList, type Why } from "./useMachineList";
 import { usePointed } from "./usePointed";
 import { WaysCard } from "./WaysCard";
+import { useFloating } from "../../hooks/useFloating";
 
 /** A saved machine to open the page on: to change it, to press Connect there, or to sign in again after `error`. */
 export interface Wanted {
@@ -56,7 +57,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   const { groups: opened, setColour, here: { name: computer } } = useMachines();
   const { config } = useConfig();
   const account = useAccount();
-  const page = useRef<HTMLElement>(null);
+  const [page, hold] = useFloating<HTMLElement>();
   const field = useRef<HTMLInputElement>(null);
 
   const [text, setText] = useState("");
@@ -158,7 +159,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   // Touch opens no keyboard by itself, but a real one should still work.
   useEffect(() => {
     if (isTouchDevice()) page.current?.focus({ preventScroll: true });
-  }, []);
+  }, [page]);
 
   const back = () => {
     if (!active) return onClose?.();
@@ -193,7 +194,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
 
   return (
     <section
-      ref={page}
+      ref={hold}
       className="pane connect"
       tabIndex={-1}
       data-testid="connect-page"

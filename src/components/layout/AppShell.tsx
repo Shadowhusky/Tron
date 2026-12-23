@@ -39,7 +39,6 @@ import { Overview } from "./Overview";
 import { Sidebar } from "./Sidebar";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
-import { softly } from "../../utils/softly";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
@@ -105,8 +104,7 @@ export function AppShell() {
   const closePalette = useCallback(() => setPalette((now) => ({ ...now, open: false })), []);
 
   const connecting = !!connect && !settingUp;
-  const openConnect = useCallback((machine: Wanted) => softly(() => setConnect(machine)), []);
-  const closeConnect = useCallback(() => softly(() => setConnect(null)), []);
+  const closeConnect = useCallback(() => setConnect(null), []);
   const [connectedFrom, setConnectedFrom] = useState(activeSessionId);
   if (connectedFrom !== activeSessionId) {
     setConnectedFrom(activeSessionId);
@@ -138,14 +136,14 @@ export function AppShell() {
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on<{ profileId?: string } & Wanted>("tron:open-ssh-modal", ({ profileId, ...how }) => openConnect({ ssh: profileId, ...how })),
-      on<{ id?: string; url?: string } & Wanted>("tron:open-remote-modal", ({ id, url, ...how }) => openConnect({ remote: id ?? url, ...how })),
+      on<{ profileId?: string } & Wanted>("tron:open-ssh-modal", ({ profileId, ...how }) => setConnect({ ssh: profileId, ...how })),
+      on<{ id?: string; url?: string } & Wanted>("tron:open-remote-modal", ({ id, url, ...how }) => setConnect({ remote: id ?? url, ...how })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => openPalette(query)),
       on("tron:toggleSidebar", toggleSidebar),
     ];
     return () => stops.forEach((stop) => stop());
-  }, [openConnect, openPalette, revealSession, toggleSidebar]);
+  }, [openPalette, revealSession, toggleSidebar]);
 
   useEffect(() => void (isLoaded && setSummon(hotkeys.summon)), [isLoaded, hotkeys.summon]);
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
@@ -165,7 +163,7 @@ export function AppShell() {
   useHotkey("splitWith", () => openPalette("split with"));
   const focusPane = usePaneFocus();
 
-  const onConnect = useCallback(() => openConnect({}), [openConnect]);
+  const onConnect = useCallback(() => setConnect({}), []);
   const onOpenSaved = useCallback(() => setSaved(true), []);
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
@@ -248,7 +246,7 @@ export function AppShell() {
         </Drawer>
       )}
       <main className="workspace" inert={drawerOpen || overview}>
-        <div className="workspace-sheets" inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
+        <div className="workspace-sheets" data-page={settings.active || undefined} inert={connecting} onBlur={(e) => (lastFocus.current = e.target)}>
           <Workspace />
         </div>
         {connecting && (
