@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { openPhone } from "../helpers/phone";
-import { expectScreen, firstSession } from "../helpers/screen";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
 import { count, runsNode } from "../helpers/shell";
 
@@ -66,6 +67,29 @@ test("lines follow the finger, a flick goes on by itself, and a touch stops it",
   // At the end there is no way further.
   await swipe(page, 600, 100, 90);
   await expect.poll(() => top(page)).toBe(end);
+  await context.close();
+});
+
+test("the keys of the row are what the program asked for, and what they bring back is not glued to the next command", async ({ browser }) => {
+  const { page, context } = await opened(browser);
+  const key = (name: string) => page.getByTestId("terminal-keys").locator("visible=true").getByRole("button", { name });
+  await run(page, runsNode(server.home, whole("\\x1b[?1h")));
+  await expectScreen(shell(page)).toContain("WHOLE SCREEN");
+  await key("Down").tap();
+  await expectScreen(shell(page)).toContain('heard "\\u001bOB"');
+  await run(page, "q");
+  await expectScreen(shell(page)).not.toContain("WHOLE SCREEN");
+
+  await run(page, "echo first-$((40+2))");
+  await expectScreen(shell(page)).toMatch(/^first-42\s*$/m);
+  await shell(page).tap();
+  await key("Up").tap();
+  await expectScreen(shell(page)).toMatch(/echo first-\$\(\(40\+2\)\)\s*$/);
+  const text = page.locator(sel.boxText).locator("visible=true").first();
+  await text.fill("echo second-$((40+2))");
+  await text.press("Enter");
+  await expectScreen(shell(page)).toMatch(/^second-42\s*$/m);
+  expect((await screenText(shell(page))).match(/^first-42/gm)).toHaveLength(1);
   await context.close();
 });
 

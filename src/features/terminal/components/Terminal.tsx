@@ -770,6 +770,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     let turn = Promise.resolve();
     const inTurn = (run: () => Promise<void>) => (turn = turn.then(run).catch(() => {}));
     const unregisterTypist = registerTypist(sessionId, {
+      // less, vim and others ask for arrow keys of another form.
+      press: (keys) => press(term.modes.applicationCursorKeysMode ? keys.replace(/^\x1b\[(?=[A-D]$)/, "\x1bO") : keys), // eslint-disable-line no-control-regex
       empty: () => inTurn(empty),
       type: (line) => inTurn(async () => {
         // A shell that still starts shows the line twice, and may lose the Return.

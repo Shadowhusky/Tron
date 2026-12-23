@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowUp } from "lucide-react";
 import type { ReactNode } from "react";
-import { IPC } from "../../constants/ipc";
+import { pressKeys } from "../../services/keys";
 import { applyCtrl, holdCtrl, useCtrlHeld } from "../terminal/ctrlKey";
 import { ReturnSign } from "./Key";
 
@@ -13,7 +13,7 @@ interface TerminalKey {
 
 const ESCAPE: TerminalKey = { name: "esc", sends: "\x1b" };
 const TAB: TerminalKey = { name: "tab", sends: "\t" };
-const BACK_TAB: TerminalKey = { name: "⇧tab", sends: "\x1b[Z" };
+const BACK_TAB: TerminalKey = { name: "Shift Tab", sends: "\x1b[Z", sign: <ArrowLeftToLine aria-hidden /> };
 const ARROWS: TerminalKey[] = [
   { name: "Left", sends: "\x1b[D", sign: <ArrowLeft aria-hidden /> },
   { name: "Up", sends: "\x1b[A", sign: <ArrowUp aria-hidden /> },
@@ -38,7 +38,7 @@ export function TerminalKeys({ sessionId, forAgent }: { sessionId: string; forAg
       aria-label={name}
       onPointerDown={(e) => {
         e.preventDefault();
-        window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data: applyCtrl(sessionId, sends) });
+        pressKeys(sessionId, applyCtrl(sessionId, sends));
       }}
     >
       {sign ?? name}

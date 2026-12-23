@@ -1,4 +1,3 @@
-import { IPC } from "../constants/ipc";
 import { opensAgent } from "../features/terminal/waiting";
 import { sendAsPaste } from "../utils/pasteToTerminal";
 import { runningCommand } from "./blocks";
@@ -14,15 +13,9 @@ export function returnFocus(before: Element | null) {
   if (document.activeElement === document.body) giveKeysBack();
 }
 
-/** Presses keys in the terminal of a session. */
-export function pressKeys(sessionId: string, data: string) {
-  if (!canSendInput(sessionId)) return;
-  window.dispatchEvent(new CustomEvent("tron:externalWrite", { detail: sessionId }));
-  window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
-}
-
 /** What a terminal does for the box, the agent and the menus. */
 interface Typist {
+  press: (keys: string) => void;
   /** Takes away what somebody began at the prompt. */
   empty: () => Promise<void>;
   type: (line: string) => Promise<void>;
@@ -35,6 +28,10 @@ export function registerTypist(sessionId: string, typist: Typist) {
   return () => void (typists.get(sessionId) === typist && typists.delete(sessionId));
 }
 
+/** Presses keys in the terminal of a session, as somebody does who is in it. */
+export function pressKeys(sessionId: string, keys: string) {
+  if (canSendInput(sessionId)) typists.get(sessionId)?.press(keys);
+}
 export const emptyLine = async (sessionId: string) => typists.get(sessionId)?.empty();
 export const pasteInto = (sessionId: string, text: string) => typists.get(sessionId)?.paste(text);
 
