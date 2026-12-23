@@ -12,6 +12,20 @@ interface Reply {
   results?: { file: string; line: number; content: string }[];
   /** The search ended before it was through. */
   cut?: boolean;
+  /** How far each text leads. */
+  found?: (Lead | null)[];
+  /** The project that files were looked for in, and what was found there. */
+  top?: string;
+  files?: string[];
+}
+export interface Lead {
+  /** The last folder that the text names, and how much of the text that takes. */
+  folder: string;
+  used: number;
+  /** What is in there and fits the rest: names that the rest begins with, and names that begin like it. */
+  names: { name: string; isDirectory: boolean }[];
+  /** Nobody has looked in there, because that would make the system ask somebody. */
+  shut?: boolean;
 }
 interface Session {
   exec(command: string, timeout?: number, input?: string): Promise<{ stdout: string; stderr: string; exitCode: number }>;

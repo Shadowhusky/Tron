@@ -33,7 +33,7 @@ function Lines({ text }: { text: string }) {
 }
 
 function Output({ row, cut, cwd }: { row: StepRow; cut: boolean; cwd?: string }) {
-  const { sessionId } = useThread();
+  const { sessionId, isSsh } = useThread();
   const { source, deed } = row;
   const shortened = cut || !!row.full;
   const output = useMemo(() => source && readOutput(source, deed, shortened), [source, deed, shortened]);
@@ -59,7 +59,7 @@ function Output({ row, cut, cwd }: { row: StepRow; cut: boolean; cwd?: string })
           className="icon-button"
           aria-label="Open the file"
           title="Open the file"
-          onClick={(e) => void openFile(deed.subject, e, sessionId, cwd)}
+          onClick={(e) => void openFile(deed.subject, e, { sessionId, isSsh, cwd })}
         >
           <FileText />
         </button>
@@ -96,7 +96,7 @@ interface ThreadStepProps {
 }
 
 export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: ThreadStepProps) {
-  const { sessionId, hold, wholeThoughts, setWholeThoughts } = useThread();
+  const { sessionId, isSsh, hold, wholeThoughts, setWholeThoughts } = useThread();
   const [choice, setChoice] = useState<boolean | null>(null);
   // Once a row has opened by itself it stays open, whatever comes after it.
   const [opened, setOpened] = useState(row.startsOpen);
@@ -126,7 +126,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         hold();
       }
       setChoice(!open);
-    } else if (file) void openFile(deed.subject, e, sessionId, cwd);
+    } else if (file) void openFile(deed.subject, e, { sessionId, isSsh, cwd });
     else openPage(deed.subject, e, sessionId);
   };
   const label = (

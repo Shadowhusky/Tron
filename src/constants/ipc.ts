@@ -31,6 +31,8 @@ export const IPC = {
   FILE_EDIT: "file.editFile",
   FILE_LIST: "file.listDir",
   FILE_SEARCH: "file.searchDir",
+  FILE_FOLLOW: "file.follow",
+  FILE_NAMED: "file.named",
 
   // Terminal — main→renderer events
   TERMINAL_INCOMING_DATA: "terminal.incomingData",

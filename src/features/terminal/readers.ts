@@ -39,7 +39,7 @@ export function registerReaders(sessionId: string, term: Terminal) {
   // Text that a program wrapped at the width of the screen is copied as the lines it was.
   registerSelectionReader(sessionId, () => smartUnwrapSelection(term.getSelection(), term.cols));
   registerViewportTextReader(sessionId, () => rowsOnScreen(term));
-  registerScrollReader(sessionId, () => ({ top: term.buffer.active.viewportY, bottom: term.buffer.active.baseY }));
+  registerScrollReader(sessionId, () => ({ top: term.buffer.active.viewportY, bottom: term.buffer.active.baseY, cols: term.cols }));
   return () => {
     unregisterRowReader(sessionId);
     unregisterScreenBufferReader(sessionId);

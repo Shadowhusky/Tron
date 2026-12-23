@@ -143,3 +143,13 @@ export function isPathLikeToken(token: string): boolean {
     token.startsWith("~\\")           // ~\foo
   );
 }
+
+/** The path in a `file://` address. The computer in it is left out. */
+export function fileUrlToPath(url: string): string | null {
+  const m = /^file:\/\/([^/]*)(\/.*)?$/i.exec(url.trim());
+  if (!m) return null;
+  let p = m[2] ?? "";
+  try { p = decodeURIComponent(p); } catch { /* keep raw */ }
+  if (/^\/[A-Za-z]:[\\/]/.test(p)) p = p.slice(1);
+  return p || null;
+}

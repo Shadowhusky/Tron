@@ -15,8 +15,6 @@
  * or row i is cut flush at exactly `cols` (mid-word/URL/CJK cut). Everything
  * here is pure and unit-tested.
  */
-import { findLinks, type LinkMatch } from "./terminalLinks";
-
 /** Rough wide-char detection: CJK unified/ext, kana, hangul, fullwidth forms,
  *  CJK punctuation. Enough for width heuristics; not a full wcwidth. */
 const WIDE_CHAR_RE =
@@ -89,88 +87,4 @@ export function smartUnwrapSelection(text: string, cols: number): string {
     out.push(line);
   }
   return out.join("\n");
-}
-
-// ── Hard-wrapped link joining (for the terminal link provider) ─────────────
-
-/** A continuation row's first token must be pure URL/path-body characters. */
-const LINK_BODY_TOKEN_RE = /^[\p{L}\p{N}\-._~:/?#[\]@!$&'()*+,;=%\\]+$/u;
-/** Max continuation rows to absorb — bounds work and false-positive damage. */
-const MAX_CONTINUATION_ROWS = 4;
-/** A row that starts like a fresh link (`~/`, `./`, `C:\`, `scheme://`) is a new entry, not a continuation. */
-const NEW_LINK_START_RE = /^(~\/|\.{1,2}\/|[A-Za-z]:[\\/]|[a-z][\w+.-]*:\/\/)/i;
-/** The previous row's token already ends like a whole file name. */
-const COMPLETE_FILE_END_RE = /\.[A-Za-z0-9]{1,8}$/;
-
-/**
- * Whether `token` on the next row continues the link at the end of `prevToken`.
- * Without these checks a narrow pane listing paths (`rg -l`, `find`) passes
- * the word-wrap length rule and fuses separate entries into one bad link. A
- * leading `/` only continues on a flush cut — TUIs may break right before it.
- */
-function continuesLink(prevToken: string, token: string, flush: boolean): boolean {
-  if (NEW_LINK_START_RE.test(token)) return false;
-  if (token.startsWith("/") && !flush) return false;
-  if (COMPLETE_FILE_END_RE.test(prevToken) && !/^[?#&]/.test(token)) return false;
-  return true;
-}
-
-export interface WrappedLinkMatch {
-  /** The reconstructed link; its offsets index the joined text. */
-  link: LinkMatch;
-  /** Physical rows the link spans, counting the origin row (always ≥ 2). */
-  rowSpan: number;
-  /** 0-based string offset of the link start within rows[0]. */
-  startCol: number;
-  /** 0-based EXCLUSIVE string offset of the link end within the last row. */
-  endColLast: number;
-}
-
-/**
- * Reconstruct a URL or file path that a TUI hard-wrapped across physical rows.
- * `rows[0]` is the row where the link starts; later entries are the following
- * physical rows. A row is absorbed only when the link runs to the end of the
- * current row AND the wrap invariant (or a flush cut) says the break was
- * forced AND the next row's first token is pure link-body charset — so a
- * complete link followed by prose never extends. Returns null unless the
- * final link really spans more than one row (single rows are findLinks' job).
- */
-export function joinHardWrappedLink(rows: string[], cols: number): WrappedLinkMatch | null {
-  if (rows.length < 2 || !cols) return null;
-  const row0 = rows[0].replace(/\s+$/, "");
-  const lastToken = /\S+$/.exec(row0)?.[0] ?? "";
-  if (!/[/\\]/.test(lastToken)) return null; // URLs and paths both contain a separator
-
-  let joined = row0;
-  const rowStarts = [0];
-  const indents = [0];
-  let prev = row0;
-  for (let i = 1; i < rows.length && i <= MAX_CONTINUATION_ROWS; i++) {
-    const next = rows[i];
-    const nextTrimmed = next.replace(/\s+$/, "");
-    const indent = next.length - next.replace(/^\s+/, "").length;
-    const token = nextTrimmed.replace(/^\s+/, "").split(/\s+/)[0] ?? "";
-    if (!token || !LINK_BODY_TOKEN_RE.test(token)) break;
-    const flush = isFlushCut(prev, cols);
-    if (!flush && !wrapInvariant(prev, next, cols)) break;
-    if (!continuesLink(/\S+$/.exec(prev)?.[0] ?? "", token, flush)) break;
-    rowStarts.push(joined.length);
-    indents.push(indent);
-    joined += token;
-    // Prose after the token means the link ended on this row.
-    if (indent + token.length !== nextTrimmed.length) break;
-    prev = nextTrimmed;
-  }
-  if (rowStarts.length < 2) return null;
-
-  const link = findLinks(joined).find((l) => l.start < row0.length && l.end > row0.length);
-  if (!link) return null;
-  let lastRow = rowStarts.length - 1;
-  while (lastRow > 0 && rowStarts[lastRow] >= link.end) lastRow--;
-  return {
-    link,
-    rowSpan: lastRow + 1,
-    startCol: link.start,
-    endColLast: indents[lastRow] + (link.end - rowStarts[lastRow]),
-  };
 }

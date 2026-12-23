@@ -434,6 +434,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               onReading={setReading}
               selectionMode={selecting !== null}
               onWindows={!session?.sshProfileId && isWindowsPath(session?.cwd ?? "")}
+              isSsh={!!session?.sshProfileId}
             />
             {selecting !== null && (
               <div className="select-text">

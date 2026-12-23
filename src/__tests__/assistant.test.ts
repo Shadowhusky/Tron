@@ -1,4 +1,3 @@
-import { linkifyPaths } from "../features/agent/linkifyPaths";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   clearBlocks,
@@ -84,20 +83,5 @@ describe("terminal context", () => {
     expect(shellSnippet("Try\n```zsh\npwd\n```")).toBe("pwd");
     expect(readOnlyInstructions("plan")).toContain("no tools");
     expect(readOnlyInstructions("ask")).toContain("no tools");
-  });
-});
-
-describe("assistant Markdown", () => {
-  it("links plain paths without rewriting code, commands, or existing links", () => {
-    const literal = [
-      "`src/main.ts`",
-      "```sh\ncat src/main.ts\n```",
-      "[source](https://example.org/src/main.ts)",
-      "https://example.org/src/main.ts",
-    ].join("\n");
-    expect(linkifyPaths(literal)).toEqual(literal);
-    expect(linkifyPaths("See src/main.ts")).toBe(
-      "See [src/main.ts](file://src/main.ts)",
-    );
   });
 });

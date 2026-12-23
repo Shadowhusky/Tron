@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 declare global {
   interface Window {
     __tronScreen?: (sessionId: string, lines?: number) => string;
-    __tronScroll?: (sessionId: string) => { top: number; bottom: number } | null;
+    __tronScroll?: (sessionId: string) => { top: number; bottom: number; cols: number } | null;
   }
 }
 

@@ -1,23 +1,34 @@
 import { useEffect, useState } from "react";
 import { Columns2, Copy, Eye, FileText, FolderOpen } from "lucide-react";
 import { useLayout } from "../../contexts/LayoutContext";
+import { isTextFile } from "../../features/files/fileText";
 import { requestEditorReveal } from "../../services/editorReveal";
 import { writeClipboardText } from "../../utils/clipboard";
 import { LOCAL_MACHINE, machineKey } from "../../utils/machines";
 import { openOutside } from "../../utils/openOutside";
-import { isElectronApp, isMacOS } from "../../utils/platform";
-import { isTextFile } from "../../utils/terminalLinks";
+import { abbreviateHome, isElectronApp, isMacOS } from "../../utils/platform";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../ui/Menu";
 
 interface ClickedFile {
   filePath: string;
-  displayPath: string;
+  /** Other files that the text can mean as well. */
+  others?: string[];
   x: number;
   y: number;
   isDirectory: boolean;
   sourceSessionId: string;
   line?: number;
   col?: number;
+}
+
+/** From the folder of the session, or from the home folder. */
+const shortPath = (path: string, cwd = "") => (cwd && /^[\\/]./.test(path.slice(cwd.length)) && path.startsWith(cwd) ? path.slice(cwd.length + 1) : abbreviateHome(path));
+
+/** What all of these paths begin with, up to a slash. */
+function commonFolder([first, ...others]: string[]): string {
+  let end = 0;
+  for (let at = 0; at < first.length && others.every((path) => path[at] === first[at]); at++) if (/[\\/]/.test(first[at])) end = at + 1;
+  return first.slice(0, end);
 }
 
 /** What to do with a file path clicked in a terminal or an answer. */
@@ -51,9 +62,24 @@ export function FileMenu() {
   const isHere = machineKey(sessions.get(file?.sourceSessionId ?? "")) === LOCAL_MACHINE;
   const position = [file?.line, file?.line && file.col].filter(Boolean).join(":");
 
+  const near = commonFolder([file?.filePath ?? "", ...(file?.others ?? [])]);
+
+  if (file?.others?.length) {
+    return (
+      <Menu label="Which file" point={file} onOpenChange={(open) => !open && setFile(null)}>
+        <MenuNote>{file.others.length + 1} files fit</MenuNote>
+        <MenuRule />
+        {[file.filePath, ...file.others].map((path) => (
+          <MenuItem key={path} icon={FileText} onSelect={() => requestAnimationFrame(() => setFile({ ...file, filePath: path, others: undefined }))}>
+            {path.slice(near.length)}
+          </MenuItem>
+        ))}
+      </Menu>
+    );
+  }
   return (
     <Menu label="File" point={file} onOpenChange={(open) => !open && setFile(null)}>
-      <MenuNote>{file?.displayPath}{position && `:${position}`}</MenuNote>
+      <MenuNote>{file && shortPath(file.filePath, sessions.get(file.sourceSessionId)?.cwd)}{position && `:${position}`}</MenuNote>
       <MenuRule />
       {file && !file.isDirectory && isTextFile(file.filePath) && (
         <>

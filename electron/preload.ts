@@ -36,6 +36,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   "file.editFile",
   "file.listDir",
   "file.searchDir",
+  "file.follow",
+  "file.named",
   "shell.openExternal",
   "browser.probe",
   "shell.openPath",

@@ -132,6 +132,19 @@ Claude Code, vim and htop have a place to type of their own. Two of them, one ab
 - **A pasted text of 20 lines or more** becomes a chip that goes along with the request, instead of filling the box. A press on it puts the text into the box after all.
 - A file that is no picture is typed as its path.
 
+## Links
+
+A path on the screen is a click away from the file, wherever it stands: in the output of a compiler, in the box of an agent, in `ls`, in an answer.
+
+- **Only what is there is a link.** The computer that runs the session looks whether a file exists before its name is marked. So nothing that only looks like a path can be pressed by mistake, and no press ends with "not found".
+- **The names on the disk say where a path ends.** Spaces, quotes, brackets, letters of any language and the text right behind it do not matter.
+- **It is one link in every form.** Wrapped by the terminal, broken by a program inside a frame, a table or a split screen, cut at the front (`…/layout/Panes.tsx`), in the middle or at the end, written by git or by a shell, or printed in a container where the project lies in another folder.
+- **All of it is marked**, exactly under its letters in each row that it stands in, and nothing beside it.
+- **It opens at the place that is named**: `:12:5`, `(12,5)`, `#L12`, `line 12`, and the numbers that `rg` and `eslint` write below the name of a file.
+- **Where several files fit, somebody chooses.** The nearest comes first.
+- An address that was cut off is no link, because it would lead somewhere else. When it stands in full nearby, it is that one.
+- The first click counts, also when it comes before the answer. So does a tap.
+
 ## Reading back
 
 - While the output of a command fills the screen and its own line is further up, the head names that command where the folder was. A press leads to where it begins.
@@ -233,12 +246,13 @@ Paper and ink: surfaces are solid and slide, words take their ink. Nothing blink
 | Something goes to another place | It settles there, critically damped, from where it is on screen. A second push adds to the first | `--settle`, `--settle-time` |
 | Words arrive | They take their ink one by one | `--ink-time` |
 | Something new appears in place | A short fade, `arrive` | |
-| A menu, a row or a notice goes | A picture of it fades. The thing itself is gone at once, so the keys and the mouse already belong to what is below | |
-| A large part of the window changes: settings, another look, a machine to connect | The old picture fades into the new one in 0.18 s. Pressing something works from the first moment | |
+| A menu, a page, a row or a notice goes | A picture of it fades. The thing itself is gone at once, so the keys and the mouse already belong to what is below | |
+| A page comes: settings, connecting, changes | It covers what was there as a solid surface. It can be pressed from the first moment | `--cover-time` |
+| Another look | The old picture fades into the new one, since every pixel changes. A press ends that and goes where it was meant to | |
 | Another session | At once. Whoever goes back and forth between two wants no show | |
-| A surface comes over another one | It slides as a solid sheet. Two texts never shine through each other | |
+| The box comes over a terminal | It slides as a solid sheet. Two texts never shine through each other | |
 
-- Everything can be turned around halfway. Nobody waits for an animation.
+- Everything can be turned around halfway. Nobody waits for an animation, and no press is lost to one: the browser's own transitions keep every press from the page while they run, so only the change of the look uses one.
 - Only transform, opacity and clip-path move, apart from the box itself, which is small and isolated.
 - Nothing animates because it is on screen; things move when someone does something, or when something arrives.
 - What is not known yet is not shown as something else for a moment. A name, a list or a note appears once it is right.

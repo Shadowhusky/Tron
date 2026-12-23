@@ -6,7 +6,7 @@ import { canSendInput } from "../../../services/terminalLink";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { MotionValue } from "framer-motion";
-import { Terminal as Xterm, type IBufferRange, type ILink } from "@xterm/xterm";
+import { Terminal as Xterm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -22,17 +22,9 @@ import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
 import { createBlockCapture, clearBlocks, forgetRunning, getBlocks, runningCommand, type Block } from "../../../services/blocks";
-import { isElectronApp, isMacOS, isWindows, isTouchDevice, normalizePath } from "../../../utils/platform";
+import { fileUrlToPath, isElectronApp, isMacOS, isWindows, isTouchDevice } from "../../../utils/platform";
 import { getRemoteConnection, isRemoteSession } from "../../../services/remote-bridge";
-import { smartUnwrapSelection, joinHardWrappedLink } from "../../../utils/textUnwrap";
-import {
-  findLinks,
-  buildLogicalLine,
-  fileUrlToPath,
-  trimPathEnd,
-  type LinkMatch,
-  type LogicalLine,
-} from "../../../utils/terminalLinks";
+import { smartUnwrapSelection } from "../../../utils/textUnwrap";
 import { createIntake, type Output } from "../intake";
 import { createConfirmer, writeNow } from "../output";
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
@@ -43,6 +35,10 @@ import { serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnaps
 import { applyCtrl } from "../ctrlKey";
 import { registerReaders } from "../readers";
 import { alignCells } from "../cells";
+import { around } from "../links/around";
+import { diskOf } from "../links/disk";
+import type { FileLink } from "../links/files";
+import { provideLinks } from "../links/provide";
 import { drawWithWebgl } from "../webgl";
 import { createPictureGate } from "../pictures";
 import { watchProgramStatus } from "../statusSignal";
@@ -60,6 +56,8 @@ import "@xterm/xterm/css/xterm.css";
 
 /** Shortcuts the window leaves alone while the terminal has the focus. */
 const FOR_THE_PROGRAM = new Set(["stopAgent", "forceAgent", "forceCommand"]);
+/** While the mouse goes over links, the folder of the shell is asked for so often at most. */
+const CWD_MS = 1500;
 
 interface TerminalProps {
   sessionId: string;
@@ -82,6 +80,8 @@ interface TerminalProps {
   selectionMode?: boolean;
   /** Its shell runs on Windows. */
   onWindows?: boolean;
+  /** Its files are at the other end of an SSH connection. */
+  isSsh?: boolean;
   /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
   covered: MotionValue<number>;
 }
@@ -94,6 +94,8 @@ type IncomingData = Output & { id: string };
 // re-triggering a resume against an already-running CLI.
 const attemptedAgentResume = new Set<string>();
 
+const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
+
 /** Rows drawn while the pane was out of sight can be stale. */
 const repaint = (term: Xterm | null) => {
   try {
@@ -101,7 +103,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, isSsh = false }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -134,6 +136,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   // Known at the start for a session that comes back, and otherwise once its shell has said where it is
   const onWindowsRef = useRef(onWindows);
+  const isSshRef = useRef(isSsh);
+  useEffect(() => { isSshRef.current = isSsh; }, [isSsh]);
   useEffect(() => {
     if (onWindows && !onWindowsRef.current && xtermRef.current) suitWindows(xtermRef.current, sessionId);
     onWindowsRef.current = onWindows;
@@ -250,248 +254,44 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     searchAddonRef.current = searchAddon;
     searchAddon.onDidChangeResults(({ resultIndex, resultCount }) => setMatches({ at: resultIndex + 1, of: resultCount }));
 
-    const shellEscapedPathCharRe = new RegExp("\\\\([\"'\\\\(){}\\[\\]\\s!#$&*;<>?`|])", "g");
-    const unescapeShellPath = (p: string): string => {
-      if (/^[A-Z]:\\/i.test(p)) return p;
-      return p.replace(shellEscapedPathCharRe, "$1");
-    };
+    const disk = diskOf(sessionId, () => isSshRef.current);
+    const openPage = (url: string, { clientX, clientY }: MouseEvent) =>
+      window.dispatchEvent(new CustomEvent("tron:linkClicked", { detail: { url, x: clientX, y: clientY, sessionId } }));
+    const openFile = ({ path, isDirectory, line, col, others }: Pick<FileLink, "path" | "isDirectory" | "line" | "col" | "others">, { clientX, clientY }: MouseEvent) =>
+      window.dispatchEvent(new CustomEvent("tron:fileClicked", { detail: { filePath: path, x: clientX, y: clientY, isDirectory, sourceSessionId: sessionId, line, col, others } }));
 
-    const listDir = (dirPath: string) =>
-      window.electron?.ipcRenderer?.invoke?.("file.listDir", {
-        dirPath,
-        sessionId,
-      });
-
-    const statPath = async (resolvedPath: string): Promise<{
-      exists: boolean;
-      isDirectory: boolean;
-      isFile: boolean;
-    }> => {
-      const parentDir = resolvedPath.replace(/[/\\][^/\\]+$/, "") || "/";
-      const fileName = resolvedPath.split(/[/\\]/).pop() || "";
-      const dirResult = await listDir(parentDir);
-      if (dirResult?.success && dirResult.contents) {
-        const found = dirResult.contents.some((entry: { name: string }) => entry.name === fileName);
-        if (found) {
-          const selfDir = await listDir(resolvedPath);
-          const isDirectory = selfDir?.success ?? false;
-          return { exists: true, isDirectory, isFile: !isDirectory };
-        }
-      }
-      const selfDir = await listDir(resolvedPath);
-      if (selfDir?.success) return { exists: true, isDirectory: true, isFile: false };
-      return { exists: false, isDirectory: false, isFile: false };
-    };
-
-    const resolveCandidatePath = async (candidate: string): Promise<{
-      displayPath: string;
-      resolvedPath: string;
-      isDirectory: boolean;
-      isFile: boolean;
-    } | null> => {
-      const cleaned = unescapeShellPath(trimPathEnd(candidate.trim()));
-      if (!cleaned) return null;
-
-      // If the captured text clearly names a file (last segment has an
-      // extension), we must not fall back to a parent directory when the
-      // exact file doesn't exist — otherwise a stale "src/foo.tsx" click
-      // would navigate to "src/" or worse, "/Users".
-      const originalLastSegment = cleaned.split(/[/\\]/).pop() || "";
-      const originalHasExtension = /\.\w+$/.test(originalLastSegment);
-
-      const attempts: string[] = [];
-      let current = cleaned;
-      while (current.length > 0) {
-        attempts.push(current);
-        const next = trimPathEnd(current.replace(/\s+\S+$/, "").trim());
-        if (!next || next === current || !next.includes("/")) break;
-        current = next;
-      }
-      // Diff headers print "a/src/x.ts" / "b/src/x.ts".
-      if (/^[ab]\//.test(cleaned)) attempts.push(cleaned.slice(2));
-
-      for (const attempt of attempts) {
-        let resolved = attempt;
-        const isRelative = !resolved.startsWith("/") && !/^[A-Z]:[\\/]/i.test(resolved);
-        if (isRelative) {
-          try {
-            const cwd = await window.electron?.ipcRenderer?.getCwd?.(sessionId);
-            if (cwd && resolved.startsWith("~/")) {
-              // No home-dir IPC (and SSH homes are remote): infer it from the
-              // cwd, the inverse of abbreviateHome().
-              const home = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/.exec(cwd)?.[1];
-              if (home) resolved = home + resolved.slice(1);
-            } else if (cwd) {
-              resolved = normalizePath(cwd.replace(/\/+$/, "") + "/" + resolved);
-            }
-          } catch { /* use as-is */ }
-        }
-        try {
-          const stat = await statPath(resolved);
-          if (stat.exists) {
-            // Guard against directory-ancestor fallback when the user clicked
-            // a file-like reference (e.g. "/Users/me/foo/bar.tsx" with junk
-            // after it).
-            if (originalHasExtension && stat.isDirectory) {
-              const attemptLastSegment = attempt.split(/[/\\]/).pop() || "";
-              if (!/\.\w+$/.test(attemptLastSegment)) continue;
-            }
-            return {
-              displayPath: attempt,
-              resolvedPath: resolved,
-              isDirectory: stat.isDirectory,
-              isFile: stat.isFile,
-            };
-          }
-        } catch { /* try a shorter candidate */ }
-      }
-      return null;
-    };
-
-    const activateFilePath = async (filePath: string, event?: MouseEvent, line?: number, col?: number) => {
-      const resolvedCandidate = await resolveCandidatePath(filePath);
-      if (!resolvedCandidate) {
-        window.dispatchEvent(new CustomEvent("tron:toast", {
-          detail: { message: `File not found: ${filePath}` },
-        }));
-        return;
-      }
-
-      const { displayPath, resolvedPath, isDirectory } = resolvedCandidate;
-
-      // Dispatch event to show file popover at click position
-      window.dispatchEvent(new CustomEvent("tron:fileClicked", {
-        detail: {
-          filePath: resolvedPath,
-          displayPath,
-          x: event?.clientX ?? 0,
-          y: event?.clientY ?? 0,
-          isDirectory,
-          sourceSessionId: sessionId,
-          line,
-          col,
-        },
-      }));
-    };
-
-    const activateLink = (link: LinkMatch, event: MouseEvent) => {
-      if (link.kind === "url" && link.url) {
-        window.dispatchEvent(new CustomEvent("tron:linkClicked", {
-          detail: { url: link.url, x: event.clientX, y: event.clientY, sessionId },
-        }));
-      } else if (link.path) {
-        activateFilePath(link.path, event, link.line, link.col);
-      }
-    };
-
-    // OSC 8 hyperlinks (ls --hyperlink, gcc, delta, CLIs that emit them).
-    // Only http(s) and file:// are honoured — arbitrary schemes from program
-    // output are never opened.
+    // Links that programs mark themselves (OSC 8), such as `ls --hyperlink`. Only pages and files are opened.
     term.options.linkHandler = {
       allowNonHttpProtocols: true,
       activate(event, uri) {
         const target = uri.trim();
-        if (/^https?:\/\//i.test(target)) {
-          window.dispatchEvent(new CustomEvent("tron:linkClicked", {
-            detail: { url: target, x: event.clientX, y: event.clientY, sessionId },
-          }));
-        } else if (/^file:/i.test(target)) {
-          const filePath = fileUrlToPath(target);
-          if (filePath) activateFilePath(filePath, event);
-        }
+        if (/^https?:\/\//i.test(target)) return openPage(target, event);
+        const path = fileUrlToPath(target);
+        if (!path) return;
+        const top = /^(?:[A-Za-z]:)?[\\/]/.exec(path)?.[0] ?? "/";
+        void disk.follow([top], [{ folder: 0, text: path.slice(top.length) }]).then(([lead]) => {
+          const rest = path.slice(top.length + (lead?.used ?? 0));
+          const found = lead?.names.find(({ name }) => name === rest);
+          if (!lead || (rest && !found && !lead.shut)) return toast(`${path} is not there.`);
+          openFile({ path, isDirectory: found ? found.isDirectory : !rest }, event);
+        }, () => toast("The computer of this session does not answer."));
       },
     };
 
-    // One provider for URLs and paths (src/utils/terminalLinks.ts). Offsets are
-    // mapped through buffer cells so wide CJK/emoji chars don't shift ranges.
-    term.registerLinkProvider({
-      provideLinks(lineNumber, callback) {
-        const buf = term.buffer.active;
-        const y = lineNumber - 1;
-        const nullCell = buf.getNullCell();
-        const rowCells = (r: number) => {
-          const line = buf.getLine(r);
-          const cells: { chars: string; width: number }[] = [];
-          if (!line) return cells;
-          for (let x = 0; x < line.length; x++) {
-            const cell = line.getCell(x, nullCell);
-            if (!cell) break;
-            cells.push({ chars: cell.getChars(), width: cell.getWidth() });
-          }
-          return cells;
-        };
-        const rowCache = new Map<number, LogicalLine>();
-        const physicalRow = (r: number) => {
-          let row = rowCache.get(r);
-          if (!row) {
-            row = buildLogicalLine([rowCells(r)]);
-            rowCache.set(r, row);
-          }
-          return row;
-        };
-
-        const links: ILink[] = [];
-        const toLink = (match: LinkMatch, range: IBufferRange): ILink => ({
-          range,
-          text: match.text,
-          activate(event) { activateLink(match, event); },
-        });
-
-        // Soft-wrapped logical line (xterm's own wraps, isWrapped=true).
-        let first = y;
-        while (first > 0 && y - first < 20 && buf.getLine(first)?.isWrapped) first--;
-        let last = y;
-        while (last + 1 < buf.length && last - y < 20 && buf.getLine(last + 1)?.isWrapped) last++;
-        const rows: { chars: string; width: number }[][] = [];
-        for (let r = first; r <= last; r++) rows.push(rowCells(r));
-        const logical = buildLogicalLine(rows);
-        for (const match of findLinks(logical.text)) {
-          const range = logical.rangeFor(match.start, match.end);
-          const startY = first + range.start.row + 1;
-          const endY = first + range.end.row + 1;
-          if (lineNumber < startY || lineNumber > endY) continue;
-          links.push(toLink(match, {
-            start: { x: range.start.x, y: startY },
-            end: { x: range.end.x, y: endY },
-          }));
-        }
-
-        // Hard-wrapped links: TUIs (Claude Code's ink renderer) write real
-        // newlines at their render width, so a long URL/path is split across
-        // rows xterm doesn't know are joined. Scan a small window of physical
-        // rows above the queried one for a link that continues onto it.
-        for (let o = Math.max(0, y - 5); o <= y; o++) {
-          if (!/[/\\]/.test(physicalRow(o).text)) continue;
-          const windowRows: string[] = [];
-          for (let r = o; r < Math.min(buf.length, o + 6); r++) windowRows.push(physicalRow(r).text);
-          const joined = joinHardWrappedLink(windowRows, term.cols);
-          if (!joined) continue;
-          const endRow = o + joined.rowSpan - 1;
-          if (y > endRow) continue;
-          const start = physicalRow(o).rangeFor(joined.startCol, joined.startCol + 1).start;
-          const end = physicalRow(endRow).rangeFor(joined.endColLast - 1, joined.endColLast).end;
-          links.push(toLink(joined.link, {
-            start: { x: start.x, y: o + 1 },
-            end: { x: end.x, y: endRow + 1 },
-          }));
-        }
-
-        // xterm shows one link per cell: keep the longest of overlapping spans
-        // (a hard-wrapped link beats its single-row fragment).
-        const cellIndex = (p: { x: number; y: number }) => p.y * 100_000 + p.x;
-        const span = (l: ILink) => cellIndex(l.range.end) - cellIndex(l.range.start);
-        const kept: ILink[] = [];
-        for (const link of links.sort((a, b) => span(b) - span(a))) {
-          const s0 = cellIndex(link.range.start);
-          const e0 = cellIndex(link.range.end);
-          if (kept.some((k) => s0 <= cellIndex(k.range.end) && e0 >= cellIndex(k.range.start))) continue;
-          kept.push(link);
-        }
-        callback(kept.length > 0 ? kept : undefined);
-      },
+    let cwd: { at: number; folder: Promise<string | null> } | undefined;
+    const folderNow = () => {
+      if (!cwd || Date.now() - cwd.at > CWD_MS) cwd = { at: Date.now(), folder: Promise.resolve(window.electron?.ipcRenderer?.getCwd?.(sessionId)).then((folder) => folder ?? null, () => null) };
+      return cwd.folder;
+    };
+    const links = provideLinks(term, {
+      disk,
+      openPage,
+      openFile,
+      around: async (y, rows, row) => around(sessionId, commands.at(y), await folderNow(), rows, row),
     });
 
     term.open(el);
+    links.listen();
     const stopAligning = alignCells(term);
     drawSelectionsOnly(term);
     const stopWebgl = drawWithWebgl(term, el);
@@ -685,7 +485,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     const typeFiles = async (files: (Blob | File)[]) => {
       const { paths, tooLarge } = await placesOf(files);
-      if (tooLarge) window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "Files over 25 MB are left out." } }));
+      if (tooLarge) toast("Files over 25 MB are left out.");
       const text = typedPaths(paths);
       if (text) window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
     };

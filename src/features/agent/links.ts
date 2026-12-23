@@ -1,5 +1,12 @@
 import type { MouseEvent } from "react";
-import { pathFrom } from "../../utils/platform";
+import { diskOf } from "../terminal/links/disk";
+import { fileAt, fileOf, pathIn } from "./fileLinks";
+
+interface From {
+  sessionId: string;
+  isSsh: boolean;
+  cwd?: string;
+}
 
 /** Keyboard clicks have no position, so the menu opens under what was clicked. */
 function clickPoint(e: MouseEvent<HTMLElement>, target: Element) {
@@ -10,31 +17,25 @@ function clickPoint(e: MouseEvent<HTMLElement>, target: Element) {
 
 const send = (name: string, detail: object) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
-export async function openFile(path: string, e: MouseEvent<HTMLElement>, sessionId: string, cwd = "") {
-  const at = clickPoint(e, e.currentTarget);
-  // Answers name files from the folder the session is in.
-  const filePath = pathFrom(cwd, path) ?? path;
-  const folder = await window.electron?.ipcRenderer?.invoke("file.listDir", { dirPath: filePath, sessionId }).catch(() => null);
-  send("tron:fileClicked", { ...at, filePath, displayPath: path, isDirectory: !!folder?.success, sourceSessionId: sessionId });
+/** Names in answers and steps start from the folder that the session is in. */
+export async function openFile(path: string, e: MouseEvent<HTMLElement>, { sessionId, isSsh, cwd = "" }: From, target: Element = e.currentTarget) {
+  const at = clickPoint(e, target);
+  const file = fileOf(target) ?? (await fileAt(path, cwd, diskOf(sessionId, () => isSsh)).catch(() => null));
+  if (!file) return send("tron:toast", { message: `${path} is not there.` });
+  const { isDirectory, line, col, others } = file;
+  send("tron:fileClicked", { ...at, filePath: file.path, isDirectory, line, col, others, sourceSessionId: sessionId });
 }
 
-export function openPage(url: string, e: MouseEvent<HTMLElement>, sessionId: string) {
-  send("tron:linkClicked", { ...clickPoint(e, e.currentTarget), url, sessionId });
+export function openPage(url: string, e: MouseEvent<HTMLElement>, sessionId: string, target: Element = e.currentTarget) {
+  send("tron:linkClicked", { ...clickPoint(e, target), url, sessionId });
 }
 
 /** One listener for every link in an answer. */
-export function followLink(e: MouseEvent<HTMLElement>, sessionId: string, cwd?: string) {
+export function followLink(e: MouseEvent<HTMLElement>, from: From) {
   const link = (e.target as Element).closest("a");
   const href = link?.getAttribute("href");
   if (!link || !href) return;
   e.preventDefault();
-  if (!/^file:/i.test(href)) {
-    send("tron:linkClicked", { ...clickPoint(e, link), url: href, sessionId });
-    return;
-  }
-  let path = href.slice("file://".length);
-  try {
-    path = decodeURIComponent(path);
-  } catch { /* a stray % in a file name */ }
-  void openFile(path.replace(/^\/(?=[a-z]:)/i, ""), { ...e, currentTarget: link as HTMLElement }, sessionId, cwd);
+  if (/^file:/i.test(href)) void openFile(pathIn(href), e, from, link);
+  else openPage(href, e, from.sessionId, link);
 }

@@ -85,7 +85,7 @@ export function keepCommandLines(term: Terminal, sessionId: string) {
     },
   };
   keepers.set(sessionId, keeper);
-  return { ...keeper, stop: () => void (keepers.get(sessionId) === keeper && keepers.delete(sessionId)) };
+  return { ...keeper, at, stop: () => void (keepers.get(sessionId) === keeper && keepers.delete(sessionId)) };
 }
 
 const keepers = new Map<string, Pick<ReturnType<typeof keepCommandLines>, "atPoint" | "outputOf" | "goTo">>();

@@ -4,6 +4,8 @@ import type { Along } from "./threadModel";
 
 export interface ThreadActions {
   sessionId: string;
+  /** Its files are at the other end of an SSH connection. */
+  isSsh: boolean;
   put: (text: string, opts?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
   ask: (prompt: string, along?: Along) => void;
   /** Keeps the view still while something in it opens. */

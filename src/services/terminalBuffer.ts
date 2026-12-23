@@ -117,7 +117,7 @@ export const useWait = (sessionId: string) => useSyncExternalStore(onWaitChange,
 // --- How far a terminal is scrolled up ---
 
 /** The first row on screen, and the first row of the last screenful: the same when nothing is scrolled up. */
-export type ScrollPosition = { top: number; bottom: number };
+export type ScrollPosition = { top: number; bottom: number; cols: number };
 
 const scrollReaders = new Map<string, () => ScrollPosition>();
 

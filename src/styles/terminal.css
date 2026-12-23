@@ -5,6 +5,9 @@
 .shell-screen[data-waiting] { opacity: 0; }
 .shell-screen:not([data-waiting]) { transition: opacity .2s; }
 /* xterm measures its cells with what it inherits but draws them without, so nothing may be inherited. */
+/* Under the letters of a link, in each row that it stands in. */
+.link-marks { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+.link-marks > i { position: absolute; border-bottom: 1px solid var(--ink); }
 .shell .xterm { letter-spacing: 0; height: 100%; padding: 6px calc(var(--inset) - 14px) 8px var(--inset); }
 .shell .xterm-viewport { background: none !important; }
 /* Where WebGL draws them, so that nothing moves when a terminal changes renderer. */

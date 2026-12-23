@@ -3,7 +3,7 @@ import type { Tokens } from "marked";
 import { blockHtml, closeEnds, readAnswer, type Block } from "../answerText";
 import { shellSnippet, snapshot } from "../assistant";
 import { inkIn } from "../ink";
-import { linkifyPaths } from "../linkifyPaths";
+import { useFileLinks } from "../fileLinks";
 import { followLink } from "../links";
 import { MadeLine } from "../../changes/components/MadeLine";
 import type { Row } from "../../changes/requests";
@@ -81,13 +81,15 @@ function AnswerTools({ text, plan }: { text: string; plan: boolean }) {
 }
 
 export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd, made }: { item: AnswerItem; cwd?: string; made?: Row | null }) {
-  const { sessionId } = useThread();
+  const { sessionId, isSsh } = useThread();
+  const answer = useRef<HTMLDivElement>(null);
   const { text, growing, plan } = item;
+  useFileLinks(answer, { text, growing, sessionId, isSsh, cwd });
   const tools = !growing && <AnswerTools text={text} plan={plan} />;
-  const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : linkifyPaths(text)), [text, growing]);
+  const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : text), [text, growing]);
   return (
     <div className="answer" data-growing={growing || undefined}>
-      <div className="answer-text" onClick={(e) => followLink(e, sessionId, cwd)}>
+      <div ref={answer} className="answer-text" onClick={(e) => followLink(e, { sessionId, isSsh, cwd })}>
         {blocks.map((block, i) => <AnswerBlock key={i} block={block} links={links} growing={growing} />)}
       </div>
       {made && !growing ? <MadeLine sessionId={sessionId} row={made}>{tools}</MadeLine> : tools}

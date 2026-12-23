@@ -5,6 +5,10 @@ const marked = new Marked({
   breaks: true,
   gfm: true,
   renderer: { checkbox: ({ checked }) => (checked ? "✓ " : "○ ") },
+  // Models also link files, by their path.
+  walkTokens(token) {
+    if (token.type === "link" && !/^(?:[a-z][\w+.-]+:|#)/i.test(token.href)) token.href = `file://${token.href}`;
+  },
 });
 
 export type Block = Token;
@@ -52,6 +56,7 @@ export function closeEnds(text: string): string {
 
 export function readAnswer(text: string): AnswerBlocks {
   const tokens = marked.lexer(text);
+  marked.walkTokens(tokens, marked.defaults.walkTokens!);
   return {
     blocks: tokens.filter((t) => t.type !== "space" && t.type !== "def"),
     links: Object.keys(tokens.links).length,

@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { applyEdit, nearest } = require("./fileEdit.cjs");
+const leads = require("./leads.cjs");
 const { NOT_LISTED } = require("./project.cjs");
 
 const MB = 1024 * 1024;
@@ -141,6 +142,9 @@ const here = {
     }
     return { results: results.slice(0, MOST_FOUND), cut: late() };
   },
+
+  follow: (asked) => leads.follow(asked),
+  named: (asked) => leads.named(asked),
 };
 
 /** One word for any shell. Fish reads a backslash in single quotes, so it stands outside of them, like the quote itself. */
@@ -158,12 +162,12 @@ const SEARCH = `${ENTER}printf "%s\\n" "$PWD"; text=I; echo x | grep -qI x 2>/de
 
 /** `exec` runs a command at the other end, and hands `input` to it. */
 const there = (exec) => {
-  async function run(script, file, { word = "", input, timeout } = {}) {
+  async function run(script, file, { word = "", words = [word], input, timeout } = {}) {
     if (!/^(\/|~($|\/))/.test(file)) throw new Error(`The full path of ${file} is needed.`);
     const mark = randomUUID();
     let said;
     try {
-      said = await exec(`sh -c ${[BEGIN + script, "tron", mark, file, word].map(quoted).join(" ")}`, timeout, input);
+      said = await exec(`sh -c ${[BEGIN + script, "tron", mark, file, ...words].map(quoted).join(" ")}`, timeout, input);
     } catch (error) {
       // Time is up. What was found until then is worth something.
       if (script !== SEARCH || !error.stdout?.includes(mark)) throw error;
@@ -208,6 +212,14 @@ const there = (exec) => {
         return name ? [{ file: path.posix.join(at, name), line: +number, content: content.trim().slice(0, LONGEST_LINE) }] : [];
       });
       return { results, cut };
+    },
+
+    async follow(asked) {
+      return leads.readFollowed((await run(`shift 2; ${leads.FOLLOW}`, "/", { words: leads.followWords(asked) })).text, asked);
+    },
+
+    async named({ folder, names }) {
+      return leads.readNamed((await run(leads.NAMED, folder, { words: leads.namedWords({ names }), timeout: SEARCH_MS })).text);
     },
   };
 };
@@ -278,6 +290,15 @@ const TOOLS = {
   async "file.searchDir"(disk, { dirPath, query }) {
     if (!query) throw new Error("There is no text to look for.");
     return inFolder(dirPath, () => disk.search(dirPath, String(query)));
+  },
+
+  /** For links: how far each text leads, see leads.cjs. */
+  async "file.follow"(disk, { folders, asks }) {
+    return { found: await disk.follow({ folders, asks }) };
+  },
+
+  async "file.named"(disk, { folder, names }) {
+    return disk.named({ folder, names });
   },
 };
 

@@ -75,7 +75,8 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
   const { agentThread, isAgentRunning, pendingCommand, scrollPosition, setScrollPosition } = useAgent(sessionId);
   const { sessions } = useLayout();
   const { colour } = useMachines().machineOf(sessionId);
-  const cwd = sessions.get(sessionId)?.cwd;
+  const { cwd, sshProfileId } = sessions.get(sessionId) ?? {};
+  const isSsh = !!sshProfileId;
 
   const [read] = useState(keepReading);
   const count = useMemo(() => countSections(agentThread, isAgentRunning), [agentThread, isAgentRunning]);
@@ -125,7 +126,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
     setWhole(on);
     localStorage.setItem(STORAGE_KEYS.WHOLE_THOUGHTS, String(on));
   }, []);
-  const actions = useMemo(() => ({ sessionId, put, ask, hold, wholeThoughts, setWholeThoughts }), [sessionId, put, ask, hold, wholeThoughts, setWholeThoughts]);
+  const actions = useMemo(() => ({ sessionId, isSsh, put, ask, hold, wholeThoughts, setWholeThoughts }), [sessionId, isSsh, put, ask, hold, wholeThoughts, setWholeThoughts]);
 
   return (
     <ThreadContext value={actions}>
