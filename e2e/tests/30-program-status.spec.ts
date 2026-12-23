@@ -184,10 +184,12 @@ test("a page that is loaded again knows what runs, what it said last, and when i
     await expect(row.locator(".spinner")).toBeVisible();
     await expect(row).toContainText("Push to main");
     // So much that the line which started it is gone from the history.
-    await tell(page, id, "x".repeat(130_000));
+    await tell(page, id, `${"x".repeat(130_000)}\rthat-was-all`);
+    await expectScreen(page.locator(".xterm-screen"), 30_000).toContain("that-was-all");
 
+    const shown = await screenText(page.locator(".xterm-screen"));
     await page.reload();
-    await expectScreen(page.locator(".xterm-screen"), 15_000).toContain("agent-box>");
+    await expectScreen(page.locator(".xterm-screen"), 15_000).toBe(shown);
     await expect(row.locator(".spinner")).toBeVisible();
     await expect(row).toContainText("Push to main");
     await expect(box).toBeHidden();

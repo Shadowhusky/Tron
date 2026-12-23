@@ -7,7 +7,7 @@ import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { historyToDraw, lastWords, missedSince, SessionOutput } from "../../shared/sessionOutput.cjs";
+import { drawingOf, historyToDraw, lastWords, missedSince, SessionOutput, type Resizable } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
 import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
@@ -51,12 +51,15 @@ export function onSilentClient(cut: (clientId: string) => void) {
 /** Everything a shell prints, here or over SSH, is kept for later and sent to the page. */
 export function openOutput(
   sessionId: string,
-  shell: Pausable & { onData(listener: (data: string) => void): unknown },
+  shell: Pausable & Resizable & { onData(listener: (data: string) => void): unknown },
   send: (data: string, at: number) => void,
+  windows?: number,
 ): SessionOutput {
+  const left = outputs.get(sessionId)?.picture.left() ?? histories.saved(sessionId);
   closeOutput(sessionId);
-  const output = new SessionOutput(shell, send, (clientId) => cutConnection(clientId));
+  const output = new SessionOutput(shell, send, { onGone: (clientId) => cutConnection(clientId), left, windows });
   outputs.set(sessionId, output);
+  histories.keepPicture(sessionId, () => output.picture.left());
   shell.onData((data) => {
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
@@ -68,7 +71,9 @@ export function openOutput(
 }
 
 function closeOutput(sessionId: string) {
-  outputs.get(sessionId)?.end();
+  const output = outputs.get(sessionId);
+  output?.end();
+  output?.picture.dispose();
   outputs.delete(sessionId);
 }
 
@@ -114,7 +119,6 @@ export function cleanupClientSessions(clientId: string) {
       if (session) {
         // The file stays, in case the client comes back after all
         histories.close(sessionId);
-        closeOutput(sessionId);
         folders.delete(sessionId);
         session.kill();
         sessions.delete(sessionId);
@@ -122,6 +126,7 @@ export function cleanupClientSessions(clientId: string) {
         const idx = sessionCreationOrder.indexOf(sessionId);
         if (idx !== -1) sessionCreationOrder.splice(idx, 1);
       }
+      closeOutput(sessionId);
       sessionOwners.delete(sessionId);
     }
   }
@@ -223,7 +228,7 @@ export function createSession(
 
   // The pushEvent of the session changes when its client connects again.
   const push: EventPusher = (channel, data) => (sessionPushEvents.get(sessionId) || pushEvent)(channel, data);
-  const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }));
+  const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }), consoleBuild);
 
   const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode }) => {
@@ -233,15 +238,15 @@ export function createSession(
     output.end();
     push("terminal.exit", { id: sessionId, exitCode });
     if (!current) return; // ended by us, and the history file stays
-    outputs.delete(sessionId);
     folders.delete(sessionId);
     sessions.delete(sessionId);
     sessionOwners.delete(sessionId);
     sessionPushEvents.delete(sessionId);
     const idx = sessionCreationOrder.indexOf(sessionId);
     if (idx !== -1) sessionCreationOrder.splice(idx, 1);
-    // Its place in the page stays, and so does what it printed.
+    // Its place in the page stays, and so does what it showed.
     histories.close(sessionId);
+    closeOutput(sessionId);
   });
 
   sessions.set(sessionId, ptyProcess);
@@ -256,14 +261,14 @@ export function writeToSession(id: string, data: string) {
 }
 
 export function resizeSession(id: string, cols: number, rows: number) {
-  const session = sessions.get(id);
-  if (session) session.resize(cols, rows);
+  outputs.get(id)?.resize(cols, rows);
 }
 
 export function closeSession(id: string) {
   const session = sessions.get(id);
+  // An SSH session that has ended leaves its picture for the next one in its place.
+  closeOutput(id);
   if (session) {
-    closeOutput(id);
     session.kill();
     sessions.delete(id);
     folders.delete(id);
@@ -304,12 +309,14 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 
 export const getHistory = (sessionId: string) => historyToDraw(outputs.get(sessionId), histories.text(sessionId));
 
+export const getPicture = ({ sessionId, above }: { sessionId: string; above?: number }) => drawingOf(outputs.get(sessionId), histories, sessionId, above);
+
 export const getMissed = ({ sessionId, at }: { sessionId: string; at: number | null }) => missedSince(outputs.get(sessionId), histories, sessionId, at);
 
 export function setHistory(sessionId: string, history: string): void {
-  if (sessions.has(sessionId) || sshSessionIds.has(sessionId)) {
-    histories.replace(sessionId, history);
-  }
+  if (!sessions.has(sessionId) && !sshSessionIds.has(sessionId)) return;
+  outputs.get(sessionId)?.startOver(history, histories.text(sessionId));
+  histories.replace(sessionId, history);
 }
 
 export async function getSystemInfo(sessionId?: string): Promise<{ platform: string; arch: string; shell: string; release: string; consoleBuild?: number }> {
@@ -337,6 +344,7 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 }
 
 export function clearHistory(sessionId: string): void {
+  outputs.get(sessionId)?.picture.clear();
   histories.replace(sessionId, "");
 }
 

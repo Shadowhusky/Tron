@@ -3,6 +3,7 @@ import { test, expect } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectScreen, screenText } from "../helpers/screen";
 import { Client } from "../helpers/server";
+import { FULL_SCREEN, runsNode } from "../helpers/shell";
 
 /** Sessions of this computer, elsewhere: a signed-in device opens the terminals of the app. */
 
@@ -50,6 +51,22 @@ test("a browser opens a terminal of the app: the same shell, sized for whoever t
   });
 });
 
+test("a browser gets a terminal as the app shows it, also while a program has its whole screen", async ({ page, browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    await run(page, runsNode(test.info().outputPath(), FULL_SCREEN), "FULL SCREEN");
+    const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
+    await phone.locator(".session-row[data-elsewhere] .session-open").click({ timeout: 15_000 });
+    await expectScreen(shell(phone)).toMatch(/^FULL SCREEN/);
+    // The keys that somebody presses there go to the program, and both see what it says.
+    await shell(phone).click();
+    await expectScreen(shell(page)).toContain('heard "\\u001b[<0;');
+    await phone.keyboard.press("ArrowUp");
+    for (const where of [page, phone]) await expectScreen(shell(where)).toContain('heard "\\u001bOA"');
+    await phone.keyboard.press("q");
+    await expectScreen(shell(phone)).not.toContain("FULL SCREEN");
+  });
+});
+
 test("a device reaches only the terminals of the app that it has opened, and none once it is removed", async ({ page }) => {
   await servingFromApp(page, async (url, ipc) => {
     const signIn = async (name: string) => {
@@ -69,10 +86,12 @@ test("a device reaches only the terminals of the app that it has opened, and non
       await run(page, "echo secret-$((6*7))", "secret-42");
       write(other, "echo other-was-here-$((6*7))");
       expect(await other.invoke("terminal.getHistory", id)).not.toContain("secret-42");
+      expect(JSON.stringify(await other.invoke("terminal.getPicture", { sessionId: id }))).not.toContain("secret-42");
       await expect(other.invoke("app.open", { sessionId: "not-a-terminal" })).rejects.toThrow("That terminal is closed in the app.");
 
       expect(await opener.invoke("app.open", { sessionId: id })).toEqual({ sessionId: id, reconnected: true });
       expect(await opener.invoke("terminal.getHistory", id)).toContain("secret-42");
+      expect((await opener.invoke("terminal.getPicture", { sessionId: id })).text).toContain("secret-42");
       write(opener, "echo opener-was-here-$((6*7))");
       await expect.poll(() => heardFrom(opener)).toContain("opener-was-here-42");
       await expectScreen(shell(page)).toContain("opener-was-here-42");

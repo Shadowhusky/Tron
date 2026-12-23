@@ -15,7 +15,7 @@ import { IPC } from "../constants/ipc";
 import { giveKeysBack } from "../services/keys";
 import { isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
-import { takeSaid } from "../services/programSays";
+import { leftBy, putAbove } from "../services/sessionPicture";
 import { onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
@@ -1651,8 +1651,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const session = sessionsRef.current.get(sessionId);
       if (session) {
         const { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl } = session;
-        const history = (await Promise.resolve(window.electron?.ipcRenderer?.getHistory?.(sessionId)).catch(() => "")) ?? "";
-        const terminalHistory = takeSaid(history).history || undefined;
+        const terminalHistory = (await leftBy(sessionId)) || undefined;
         kept.sessions[sessionId] = { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl, terminalHistory };
       }
       const conversation = agents?.getSessionPersistable(sessionId);
@@ -1691,11 +1690,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       // A pane on another machine opens at once with its old output, then connects like any pane that lost its machine.
       const newId = info?.sshProfileId ? `ssh-${uuid()}` : elsewhere ? uuid() : await createPTY(info?.cwd);
       newIds.set(oldId, newId);
-      if (info?.terminalHistory && !elsewhere) {
-        void window.electron.ipcRenderer
-          .invoke("terminal.setHistory", { sessionId: newId, history: info.terminalHistory })
-          .catch(() => {});
-      }
+      if (info?.terminalHistory && !elsewhere) await putAbove(newId, info.terminalHistory);
       setSessions((prev) =>
         new Map(prev).set(newId, {
           id: newId,
@@ -1839,8 +1834,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       reconnectFailuresRef.current.delete(sessionId);
       reconnectedAtRef.current.set(liveId, Date.now());
+      if (session.pendingHistory) await putAbove(liveId, session.pendingHistory);
       if (liveId === sessionId) {
-        updateSession(sessionId, { disconnected: null });
+        updateSession(sessionId, { disconnected: null, pendingHistory: undefined });
         window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
       } else {
         agents?.moveSession(sessionId, liveId);

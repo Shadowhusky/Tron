@@ -812,6 +812,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.getCwd",
   "terminal.getCompletions",
   "terminal.getHistory",
+  "terminal.getPicture",
   "terminal.getMissed",
   "terminal.getSystemInfo",
   "terminal.readHistory",
@@ -898,6 +899,8 @@ async function handleInvoke(
       return terminal.getCompletions(data);
     case "terminal.getHistory":
       return terminal.getHistory(data);
+    case "terminal.getPicture":
+      return terminal.getPicture(data);
     case "terminal.getMissed":
       return terminal.getMissed(data);
     case "terminal.getSystemInfo":

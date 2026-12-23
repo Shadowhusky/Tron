@@ -15,6 +15,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "terminal.getCwd",
   "terminal.getCompletions",
   "terminal.getHistory",
+  "terminal.getPicture",
   "terminal.readHistory",
   "terminal.clearHistory",
   "terminal.setHistory",
@@ -154,19 +155,19 @@ const fromShells = new Map<string, Set<(message: unknown) => void>>([
   ["terminal.incomingData", new Set()],
   ["terminal.exit", new Set()],
 ]);
-const histories = new Map<number, (text: string | null) => void>();
+const questions = new Map<number, (answer: unknown) => void>();
 let shells: MessagePort | null = null;
 let asked = 0;
 
 ipcRenderer.on("terminal.port", ({ ports: [port] }) => {
   shells?.close();
-  for (const answer of histories.values()) answer(null);
-  histories.clear();
+  for (const answer of questions.values()) answer(null);
+  questions.clear();
   shells = port;
   port.onmessage = ({ data }) => {
-    if (data.type === "history") {
-      histories.get(data.n)?.(data.text);
-      histories.delete(data.n);
+    if (data.type === "asked") {
+      questions.get(data.n)?.(data.answer);
+      questions.delete(data.n);
       return;
     }
     for (const listener of fromShells.get(data.type === "exit" ? "terminal.exit" : "terminal.incomingData") ?? []) listener(data);
@@ -174,13 +175,13 @@ ipcRenderer.on("terminal.port", ({ ports: [port] }) => {
 });
 ipcRenderer.send("terminal.connect");
 
-/** Asked through the port, the history cannot overtake output that the page has not seen yet. */
-function historyFromShells(port: MessagePort, id: string): Promise<string> {
+/** Asked through the port, the answer cannot overtake output that the page has not seen yet. */
+function askShells(port: MessagePort, type: "terminal.getHistory" | "terminal.getPicture", id: string, above?: number) {
   const n = ++asked;
-  return new Promise<string | null>((resolve) => {
-    histories.set(n, resolve);
-    port.postMessage({ type: "terminal.getHistory", n, id });
-  }).then((text) => text ?? ipcRenderer.invoke("terminal.getHistory", id));
+  return new Promise<unknown>((resolve) => {
+    questions.set(n, resolve);
+    port.postMessage({ type, n, id, above });
+  });
 }
 
 // Use Object.defineProperty instead of contextBridge.exposeInMainWorld so that
@@ -195,6 +196,9 @@ const electronAPI = {
     invoke: (channel: InvokeChannel, data?: any) => {
       if (!invokeSet.has(channel)) {
         throw new Error(`IPC invoke not allowed: ${channel}`);
+      }
+      if (channel === "terminal.getPicture" && shells && shellSessions.has(data?.sessionId)) {
+        return askShells(shells, channel, data.sessionId, data.above).then((picture) => picture ?? ipcRenderer.invoke(channel, data));
       }
       const answer = ipcRenderer.invoke(channel, data);
       if (channel === "terminal.create") void answer.then((created) => created?.sessionId && shellSessions.add(created.sessionId), () => {});
@@ -239,7 +243,7 @@ const electronAPI = {
       ipcRenderer.invoke("terminal.getCompletions", { prefix, cwd, sessionId }),
     getHistory: (sessionId: string) =>
       shells && shellSessions.has(sessionId)
-        ? historyFromShells(shells, sessionId)
+        ? askShells(shells, "terminal.getHistory", sessionId).then((text) => (text as string | null) ?? ipcRenderer.invoke("terminal.getHistory", sessionId))
         : ipcRenderer.invoke("terminal.getHistory", sessionId),
     scanCommands: () =>
       ipcRenderer.invoke("terminal.scanCommands") as Promise<string[]>,

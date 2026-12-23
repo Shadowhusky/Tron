@@ -205,6 +205,8 @@ test.describe("The front door", () => {
         await answer(client, "terminal.create", { reconnectId: sessionId }),
         await answer(client, "terminal.sessionExists", sessionId),
         await answer(client, "terminal.getHistory", sessionId),
+        await answer(client, "terminal.getPicture", { sessionId }),
+        await answer(client, "terminal.getMissed", { sessionId, at: 0 }),
         await answer(client, "terminal.readHistory", { sessionId, lines: 50 }),
         await answer(client, "terminal.readHistory", sessionId),
         await answer(client, "terminal.getCwd", sessionId),

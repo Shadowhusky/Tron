@@ -5,32 +5,45 @@ export interface Output {
 }
 
 /**
- * Takes in the output of a terminal in its order. After a connection was gone for long, its server sends only the last
- * part of all output. What a terminal has missed is asked for then, and drawn before anything that came later.
+ * Takes in the output of a terminal in its order. It holds back what comes until the terminal is drawn. After a
+ * connection was gone for long, its server sends only the last part of all output: then the rest is asked for, and
+ * drawn before anything that came later. `onHole` draws the whole terminal anew and says up to where that goes. It gets
+ * whether something is missing for sure.
  */
-export function createIntake(take: (data: string, at?: number) => void, ask: (at: number | null) => Promise<{ data: string; at: number } | null>, onHole: () => void) {
+export function createIntake(
+  take: (data: string, at?: number) => void,
+  ask: (at: number) => Promise<{ data: string; at: number } | null>,
+  onHole: (isSure: boolean) => Promise<number | null>,
+) {
   let upTo: number | null = null;
-  let held: Output[] | null = null;
+  let held: Output[] | null = [];
   const pass = ({ data, at }: Output) => {
     if (at !== undefined) upTo = at;
     if (data) take(data, at);
   };
+  /** Everything up to `at` is drawn. */
+  const goOn = (at: number | null) => {
+    const came = held ?? [];
+    held = null;
+    if (at !== null) upTo = at;
+    for (const output of came) if (at === null || (output.at ?? Infinity) > at) pass(output);
+  };
   return {
     take: (output: Output) => void (held ? held.push(output) : pass(output)),
-    /** All that was printed until now is here. Call it once the history is drawn. */
-    async begin() {
-      const now = await ask(null).catch(() => null);
-      upTo ??= now?.at ?? null;
+    goOn,
+    /** An older Tron does not say how far its history goes. What came meanwhile can be at the end of it already. */
+    goOnBehind(history: string) {
+      const came = (held ?? []).map(({ data }) => data).join("");
+      const at = held?.at(-1)?.at;
+      held = null;
+      pass({ data: history.endsWith(came) ? "" : came, at });
     },
     async fill() {
       if (held) return;
       held = [];
       const missed = upTo === null ? null : await ask(upTo).catch(() => null);
-      const came = held;
-      held = null;
       if (missed) pass(missed);
-      else onHole();
-      for (const output of came) if (!missed || (output.at ?? Infinity) > missed.at) pass(output);
+      goOn(missed ? missed.at : await onHole(upTo !== null));
     },
   };
 }

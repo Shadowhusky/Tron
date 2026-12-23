@@ -1,8 +1,8 @@
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { historyToDraw, missedSince, SessionOutput } from "../../shared/sessionOutput.cjs";
+import { drawingOf, historyToDraw, missedSince, SessionOutput, type Resizable } from "../../shared/sessionOutput.cjs";
 
-type Shell = Pausable & { onData(listener: (data: string) => void): unknown };
+type Shell = Pausable & Resizable & { onData(listener: (data: string) => void): unknown };
 
 /** Everything a shell prints is kept for later and sent to the screens, which say what they have drawn. */
 export class Outputs {
@@ -16,10 +16,13 @@ export class Outputs {
     this.printed = printed;
   }
 
-  open(sessionId: string, shell: Shell, send: (data: string, at: number) => void): SessionOutput {
+  /** Goes on below what the session showed before. `windows` is the build of the console that this shell runs in. */
+  open(sessionId: string, shell: Shell, send: (data: string, at: number) => void, windows?: number): SessionOutput {
+    const left = this.outputs.get(sessionId)?.picture.left() ?? this.histories.saved(sessionId);
     this.close(sessionId);
-    const output = new SessionOutput(shell, send);
+    const output = new SessionOutput(shell, send, { left, windows });
     this.outputs.set(sessionId, output);
+    this.histories.keepPicture(sessionId, () => output.picture.left());
     shell.onData((data) => {
       if (this.outputs.get(sessionId) !== output) return;
       const complete = this.histories.add(sessionId, data);
@@ -42,8 +45,30 @@ export class Outputs {
     return missedSince(this.outputs.get(sessionId), this.histories, sessionId, at);
   }
 
+  draw(sessionId: string, above?: number) {
+    return drawingOf(this.outputs.get(sessionId), this.histories, sessionId, above);
+  }
+
+  /** The session has another past: a saved one that somebody opened. */
+  startOver(sessionId: string, left: string) {
+    this.outputs.get(sessionId)?.startOver(left, this.histories.text(sessionId));
+    this.histories.replace(sessionId, left);
+  }
+
+  /** Its rows are gone, but the line that is being typed. */
+  clear(sessionId: string) {
+    this.outputs.get(sessionId)?.picture.clear();
+    this.histories.replace(sessionId, "");
+  }
+
+  resize(sessionId: string, cols: number, rows: number) {
+    this.outputs.get(sessionId)?.resize(cols, rows);
+  }
+
   close(sessionId: string) {
-    this.outputs.get(sessionId)?.end();
+    const output = this.outputs.get(sessionId);
+    output?.end();
+    output?.picture.dispose();
     this.outputs.delete(sessionId);
   }
 

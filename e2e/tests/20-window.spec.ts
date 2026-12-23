@@ -6,7 +6,7 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { onWindows, removeFolder, setVariable } from "../helpers/shell";
+import { FULL_SCREEN, onWindows, print, removeFolder, runsNode, setVariable } from "../helpers/shell";
 
 const shell = async (page: Page, data: string) =>
   page.evaluate(
@@ -64,6 +64,53 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
     );
   };
   await expect.poll(seen, { timeout: 20_000 }).toContain("still yes");
+});
+
+test("a page that is loaded again shows a program with the whole screen as it was, also while that is busy", async ({ page }) => {
+  await shell(page, `${runsNode(test.info().outputPath(), FULL_SCREEN)}\r`);
+  await screen(page).toContain("FULL SCREEN");
+  await shell(page, "w");
+  await screen(page).toContain('heard "w"');
+  await page.reload();
+  await screen(page).toMatch(/^FULL SCREEN/);
+  await screen(page).toContain('heard "w"');
+});
+
+test("after a restart a session shows what it showed, in its colours, and one prompt below", async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "tron-again-"));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tron-folder-"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false }, lastVersion: VERSION }));
+  fs.writeFileSync(path.join(folder, "colours.txt"), `\x1b[1;38;2;215;119;87mbold-and-orange\x1b[0m \x1b[4;32mgreen\x1b[0m ${"long ".repeat(60)}end`);
+  const colours = "\x1b[0;1;38;2;215;119;87mbold-and-orange\x1b[m \x1b[0;4;32mgreen\x1b[m long";
+  const pictureOf = async (page: Page) =>
+    (await page.evaluate(async (sessionId) => window.electron!.ipcRenderer.invoke("terminal.getPicture", { sessionId }), await firstSession(page))) as { text: string; cols: number };
+  let app = await launchTron(profile);
+  try {
+    let page = await app.firstWindow();
+    await screen(page).toMatch(/\S/);
+    await shell(page, `cd "${folder}"\r`);
+    await shell(page, `${print("colours.txt")}\r`);
+    await screen(page).toContain("bold-and-orange");
+    await expect.poll(async () => (await pictureOf(page)).text).toContain(colours);
+    // A program that has the whole screen when Tron ends does not come back. What is below it does.
+    await shell(page, `${runsNode(folder, FULL_SCREEN)}\r`);
+    await screen(page).toContain("FULL SCREEN");
+    await quitTron(app);
+
+    app = await launchTron(profile);
+    page = await app.firstWindow();
+    await screen(page).toMatch(/bold-and-orange green (?:long ?\n?)+/);
+    await expect.poll(async () => (await pictureOf(page)).text).toContain(colours);
+    const { text } = await pictureOf(page);
+    expect(text).not.toContain("FULL SCREEN");
+    expect(text).not.toContain("?1000h");
+    await shell(page, "echo works-$((40+2))\r");
+    await screen(page).toContain("works-42");
+  } finally {
+    await quitTron(app);
+    await removeFolder(profile);
+    await removeFolder(folder);
+  }
 });
 
 test("what a session printed is still there after everything has ended at once", async () => {

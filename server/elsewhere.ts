@@ -6,7 +6,7 @@ import type { EventPusher } from "./handlers/terminal.js";
 type Shared = { id: string; name: string; working: boolean; needsYou: boolean };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; lines?: number; command?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -88,6 +88,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   const asked = { id, client };
   if (channel === "terminal.sessionExists") return Promise.resolve(true);
   if (channel === "terminal.getHistory") return askApp("app.history", asked);
+  if (channel === "terminal.getPicture") return askApp("app.picture", { ...asked, above: more?.above });
   if (channel === "terminal.getMissed") return askApp("app.missed", { ...asked, at: more?.at });
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);

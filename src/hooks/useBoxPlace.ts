@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { hasOwnPlace, programIn } from "../features/terminal/waiting";
-import { useRunningCommand } from "../services/blocks";
+import { runningSince, useRunningCommand } from "../services/blocks";
 import { isTouchDevice } from "../utils/platform";
 import { formatHotkey } from "./useHotkey";
 import { useHandler } from "./useHandler";
@@ -33,11 +33,17 @@ export function useBoxPlace(sessionId: string, { active, speaks }: { active: boo
   const [called, setCalled] = useState(false);
   if (called && !away) setCalled(false);
   const hidden = away && !called && !speaks;
-  const there = useThere(!hidden);
+  /** Whether the box has gone for a program before. For one that ran already when this pane came it was never there. */
+  const hasGone = useRef(false);
+  const [openedAt] = useState(Date.now);
+  const ranBefore = () => lent && !hasGone.current && (runningSince(sessionId) ?? Infinity) < openedAt;
+  const there = useThere(!hidden, ranBefore);
 
-  const explain = useHandler(() => active && !config.hidePanelInput && sayWhy(programIn(command ?? "") ?? "it", formatHotkey(hotkeys.goToBox)));
+  const explain = useHandler(() => active && !config.hidePanelInput && !ranBefore() && sayWhy(programIn(command ?? "") ?? "it", formatHotkey(hotkeys.goToBox)));
   useEffect(() => {
-    if (lent) explain();
+    if (!lent) return;
+    explain();
+    hasGone.current = true;
   }, [lent, explain]);
 
   return {

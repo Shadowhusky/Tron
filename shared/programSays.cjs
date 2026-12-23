@@ -26,12 +26,17 @@ class ProgramSays {
     }
   }
 
-  /** For the end of a history. A terminal shows nothing of it. */
-  note() {
-    if (!this.#command && !this.#titles.length && !this.#reports.size) return "";
+  /** What still holds, for a page that comes later (`recallSaid`), or null. */
+  get said() {
+    if (!this.#command && !this.#titles.length && !this.#reports.size) return null;
     const command = this.#command && { mark: this.#command.mark, ms: Date.now() - this.#command.at };
-    const said = JSON.stringify({ command, titles: this.#titles, reports: [...this.#reports.values()] });
-    return `\x1b]1337;TronSays;${encodeURIComponent(said)}\x07`;
+    return encodeURIComponent(JSON.stringify({ command, titles: this.#titles, reports: [...this.#reports.values()] }));
+  }
+
+  /** The same for the end of a history. A terminal shows nothing of it. */
+  note() {
+    const { said } = this;
+    return said ? `\x1b]1337;TronSays;${said}\x07` : "";
   }
 
   /** The prompt is back. */

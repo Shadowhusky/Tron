@@ -7,11 +7,11 @@ import type { MessagePortMain } from "electron";
 const shells = new Worker(path.join(__dirname, "ptyThread.js"));
 const screens = new Map<string, MessagePortMain>();
 /** All that a page may ask of the shells. */
-const FROM_PAGES = new Set(["terminal.write", "terminal.drawn", "terminal.getHistory"]);
+const FROM_PAGES = new Set(["terminal.write", "terminal.drawn", "terminal.getHistory", "terminal.getPicture"]);
 
 shells.on("message", (message) => {
   if (message.type === "data" || message.type === "exit") for (const port of screens.values()) port.postMessage(message);
-  else if (message.type === "history") screens.get(message.screen)?.postMessage(message);
+  else if (message.type === "asked") screens.get(message.screen)?.postMessage(message);
   else process.parentPort.postMessage(message);
 });
 shells.on("error", (error) => console.error("[Terminal] The shells' thread failed:", error));

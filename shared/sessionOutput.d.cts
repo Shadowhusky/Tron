@@ -1,4 +1,5 @@
 import type { OutputBrake, Pausable } from "./outputBrake.cjs";
+import type { Drawing, Picture } from "./picture.cjs";
 import type { ProgramSays } from "./programSays.cjs";
 import type { HistoryStore } from "./sessionHistory.cjs";
 
@@ -7,13 +8,28 @@ export function lastWords(end: { code: number; startedAt: number; folder: string
 export function historyToDraw(output: SessionOutput | undefined, text: string): string;
 export function missedSince(output: SessionOutput | undefined, histories: HistoryStore, id: string, at: number | null): { data: string; at: number } | null;
 
+/** `at` is up to where of the output it goes, or null when no shell runs, and `said` what programs say (see programSays.cjs). */
+export type SessionDrawing = Drawing & { at: number | null; said: string | null };
+export function drawingOf(output: SessionOutput | undefined, histories: HistoryStore, id: string, above?: number): SessionDrawing | null;
+
+export type Resizable = { cols?: number; rows?: number; resize(cols: number, rows: number): void };
+
 export class SessionOutput {
-  constructor(shell: Pausable, send: (data: string, at: number) => void, onGone?: (screen: string) => void);
+  constructor(
+    shell: Pausable & Resizable,
+    send: (data: string, at: number) => void,
+    more?: { onGone?: (screen: string) => void; left?: string; windows?: number },
+  );
+  readonly picture: Picture;
   readonly brake: OutputBrake;
   readonly openedAt: number;
   readonly printedAt: number;
   readonly says: ProgramSays;
-  readonly total: number;
+  readonly sent: number;
+  readonly held: string;
+  resize(cols: number, rows: number): void;
+  startOver(left?: string, printed?: string): void;
+  draw(above?: number): SessionDrawing | null;
   push(data: string): void;
   flush(): void;
   hideMarkers(on: boolean): void;

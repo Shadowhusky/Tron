@@ -29,6 +29,19 @@ export function runsNode(folder: string, code: string) {
   return `${onWindows ? "& " : ""}"${process.execPath}" "${file}"`;
 }
 
+/** A program that takes the screen, the mouse and the arrow keys. It draws once, and after a "w" it hears nothing for a while. */
+export const FULL_SCREEN = `
+process.stdin.setRawMode(true).on("data", (data) => {
+  const keys = String(data);
+  if (keys === "q") {
+    process.stdout.write("\\x1b[?1000l\\x1b[?1006l\\x1b[?1l\\x1b[?1049l");
+    process.exit();
+  }
+  process.stdout.write("\\x1b[5;1Hheard " + JSON.stringify(keys) + "\\x1b[K");
+  if (keys === "w") for (const end = Date.now() + 9000; Date.now() < end; );
+});
+process.stdout.write("\\x1b[?1049h\\x1b[?1h\\x1b[?1000h\\x1b[?1006h\\x1b[2J\\x1b[HFULL SCREEN");`;
+
 /** The same under a name of its own, since Tron knows some programs by their name. */
 export function runsAs(folder: string, name: string, code: string) {
   const line = runsNode(folder, code).replace(/^& /, "");

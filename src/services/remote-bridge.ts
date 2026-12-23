@@ -666,6 +666,7 @@ const SESSION_IN_OBJECT_CHANNELS = new Set([
   "terminal.exec",
   "terminal.execInTerminal",
   "terminal.getCompletions",
+  "terminal.getPicture",
   "terminal.getMissed",
   "terminal.readHistory",
   "terminal.setHistory",

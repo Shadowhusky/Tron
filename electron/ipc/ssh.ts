@@ -77,6 +77,8 @@ export interface PtyLike {
   resume(): void;
   kill(): void;
   pid: number;
+  cols: number;
+  rows: number;
 }
 
 // --- Friendly error messages ---
@@ -120,6 +122,8 @@ let nextSyntheticPid = -1000;
 
 class SSHSession implements PtyLike {
   pid: number;
+  cols = 80;
+  rows = 24;
   private client: Client;
   private channel: any | null = null;
   private dataListeners: ((data: string) => void)[] = [];
@@ -149,6 +153,8 @@ class SSHSession implements PtyLike {
   }
 
   async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
+    this.cols = cols;
+    this.rows = rows;
     const trust = connections.verify(config, readProfiles());
     config.fingerprint = trust.pin;
     if (config.authMethod === "password" && !config.password)
@@ -263,6 +269,8 @@ class SSHSession implements PtyLike {
   }
 
   resize(cols: number, rows: number): void {
+    this.cols = cols;
+    this.rows = rows;
     if (this.channel) this.channel.setWindow(rows, cols, rows * 16, cols * 8);
   }
 

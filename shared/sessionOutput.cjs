@@ -4,6 +4,7 @@
 // millisecond, so they are sent together: the page draws one message much faster than thirty, and never half an update.
 const { drawableHistory, endsInsideSentinel, stripSentinels } = require("./execOutput.cjs");
 const { OutputBrake } = require("./outputBrake.cjs");
+const { Picture, pictureLeft } = require("./picture.cjs");
 const { ProgramSays } = require("./programSays.cjs");
 
 /** How long to wait for the next piece, and how long a piece waits at most. */
@@ -21,24 +22,59 @@ class SessionOutput {
   /** When the shell printed last, or 0. */
   printedAt = 0;
   says = new ProgramSays();
+  #shell;
   #send;
+  #size;
   #held = "";
   #heldSince = 0;
   #sentAt = 0;
   #total = 0;
+  #sent = 0;
   #timer = null;
   #hidesMarkers = false;
   #tries = 0;
 
-  /** `send(data, at)`: `at` counts everything the shell has printed up to the end of `data`. Screens confirm with it what they have drawn. */
-  constructor(shell, send, onGone) {
+  /**
+   * `send(data, at)`: `at` counts everything the shell has printed up to the end of `data`. Screens confirm with it what
+   * they have drawn. `left` is what the session showed before this shell, and `windows` see `Picture`.
+   */
+  constructor(shell, send, { onGone, left, windows } = {}) {
     this.brake = new OutputBrake(shell, onGone);
+    this.#shell = shell;
     this.#send = send;
+    this.#size = { windows };
+    this.startOver(left);
   }
 
-  /** How much the shell has printed. */
-  get total() {
-    return this.#total;
+  /** How much of what the shell has printed was sent. */
+  get sent() {
+    return this.#sent;
+  }
+
+  /** What waits to be sent because it stops inside a marker. */
+  get held() {
+    return this.#held;
+  }
+
+  resize(cols, rows) {
+    this.#shell.resize(cols, rows);
+    this.picture.resize(cols, rows);
+  }
+
+  /** Puts what a session has left above everything that was printed here. */
+  startOver(left = "", printed = "") {
+    const { cols = 80, rows = 24 } = this.#shell;
+    this.picture?.dispose();
+    this.picture = new Picture({ ...this.#size, cols, rows });
+    if (left) this.picture.begin(left);
+    this.picture.write(printed);
+  }
+
+  /** The terminal for a page that opens it now, and up to where of the output that goes. Null when nobody could keep it. */
+  draw(above) {
+    this.flush();
+    const picture = this.picture.take(above);
+    return picture && { ...picture, at: this.#sent, said: this.says.said };
   }
 
   push(data) {
@@ -88,7 +124,10 @@ class SessionOutput {
     const data = this.#hidesMarkers ? stripSentinels(this.#held) : this.#held;
     this.#held = "";
     this.#sentAt = Date.now();
-    if (data) this.#send(data, this.#total);
+    this.#sent = this.#total;
+    if (!data) return;
+    this.#send(data, this.#total);
+    this.picture.write(data);
   }
 }
 
@@ -102,11 +141,19 @@ function historyToDraw(output, text) {
 function missedSince(output, histories, id, at) {
   if (!output) return null;
   output.flush();
-  if (at === null) return { data: "", at: output.total };
-  if (!Number.isSafeInteger(at) || at < 0) return null;
-  const count = output.total - at;
-  const data = count < 0 ? null : histories.last(id, count);
-  return data === null ? null : { data: stripSentinels(data), at: output.total };
+  const { sent, held } = output;
+  if (at === null) return { data: "", at: sent };
+  if (!Number.isSafeInteger(at) || at < 0 || at > sent) return null;
+  const data = histories.last(id, sent - at + held.length);
+  return data === null ? null : { data: stripSentinels(data.slice(0, sent - at)), at: sent };
+}
+
+/** The terminal of a session, for a page that opens it. Without a shell what its last one has left, or null. */
+function drawingOf(output, histories, id, above) {
+  if (output) return output.draw(above);
+  const left = histories.text(id);
+  const picture = left ? pictureLeft(left) : null;
+  return picture && { ...picture, at: null, said: null };
 }
 
 /** What a terminal says at the end of its shell. One that ends right away often could not start where it was told to. */
@@ -116,4 +163,4 @@ function lastWords({ code, startedAt, folder }) {
   return `\r\n\x1b[31m[The shell ended right away with code ${code}]\x1b[0m\r\nIt was started in ${folder}\r\n`;
 }
 
-module.exports = { SessionOutput, historyToDraw, missedSince, lastWords };
+module.exports = { SessionOutput, drawingOf, historyToDraw, missedSince, lastWords };

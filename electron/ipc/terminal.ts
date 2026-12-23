@@ -9,6 +9,7 @@ import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
+import type { Resizable } from "../../shared/sessionOutput.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
 import { atPrompt } from "../../shared/shellStart.cjs";
@@ -49,7 +50,7 @@ export function persistAllHistory() {
 /** Everything a shell prints over SSH is kept for later and sent to the page. */
 export function openOutput(
   sessionId: string,
-  shell: Pausable & { onData(listener: (data: string) => void): unknown },
+  shell: Pausable & Resizable & { onData(listener: (data: string) => void): unknown },
   send: (data: string, at: number) => void,
 ) {
   return outputs.open(sessionId, shell, send);
@@ -194,7 +195,7 @@ export function registerTerminalHandlers(
 
   ipcMain.on("terminal.resize", (_event, { id, cols, rows }) => {
     if (host.sessions.has(id)) host.tell({ type: "resize", id, cols, rows });
-    else sessions.get(id)?.resize(cols, rows);
+    else outputs.resize(id, cols, rows);
   });
 
   // For SSH sessions. Pages tell this computer's shells through their port.
@@ -277,10 +278,16 @@ export function registerTerminalHandlers(
     return running ?? outputs.history(sessionId);
   });
 
+  // What a terminal shows. A session without a shell has left it on the disk.
+  ipcMain.handle("terminal.getPicture", async (_event, { sessionId, above }: { sessionId: string; above?: number }) => {
+    const running = host.sessions.has(sessionId) ? await host.call("picture", sessionId, above).catch(() => null) : null;
+    return running ?? outputs.draw(sessionId, above);
+  });
+
   // Inject saved terminal history into a session (used when loading sync tabs)
   ipcMain.handle("terminal.setHistory", (_event, { sessionId, history }: { sessionId: string; history: string }) => {
     if (host.sessions.has(sessionId)) return host.call("setHistory", sessionId, history);
-    if (sessions.has(sessionId)) histories.replace(sessionId, history);
+    if (sessions.has(sessionId)) outputs.startOver(sessionId, history);
   });
 
   ipcMain.handle("terminal.scanCommands", () => shellWords.commands());
@@ -297,7 +304,7 @@ export function registerTerminalHandlers(
 
   ipcMain.handle("terminal.clearHistory", (_event, sessionId: string) => {
     if (host.sessions.has(sessionId)) return host.call("clearHistory", sessionId);
-    histories.replace(sessionId, "");
+    outputs.clear(sessionId);
   });
 
   // Execute a command visibly in the PTY and capture output via sentinel marker.

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { animate, useMotionValue, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 import { STORAGE_KEYS } from "../constants/storage";
 import { spring } from "../utils/motion";
@@ -19,12 +19,13 @@ export function useLift(pane: RefObject<HTMLElement | null>, up: boolean) {
   return { lifted, y: useTransform(lifted, (px) => -px) };
 }
 
-/** 1 while something is there, 0 once it has gone, and on its way whatever lies between. */
-export function useThere(is: boolean) {
+/** 1 while something is there, 0 once it has gone, and on its way whatever lies between. With `atOnce` nobody sees it go or come. */
+export function useThere(is: boolean, atOnce: () => boolean) {
   const there = useMotionValue(is ? 1 : 0);
   const still = useReducedMotion();
+  const isUnseen = useEffectEvent(atOnce);
   useLayoutEffect(() => {
-    if (still) return there.set(is ? 1 : 0);
+    if (still || isUnseen()) return there.set(is ? 1 : 0);
     const move = animate(there, is ? 1 : 0, spring);
     return () => move.stop();
   }, [is, still, there]);

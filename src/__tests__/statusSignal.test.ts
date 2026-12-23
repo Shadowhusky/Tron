@@ -26,7 +26,13 @@ function terminal(id: string) {
   const term = new Terminal({ allowProposedApi: true });
   const sent: string[] = [];
   term.onData((data) => sent.push(data));
-  return { term, sent, status: watchProgramStatus(term, id) };
+  let isPast = false;
+  const writtenBefore = async (data: string) => {
+    isPast = true;
+    await written(term, data);
+    isPast = false;
+  };
+  return { term, sent, writtenBefore, status: watchProgramStatus(term, id, () => isPast) };
 }
 
 describe("watchProgramStatus", () => {
@@ -44,8 +50,8 @@ describe("watchProgramStatus", () => {
   });
 
   it("takes nothing from a history that is written again, and answers none of its questions", async () => {
-    const { term, sent, status } = terminal("two");
-    status.replay(() => term.write("\x1b]7501;state=blocked\x07\x1b]7501;?\x07"));
+    const { term, sent, writtenBefore, status } = terminal("two");
+    await writtenBefore("\x1b]7501;state=blocked\x07\x1b]7501;?\x07");
     await written(term, "\x1b]7501;state=working:id=build\x07");
     expect(readProgramStatus("two")).toEqual({ state: "working" });
     expect(sent).toEqual([]);
@@ -105,8 +111,8 @@ describe("the titles of an agent", () => {
   });
 
   it("of an earlier run mean nothing", async () => {
-    const { term, status } = terminal("seven");
-    status.replay(() => term.write("\x1b]0;◐ Push to main\x07"));
+    const { term, writtenBefore, status } = terminal("seven");
+    await writtenBefore("\x1b]0;◐ Push to main\x07");
     await written(term, "~ % ");
     expect(readAgentTitle("seven")).toBeNull();
     status.dispose();

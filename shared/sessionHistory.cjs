@@ -2,12 +2,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { writeFile, writeFileLater } = require("./files.cjs");
+const { Sequences } = require("./sequences.cjs");
 
 /** Characters kept of a session. They are held in pieces, and the oldest piece goes first. */
 const MOST = 100_000;
 const PIECE = 8_192;
-/** A longer control string is a picture or copied text: nothing to read again. */
-const LONGEST_STRING = 16_384;
 
 /** The first change reaches the disk soon, the next ones at most every two seconds, and never more than 30 KB a second. */
 const SOON_MS = 250;
@@ -18,26 +17,11 @@ const BYTES_PER_MS = 30;
 const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 const MOST_FILES = 300;
 
-/** A control sequence that has begun and not ended yet. */
-const UNFINISHED = /^\x1b(?:[\x00-\x17\x19\x1c-\x2f\x7f]{0,99}|\[[\x00-\x17\x19\x1c-\x3f\x7f]{0,999}|\][^\x07\x18\x1a\x1b]*\x1b?|[PX^_][^\x18\x1a\x1b]*\x1b?)$/;
-
-/** Where such a sequence begins, or the length of the text. */
-function unfinishedAt(text) {
-  if (!text.includes("\x1b")) return text.length;
-  // An ESC at the very end can be half of the ESC \ that ends a string.
-  const atEnd = text.endsWith("\x1b");
-  const last = text.lastIndexOf("\x1b", text.length - (atEnd ? 2 : 1));
-  if (last >= 0 && UNFINISHED.test(text.slice(last))) return last;
-  return atEnd ? text.length - 1 : text.length;
-}
-
 /** Its pieces never begin or end inside a control sequence. */
 class SessionHistory {
   #pieces = [];
   #length = 0;
-  /** A sequence that is still arriving. Of a string that got too long only the first two characters. */
-  #open = "";
-  #skips = false;
+  #sequences = new Sequences();
   /** How much was added, and how much of it when something was left out last. */
   #added = 0;
   #gapAt = 0;
@@ -45,8 +29,7 @@ class SessionHistory {
   /** Whatever `text` leaves unfinished will never be finished. */
   constructor(text = "") {
     this.add(text);
-    this.#open = "";
-    this.#skips = false;
+    this.#sequences = new Sequences();
     this.#gapAt = this.#added;
   }
 
@@ -57,7 +40,7 @@ class SessionHistory {
 
   /** With the start of a sequence whose end is still to come. */
   get text() {
-    return this.whole + this.#open;
+    return this.whole + this.#sequences.open;
   }
 
   /** The last `count` characters that were added, or null when some of them were not kept. */
@@ -74,20 +57,12 @@ class SessionHistory {
   }
 
   #take(data) {
-    let text = this.#open + data;
-    if (this.#skips) {
-      const rest = text.slice(2).match(text[1] === "]" ? /[\x07\x18\x1a]([^]*)|\x1b[^]*/ : /[\x18\x1a]([^]*)|\x1b[^]*/);
-      if (!rest) return "";
-      this.#skips = false;
-      this.#gapAt = this.#added;
-      text = rest[1] ?? rest[0];
-    }
-    const end = unfinishedAt(text);
-    this.#skips = text.length - end > LONGEST_STRING;
-    if (this.#skips) this.#gapAt = Infinity;
-    this.#open = text.slice(end, this.#skips ? end + 2 : undefined);
-    if (end > 0) this.#keep(text.slice(0, end));
-    return text.slice(0, end);
+    const skipped = this.#sequences.skips;
+    const complete = this.#sequences.take(data);
+    if (this.#sequences.skips) this.#gapAt = Infinity;
+    else if (skipped) this.#gapAt = this.#added;
+    if (complete) this.#keep(complete);
+    return complete;
   }
 
   #keep(text) {
@@ -102,6 +77,7 @@ class SessionHistory {
 class HistoryStore {
   #folder;
   #sessions = new Map();
+  #pictures = new Map();
   #inMemory = new Set();
   #changed = new Set();
   #timer = null;
@@ -113,12 +89,17 @@ class HistoryStore {
     this.#folder = folder;
   }
 
+  /** What such a session leaves on the disk is what `picture` says, unless that is null. */
+  keepPicture(id, picture) {
+    this.#pictures.set(id, picture);
+  }
+
   /** Goes on with what is known of the session, from its last run too. With `onDisk` off nothing of it is ever written. */
   open(id, onDisk = true) {
     const known = this.#sessions.get(id);
     if (known) return known;
     if (!onDisk) this.#inMemory.add(id);
-    const history = new SessionHistory(onDisk ? this.#saved(id) : "");
+    const history = new SessionHistory(onDisk ? this.saved(id) : "");
     this.#sessions.set(id, history);
     return history;
   }
@@ -137,7 +118,7 @@ class HistoryStore {
 
   /** Of a session that is not running: what its last run left on disk. */
   text(id) {
-    return this.#sessions.get(id)?.text ?? this.#saved(id);
+    return this.#sessions.get(id)?.text ?? this.saved(id);
   }
 
   replace(id, text) {
@@ -202,7 +183,8 @@ class HistoryStore {
     }
   }
 
-  #saved(id) {
+  /** What a session left on the disk: its picture, or from an older Tron all it had printed. */
+  saved(id) {
     try {
       return fs.readFileSync(this.#file(id), "utf-8");
     } catch {
@@ -213,8 +195,13 @@ class HistoryStore {
   #forget(id) {
     if (this.#writing === this.#sessions.get(id)) this.#writing = null;
     this.#sessions.delete(id);
+    this.#pictures.delete(id);
     this.#inMemory.delete(id);
     this.#changed.delete(id);
+  }
+
+  #left(id, history) {
+    return this.#pictures.get(id)?.() ?? history.whole;
   }
 
   #touch(id) {
@@ -233,7 +220,7 @@ class HistoryStore {
     if (this.#writing === history) this.#writing = null;
     this.#changed.delete(id);
     try {
-      writeFile(this.#file(id), history.whole);
+      writeFile(this.#file(id), this.#left(id, history));
     } catch (error) {
       notSaved(error);
     }
@@ -246,7 +233,7 @@ class HistoryStore {
       const history = this.#sessions.get(id);
       this.#changed.delete(id);
       if (!history) continue;
-      const text = history.whole;
+      const text = this.#left(id, history);
       bytes += Buffer.byteLength(text);
       this.#writing = history;
       // Not wanted any more once the session is closed or saved at once.

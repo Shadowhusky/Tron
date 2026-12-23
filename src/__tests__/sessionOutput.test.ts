@@ -10,7 +10,7 @@ const ESC = "\x1b";
 
 function session() {
   const sent: [string, number][] = [];
-  const shell = { pid: process.pid, pause: vi.fn(), resume: vi.fn() };
+  const shell = { pid: process.pid, cols: 40, rows: 5, pause: vi.fn(), resume: vi.fn(), resize: vi.fn() };
   const output = new SessionOutput(shell, (data, at) => sent.push([data, at]));
   return { sent, shell, output, text: () => sent.map(([data]) => data).join("") };
 }
@@ -135,18 +135,20 @@ describe("ExecCapture", () => {
 });
 
 describe("a page that comes back", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
   const { HistoryStore }: typeof import("../../shared/sessionHistory.cjs") = require("../../shared/sessionHistory.cjs");
-  const { historyToDraw, missedSince }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
+  const { drawingOf, historyToDraw, missedSince }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
 
   function shell() {
-    const { output, text, sent } = session();
+    const { output, text, sent, shell } = session();
     const histories = new HistoryStore(() => "/nowhere");
     histories.open("a", false);
     const print = (data: string) => {
       output.says.hear(histories.add("a", data));
       output.push(data);
     };
-    return { output, histories, print, text, sent, missed: (at: number) => missedSince(output, histories, "a", at), history: () => historyToDraw(output, histories.text("a")) };
+    return { output, shell, histories, print, text, sent, missed: (at: number) => missedSince(output, histories, "a", at), history: () => historyToDraw(output, histories.text("a")) };
   }
 
   it("gets exactly what was printed since", () => {
@@ -169,18 +171,62 @@ describe("a page that comes back", () => {
     // A picture is left out of the history.
     print(`${ESC}Pq${"~".repeat(40_000)}${ESC}\\after`);
     expect(missed(120_000)).toBeNull();
-    expect(missed(output.total - 5)).toBeNull();
-    const { total } = output;
+    output.flush();
+    expect(missed(output.sent - 5)).toBeNull();
+    const { sent } = output;
     print(" it");
-    expect(missed(total)!.data).toBe(" it");
+    expect(missed(sent)!.data).toBe(" it");
     histories.replace("a", "z".repeat(50));
-    expect(missed(total)).toBeNull();
+    expect(missed(sent)).toBeNull();
     expect(missedSince(undefined, histories, "a", 0)).toBeNull();
     expect(missed(NaN)).toBeNull();
   });
 
+  it("gets the terminal, and what follows goes on behind it", () => {
+    const { output, histories, print, sent } = shell();
+    print("one\r\ntwo\r\n");
+    const picture = drawingOf(output, histories, "a")!;
+    expect(picture).toMatchObject({ cols: 40, rows: 5, at: 10, said: null });
+    expect(picture.text).toMatch(/^one\r\ntwo\r\n/);
+    print("three");
+    vi.advanceTimersByTime(10);
+    expect(sent.filter(([, at]) => at > 10)).toEqual([["three", 15]]);
+    output.resize(30, 4);
+    expect(drawingOf(output, histories, "a")).toMatchObject({ cols: 30, rows: 4, at: 15 });
+    expect(drawingOf(undefined, histories, "gone")).toBeNull();
+  });
+
+  it("gets nothing twice while a marker of the agent is on its way", () => {
+    const { output, histories, print, missed, sent } = shell();
+    output.hideMarkers(true);
+    print("ls; printf '\\n__TRON_DO");
+    const before = sent.length;
+    const picture = drawingOf(output, histories, "a")!;
+    expect(picture.at).toBe(0);
+    expect(missed(0)).toEqual({ data: "", at: 0 });
+    print("NE_abc__%d\\n' $?\r\nfile\r\n");
+    vi.advanceTimersByTime(200);
+    expect(sent.slice(before)).toEqual([["ls\r\nfile\r\n", expect.any(Number)]]);
+    expect(drawingOf(output, histories, "a")!.text).toMatch(/^ls\r\nfile\r\n/);
+  });
+
+  it("finds below what the session showed before what its new shell prints", () => {
+    const { shell: first, output, print } = shell();
+    print("\x1b[31mold\x1b[0m\r\n% vim\r\n\x1b[?1049hin vim");
+    output.flush();
+    const left = output.picture.left()!;
+    const next = new SessionOutput({ ...first, cols: 20 }, () => {}, { left });
+    next.push("% ");
+    const { text, cols, rows } = next.draw()!;
+    expect([cols, rows]).toEqual([20, 5]);
+    expect(text).toBe("\x1b[0;31mold\x1b[m\r\n% vim\r\n% \r\n\r\n\x1b[3;3H");
+    // A saved session that somebody opens goes above what the new shell has said already.
+    next.startOver("before\r\n", "% ");
+    expect(next.draw()!.text).toBe("before\r\n% \r\n\r\n\r\n\x1b[2;3H");
+  });
+
   it("hears at the end of the history what the program in front has said and still holds", () => {
-    const { print, history } = shell();
+    const { output, histories, print, history } = shell();
     const said = () => {
       const [, note] = history().split("]1337;TronSays;");
       return note ? JSON.parse(decodeURIComponent(note.slice(0, -1))) : null;
@@ -188,6 +234,7 @@ describe("a page that comes back", () => {
     print(`~ % ${ESC}]2;me@here: ~\x07`);
     expect(said()).toBeNull();
     print(`${ESC}]1337;TronBlockStart;12;3;claude\x07`);
+    expect(JSON.parse(decodeURIComponent(drawingOf(output, histories, "a")!.said!))).toMatchObject({ command: { mark: "TronBlockStart;12;3;claude" } });
     expect(said()).toEqual({ command: { mark: "TronBlockStart;12;3;claude", ms: expect.any(Number) }, titles: [], reports: [] });
     print(`${ESC}]0;✳ Claude Code\x07${ESC}]7501;?\x07${ESC}]7501;state=idle:app=claude-code\x07${ESC}]0;Claude Code\x07`);
     print(`${ESC}]7501;state=working:app=claude-code\x07${ESC}]0;Push to ma`);

@@ -22,6 +22,16 @@ export function serializeWithinBudget(
   return null;
 }
 
+/** How a terminal looked when this page saw it last. */
+export function readTermSnapshot(sessionId: string): { text: string; cols: number; rows: number } | null {
+  try {
+    const { data, cols, rows } = JSON.parse(localStorage.getItem(termSnapshotKey(sessionId)) ?? "{}");
+    return data && cols && rows ? { text: data, cols, rows } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Remove every snapshot whose session isn't in `keep` (all of them when omitted). */
 export function pruneTermSnapshots(storage: Storage, keep?: Pick<ReadonlySet<string>, "has">): number {
   const stale: string[] = [];

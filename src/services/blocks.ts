@@ -172,6 +172,9 @@ export function runningCommand(sessionId: string): string | null {
   return openBlock.get(sessionId)?.command ?? null;
 }
 
+/** Since when it runs, or null. */
+export const runningSince = (sessionId: string) => openBlock.get(sessionId)?.startedAt ?? null;
+
 /** A shell that shows its prompt again, or has ended, runs nothing, also when it did not say how the command went. */
 export function forgetRunning(sessionId: string): void {
   const block = openBlock.get(sessionId);

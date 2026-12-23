@@ -145,6 +145,15 @@ A path on the screen is a click away from the file, wherever it stands: in the o
 - An address that was cut off is no link, because it would lead somewhere else. When it stands in full nearby, it is that one.
 - The first click counts, also when it comes before the answer. So does a tap.
 
+## Coming back
+
+Pages come and go: a phone throws them away, a laptop sleeps, the app starts anew after an update. The terminal does not.
+
+- **It is the same terminal.** Its text, its colours, the program that has the whole screen, what the mouse and the arrow keys do there, and the commands above that can be jumped to. Also what was printed while nobody was there.
+- **Nobody sees it being put together.** It appears once, finished. The program in it is not asked to draw again, and does not notice.
+- **After a restart** it stands as it was left, in its colours, and the new prompt comes below.
+- **Another device** gets the terminal as it is now, not everything that ever happened in it.
+
 ## Reading back
 
 - While the output of a command fills the screen and its own line is further up, the head names that command where the folder was. A press leads to where it begins.

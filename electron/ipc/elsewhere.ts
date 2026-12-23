@@ -5,7 +5,7 @@ import { ELSEWHERE } from "./sizes";
 import { host } from "./terminal";
 import { serveFromApp } from "./web-server";
 
-type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; text?: string | null };
+type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; answer?: unknown };
 type Named = { id: string; name: string; working: boolean; needsYou: boolean };
 type Asked = { id: string; client: string };
 
@@ -17,16 +17,16 @@ const screenOf = (client: string) => ELSEWHERE + client;
 let named: Named[] | null = null;
 /** Screens of devices, by the session they show. */
 const watched = new Map<string, Set<string>>();
-const histories = new Map<number, (text: string | null) => void>();
+const questions = new Map<number, (answer: unknown) => void>();
 let asked = 0;
 let tellServer: ((what: string, data?: unknown) => void) | null = null;
 
 const open = () => named && named.filter(({ id }) => host.sessions.has(id));
 
 function heard(message: Heard) {
-  if (message.type === "history") {
-    histories.get(message.n!)?.(message.text ?? null);
-    histories.delete(message.n!);
+  if (message.type === "asked") {
+    questions.get(message.n!)?.(message.answer ?? null);
+    questions.delete(message.n!);
   } else if (!watched.has(message.id)) {
     return;
   } else if (message.type === "data") {
@@ -57,14 +57,14 @@ function detach({ id, client }: Asked) {
   relayWhileWatched();
 }
 
-/** Asked at the screen, the history comes after the output that is still on its way: nothing arrives twice. */
-function history(id: string): Promise<string | null> {
+/** Asked at the screen, the answer comes after the output that is still on its way: nothing arrives twice. */
+function ask(type: "terminal.getHistory" | "terminal.getPicture", id: string, above?: number): Promise<unknown> {
   const n = ++asked;
   return new Promise((resolve) => {
-    histories.set(n, resolve);
-    if (host.post(RELAY, { type: "terminal.getHistory", id, n })) return;
-    histories.delete(n);
-    resolve(host.call("history", id).then((text) => (text as string | null) ?? null, () => null));
+    questions.set(n, resolve);
+    if (host.post(RELAY, { type, id, n, above })) return;
+    questions.delete(n);
+    resolve((type === "terminal.getHistory" ? host.call("history", id) : host.call("picture", id, above)).catch(() => null));
   });
 }
 
@@ -80,7 +80,8 @@ const appSessions = {
   "app.sessions": open,
   "app.attach": attach,
   "app.detach": detach,
-  "app.history": (asked: Asked) => (opened(asked), history(asked.id)),
+  "app.history": (asked: Asked) => (opened(asked), ask("terminal.getHistory", asked.id)),
+  "app.picture": (asked: Asked & { above?: number }) => (opened(asked), ask("terminal.getPicture", asked.id, asked.above)),
   "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), host.call("missed", asked.id, asked.at)),
   "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), host.call("readHistory", asked.id, asked.lines)),
   "app.cwd": (asked: Asked) => (opened(asked), host.call("cwd", asked.id)),
