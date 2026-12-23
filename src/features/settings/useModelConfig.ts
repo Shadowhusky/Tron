@@ -97,6 +97,8 @@ export function useModelConfig() {
     inUse,
     draftOf: (provider: AIProvider) => normalizeProvider(providerDraft(ai, provider, saved)),
     isSaved: (provider: AIProvider) => provider in saved,
+    /** Set up on the computer, and used from here. */
+    isLent: (provider: AIProvider) => !!saved[provider]?.lent,
     /** Open sessions somebody gave another model. */
     others: terminals(sessions).filter(([, session]) => !follows(session.aiConfig, ai) && canAsk(session, ai)).length,
     save,

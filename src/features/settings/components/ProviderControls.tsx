@@ -92,7 +92,7 @@ export function ProviderControls({ draft, provider, models, onConnected }: Provi
                 <button ref={edit} type="button" className="button" data-kind="ghost" aria-expanded={editing} onClick={() => setEditing(!editing)}>
                   {kind === "cloud" ? "Change key" : "Change address"}
                 </button>
-                {kind !== "local" && (
+                {kind !== "local" && !models.isLent(id) && (
                   <button type="button" className="button" data-kind="ghost" onClick={() => setRemoving(true)}>
                     Remove
                   </button>
@@ -104,6 +104,7 @@ export function ProviderControls({ draft, provider, models, onConnected }: Provi
             <div className="provider-part">
               <ConnectionForm
                 draft={draft}
+                lent={models.isLent(id)}
                 onCancel={stopEditing}
                 onSave={(connection) => {
                   models.save(id, connection);

@@ -246,6 +246,7 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A browser signs in on a page that works like everything else: the text above, one box below, and the key says what Enter does. The eighth character sends the code.
 - A wrong code makes the next try wait. A wait of up to four seconds is sat out without a word; only a longer one is shown.
 - "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
+- A device that came in is ready. It uses the models that are set up on the computer, without seeing a key, and follows when somebody chooses another one there. What is chosen on the device itself stays its own.
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
 
 ## Machines

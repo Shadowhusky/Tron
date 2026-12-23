@@ -5,9 +5,13 @@ import { brokenFiles, keptFile, keychainState, sessionsFile } from "../storage";
 
 type Data = Record<string, unknown>;
 
+let config: ReturnType<typeof keptFile<Data>>;
+/** With the keys in it, for this process only. */
+export const readSettings = () => config.read();
+
 export function registerConfigHandlers() {
   const inProfile = (...names: string[]) => path.join(app.getPath("userData"), ...names);
-  const config = keptFile<Data>(inProfile("tron.config.json"));
+  config = keptFile<Data>(inProfile("tron.config.json"));
   const sessions = sessionsFile(inProfile("tron.sessions.json"));
   const remoteProfiles = keptFile<Data[]>(inProfile("remote-servers", "profiles.json"));
   // Shared with the web server, so that every device sees the same saved sessions.

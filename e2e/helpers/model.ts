@@ -16,7 +16,7 @@ const [LETTERS, PAUSE] = [12, 25];
  * A server on this computer that speaks the OpenAI language. `answer` is given what was asked
  * and returns the words, or nothing to leave the request open until the app gives up.
  */
-export async function startModel(models: string[], answer: (asked: string) => string | Answer | undefined = () => "OK") {
+export async function startModel(models: string[], answer: (asked: string, headers: http.IncomingHttpHeaders) => string | Answer | undefined = () => "OK") {
   const server = http.createServer((request, response) => {
     let asked = "";
     request.on("data", (part) => { asked += part; });
@@ -25,7 +25,7 @@ export async function startModel(models: string[], answer: (asked: string) => st
         response.setHeader("content-type", "application/json");
         return response.end(JSON.stringify({ data: models.map((id) => ({ id })) }));
       }
-      const given = answer(asked);
+      const given = answer(asked, request.headers);
       if (given === undefined) return;
       const { think = "", say, refuse } = typeof given === "string" ? { say: given } : given;
       if (refuse) {

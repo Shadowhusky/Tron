@@ -255,6 +255,7 @@
 @container box (max-width: 400px) {
   .terminal-keys > button { font-size: 13px; }
   .box-row:not(:has(.context-ring)) > .box-add + .box-machine > span { display: none; }
+  .box-row:not(:has(.context-ring)) > .box-add + .box-machine { padding-inline: 16px; }
 }
 @container box (max-width: 480px) {
   .decision { padding-top: 16px; }

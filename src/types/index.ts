@@ -132,7 +132,8 @@ export interface WebServerConfig {
 
 export interface TronConfig {
   ai?: AIConfig;
-  providerConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string }>;
+  /** `lent`: a device has it from the app on the computer, see shared/lent.cjs. */
+  providerConfigs?: Record<string, { model?: string; apiKey?: string; baseUrl?: string; cliMode?: string; lent?: boolean }>;
   theme?: string;
   configured?: boolean;
   tutorialCompleted?: boolean;

@@ -7,7 +7,7 @@ import { firstModel, localAddresses, normalizeProvider, providerIssue } from "..
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIConfig, AIProvider } from "../../../types";
 import { isTouchDevice } from "../../../utils/platform";
-import { KEY_PAGES, kindOf } from "../providers";
+import { hereName, KEY_PAGES, kindOf } from "../providers";
 import { checkKey } from "../useStanding";
 import type { Connection } from "../useModelConfig";
 
@@ -16,13 +16,15 @@ const unsaved = new Map<AIProvider, { address: string; key: string }>();
 
 interface ConnectionFormProps {
   draft: AIConfig;
+  /** The key is the computer's, and this device only uses it. */
+  lent?: boolean;
   onSave: (connection: Connection) => void;
   /** Only there when something is saved already and the form can be left without saving. */
   onCancel?: () => void;
 }
 
 /** Where a provider answers and the key it wants. A key the provider refuses is not saved. */
-export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps) {
+export function ConnectionForm({ draft, lent, onSave, onCancel }: ConnectionFormProps) {
   const { provider } = draft;
   const kind = kindOf(provider);
   const name = PROVIDER_NAMES[provider];
@@ -108,6 +110,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
   const unsealed = keychain?.seals === false && (keyPage || key || keptKey) ? NO_KEYCHAIN : "";
   const note =
     silent ? "Saved, but nothing answers there yet."
+    : lent && draft.apiKey && sameAddress && !key ? `This device uses the key on ${hereName()}, without seeing it.`
     : draft.apiKey && !sameAddress && !key ? "The saved key stays with the old address."
     : "";
   return (

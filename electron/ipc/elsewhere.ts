@@ -1,6 +1,8 @@
 // Sessions of this computer, elsewhere: devices signed in to the web server open the app's terminals. The same shell,
 // not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
 import { ipcMain } from "electron";
+import { keyFor, lentModels } from "../../shared/lent.cjs";
+import { readSettings } from "./config";
 import { ELSEWHERE } from "./sizes";
 import { host } from "./terminal";
 import { serveFromApp } from "./web-server";
@@ -79,7 +81,10 @@ function opened(asked: Asked) {
   if (!shows(asked)) throw new Error("Open that terminal first.");
 }
 
-const appSessions = {
+const answers = {
+  "app.models": async () => lentModels(await readSettings()),
+  /** Only the web server asks this, and it says where the request goes. */
+  "app.key": async ({ provider, origin }: { provider: string; origin: string }) => keyFor(await readSettings(), provider, origin),
   "app.sessions": open,
   "app.attach": attach,
   "app.detach": detach,
@@ -117,7 +122,7 @@ function serveDevices(tell: typeof tellServer) {
 }
 
 export function registerElsewhereHandlers() {
-  serveFromApp(appSessions, serveDevices);
+  serveFromApp(answers, serveDevices);
   ipcMain.on("app.names", (_event, names: unknown) => {
     named = (Array.isArray(names) ? names : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")

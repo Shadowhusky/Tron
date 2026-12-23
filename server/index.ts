@@ -27,6 +27,7 @@ import { addressesOf, invitation } from "./addresses.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
 import { openDoor } from "./door.js";
+import { settingsWith, settingsWithout, withItsKey, withKey } from "./lent.js";
 import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
 import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
@@ -432,7 +433,7 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "50mb" }), as
   }
 
   const proxyPath = req.path.replace(/^\/api\/ai-proxy/, "") || "/";
-  const targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}${new URL(req.originalUrl,"http://localhost").search}`;
+  let targetUrl = `${targetBase.replace(/\/+$/, "")}${proxyPath}${new URL(req.originalUrl,"http://localhost").search}`;
 
   try {
     // Forward all headers except hop-by-hop and internal proxy headers
@@ -442,6 +443,13 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "50mb" }), as
       if (!skipHeaders.has(key) && typeof value === "string") {
         headers[key] = value;
       }
+    }
+
+    try {
+      targetUrl = await withKey(targetUrl, targetBase);
+      for (const name of ["authorization", "x-api-key"]) if (headers[name]) headers[name] = await withKey(headers[name], targetBase);
+    } catch (error) {
+      return void res.status(401).json({ error: { message: (error as Error).message } });
     }
 
     const init: RequestInit = { method: req.method, headers };
@@ -925,11 +933,11 @@ async function handleInvoke(
     case "terminal.getSystemInfo":
       return terminal.getSystemInfo(data);
     case "ai.testConnection":
-      return ai.testConnection(data);
+      return ai.testConnection(await withItsKey(data));
     case "ai.getModels":
-      return ai.getModels(data);
+      return ai.getModels(await withItsKey(data));
     case "ai.getModelCapabilities":
-      return ai.getModelCapabilities(data);
+      return ai.getModelCapabilities(await withItsKey(data));
     case "connections.discover":
     case "connections.reach":
       if (sshOnly || serverMode === "gateway" || process.env.TRON_DISABLE_DISCOVERY === "1")
@@ -1029,9 +1037,9 @@ async function handleInvoke(
     case "sessions.write":
       return pageOf(device, page).write(data);
     case "config.read":
-      return (await settingsOf(device).read()) ?? null;
+      return (await settingsWith(await settingsOf(device).read())) ?? null;
     case "config.write":
-      return settingsOf(device).write(data);
+      return settingsOf(device).write(await settingsWithout(data));
     case "storage.keychain":
       return keychainState();
     case "storage.broken":

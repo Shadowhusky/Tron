@@ -1,10 +1,13 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
+import { submit } from "../helpers/agent";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
+import { isAgentRequest, startModel } from "../helpers/model";
 import { pastePictures } from "../helpers/pictures";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client } from "../helpers/server";
+import { closeSettings, openProvider, openSettings } from "../helpers/settings";
 import { FULL_SCREEN, runsAs, runsNode } from "../helpers/shell";
 
 /** Sessions of this computer, elsewhere: a signed-in device opens the terminals of the app. */
@@ -140,6 +143,59 @@ test("on a phone, the box writes to the agent in the terminal, and pictures go a
     await phone.waitForTimeout(500);
     expect((await screenText(shell(phone))).match(/sent:/g)).toHaveLength(2);
   });
+});
+
+test("a phone asks the models of the app, and never sees a key", async ({ page, browser }) => {
+  const KEY = "sk-only-for-the-computer";
+  const heard: string[] = [];
+  const model = await startModel(["home-model"], (asked, { authorization }) => {
+    if (!isAgentRequest(asked)) return "Greeting";
+    heard.push(String(authorization));
+    return JSON.stringify({ tool: "final_answer", content: "Hello from the computer." });
+  });
+  const stranger = await startModel(["home-model"], (_, { authorization }) => void heard.push(`stranger ${authorization}`));
+  try {
+    await openSettings(page);
+    const row = await openProvider(page, "openai-compat");
+    await row.locator(sel.baseUrlInput).fill(model.address);
+    await row.locator(sel.apiKeyInput).fill(KEY);
+    await row.locator(sel.baseUrlConfirm).click();
+    await expect(row.locator(sel.modelSelect)).toContainText("home-model");
+    await row.locator(sel.useProvider("openai-compat")).click();
+    await closeSettings(page);
+
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await (await browser.newContext(PHONE)).newPage();
+      const told: string[] = [];
+      phone.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push(String(payload))));
+      const { code } = await ipc<{ code: string }>("devices.code");
+      await phone.goto(`${url}/#${code}`);
+      // Tron is set up already, on the computer.
+      const box = phone.locator(sel.box).locator("visible=true");
+      await expect(box).toContainText("home-model");
+      await submit(phone, "Say hello");
+      await expect(phone.locator(".answer")).toContainText("Hello from the computer.", { timeout: 20_000 });
+      expect(heard).toEqual([`Bearer ${KEY}`]);
+      expect(told.join("")).toContain("lent:openai-compat");
+      expect(told.join("") + (await phone.evaluate(() => JSON.stringify(localStorage)))).not.toContain(KEY);
+
+      // It goes to nobody else, whatever a device asks for.
+      const answer = await phone.evaluate(async (to) => {
+        const headers = { "X-Tron-Token": localStorage.getItem("tron_device_token")!, "X-Target-Base": to, Authorization: "Bearer lent:openai-compat" };
+        return (await fetch("/api/ai-proxy/v1/chat/completions", { method: "POST", headers, body: "{}" })).status;
+      }, stranger.address);
+      expect(answer).toBe(401);
+      expect(heard).toHaveLength(1);
+
+      // The computer's choice is the phone's, until somebody makes another one there.
+      await phone.reload();
+      await expect(box).toContainText("home-model");
+      expect(JSON.stringify(await phone.evaluate(() => window.electron!.ipcRenderer.invoke("config.read")))).not.toContain(KEY);
+    });
+  } finally {
+    model.stop();
+    stranger.stop();
+  }
 });
 
 test("a browser gets a terminal as the app shows it, also while a program has its whole screen", async ({ page, browser }) => {
