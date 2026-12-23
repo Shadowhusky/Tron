@@ -6,7 +6,7 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { removeFolder, setVariable } from "../helpers/shell";
+import { onWindows, removeFolder, setVariable } from "../helpers/shell";
 
 const shell = async (page: Page, data: string) =>
   page.evaluate(
@@ -86,6 +86,10 @@ test("what a session printed is still there after everything has ended at once",
     }
   }
   await ended;
+  // For a failure on a machine that nobody can look at.
+  const [history, layout] = ["terminal-history", "tron.sessions.json"].map((name) => path.join(profile, name));
+  if (fs.existsSync(history)) for (const name of fs.readdirSync(history)) console.log("Left:", name, fs.readFileSync(path.join(history, name), "utf8").includes("kept-42"));
+  if (fs.existsSync(layout)) console.log("Sessions:", fs.readFileSync(layout, "utf8").match(/"activeSessionId":"[^"]+"/g));
 
   const again = await launchTron(profile);
   try {
@@ -100,8 +104,9 @@ test("a computer that shuts down does not wait for an answer from Tron", async (
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "tron-end-"));
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false }, lastVersion: VERSION }));
   const ends = {
-    "a signal": (app: ElectronApplication) => void app.process().kill("SIGTERM"),
-    "the word of the system": (app: ElectronApplication) =>
+    // Windows knows no signals.
+    ...(!onWindows && { signal: (app: ElectronApplication) => void app.process().kill("SIGTERM") }),
+    system: (app: ElectronApplication) =>
       app.evaluate(({ app, powerMonitor }) => {
         powerMonitor.emit("shutdown");
         setTimeout(() => app.quit(), 50);
@@ -112,11 +117,12 @@ test("a computer that shuts down does not wait for an answer from Tron", async (
     const page = await app.firstWindow();
     await screen(page).toMatch(/[❯%$#>]\s*$/);
     // Tron asks before it closes over a session that was used.
-    await page.locator(sel.boxText).fill("echo used");
+    await page.locator(sel.boxText).fill(`echo ended-by-${name}`);
     await page.keyboard.press("Enter");
-    await screen(page).toMatch(/^used$/m);
+    await screen(page).toMatch(new RegExp(`^ended-by-${name}$`, "m"));
+    const tron = app.process();
     await end(app);
-    await expect.poll(() => app.process().exitCode !== null || app.process().signalCode !== null, { message: name, timeout: 15_000 }).toBe(true);
+    await expect.poll(() => tron.exitCode !== null || tron.signalCode !== null, { message: name, timeout: 15_000 }).toBe(true);
   }
   await removeFolder(profile);
 });

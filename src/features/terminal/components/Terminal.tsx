@@ -541,9 +541,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     let onTaken: (() => void) | undefined;
     let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
-    /** A shell says a moment after its prompt that it takes several lines in one piece. */
+    let promptAt = 0;
+    /** A shell says after its prompt that it takes several lines in one piece. On a busy computer that takes a moment. */
     const pasteMode = async () => {
-      if (!term.modes.bracketedPasteMode && marked && runningCommand(sessionId) === null) await new Promise((done) => setTimeout(done, 150));
+      while (!term.modes.bracketedPasteMode && shellTells() && Date.now() - promptAt < 600) await new Promise((done) => setTimeout(done, 25));
       return term.modes.bracketedPasteMode;
     };
     const paste = async (text: string) => {
@@ -565,6 +566,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         }
         if (data === "TronPrompt" || data.startsWith("TronBlockStart;")) {
           marked = true;
+          promptAt = Date.now();
           typedLine.taken();
           onTaken?.();
         }

@@ -107,6 +107,8 @@ function leave() {
 function endNow() {
   persistAllHistory();
   forceQuit = true;
+  // A page that is stopped at the same moment may never say that it is ready.
+  setTimeout(() => app.exit(0), 3000);
   app.quit();
 }
 
