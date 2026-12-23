@@ -77,14 +77,19 @@ test.describe("Setup", () => {
       const row = page.getByTestId("setup-openai-compat");
       await expect(row).toContainText("It does not say which models it has.");
       await expectTidy(page, "a server without a list of models");
-      await row.getByTestId("setup-model").click();
-      await expect(page.getByTestId("setup-model-name")).toBeFocused();
-      if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/setup-model.png` });
+      const size = page.viewportSize() ?? { width: 1200, height: 800 };
+      await page.setViewportSize({ width: 390, height: 780 });
+      await expectTidy(page, "a server without a list of models, on a phone");
+      const model = row.getByTestId("setup-model");
+      await expect(model).toBeFocused();
+      await row.getByRole("button", { name: "Use", exact: true }).click();
+      await expect(model).toHaveAttribute("aria-invalid", "true");
       await page.keyboard.type("quiet-model");
       await page.keyboard.press("Enter");
-      await expect(row).toContainText("Answers with quiet-model.");
-      await row.getByRole("button", { name: /^Use / }).click();
       await expect(row).toContainText("Replied in");
+      await expect(page.locator(sel.setupStep("try"))).toHaveAttribute("data-state", "open");
+      await expectTidy(page, "a server with a long name, on a phone");
+      await page.setViewportSize(size);
     } finally {
       server.stop();
     }

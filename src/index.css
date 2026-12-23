@@ -102,14 +102,14 @@ button:disabled {
   opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :where(.button, .icon-button, .key > button, .mini) {
+  :where(.button, .icon-button, .key > button) {
     transition: transform 80ms ease-out;
   }
-  :where(.button, .icon-button, .key > button, .mini):active {
+  :where(.button, .icon-button, .key > button):active {
     transform: scale(0.97);
   }
   /* It can still be pressed at its very edge. */
-  :where(.button, .icon-button, .key > button, .mini):active::before {
+  :where(.button, .icon-button, .key > button):active::before {
     content: "";
     position: absolute;
     inset: -1.6%;

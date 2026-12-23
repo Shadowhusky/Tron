@@ -6,6 +6,7 @@ import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { startModel } from "../helpers/model";
 import { openProvider, openSettings } from "../helpers/settings";
+import { onWindows } from "../helpers/shell";
 import { startMachine } from "../helpers/ssh";
 import { expectTidy } from "../helpers/tidy";
 
@@ -22,6 +23,7 @@ const isMarked = async (field: Locator) => {
 };
 
 test("Connect at the end of a row tries, then marks what the machine still wants", async ({ page, electronApp }) => {
+  test.skip(onWindows, "The other machine runs its commands in /bin/sh.");
   const machine = await startMachine("WELCOME_IN\n$ ", "open sesame");
   try {
     const [user, host, port] = machine.address.split(/[@:]/);

@@ -31,7 +31,7 @@
   white-space: nowrap;
 }
 .provider-end { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; font-size: 14px; pointer-events: none; }
-.provider-end > :is(.button, .select) { pointer-events: auto; }
+.provider-end > :is(.button, .field) { pointer-events: auto; }
 .provider-end > svg { width: 16px; height: 16px; stroke-width: 2; }
 .provider-end > .lucide-chevron-right { width: 18px; height: 18px; color: var(--ink-3); transition: rotate .2s ease-out; }
 .provider-head:has([aria-expanded="true"]) .lucide-chevron-right { rotate: 90deg; }
@@ -116,8 +116,8 @@
   .model-star { width: 44px; opacity: 1; }
 }
 @media (max-width: 599px) {
-  /* Short enough to leave the answer room beside it. */
-  .provider-ask-long { position: absolute; opacity: 0; }
+  /* Short enough to leave the answer room beside it. The long one is still read out, but cannot be pressed. */
+  .provider-ask-long { position: absolute; opacity: 0; pointer-events: none; }
   .provider-ask-short { display: inline; }
 }
 @media (max-width: 719px) {

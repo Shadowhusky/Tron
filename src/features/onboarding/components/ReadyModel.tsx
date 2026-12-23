@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check } from "lucide-react";
+import { TextField } from "../../../components/ui/TextField";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIConfig } from "../../../types";
-import { ModelMenu } from "../../settings/components/ModelMenu";
+import { isTouchDevice } from "../../../utils/platform";
 import { kindOf } from "../../settings/providers";
 import type { Provider } from "../../settings/useStanding";
 import { useProviderTest } from "../../settings/useProviderTest";
@@ -23,8 +24,41 @@ interface ReadyModelProps {
   waits: boolean;
   onAsking: (asking: boolean) => void;
   onAnswered: (seconds: number) => void;
-  /** Its server did not say which models it has, so somebody has to. */
   onNamed: (model: string) => void;
+}
+
+/** For a server that does not say which models it has. */
+function NameModel({ of, onNamed }: { of: string; onNamed: (model: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [model, setModel] = useState("");
+  const [missing, setMissing] = useState(false);
+  const use = () => {
+    if (model.trim()) return onNamed(model.trim());
+    setMissing(true);
+    input.current?.focus();
+  };
+  return (
+    <TextField
+      ref={input}
+      label={`A model of ${of}`}
+      placeholder="Name of a model"
+      autoFocus={!isTouchDevice()}
+      data-testid="setup-model"
+      aria-invalid={missing || undefined}
+      value={model}
+      onChange={(e) => {
+        setModel(e.target.value);
+        setMissing(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        use();
+      }}
+    >
+      <button type="button" onClick={use}>Use</button>
+    </TextField>
+  );
 }
 
 /** A model that can be asked right now. Its button asks it, and only a reply makes it the one in use. */
@@ -63,16 +97,7 @@ export function ReadyModel({ draft, provider, inUse, first, start, waits, onAski
       </span>
       <span className="provider-end">
         {unnamed ? (
-          <ModelMenu
-            provider={name}
-            value=""
-            models={[]}
-            favourites={[]}
-            empty="Type the name of a model it has."
-            testIds={{ trigger: "setup-model", input: "setup-model-name" }}
-            onChoose={onNamed}
-            onFavourite={() => {}}
-          />
+          <NameModel of={name} onNamed={onNamed} />
         ) : (
           <button
             type="button"

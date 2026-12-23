@@ -99,7 +99,8 @@ export function ModelStep({ onAnswered }: { onAnswered: (name: string, seconds: 
             const chosen = { ...draft, model: startingModel(draft, provider.models) };
             return (
               <ReadyModel
-                key={id}
+                // One that was just named is asked at once, like one that was just added.
+                key={`${id} ${chosen.model}`}
                 draft={chosen}
                 provider={provider}
                 inUse={models.inUse === id}

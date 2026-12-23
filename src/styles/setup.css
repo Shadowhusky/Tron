@@ -47,6 +47,7 @@
 }
 .setup-step > h2 > button:hover { background: var(--hover); }
 .setup-step > h2 > button > span { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink-2); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.setup-step > h2 > button > span > span { overflow: hidden; text-overflow: ellipsis; }
 .setup-step > h2 svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 2.25; color: var(--ink); }
 
 /* Rows are painted 12px wider than their text, and what opens is clipped. */
@@ -60,7 +61,7 @@
 .setup-ready { min-height: 204px; gap: 0; }
 .setup-ready > .provider-head { min-height: 62px; }
 .setup-ready .button { min-width: 138px; }
-.setup-ready .model-select { width: 178px; }
+.setup-ready .field { width: 236px; }
 .setup-ready small { white-space: normal; }
 .setup-more { min-height: 34px; margin-top: 8px; font-size: 14px; }
 .setup-more:disabled { opacity: .5; }
@@ -108,6 +109,11 @@
   .setup-content > .button { width: 100%; }
   /* Two lines, so an answer that needs one moves nothing. */
   .setup-ready small { min-height: 40px; }
+  /* A field needs the whole line. */
+  .setup-ready > .provider-head:has(.field) { flex-wrap: wrap; gap: 0; }
+  .setup-ready > .provider-head:has(.field) > * { flex: 1 0 100%; }
+  .setup-ready > .provider-head:has(.field) small { min-height: 0; }
+  .setup-ready .field { width: 100%; }
 }
 @media (max-height: 640px) {
   .setup-page { padding-top: 0; }

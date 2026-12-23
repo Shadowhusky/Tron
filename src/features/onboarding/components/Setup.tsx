@@ -52,7 +52,7 @@ function Step({ id, name, answer, current, furthest, onOpen, children }: StepPro
             {name}
             <span>
               <Check aria-hidden />
-              {answer}
+              <span>{answer}</span>
             </span>
           </button>
         ) : (

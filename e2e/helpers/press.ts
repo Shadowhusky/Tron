@@ -15,9 +15,12 @@ export async function expectPressable(page: Page, screen: string) {
     await Promise.all(nodeIds.map((nodeId) => browser.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] }).catch(() => {})));
     const lost = await before.evaluate(({ places, still }, buttons) => {
       const found = new Map<Element, string>();
+      // Its neighbours are held too and may reach over it by a hair, and what lies between two pixels may go either way.
+      const isAt = (el: Element, x: number, y: number) =>
+        [[0, 0], [0, 1.5], [0, -1.5], [1.5, 0], [-1.5, 0]].some(([right, down]) =>
+          document.elementsFromPoint(x + right, y + down).some((at) => at.closest(buttons) === el));
       for (const { el, x, y } of places) {
-        // Its neighbours are held too, and may reach over it by a hair.
-        if (!el.isConnected || found.has(el) || document.elementsFromPoint(x, y).some((at) => at.closest(buttons) === el)) continue;
+        if (!el.isConnected || found.has(el) || isAt(el, x, y)) continue;
         const box = el.getBoundingClientRect();
         const at = `${Math.round(x - box.left)}, ${Math.round(y - box.top)} of ${Math.round(box.width)} × ${Math.round(box.height)}`;
         found.set(el, `${el.tagName.toLowerCase()}.${el.className} (${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40)}) slips away at ${at}`);
