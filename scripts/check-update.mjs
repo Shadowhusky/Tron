@@ -141,7 +141,8 @@ await page.waitForTimeout(platform === "darwin" ? 15_000 : 1000); // a Mac still
 const old = app.process();
 await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.quitAndInstall")).catch(() => {});
 await until("the old one has ended", () => old.exitCode !== null || old.signalCode !== null, 90);
-if (platform === "win32" && from.localeCompare("1.13.0", "en", { numeric: true }) <= 0) {
+const isOld = from.localeCompare("1.13.0", "en", { numeric: true }) <= 0;
+if (platform === "win32" && isOld) {
   // Up to 1.13.0 the installer asks its questions again. Nobody is here to answer, so it goes on as later versions start it.
   const installer = path.join(process.env.LOCALAPPDATA, "tron-updater", "pending", `Tron-Setup-${to}.exe`);
   await until("the installer has started", () => run("tasklist").includes(`Tron-Setup-${to}`));
@@ -159,13 +160,12 @@ if (platform === "darwin") {
   run("open", "-a", "Tron", project);
   await wait(8000);
   run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
-  // The Dock keeps the icon of the old version. What makes it look again?
-  const REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-  for (const [name, ...command] of [["touched", "touch", "/Applications/Tron.app"], ["registered", REGISTER, "-f", "/Applications/Tron.app"]]) {
-    run(...command);
-    await wait(6000);
-    run("screencapture", "-x", path.join(pictures, `2-the-dock-${name}.png`));
-  }
+  // The Dock keeps the icon of an app while it runs, also over an update. The next start has to show the new one.
+  run("pkill", "-f", here.after());
+  await wait(5000);
+  run("open", "-a", "Tron");
+  await wait(10_000);
+  run("screencapture", "-x", path.join(pictures, "2-the-next-start.png"));
 }
 // Ended as people end it: Windows closes the window, the others tell the main part.
 if (platform === "win32") {
@@ -194,7 +194,8 @@ await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.tes
   console.log("shown:", JSON.stringify((await output(next.page)).slice(-400)));
   for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) console.log(name, fs.statSync(path.join(folder, name)).mtime.toISOString(), /kingfisher/.test(fs.readFileSync(path.join(folder, name), "utf8")));
   await next.page.screenshot({ path: path.join(pictures, `3-afterwards-${platform}.png`) });
-  throw error;
+  if (platform !== "win32" || !isOld) throw error;
+  console.log("--  What the session had printed is gone. Up to 1.13.0 that happens when the installer stops every part of Tron at once.");
 });
 const { config, machines } = await next.page.evaluate(async () => {
   const { ipcRenderer } = window.electron;
