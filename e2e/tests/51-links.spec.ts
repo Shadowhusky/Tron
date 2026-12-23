@@ -66,8 +66,9 @@ test("a path is one link however it is wrapped, framed or cut", async ({ page, e
   ];
   const files = ["src/components/layout/TerminalPane.tsx:2:1", "src/components/layout/TerminalPane.tsx", "My Project/notes for today.md", "src/components/layout/TerminalPane.tsx:3"];
   for (const [i, [name, text, where]] of cases.entries()) {
-    await shows(page, name, text);
-    await expectScreen(screen(page)).toContain(where);
+    await shows(page, name, `${text}that was ${name}\n`);
+    // The case before looks nearly the same.
+    await expectScreen(screen(page)).toMatch(new RegExp(`^that was ${name}`, "m"));
     await press(page, where);
     await expect(menu(page), name).toBeVisible();
     await expect(menu(page), name).toContainText(onWindows ? files[i].replaceAll("/", "\\") : files[i]);

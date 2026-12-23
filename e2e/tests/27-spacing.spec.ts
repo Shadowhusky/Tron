@@ -5,13 +5,15 @@ import { expect, test } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectTidy } from "../helpers/tidy";
 import { keyOf } from "../helpers/keys";
+import { submit } from "../helpers/agent";
 import { startModel } from "../helpers/model";
+import { pastePictures } from "../helpers/pictures";
 import { goTo, makeProject } from "../helpers/project";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
-import { asks, count } from "../helpers/shell";
+import { asks, count, runsAs, show } from "../helpers/shell";
 import { runsIn, typeInTerminal } from "../helpers/terminal";
 
 // What a person sees as tidy: nothing too close to an edge, as much room on one side as on the other, nothing cut off
@@ -40,6 +42,8 @@ const THREAD = [
   { step: "executed", output: "Edited file: src/cart.ts (1 replacements)", payload: { tool: "edit_file", path: "src/cart.ts", search: "Math.round(sum)", replace: "sum" } },
   { step: "done", output: "It was rounded **twice**.\n\n```ts\nreturn Math.round(sum - sum * cart.discount)\n```\n\n| Case | Before | After |\n| --- | --- | --- |\n| 15 % off | 954 | 955 |\n\n- `src/cart.ts` changed\n- All 13 tests pass" },
 ];
+const THOUGHT =
+  "**Looking at the layout**\n\nThe package file says how the project is built, and that is where I begin.\n\n**Deciding on a fix**\n\nAn early return is enough here, since nothing else in this function depends on what follows after the check for an empty cart.";
 const QUESTIONS = {
   "a command": { pendingCommand: "npm run deploy -- --region eu-west-1", pendingKind: "command" },
   "a risky command": { pendingCommand: "rm -rf ./build && git push --force origin main", pendingKind: "command" },
@@ -105,6 +109,88 @@ test("the box and the conversation", async ({ page, electronApp }, info) => {
       await expect(page.locator(sel.key)).toHaveText("");
     }
   }
+});
+
+test("pictures, thoughts, a program without the box, notices and links", async ({ page, electronApp }, info) => {
+  test.setTimeout(150_000);
+  const model = await startModel(["only-reads"], () => ({ refuse: "image input is not supported" }));
+  await useServer(page, model.address, "only-reads");
+  const project = makeProject();
+  for (const file of ["web/pages/index.ts", "web/server/index.ts"]) project.write(file, "x\n");
+  await goTo(page, project.top);
+  const box = page.locator(sel.box).first();
+  const text = page.locator(sel.boxText).first();
+  const screen = page.locator(".xterm-screen:visible").first();
+  await text.click();
+  await pastePictures(page, [[800, 600]]);
+  await expect(box.locator(".picture")).toHaveCount(1);
+  await expect((await submit(page, "Look at this")).locator('.step[data-kind="ending"]')).toContainText("can’t look at", { timeout: 20_000 });
+  await expectTidy(page, "a model that cannot see");
+  await agent(page, { agentThread: [], isAgentRunning: false, isOverlayVisible: false });
+  // The way of asking that was chosen for this one is taken back.
+  await text.press("Escape");
+  for (const [width, height] of [[1280, 720], [820, 560]]) {
+    await resize(electronApp, width, height);
+    const at = (what: string) => `${what} at ${width}x${height}`;
+    await text.click();
+    await pastePictures(page, [[1200, 800], [300, 900], [1600, 300]]);
+    await expect(box.locator(".picture")).toHaveCount(3);
+    await expect(page.getByTestId("box-note")).toBeVisible();
+    await expectTidy(page, at("pictures for a model that cannot see"));
+    await box.locator(".picture button").first().click();
+    await expect(page.locator(".picture-whole")).toBeVisible();
+    await expectTidy(page, at("a picture in full size"));
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".picture-whole")).toHaveCount(0);
+    for (let left = 3; left > 0; left--) {
+      await box.locator(".picture").first().hover();
+      await box.getByRole("button", { name: /^Remove/ }).first().click();
+      await expect(box.locator(".picture")).toHaveCount(left - 1);
+    }
+
+    await agent(page, { agentThread: [asked("Why does it fail?"), { step: "thinking", output: THOUGHT }], isAgentRunning: true, isOverlayVisible: true });
+    const live = page.locator('.step[data-state="running"]');
+    await expect(live.locator(".step-subtitle")).toContainText("An early return");
+    await expectTidy(page, at("a thought, one sentence at a time"));
+    await live.locator("button").first().click();
+    await expect(live.locator(".step-thought")).toBeVisible();
+    await expectTidy(page, at("a thought that was opened"));
+    await live.locator("button").first().click();
+    await agent(page, { agentThread: [], isAgentRunning: false, isOverlayVisible: false });
+
+    fs.mkdirSync(info.outputDir, { recursive: true });
+    const line = `index.ts:1: something ${width}`;
+    fs.writeFileSync(path.join(info.outputDir, "several.txt"), `${line}\nand that was all ${width}\n`);
+    await typeInTerminal(page, show(`"${path.join(info.outputDir, "several.txt")}"`));
+    await expectScreen(screen).toMatch(new RegExp(`^and that was all ${width}[^]*[❯%$#>]\\s*$`, "m"));
+    const rows = (await page.evaluate((id) => window.__tronScreen!(id), await firstSession(page))).split("\n");
+    const { height: high } = (await screen.boundingBox())!;
+    await screen.click({ position: { x: 20, y: ((rows.findLastIndex((row) => row.startsWith(line)) + 0.5) * high) / rows.length } });
+    await expect(page.getByRole("menu", { name: "Which file" })).toBeVisible();
+    await expectTidy(page, at("a choice of files"));
+    await page.keyboard.press("Escape");
+
+    await typeInTerminal(page, runsAs(info.outputDir, "claude", 'process.stdout.write("\\x1b[?1049h\\x1b[Hsays> "); process.stdin.setRawMode(true).on("data", (key) => String(key) === "q" && (process.stdout.write("\\x1b[?1049l"), process.exit()));'));
+    await expectScreen(screen).toContain("says>");
+    await expect(box).toBeHidden();
+    await expectTidy(page, at("a program that has the place of the box"));
+    await page.getByTestId("call-box").click();
+    await expect(box).toBeVisible();
+    await expectTidy(page, at("the box over a program"));
+    await page.keyboard.press("Escape");
+    await expect(box).toBeHidden();
+    await page.keyboard.type("q");
+    await expect(box).toBeVisible();
+  }
+  model.stop();
+
+  await resize(electronApp, 1280, 720);
+  await typeInTerminal(page, asks(info.outputDir, "Password: ", "\r"));
+  await expect(box).toContainText("What you type goes to node");
+  await page.keyboard.press(keyOf("newTab"));
+  await expect(page.locator(".notice")).toContainText("node asks for a password");
+  await expectTidy(page, "a notice in the sidebar");
+  await project.clean();
 });
 
 test("connecting a machine", async ({ page, electronApp }) => {

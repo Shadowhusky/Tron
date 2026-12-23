@@ -99,7 +99,9 @@ test("after a restart a session shows what it showed, in its colours, and one pr
 
     app = await launchTron(profile);
     page = await app.firstWindow();
-    await screen(page).toMatch(/bold-and-orange green (?:long ?\n?)+/);
+    // On Windows the console clears the screen as the shell starts, and what was there is one scroll up.
+    const id = await firstSession(page);
+    await expect.poll(() => page.evaluate((id) => window.__tronScreen!(id, 200), id)).toMatch(/bold-and-orange green (?:long ?\n?)+/);
     await expect.poll(async () => (await pictureOf(page)).text).toContain(colours);
     const { text } = await pictureOf(page);
     expect(text).not.toContain("FULL SCREEN");

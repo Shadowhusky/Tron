@@ -12,6 +12,9 @@ export interface Finding {
 /** Lines of code touch each other, like in every editor, and the number of suggestions lies on the colour of the box. */
 const LINES = ".change-line, .composer-more";
 
+/** A step that runs counts its seconds. */
+const withoutNumbers = (found: string) => found.replace(/"text":"[^"]*"/g, (text) => text.replace(/\d+/g, "0"));
+
 /** Waits until nothing moves any more, then expects the same room on every side of everything on screen. */
 export async function expectEvenGaps(page: Page, screen: string) {
   let last = "";
@@ -21,7 +24,7 @@ export async function expectEvenGaps(page: Page, screen: string) {
     const before = last;
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     last = JSON.stringify(await page.evaluate(readGaps, { all: true, ignore: LINES }));
-    return (still = before === last ? still + 1 : 0);
+    return (still = withoutNumbers(before) === withoutNumbers(last) ? still + 1 : 0);
   };
   await expect.poll(readAgain, { message: `${screen} keeps moving`, intervals: [80] }).toBeGreaterThan(2);
   const faults = (JSON.parse(last) as Finding[]).flatMap(({ what, text, fault }) => (fault ? [`${what} (${text}): ${fault}`] : []));
@@ -63,6 +66,15 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
 
   const whole: Box = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   const meet = (a: Box, b: Box): Box => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+  /** Something that turns is measured as if it stood still. */
+  const boxOf = (el: Element): Box & { width: number; height: number } => {
+    const box = el.getBoundingClientRect();
+    const { animationName, width, height } = getComputedStyle(el);
+    if (!/\bturn\b/.test(animationName)) return box;
+    const [w, h] = [parseFloat(width) || box.width, parseFloat(height) || box.height];
+    const [left, top] = [(box.left + box.right - w) / 2, (box.top + box.bottom - h) / 2];
+    return { left, top, right: left + w, bottom: top + h, width: w, height: h };
+  };
   const clips = new Map<Element, Box>();
   /** What the elements around this one leave to be seen of it. */
   const clip = (el: Element | null): Box => {
@@ -101,10 +113,11 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
   for (const el of document.body.querySelectorAll("*")) {
     if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
     if (skipped(el) || !shown(el)) continue;
-    const box = meet(el.getBoundingClientRect(), clip(el.parentElement));
+    const box = meet(boxOf(el), clip(el.parentElement));
     if (wide(box) < 2 || high(box) < 2) continue;
     if (el instanceof SVGSVGElement) {
-      const parts = [...el.querySelectorAll("path, circle, rect, line, polyline, polygon, ellipse")].map((part) => part.getBoundingClientRect()).filter((r) => r.width || r.height);
+      const turns = /\bturn\b/.test(getComputedStyle(el).animationName);
+      const parts = turns ? [boxOf(el)] : [...el.querySelectorAll("path, circle, rect, line, polyline, polygon, ellipse")].map((part) => part.getBoundingClientRect()).filter((r) => r.width || r.height);
       if (parts.length) {
         const ink = meet({ left: Math.min(...parts.map((r) => r.left)), top: Math.min(...parts.map((r) => r.top)), right: Math.max(...parts.map((r) => r.right)), bottom: Math.max(...parts.map((r) => r.bottom)) }, clip(el));
         items.push({ ...ink, el, kind: "icon", text: "" });
@@ -113,7 +126,7 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
     }
     const style = getComputedStyle(el);
     const behind = paint(el.parentElement);
-    const real = el.getBoundingClientRect();
+    const real = boxOf(el);
     const add = (at: Box, has: Surface["sides"], empty: boolean) => {
       // An edge that a scrolling part hides is no edge to anybody.
       const sides = [has[0] && box.top - real.top < 1, has[1] && real.right - box.right < 1, has[2] && real.bottom - box.bottom < 1, has[3] && box.left - real.left < 1] as Surface["sides"];
