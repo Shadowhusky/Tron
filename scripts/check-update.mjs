@@ -227,3 +227,11 @@ if (platform === "darwin" && isOld) {
 }
 await next.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((win) => win.destroy())).catch(() => {});
 await next.app.close().catch(() => {});
+if (platform === "darwin") {
+  // While Tron is closed, the Dock shows the picture it keeps itself: now, and after the next login.
+  await wait(4000);
+  run("screencapture", "-x", path.join(pictures, "5-closed.png"));
+  run("killall", "Dock");
+  await wait(10_000);
+  run("screencapture", "-x", path.join(pictures, "6-closed-after-a-login.png"));
+}
