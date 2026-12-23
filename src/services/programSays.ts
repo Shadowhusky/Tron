@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { createStatusRecords, parseStatus, summarize, type ProgramStatus, type StatusReport } from "../features/terminal/programStatus";
 import { agentNameFromTitle, isAgentTitle, titleActivity } from "../utils/agentStatusDisplay";
 import { goOnWith, runningCommand } from "./blocks";
@@ -23,6 +24,24 @@ const of = (sessionId: string) => {
   return known;
 };
 
+let named = 0;
+const watchers = new Set<() => void>();
+const nameOf = (sessionId: string) => agentNameFromTitle(said.get(sessionId)?.title ?? "");
+/** Tells when a session gets another name by what is done. Titles change more often than that, since a spinner turns in them. */
+function naming(sessionId: string, does: () => void) {
+  const before = nameOf(sessionId);
+  does();
+  if (nameOf(sessionId) === before) return;
+  named++;
+  watchers.forEach((tell) => tell());
+}
+const watch = (tell: () => void) => {
+  watchers.add(tell);
+  return () => void watchers.delete(tell);
+};
+/** Renders again when an agent has given its session another name. */
+export const useAgentNames = () => useSyncExternalStore(watch, () => named);
+
 export function hearReport(sessionId: string, report: StatusReport) {
   const it = of(sessionId);
   it.records.report(report);
@@ -33,18 +52,15 @@ export function hearReport(sessionId: string, report: StatusReport) {
 export function hearTitle(sessionId: string, title: string, inAlternateBuffer: boolean) {
   const it = of(sessionId);
   const goesOn = () => it.signs && (runningCommand(sessionId) !== null || agentNameFromTitle(title) === agentNameFromTitle(it.title ?? ""));
-  if (title.trim() && (isAgentTitle(title, inAlternateBuffer) || it.status || goesOn())) {
-    it.title = title;
-    it.titleAt = Date.now();
-    it.signs ||= titleActivity(title) !== null;
-  } else {
-    it.title = null;
-    it.signs = false;
-  }
+  const isOfAgent = !!title.trim() && (isAgentTitle(title, inAlternateBuffer) || !!it.status || goesOn());
+  naming(sessionId, () => {
+    if (isOfAgent) Object.assign(it, { title, titleAt: Date.now(), signs: it.signs || titleActivity(title) !== null });
+    else Object.assign(it, { title: null, signs: false });
+  });
 }
 
 /** The program has ended. */
-export const forgetSaid = (sessionId: string) => void said.delete(sessionId);
+export const forgetSaid = (sessionId: string) => naming(sessionId, () => said.delete(sessionId));
 
 const NOTE = /\x1b\]1337;TronSays;([^\x07]*)\x07$/; // eslint-disable-line no-control-regex
 
@@ -65,7 +81,7 @@ export function recallSaid(sessionId: string, note: string | null) {
     if (typeof command?.mark === "string") goOnWith(sessionId, command.mark, Number(command.ms) || 0);
     for (const report of texts(reports).map(parseStatus)) if (report && report !== "query") hearReport(sessionId, report);
     const [title = null, ...later] = texts(titles).reverse();
-    Object.assign(of(sessionId), { title, signs: [title ?? "", ...later].some((one) => titleActivity(one)) });
+    naming(sessionId, () => Object.assign(of(sessionId), { title, signs: [title ?? "", ...later].some((one) => titleActivity(one)) }));
   } catch {
     // Written by another version, or by nobody.
   }

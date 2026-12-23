@@ -156,6 +156,7 @@ process.stdin.setRawMode(true).on("data", (data) => {
   for (const line of String(data).split("\\r")) {
     if (line.startsWith("state=")) process.stdout.write("\\x1b]7501;" + line + "\\x07");
     else if (line.startsWith("title=")) process.stdout.write("\\x1b]0;" + line.slice(6) + "\\x07");
+    else if (line === "quit") process.exit();
     else if (line) process.stdout.write(line);
   }
 });
@@ -202,6 +203,28 @@ test("a page that is loaded again knows what runs, what it said last, and when i
     await tell(page, id, "state=done:app=claude-code");
     await expect(row.locator(".spinner")).toHaveCount(0);
     await expect(row).toContainText("Push to main");
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
+test("a session is called what its agent works on, also while that rests, and not any more when it has ended", async () => {
+  const profile = quietProfile();
+  const app = await launchTron(profile);
+  try {
+    const page = await opened(app);
+    const row = page.locator(".session-row").first();
+    await page.locator(sel.boxText).fill(runsAs(profile, "claude", AGENT));
+    await page.locator(sel.boxText).press("Enter");
+    await expectScreen(page.locator(".xterm-screen")).toContain("agent-box>");
+    const id = await firstSession(page);
+    for (const name of ["Fix the cart", "Name the tests"]) {
+      await tell(page, id, `title=✳ ${name}`);
+      await expect(row).toContainText(name);
+    }
+    await tell(page, id, "quit");
+    await expect(row).not.toContainText("Name the tests");
   } finally {
     await quitTron(app);
     removeFolder(profile);
