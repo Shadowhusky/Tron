@@ -1,17 +1,16 @@
 import { pasteInto } from "../../services/keys";
-import { readScreenBuffer } from "../../services/terminalBuffer";
+import { readViewportText } from "../../services/terminalBuffer";
 import type { AttachedImage } from "../../types";
 import { blobOf, placesOf, type AtShell } from "../../utils/droppedFiles";
 import { sendAsPaste } from "../../utils/pasteToTerminal";
 import { typedPaths } from "../../utils/shellPaths";
 import type { Attachment } from "../agent/assistant";
 
-const ROWS = 60;
 /** Reading a picture takes an agent a moment, and a Return in the meantime would leave it behind. */
 const LONGEST_MS = 2500;
 
-/** The bottom of the screen, without the breaks and frames that a narrow one puts into a path. */
-const shown = (sessionId: string) => (readScreenBuffer(sessionId, ROWS) ?? "").replace(/[\s│┃|]/g, "");
+/** Without the breaks and frames that a narrow screen puts into a path. What has left the screen does not count: on Windows every redrawing leaves a copy there. */
+const shown = (sessionId: string) => readViewportText(sessionId).replace(/[\s│┃|]/g, "");
 const countPictures = (sessionId: string) => shown(sessionId).match(/\[Image/g)?.length ?? 0;
 
 const pause = () => new Promise((done) => setTimeout(done, 50));
