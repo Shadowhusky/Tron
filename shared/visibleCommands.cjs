@@ -14,6 +14,27 @@ const WINDOWS = process.platform === "win32";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** PowerShell draws its prompt before it reads, and loses the Return of what comes in between. */
+const CALM_MS = 150;
+const NOT_CALM_MS = 3_000;
+const calm = (shell) =>
+  new Promise((resolve) => {
+    let quiet;
+    const done = () => {
+      listener.dispose();
+      clearTimeout(quiet);
+      clearTimeout(longest);
+      resolve();
+    };
+    const again = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(done, CALM_MS);
+    };
+    const listener = shell.onData(again);
+    const longest = setTimeout(done, NOT_CALM_MS);
+    again();
+  });
+
 /** Several lines are one command only as a paste, and a paste cannot hold the sequence that ends it. */
 const pasted = (text) => `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~`;
 
@@ -48,6 +69,7 @@ class VisibleCommands {
       type(INTERRUPT);
       await wait(500);
     }
+    if (prompt?.powershell) await calm(shell);
 
     const text = command.replace(/[\r\n]+$/, "");
     const lines = /[\r\n]/.test(text);

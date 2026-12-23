@@ -15,7 +15,7 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { keepAlive } from "./keepAlive";
-import { watchPower } from "./power";
+import { power, watchPower } from "./power";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
 import { watchFolders } from "./openFolder";
 import { noteTrouble, watchForTrouble } from "./trouble";
@@ -74,11 +74,18 @@ let mainWindow: BrowserWindow | null = null;
 let forceQuit = false;
 let quitPending = false; // true when Cmd+Q / dock quit is waiting for user confirmation
 let unheard: ReturnType<typeof setTimeout> | undefined;
+/** When the computer began to shut down, or somebody to log out. Another program can still call that off. */
+let endingSince = 0;
+const isEnding = () => Date.now() - endingSince < 60_000;
+power.on("ending", () => {
+  endingSince = Date.now();
+  persistAllHistory();
+});
 
 /** The page asks the person, for as long as they need. Only a page that does not even hear the question is closed over its head. */
 function askToClose(win: BrowserWindow) {
   if (win.webContents.isCrashed()) return leave();
-  win.webContents.send("window.confirmClose");
+  win.webContents.send("window.confirmClose", { ending: isEnding() });
   clearTimeout(unheard);
   unheard = setTimeout(leave, 5000);
 }
@@ -95,6 +102,14 @@ function leave() {
     mainWindow.close();
   }
 }
+
+/** The system stops Tron. There is nobody to ask and little time, and the sessions come back at the next start. */
+function endNow() {
+  persistAllHistory();
+  forceQuit = true;
+  app.quit();
+}
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, endNow);
 
 // --- Menu Helper ---
 const createMenu = (win: BrowserWindow) => {
@@ -289,6 +304,9 @@ const createWindow = () => {
     e.preventDefault();
     askToClose(mainWindow);
   });
+
+  // Windows ends programs without a word to the rest of Tron.
+  mainWindow.on("session-end", persistAllHistory);
 
   mainWindow.on("closed", () => {
     stopModelRequests();

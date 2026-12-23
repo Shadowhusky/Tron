@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { expect, launchTron, quitTron, test } from "../fixtures/app";
+import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { removeFolder, setVariable } from "../helpers/shell";
@@ -48,9 +49,10 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
   const seen = async () => {
     await electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`(() => {
-        const { tabs, activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1"));
-        const id = tabs.find((t) => t.id === activeTabId).activeSessionId;
-        window.electron.ipcRenderer.send("terminal.write", { id, data: 'echo "still $KEPT"\\r' });
+        // It is still starting, or being loaded once more.
+        const { tabs = [], activeTabId } = JSON.parse(localStorage.getItem("tron_layout_v1") ?? "{}");
+        const id = tabs.find((t) => t.id === activeTabId)?.activeSessionId;
+        if (id) window.electron?.ipcRenderer.send("terminal.write", { id, data: 'echo "still $KEPT"\\r' });
       })()`),
     );
     await new Promise((done) => setTimeout(done, 700));
@@ -62,6 +64,62 @@ test("shells outlive a page that crashes", async ({ electronApp, page }) => {
     );
   };
   await expect.poll(seen, { timeout: 20_000 }).toContain("still yes");
+});
+
+test("what a session printed is still there after everything has ended at once", async () => {
+  // As when a computer shuts down: shells and all parts of Tron stop in any order, and nobody asks anything.
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "tron-end-"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false }, lastVersion: VERSION }));
+  const app = await launchTron(profile);
+  const page = await app.firstWindow();
+  await screen(page).toMatch(/[❯%$#>]\s*$/);
+  await shell(page, "echo kept-$((40+2))\r");
+  await screen(page).toContain("kept-42");
+  await page.waitForTimeout(3000); // it is written every two seconds
+  const parts = await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid }) => pid));
+  const ended = new Promise((done) => app.process().once("exit", done));
+  for (const pid of parts.reverse()) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // It went with another one.
+    }
+  }
+  await ended;
+
+  const again = await launchTron(profile);
+  try {
+    await screen(await again.firstWindow()).toContain("kept-42");
+  } finally {
+    await quitTron(again);
+    await removeFolder(profile);
+  }
+});
+
+test("a computer that shuts down does not wait for an answer from Tron", async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "tron-end-"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false }, lastVersion: VERSION }));
+  const ends = {
+    "a signal": (app: ElectronApplication) => void app.process().kill("SIGTERM"),
+    "the word of the system": (app: ElectronApplication) =>
+      app.evaluate(({ app, powerMonitor }) => {
+        powerMonitor.emit("shutdown");
+        setTimeout(() => app.quit(), 50);
+      }),
+  };
+  for (const [name, end] of Object.entries(ends)) {
+    const app = await launchTron(profile);
+    const page = await app.firstWindow();
+    await screen(page).toMatch(/[❯%$#>]\s*$/);
+    // Tron asks before it closes over a session that was used.
+    await page.locator(sel.boxText).fill("echo used");
+    await page.keyboard.press("Enter");
+    await screen(page).toMatch(/^used$/m);
+    const gone = new Promise((done) => app.process().once("exit", () => done("it ended")));
+    await end(app);
+    expect(await Promise.race([gone, page.waitForTimeout(15_000).catch(() => gone)]), name).toBe("it ended");
+  }
+  await removeFolder(profile);
 });
 
 test("when the shells' own process ends, the window stays and a new shell starts", async ({ electronApp, page }) => {

@@ -74,7 +74,8 @@ const systems = {
       run(await download(`Tron-Setup-${from}.exe`), "/S", "/currentuser");
       return systems.win32.after();
     },
-    version: () => run("powershell", "-NoProfile", "-Command", `(Get-Item '${systems.win32.after()}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`).split(".").slice(0, 3).join("."),
+    // While the installer works there may be no program for a moment.
+    version: () => !systems.win32.after() ? "" : run("powershell", "-NoProfile", "-Command", `(Get-Item '${systems.win32.after()}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`).split(".").slice(0, 3).join("."),
     after: () => ["tron", "Tron"].map((name) => path.join(process.env.LOCALAPPDATA, "Programs", name, "Tron.exe")).find((file) => fs.existsSync(file)) ?? "",
   },
 };
@@ -159,7 +160,13 @@ const next = await open(here.after());
 await next.page.waitForSelector(".xterm-screen", { timeout: 60_000 });
 const version = await next.app.evaluate(({ app }) => app.getVersion());
 if (version !== to) throw new Error(`Tron ${version} was opened`);
-await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.test(await output(next.page)));
+await until(`Tron ${to} opens with what was there`, async () => /kingfisher/.test(await output(next.page)), 30).catch(async (error) => {
+  const folder = path.join(await next.app.evaluate(({ app }) => app.getPath("userData")), "terminal-history");
+  console.log("shown:", JSON.stringify((await output(next.page)).slice(-400)));
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) console.log(name, fs.statSync(path.join(folder, name)).mtime.toISOString(), /kingfisher/.test(fs.readFileSync(path.join(folder, name), "utf8")));
+  await next.page.screenshot({ path: path.join(pictures, `3-afterwards-${platform}.png`) });
+  throw error;
+});
 await next.page.waitForTimeout(3000);
 if (platform === "darwin") {
   const names = (await next.page.locator(".session-row").allInnerTexts()).map((name) => name.split("\n")[0]);

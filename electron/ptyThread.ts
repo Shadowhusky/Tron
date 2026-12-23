@@ -54,7 +54,8 @@ function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSp
     sessions.delete(sessionId);
     sizes.ended(sessionId);
     folders.delete(sessionId);
-    histories.remove(sessionId);
+    // Its place in the window stays, and so does what it printed. When the computer shuts down, shells end before Tron.
+    histories.close(sessionId);
   });
   sessions.set(sessionId, ptyProcess);
   sizes.started(sessionId, cols, rows);

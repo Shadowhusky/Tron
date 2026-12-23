@@ -70,6 +70,10 @@ describe("VisibleCommands", () => {
     const fake = fakeSession();
     const running = new VisibleCommands(() => ({ ...fake.session, prompt: { atPrompt: false, takesPastes: false, powershell: true } })).run("a", "dir");
     await vi.advanceTimersByTimeAsync(100);
+    fake.print("PS C:\\> "); // drawn before it reads
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.typed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(150);
     expect(fake.typed[0]).toBe(process.platform === "win32" ? "\x1b" : "\x15");
     expect(fake.typed.at(-1)).toMatch(/^dir; Write-Host "__TRON_DONE_[a-z0-9]+__\$\(.*\)"\r$/);
     fake.print(`PS C:\\> dir\x1b[37m; \x1b[93mWrite-Host \x1b[36m"${fake.marker()}$(\x1b[92mif\x1b[37m($?){0})"\x1b[m\r\nfile.txt\r\n${fake.marker()}0\r\n`);
@@ -92,7 +96,7 @@ describe("VisibleCommands", () => {
     const inside = (after: string, exitCode: number) => async () => {
       const fake = fakeSession();
       const running = new VisibleCommands(() => ({ ...fake.session, prompt: { atPrompt: false, takesPastes: false, speaks: true, powershell: true } })).run("a", "ls");
-      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(250);
       expect(fake.typed.at(-1)).toMatch(/^ls; echo "__TRON_DONE_[a-z0-9]+__\$\?"\r$/);
       fake.print(`$ ls; echo "${fake.marker()}$?"\r\nfile.txt\r\n${fake.marker()}${after}\r\n`);
       await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode, running: false });

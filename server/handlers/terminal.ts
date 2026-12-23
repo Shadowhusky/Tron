@@ -239,7 +239,8 @@ export function createSession(
     sessionPushEvents.delete(sessionId);
     const idx = sessionCreationOrder.indexOf(sessionId);
     if (idx !== -1) sessionCreationOrder.splice(idx, 1);
-    histories.remove(sessionId);
+    // Its place in the page stays, and so does what it printed.
+    histories.close(sessionId);
   });
 
   sessions.set(sessionId, ptyProcess);
@@ -267,10 +268,10 @@ export function closeSession(id: string) {
     folders.delete(id);
     sessionOwners.delete(id);
     sessionPushEvents.delete(id);
-    histories.remove(id);
     const idx = sessionCreationOrder.indexOf(id);
     if (idx !== -1) sessionCreationOrder.splice(idx, 1);
   }
+  histories.remove(id);
 }
 
 export async function checkCommand(command: string, sessionId?: string): Promise<boolean | null> {

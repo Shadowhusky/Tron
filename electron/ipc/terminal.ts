@@ -34,7 +34,6 @@ let getWindow: () => BrowserWindow | null = () => null;
 export const host = new ShellHost(historyFolder, (ended) => {
   const page = getWindow()?.webContents;
   for (const id of ended) {
-    histories.remove(id);
     if (!page || page.isDestroyed()) continue;
     page.send("terminal.incomingData", { id, data: "\r\n\x1b[31m[Process exited]\x1b[0m\r\n" });
     page.send("terminal.exit", { id, exitCode: 0 });

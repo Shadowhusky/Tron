@@ -30,9 +30,10 @@ export function WindowClose() {
     };
     window.addEventListener("beforeunload", onUnload);
     const ipc = window.electron?.ipcRenderer;
-    const stop = ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, () => {
+    const stop = ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, ({ ending }: { ending?: boolean } = {}) => {
       ipc.send(IPC.WINDOW_CLOSE_HEARD, {});
-      if (hasWork.current()) return setAsking(true);
+      // Sessions come back, so a computer that shuts down only waits for text that would be lost.
+      if (ending ? unsavedChanges() : hasWork.current()) return setAsking(true);
       closing.current = true;
       ipc.send(IPC.WINDOW_CLOSE_CONFIRMED, {});
     });

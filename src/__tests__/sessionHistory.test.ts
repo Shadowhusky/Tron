@@ -179,13 +179,17 @@ describe("HistoryStore", () => {
   it("clears out what nobody came back to", () => {
     fs.mkdirSync(folder);
     const day = 24 * 60 * 60 * 1000;
-    for (let i = 0; i < 60; i++) {
-      const file = path.join(folder, `${i}.txt`);
+    const left = (id: number, daysAgo: number) => {
+      const file = path.join(folder, `${id}.txt`);
       fs.writeFileSync(file, "x");
-      fs.utimesSync(file, new Date(), new Date(Date.now() - i * 1000 - (i > 40 ? day : 0)));
-    }
+      fs.utimesSync(file, new Date(), new Date(Date.now() - daysAgo * day - id * 1000));
+    };
+    for (let i = 0; i < 60; i++) left(i, i < 41 ? 20 : 31);
     store.tidy();
     expect(store.stats()).toEqual({ fileCount: 41, totalBytes: 41 });
-    expect(store.clearFiles()).toEqual({ deletedCount: 41 });
+    for (let i = 0; i < 310; i++) left(i, 1);
+    store.tidy();
+    expect(store.stats().fileCount).toBe(300);
+    expect(store.clearFiles()).toEqual({ deletedCount: 300 });
   });
 });

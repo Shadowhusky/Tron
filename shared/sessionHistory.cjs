@@ -14,8 +14,9 @@ const SOON_MS = 250;
 const SAVE_EVERY_MS = 2_000;
 const BYTES_PER_MS = 30;
 
-const KEPT_FOR_MS = 24 * 60 * 60 * 1000;
-const MOST_FILES = 50;
+/** Closing a session removes its file. These are for sessions that somebody may still come back to, after a holiday too. */
+const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
+const MOST_FILES = 300;
 
 /** A control sequence that has begun and not ended yet. */
 const UNFINISHED = /^\x1b(?:[\x00-\x17\x19\x1c-\x2f\x7f]{0,99}|\[[\x00-\x17\x19\x1c-\x3f\x7f]{0,999}|\][^\x07\x18\x1a\x1b]*\x1b?|[PX^_][^\x18\x1a\x1b]*\x1b?)$/;

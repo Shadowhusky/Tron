@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { BrowserWindow, net, powerMonitor } from "electron";
 import files from "../shared/files.cjs";
 
-/** "sleep" just before this computer sleeps, "wake" when it is back and has a network again. */
+/** "sleep" just before this computer sleeps, "wake" when it is back and has a network again, "ending" when it shuts down or somebody logs out. */
 export const power = new EventEmitter();
 
 let woke = 0;
@@ -28,6 +28,11 @@ export function watchPower() {
   powerMonitor.on("suspend", () => {
     files.flushAll();
     power.emit("sleep");
+  });
+  // On a Mac and on Linux. The programs are told to quit after that.
+  powerMonitor.on("shutdown", () => {
+    files.flushAll();
+    power.emit("ending");
   });
   powerMonitor.on("resume", wake);
   powerMonitor.on("unlock-screen", wake);
