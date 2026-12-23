@@ -188,7 +188,13 @@ test("a page that is loaded again knows what runs, what it said last, and when i
     await expectScreen(page.locator(".xterm-screen"), 30_000).toContain("that-was-all");
 
     const shown = await screenText(page.locator(".xterm-screen"));
+    // The box is away, and stays so from the first outline on.
+    await page.addInitScript(() => {
+      const watch = () => Object.assign(window, { outlined: document.getElementById("tron-loader")?.querySelectorAll("i:last-of-type").length && getComputedStyle(document.querySelector("#tron-loader > i:last-of-type")!).display });
+      document.addEventListener("DOMContentLoaded", watch);
+    });
     await page.reload();
+    expect(await page.evaluate(() => (window as { outlined?: string }).outlined)).toBe("none");
     await expectScreen(page.locator(".xterm-screen"), 15_000).toBe(shown);
     await expect(row.locator(".spinner")).toBeVisible();
     await expect(row).toContainText("Push to main");

@@ -15,6 +15,7 @@
         const light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
         document.documentElement.classList.add(light ? "light" : "dark");
         if (theme === "modern") document.documentElement.classList.add("modern");
+        if (sessionStorage.getItem("tron_box_away")) document.documentElement.classList.add("box-away");
       } catch {}
     </script>
     <meta name="description" content="Open-source AI-powered terminal with an embedded autonomous agent for coding, debugging, DevOps, and remote server management via SSH." />
@@ -80,6 +81,8 @@
         #tron-loader > i { right: 12px; bottom: 10px; left: 12px; height: 100px; border-radius: 14px; background: var(--box); }
         #tron-loader > i:first-child { inset: 0; border-radius: 0; }
       }
+      .box-away > body > #tron-loader > i { bottom: 8px; }
+      .box-away > body > #tron-loader > i:last-of-type { display: none; }
       #tron-loader.fade-out { opacity: 0; pointer-events: none; transition: opacity .14s ease-out; }
     </style>
     <noscript>

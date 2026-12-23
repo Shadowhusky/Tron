@@ -72,13 +72,20 @@ class ShellFolder {
     if (this.#known !== null) return this.#known;
     // Something else reads what is typed.
     if (this.#enteredAt) this.#tells = false;
-    const looking = (this.#looking ??= this.#lookUp());
+    const looking = (this.#looking ??= Promise.resolve(this.#lookUp()).then((folder) => this.#asTold(folder)));
     const folder = await looking;
     if (this.#looking === looking) {
       this.#looking = null;
       this.#known = folder;
     }
     return this.#known ?? folder ?? this.#last;
+  }
+
+  /** The system knows only the real place of a folder. In a linked one the name that the shell has for it stays. */
+  async #asTold(folder) {
+    const last = this.#last;
+    if (!folder || !last || folder === last) return folder;
+    return (await fs.promises.realpath(last).catch(() => null)) === folder ? last : folder;
   }
 
   #hear(text) {

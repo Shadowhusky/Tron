@@ -19,6 +19,8 @@ export const STORAGE_KEYS = {
   THREAD_WIDTH: "tron_thread_width",
   WHOLE_THOUGHTS: "tron_whole_thoughts",
   TERMINAL_SIZE: "tron_terminal_size",
+  /** In the storage of the visit, so the next start does not know it. */
+  BOX_AWAY: "tron_box_away",
   SCANNED_COMMANDS: "tron.scannedCommands",
   SCANNED_COMMANDS_AT: "tron.scannedCommandsTs",
 } as const;

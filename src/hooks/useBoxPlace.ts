@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { STORAGE_KEYS } from "../constants/storage";
 import { useConfig } from "../contexts/ConfigContext";
 import { hasOwnPlace, programIn } from "../features/terminal/waiting";
 import { runningSince, useRunningCommand } from "../services/blocks";
@@ -46,6 +47,12 @@ export function useBoxPlace(sessionId: string, { active, speaks }: { active: boo
     hasGone.current = true;
   }, [lent, explain]);
 
+  const whole = useWholeHeight(away, there);
+  // The outline of a page that is loaded again begins like this, see index.html.
+  useEffect(() => {
+    if (active) sessionStorage.setItem(STORAGE_KEYS.BOX_AWAY, whole ? "1" : "");
+  }, [active, whole]);
+
   return {
     /** The person or a program does without it. */
     away,
@@ -53,7 +60,7 @@ export function useBoxPlace(sessionId: string, { active, speaks }: { active: boo
     lent,
     hidden,
     there,
-    whole: useWholeHeight(away, there),
+    whole,
     called,
     call: () => {
       setCalled(true);

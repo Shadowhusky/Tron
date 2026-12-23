@@ -38,8 +38,29 @@ describe("ShellFolder", () => {
     expect(await folder.get()).toBe("/looked/up");
   });
 
+  it("keeps the shell's name for a linked folder while a program runs", async () => {
+    const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-linked-")));
+    const real = path.join(top, "real");
+    const linked = path.join(top, "linked");
+    fs.mkdirSync(path.join(real, "src"), { recursive: true });
+    fs.symlinkSync(real, linked, "junction");
+    let at = path.join(real, "src");
+    const folder = new ShellFolder(7, async () => at);
+    folder.printed(says(7, path.join(linked, "src")));
+    expect(await folder.get()).toBe(path.join(linked, "src"));
+    folder.typed("sleep 9\r");
+    expect(await folder.get()).toBe(path.join(linked, "src"));
+    // It has gone somewhere else since.
+    at = top;
+    folder.typed("\r");
+    expect(await folder.get()).toBe(top);
+    fs.rmSync(top, { recursive: true });
+  });
+
   it("waits for a shell that says where it is, also while it starts, and once for a program that does not", async () => {
     vi.useFakeTimers();
+    // The disk does not go by this clock.
+    const disk = vi.spyOn(fs.promises, "realpath").mockRejectedValue(new Error("not there"));
     try {
       const lookUp = vi.fn(async () => "/looked/up");
       const folder = new ShellFolder(7, lookUp, { tells: true });
@@ -66,6 +87,7 @@ describe("ShellFolder", () => {
       expect(await answer(0)).toEqual(["/looked/up", 100]);
       expect(lookUp).toHaveBeenCalledTimes(2);
     } finally {
+      disk.mockRestore();
       vi.useRealTimers();
     }
   });
