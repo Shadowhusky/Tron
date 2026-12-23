@@ -2,7 +2,9 @@
  * A real update: installs one release, lets it find, fetch and install the newest one, and opens that.
  * It uses the real folders of whoever runs it, so it only runs on the computers of GitHub.
  *
- *   node scripts/check-update.mjs 1.12.2 1.13.0
+ *   node scripts/check-update.mjs [from] [to]
+ *
+ * Without versions it goes from the release before the newest one to the newest.
  */
 import { _electron } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
@@ -12,9 +14,14 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const [from, to] = process.argv.slice(2);
 if (!process.env.GITHUB_ACTIONS) throw new Error("This installs Tron for real, so it only runs on GitHub.");
-if (!/^\d+\.\d+\.\d+$/.test(from) || !/^\d+\.\d+\.\d+$/.test(to)) throw new Error("Which versions? node scripts/check-update.mjs 1.12.2 1.13.0");
+const headers = process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {};
+const published = (await (await fetch("https://api.github.com/repos/Shadowhusky/Tron/releases?per_page=10", { headers })).json())
+  .filter((release) => !release.draft && !release.prerelease)
+  .map((release) => release.tag_name.slice(1));
+const [from, to] = [published[1], published[0]].map((version, i) => process.argv[2 + i] || version);
+if (![from, to].every((version) => /^\d+\.\d+\.\d+$/.test(version))) throw new Error(`From ${from} to ${to}?`);
+console.log(`From ${from} to ${to}`);
 
 const { platform } = process;
 const folder = fs.mkdtempSync(path.join(os.homedir(), "tron-update-"));

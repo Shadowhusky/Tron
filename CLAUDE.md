@@ -428,6 +428,6 @@ The steps are under Workflow. `release:win`, `release:linux` and `release:all` m
   4. Notarize the disk image too, which `electron-builder` does not do: `xcrun notarytool submit … --wait`, `xcrun stapler staple`. Renew its `sha512` and `size` in `latest-mac.yml` and add `minimumSystemVersion`.
   5. `gh release create vX.Y.Z --draft --notes-file …` with all ten files. Try the finished app: `TRON_TEST_PACKAGE=…/Tron.app/Contents/MacOS/Tron npx playwright test …`, and `env -i … open -n -g -a …/Tron.app <folder>`.
   6. Push `main`, tag, push the tag, `gh release edit vX.Y.Z --draft=false --latest`.
-  7. `gh workflow run update.yml -f from=<the one before> -f to=X.Y.Z` lets a real older Tron find, fetch and install it on clean computers. The pictures it takes are kept for five days.
+  7. `gh workflow run update.yml` lets the release before, and an old one, find, fetch and install it on clean computers. The pictures it takes are kept for five days.
 - Update website after release: edit `tron-website/src/release.json` (version + asset URLs) and `tron-website/index.html` (`softwareVersion` in JSON-LD), commit, push. Cloudflare Pages auto-deploys. The `fetch-release.mjs` script can auto-fetch from GitHub API but only works after the release is published (not draft).
 - To re-release same version (e.g. hotfix): delete the GitHub release (`gh release delete vX.Y.Z --yes`), delete and re-create the tag (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z && git tag vX.Y.Z && git push origin vX.Y.Z`), then run the release commands again.

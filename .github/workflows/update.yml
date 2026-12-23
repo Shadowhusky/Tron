@@ -4,11 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       from:
-        description: "The release before, for example 1.12.2"
-        required: true
+        description: "From which release. Empty: the one before the newest"
       to:
-        description: "The newest release"
-        required: true
+        description: "To which release. Empty: the newest"
   push:
     branches: ["next/**"]
     paths: [".github/workflows/update.yml", "scripts/check-update.mjs"]
@@ -28,8 +26,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
-      FROM: ${{ matrix.from != 'the one before' && matrix.from || inputs.from || '1.12.2' }}
-      TO: ${{ inputs.to || '1.13.0' }}
+      FROM: ${{ matrix.from != 'the one before' && matrix.from || inputs.from }}
+      TO: ${{ inputs.to }}
+      GH_TOKEN: ${{ github.token }}
     defaults:
       run:
         shell: bash
@@ -54,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: update-${{ runner.os }}-from-${{ env.FROM }}
+          name: update-${{ runner.os }}-from-${{ matrix.from }}
           path: update-results/
           retention-days: 5
