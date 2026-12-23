@@ -14,6 +14,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import { refreshDockIcon } from "./dockIcon";
 import { keepAlive } from "./keepAlive";
 import { power, watchPower } from "./power";
 import { MODEL_PROXY, serveModelProxy, stopModelRequests } from "./modelProxy";
@@ -437,6 +438,7 @@ app.whenReady().then(async () => {
   serveModelProxy();
   limitWebPages();
   createWindow();
+  void refreshDockIcon();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

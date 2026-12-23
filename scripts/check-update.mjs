@@ -160,43 +160,6 @@ if (platform === "darwin") {
   run("open", "-a", "Tron", project);
   await wait(8000);
   run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
-  // EXPERIMENT: what makes macOS show the new icon?
-  const APP = "/Applications/Tron.app";
-  const REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-  const attempt = (what) => {
-    try {
-      what();
-    } catch (error) {
-      console.log("    could not:", String(error.message).split("\n")[0]);
-    }
-  };
-  const look = async (name) => {
-    await wait(9000);
-    run("screencapture", "-x", path.join(pictures, `icon-${name}.png`));
-    attempt(() => run("osascript", "-l", "JavaScript", "-e", `ObjC.import("AppKit"); const i = $.NSWorkspace.sharedWorkspace.iconForFile("${APP}"); i.TIFFRepresentation.writeToFileAtomically("${path.join(pictures, `system-${name}.tiff`)}", true)`));
-  };
-  const again = async () => {
-    attempt(() => run("pkill", "-f", here.after()));
-    await wait(5000);
-    run("open", "-a", "Tron");
-  };
-  await look("0-after-the-update");
-  await again();
-  await look("1-next-start");
-  attempt(() => run("touch", APP));
-  await again();
-  await look("2-touched-and-started");
-  attempt(() => run(REGISTER, "-f", APP));
-  await again();
-  await look("3-registered-and-started");
-  attempt(() => run("killall", "Dock"));
-  await look("4-dock-started-again");
-  await again();
-  await look("5-and-the-app-too");
-  attempt(() => run("killall", "iconservicesagent"));
-  attempt(() => run("killall", "Dock"));
-  await again();
-  await look("6-icon-service-too");
 }
 // Ended as people end it: Windows closes the window, the others tell the main part.
 if (platform === "win32") {
@@ -249,10 +212,11 @@ if (platform === "darwin") {
   console.log("ok  the folder it was given by the system has a session");
 }
 await next.page.screenshot({ path: path.join(pictures, `3-afterwards-${platform}.png`) });
-if (platform === "darwin") {
-  await next.app.evaluate(({ app }) => app.dock.setIcon("/Applications/Tron.app/Contents/Resources/icon.icns")).catch((error) => console.log("    icns:", error.message.split("\n")[0]));
+if (platform === "darwin" && isOld) {
+  // From 1.13.1 on Tron does this itself after an update.
+  await next.app.evaluate(async ({ app, nativeImage }) => app.dock.setIcon(await nativeImage.createThumbnailFromPath("/Applications/Tron.app", { width: 512, height: 512 })));
   await wait(4000);
-  run("screencapture", "-x", path.join(pictures, "icon-7-set-by-tron.png"));
+  run("screencapture", "-x", path.join(pictures, "4-the-dock-with-its-icon.png"));
 }
 await next.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((win) => win.destroy())).catch(() => {});
 await next.app.close().catch(() => {});
