@@ -17,6 +17,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | `colour` | The Colour theme |
 | `overview` | Every session at once |
 | `1.13/` | Changes and comments, Undo under an answer, copies, signing in from another device, tools, offers in the box. Its own [README](prototypes/1.13/README.md) says how each one behaves |
+| `1.14/` | `thinking`: what a model thinks. `pictures`: pictures in the box, and a model that cannot see them. `away`: a program that has the pane to itself |
 
 ## Rules
 
@@ -25,7 +26,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 3. **Nothing touches the box.** No line, rail, badge or handle crosses or wraps an input. Nothing is connected with drawn lines anywhere: things belong together because they are close, aligned and share a tone.
 4. **State left, result right.** What something is doing sits in a 14 px slot left of its name: a spinner, a check, a red dot. How it went sits at the right edge. This is the same in the sidebar, the terminal margin and the conversation.
 5. **Mark only what needs a look.** A failed command gets a red dot in the margin. Success is silent.
-6. **The terminal never resizes for the box.** The box grows upward over the sheets, and the terminal slides up only as far as it takes to keep the cursor in view. Opening the conversation and dragging a divider resize it once, at the end.
+6. **The terminal never resizes for the box.** The box grows upward over the sheets, and the terminal slides up only as far as it takes to keep the cursor in view. Opening the conversation, dragging a divider and a box that makes room for a program resize it once, at the end.
 7. **Nothing shifts.** Slots have their size before their content arrives. The key has a fixed minimum width. Status text uses tabular figures.
 8. **Colour means machine.** It appears as a small dot beside the machine's name and as the fill of the key, nowhere else. Red as a state is only ever a 6 px dot, a word, or the ring around a field that still needs something.
 
@@ -108,8 +109,28 @@ Nobody should have to click before they can type.
 - **Nobody is interrupted.** With a text begun in the box, or after a click into it, the box keeps the keys until that program ends. Whoever clicked into the terminal stays there.
 - **The box answers as well.** While a program asks something, a line goes to the program, and only a question goes to the agent. A password shows as dots and has no arrow on its key. It is not kept, completed or looked up, and no model can get it.
 - **One key can call Tron** from any other program and put it away again. It has none until somebody chooses it in the settings, since every key belongs to someone already.
+- **⌘L (⌃⇧L without ⌘) leads to the box** from anywhere in a session, also when the box is away.
 - **Out of sight is not out of mind.** A question or a password in a session that is not on screen gets a notice, and its row says "Needs you". A prompt that only waits for its next line, like that of python, asks nobody.
 - **⌃C, ⌃D, ⌃Z, ⌃\ and ⌃L** mean the terminal from an empty box too. With a text in it, ⌃C still stops the program that runs. When nothing runs it drops the text, as a shell does, and undo brings it back.
+
+## When the box is away
+
+Claude Code, vim and htop have a place to type of their own. Two of them, one above the other, are one too many.
+
+- **The box steps aside** for such a program and comes back when it ends. The terminal reaches down to the edge of the window, and the program gets that size before it draws for the first time. Pagers, tmux and anything that only prints change nothing.
+- **⌘L or the button at the end of the head calls it.** It rises over the terminal as a solid surface, and the last line of the terminal rides on its upper edge. Sending something, Esc or the same keys send it back down, and so does a click into the terminal while nothing stands in it. The size of the terminal stays as it is.
+- **It comes by itself when it has something to say**: a command that waits for a yes, a question of the agent.
+- **⌘⇧H, the menu of the key and the settings put it away for good.** Then what is typed goes to the terminal, and ⌘L brings the box for one request.
+- The first two times a notice says why the box went and which keys bring it back.
+- "Make room for other programs" in the settings turns it off. On a touch screen the box always stays, because it has the keys that a phone lacks.
+
+## Pictures and long texts
+
+- **Paste, drop or choose.** A picture stands above the text in its own proportions, 64 px high and 72 px on touch. A press lifts it to full size from where it stands and puts it back there. Arrows lead to the next one, and dragging it away closes it.
+- **A picture is never dropped without a word.** When the model of the session cannot look at pictures, one line says so by name and offers a model that can. When that only turns out after sending, the answer says it, and "Try again" sends the text and the picture once more.
+- **It goes along.** The agent keeps its tools while it looks at a picture, and a follow-up still sees it.
+- **A pasted text of 20 lines or more** becomes a chip that goes along with the request, instead of filling the box. A press on it puts the text into the box after all.
+- A file that is no picture is typed as its path.
 
 ## Reading back
 
@@ -125,9 +146,11 @@ The overview shows each session as a small live sheet, grouped by machine. The s
 
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
 
+Notices stand at the foot of the sidebar, next to the sessions they are about, and cover nothing. Only without a sidebar do they lie in the corner.
+
 A notice never takes the keys from somebody who is typing, neither when it comes nor when it is pressed. That is also why a new version is offered as one: it says "Tron 1.14 is out", counts while it downloads, and ends as "Restart". A dialog with what is new opens only when it is asked for.
 
-What was closed leaves a notice at the bottom, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
+What was closed leaves a notice, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
 
 ## Pressing
 
@@ -152,6 +175,22 @@ Each request is a heading, followed by what was done and then the answer.
 - Step: 30 px row, 13.5 px, `--ink-2`. State slot, label, result at the right. A click opens the output below it on `--field`.
 - Answer: 14.5/1.6, `--ink`.
 - Steps of earlier requests fold into one row.
+- The row of what happens now is the only one in full ink.
+
+### What a model thinks
+
+Models think faster than anybody reads, and most of it is not worth reading. So it runs like the subtitles of a film.
+
+- **One sentence at a time** stands under the live row. It stays as long as it takes to read, from 1.2 to 3.6 seconds, and then the newest one takes its place. What came between is left out.
+- **The row says what the model is doing** in its own few words when it writes headlines, and "Thinking" when it does not.
+- **A press on the row shows every word**, and it stays that way for the next requests until somebody closes it again.
+- Afterwards the row says "Thought for 6.4 s" and opens like any other step.
+
+### Text that arrives
+
+- Words come in faint and take their ink one after the other, spread over the time until the next ones are there. So it flows, however unevenly it was sent.
+- A mark that is not closed yet is never shown raw, and no paragraph turns into something else while it is written.
+- What stands below a part that opens or closes glides along. Whoever has scrolled up stays where they read.
 
 ## Changes
 
@@ -181,10 +220,28 @@ A machine is this computer, an SSH host, or another computer running Tron. Each 
 
 Browser pages and editors belong to the machine they were opened from. Pages opened on their own sit in a neutral "Pages" group.
 
-## Type and motion
+## Type
 
 **Geist** for people, **Geist Mono** for machines: commands, paths in output, keys, code. Weights 400, 500 and 600. Both are under the SIL Open Font License, see [`src/assets/fonts`](../../src/assets/fonts).
 
-Critically damped springs, 0.3 to 0.4 s, always interruptible. Only transform and opacity move, apart from the box itself, which is small and isolated. Nothing animates because it is on screen; things move when someone does something. Reduced motion swaps movement for a short fade.
+## Motion
+
+Paper and ink: surfaces are solid and slide, words take their ink. Nothing blinks, bounces or glows, and nothing swaps from one frame to the next.
+
+| What happens | How it looks | Token |
+| --- | --- | --- |
+| Something goes to another place | It settles there, critically damped, from where it is on screen. A second push adds to the first | `--settle`, `--settle-time` |
+| Words arrive | They take their ink one by one | `--ink-time` |
+| Something new appears in place | A short fade, `arrive` | |
+| A menu, a row or a notice goes | A picture of it fades. The thing itself is gone at once, so the keys and the mouse already belong to what is below | |
+| A large part of the window changes: settings, another look, a machine to connect | The old picture fades into the new one in 0.18 s. Pressing something works from the first moment | |
+| Another session | At once. Whoever goes back and forth between two wants no show | |
+| A surface comes over another one | It slides as a solid sheet. Two texts never shine through each other | |
+
+- Everything can be turned around halfway. Nobody waits for an animation.
+- Only transform, opacity and clip-path move, apart from the box itself, which is small and isolated.
+- Nothing animates because it is on screen; things move when someone does something, or when something arrives.
+- What is not known yet is not shown as something else for a moment. A name, a list or a note appears once it is right.
+- Reduced motion swaps movement for a short fade or nothing.
 
 Values for every token are in [`src/styles/tokens.css`](../../src/styles/tokens.css).

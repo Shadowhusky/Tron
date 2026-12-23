@@ -6,7 +6,7 @@ test("a look is still there after a restart", async ({ page }) => {
   const stored = () => page.evaluate(() => localStorage.getItem("tron_theme"));
   await openSettings(page, "appearance");
   await page.locator(sel.themeButton("modern")).click();
-  expect(await stored()).toBe("modern");
+  await expect.poll(stored).toBe("modern");
 
   await page.reload();
   await openSettings(page, "appearance");

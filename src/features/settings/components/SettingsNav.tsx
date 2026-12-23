@@ -44,7 +44,7 @@ export function SettingsNav() {
           data-testid={`settings-nav-${id}`}
           data-section={id}
           aria-current={id === current ? "page" : undefined}
-          onClick={() => softly(() => showSection(id))}
+          onClick={() => id !== current && softly(() => showSection(id))}
         >
           {label}
         </button>

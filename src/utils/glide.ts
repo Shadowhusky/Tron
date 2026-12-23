@@ -37,16 +37,45 @@ export function unroll(el: Element) {
   if (!still()) el.animate([COVERED, OPEN], { duration: SETTLE_MS, easing: settle() });
 }
 
-/** Leaves a picture of something that is about to be taken away, in its place, until it has gone. */
-function goAs(el: HTMLElement, host: Element | null, frames: Keyframe[], timing: KeyframeAnimationOptions) {
-  if (!host || !el.isConnected || still()) return;
+interface Timing {
+  duration: number;
+  easing: string;
+}
+interface Place {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+/** What would let the page find the picture instead of the real thing, or let it take the choice of a real radio button. */
+const NAMES = ["id", "name", "data-testid"];
+
+const partsOf = (el: Element) => [el, ...el.querySelectorAll("*")];
+const scrollsOf = (el: Element) => partsOf(el).map((part) => part.scrollTop);
+
+/** Puts a picture of something that goes into its place, for as long as it takes to fade. */
+function leave(el: HTMLElement, host: Element, place: Place, frames: Keyframe[], timing: Timing, scrolls = scrollsOf(el)) {
   const ghost = el.cloneNode(true) as HTMLElement;
+  const parts = partsOf(ghost);
+  for (const part of parts) for (const name of NAMES) part.removeAttribute(name);
+  ghost.removeAttribute("role");
   ghost.classList.add("ghost");
   ghost.inert = true;
-  Object.assign(ghost.style, { top: `${el.offsetTop}px`, left: `${el.offsetLeft}px`, width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` });
+  ghost.ariaHidden = "true";
+  for (const [side, px] of Object.entries(place)) ghost.style.setProperty(side, `${px}px`);
   host.append(ghost);
-  const end = () => ghost.remove();
-  ghost.animate(frames, { ...timing, fill: "forwards" }).finished.then(end, end);
+  scrolls.forEach((top, i) => {
+    if (top) parts[i].scrollTop = top;
+  });
+  ghost.animate(frames, { ...timing, fill: "forwards" });
+  // A window that is not drawn never comes to the end of an animation.
+  setTimeout(() => ghost.remove(), timing.duration);
+}
+
+function goAs(el: HTMLElement, host: Element | null, frames: Keyframe[], timing: Timing) {
+  if (!host || !el.isConnected || still()) return;
+  leave(el, host, { top: el.offsetTop, left: el.offsetLeft, width: el.offsetWidth, height: el.offsetHeight }, frames, timing);
 }
 
 export const fadeAway = (el: HTMLElement, host: Element | null, up = 0) =>
@@ -59,13 +88,9 @@ export const rollUp = (el: HTMLElement, host: Element | null) => goAs(el, host, 
 export const fadesOut = (el: HTMLElement | null) => () => {
   if (!el?.isConnected || still()) return;
   const { top, left, width, height } = el.getBoundingClientRect();
-  const ghost = el.cloneNode(true) as HTMLElement;
-  ghost.classList.add("ghost");
-  ghost.inert = true;
-  ghost.removeAttribute("role");
-  Object.assign(ghost.style, { top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${height}px`, maxHeight: "none" });
-  ghost.style.setProperty("position", "fixed", "important");
-  document.body.append(ghost);
-  const end = () => ghost.remove();
-  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out", fill: "forwards" }).finished.then(end, end);
+  const scrolls = scrollsOf(el);
+  // It may stay and only get another ref.
+  queueMicrotask(() => {
+    if (!el.isConnected) leave(el, document.body, { top, left, width, height }, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: "ease-out" }, scrolls);
+  });
 };

@@ -27,7 +27,7 @@ test.describe("Settings", () => {
     await openSettings(page, "appearance");
     for (const theme of ["light", "system", "modern", "dark"]) {
       await page.locator(sel.themeButton(theme)).click();
-      expect(await page.evaluate(() => localStorage.getItem("tron_theme"))).toBe(theme);
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("tron_theme"))).toBe(theme);
     }
   });
 

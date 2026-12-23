@@ -3,7 +3,7 @@
 
 /** Longer than this at once was there before somebody looked, or came in one piece. */
 const MOST = 500;
-/** The time between two updates, and how long a word takes (see --ink in tokens.css). */
+/** The time between two updates, and how long a word takes (see --ink-time in tokens.css). */
 const [LOT, FADE] = [100, 260];
 const WORD = /[\u2E80-\uFFFF]{1,2}|[^\s\u2E80-\uFFFF]+\s*|\s+/g;
 
