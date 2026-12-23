@@ -13,7 +13,70 @@ on:
 permissions:
   contents: read
 jobs:
+  # Temporary: how often does the Windows setup crash, where, and does the newer NSIS cure it?
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+        toolset: ["0.0.0", "1.2.1", "real"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: A small Tron
+        if: matrix.toolset != 'real'
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          mkdir -p small/resources
+          cp /c/Windows/System32/where.exe small/Tron.exe
+          head -c 3000000 /dev/urandom > small/resources/app.asar
+          npx electron-builder --win nsis --x64 --prepackaged small --publish never -c.toolsets.nsis=${{ matrix.toolset }}
+          mv release/*.exe setup.exe
+      - name: The real one
+        if: matrix.toolset == 'real'
+        run: curl -sSLo setup.exe https://github.com/Shadowhusky/Tron/releases/download/v1.12.2/Tron-Setup-1.12.2.exe
+      - name: Again and again
+        run: |
+          ls -la setup.exe
+          cat > loop.mjs <<'JS'
+          import { spawnSync } from "node:child_process";
+          import path from "node:path";
+          const real = process.argv[2] === "real";
+          const end = Date.now() + 18 * 60_000;
+          for (const args of [["/S", "/currentuser"], ["--updated", "/S"]]) {
+            const codes = {}, bad = [];
+            let n = 0, slowest = 0;
+            const until = Date.now() + 9 * 60_000;
+            for (; n < (real ? 60 : 300) && Date.now() < until; n++) {
+              const began = Date.now();
+              const { status, error } = spawnSync(path.resolve("setup.exe"), args);
+              const code = error ? error.code : "0x" + status.toString(16);
+              codes[code] = (codes[code] ?? 0) + 1;
+              slowest = Math.max(slowest, Date.now() - began);
+              if (status !== 0) bad.push(`${n} after ${Date.now() - began} ms`);
+            }
+            console.log(args.join(" "), n, "times", JSON.stringify(codes), "slowest", slowest, "ms", bad.slice(0, 12).join(", "));
+          }
+          JS
+          node loop.mjs ${{ matrix.toolset }}
+      - name: What Windows says about the crashes
+        shell: pwsh
+        run: |
+          $all = Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -ErrorAction SilentlyContinue
+          "$($all.Count) crashes in the log"
+          $all | ForEach-Object { ($_.Message -split "`n" | Select-String 'module name|code|offset|application name').Line.Trim() -join ' | ' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 12 Count, Name | Format-List
   update:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
