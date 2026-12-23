@@ -28,7 +28,7 @@ function OnThisComputer() {
     <>
       <SwitchRow
         label="Open Tron in a browser"
-        note={`Your terminals on ${hereName()}, on every device you let in.`}
+        note={`Your terminals and your models on ${hereName()}, on every device you let in.`}
         on={enabled}
         testId="toggle-webServer"
         onChange={(on) => void apply({ ...wanted, enabled: on })}
