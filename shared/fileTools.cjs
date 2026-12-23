@@ -331,6 +331,6 @@ async function answer(channel, data, sessions, onlyThere = false) {
 
 /** Keeps what was pasted or dropped where the shell of a session can open it, and answers the path there. */
 const keep = async (data, sessions, onlyThere) =>
-  diskOf(data, sessions, onlyThere).keep(nameFor(data), Buffer.from(String(data.base64 ?? ""), "base64"));
+  diskOf(data, sessions, onlyThere).keep(nameFor(data), data.bytes ?? Buffer.from(String(data.base64 ?? ""), "base64"));
 
 module.exports = { answer, keep, CHANNELS: Object.keys(TOOLS), MOST };

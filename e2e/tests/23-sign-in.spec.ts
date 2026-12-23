@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { onWindows } from "../helpers/shell";
@@ -316,6 +317,36 @@ test.describe("The front door", () => {
     model.close();
   });
 
+  test("a request with many pictures gets to the model as it is", async () => {
+    const { token } = await letIn();
+    const body = Buffer.alloc(12 * 1024 * 1024, "é");
+    let heard = Buffer.alloc(0);
+    const model = http.createServer((req, res) => {
+      const parts: Buffer[] = [];
+      req.on("data", (part) => parts.push(part)).on("end", () => ((heard = Buffer.concat(parts)), res.end("{}")));
+    });
+    const port = await freePort();
+    model.listen(port, "127.0.0.1");
+    const answered = await fetch(`${server.url}/api/ai-proxy/v1/chat/completions`, { method: "POST", headers: { "x-tron-token": token, "x-target-base": `http://127.0.0.1:${port}`, "content-type": "application/json" }, body });
+    expect(answered.status).toBe(200);
+    expect(heard.equals(body)).toBe(true);
+    model.close();
+  });
+
+  test("a file is kept for the device that sends it, and only for its own sessions", async () => {
+    const owner = await letIn();
+    const other = await letIn({ device: { name: "Safari on a Mac", kind: "computer" } });
+    const { sessionId } = await owner.client.invoke("terminal.create", { cols: 80, rows: 24 });
+    const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x80]);
+    const address = `${server.url}/api/keep?${new URLSearchParams({ sessionId, name: "it's 价格.png" })}`;
+    const answered = await fetch(address, { method: "POST", headers: { "x-tron-token": owner.token }, body: bytes });
+    const { path: kept } = (await answered.json()) as { path: string };
+    expect(path.basename(kept)).toBe("it's 价格.png");
+    expect([...fs.readFileSync(kept)]).toEqual([0x00, 0xff, 0x0d, 0x0a, 0x80]);
+    expect(await status(address, { "x-tron-token": "nobody" }, "POST")).toBe(401);
+    expect(await status(address, { "x-tron-token": other.token }, "POST")).toBe(403);
+  });
+
   test("pages from the internet do not get to the door", async () => {
     const client = connect({ headers: { origin: "https://example.com" } });
     expect(await client.untilClosed()).toBe(true);
@@ -512,11 +543,17 @@ test.describe("Other ways in", () => {
     const file = { filePath: machine.at("notes.txt") };
     expect(await answer(client, "file.readFile", file)).toContain("refused: Only SSH sessions");
     expect(await answer(client, "file.readFile", { ...file, sessionId: "someone" })).toContain("refused: Only SSH sessions");
+    expect(await answer(client, "file.saveTempImage", { name: "a.txt", base64: "" })).toContain("refused: Only SSH sessions");
+    // Nobody can tell there who asks beside the socket.
+    expect(await status(`${server.url}/api/keep?name=a.txt`, {}, "POST")).toBe(403);
     const host = { host: "127.0.0.1", port: Number(machine.address.split(":")[1]), username: "sam" };
     const fingerprint = await client.invoke("ssh.inspectHost", host);
     const { sessionId } = await client.invoke("ssh.connect", { ...host, id: "far", name: "", authMethod: "agent", fingerprint });
     expect(await client.invoke("file.readFile", { ...file, sessionId })).toEqual({ success: true, content: "far away" });
     expect(await client.invoke("file.listDir", { dirPath: "~", sessionId })).toMatchObject({ path: machine.home, contents: [{ name: "notes.txt" }] });
+    const kept: string = await client.invoke("file.saveTempImage", { sessionId, name: "photo.png", base64: Buffer.from("far").toString("base64") });
+    expect(fs.readFileSync(kept, "utf8")).toBe("far");
+    expect(kept.startsWith(machine.home)).toBe(true);
     // Another user of the gateway does not get there.
     const other = connect();
     await other.signIn({ visit: "2" });

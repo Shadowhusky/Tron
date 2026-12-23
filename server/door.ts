@@ -188,6 +188,7 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
     const device = await devices.find(req.headers["x-tron-token"]);
     if (!device) return void res.status(401).json({ error: "This device has to sign in first." });
     delete req.headers["x-tron-token"];
+    res.locals.device = device.id;
     requests.set(res, device.id);
     res.once("close", () => requests.delete(res));
     next();

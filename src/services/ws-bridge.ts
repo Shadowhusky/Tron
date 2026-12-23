@@ -83,6 +83,8 @@ let ws: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let lastRx = 0;
 let pingAt = 0;
+/** What was still to be sent at the last look. While it gets less the connection works, however late the answer is. */
+let unsent = 0;
 let retryMs = 500;
 let latestRtt: number | null = null;
 const latencyListeners = new Set<() => void>();
@@ -473,7 +475,9 @@ export function initWebSocketBridge() {
   const check = () => {
     if (document.hidden) return;
     if (ws?.readyState === WebSocket.OPEN && connected) {
-      if (pingAt && performance.now() - pingAt > 12000) {
+      const isSending = ws.bufferedAmount < unsent;
+      unsent = ws.bufferedAmount;
+      if (pingAt && performance.now() - pingAt > 12000 && !isSending) {
         if (Date.now() - lastRx > 12000)
           return forceReconnect("[WS Bridge] Heartbeat expired");
         pingAt = 0; // Other output arrived but a proxy or older host omitted a pong.

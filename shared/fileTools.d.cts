@@ -32,7 +32,8 @@ interface Session {
 }
 /** Something without a file at the shell that wants it. `ssh` says that the shell runs at the other end of a connection. */
 export interface Pasted {
-  base64: string;
+  bytes?: Uint8Array;
+  base64?: string;
   ext?: string;
   name?: string;
   sessionId?: string;

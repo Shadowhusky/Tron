@@ -7,6 +7,7 @@ import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
+import type { Socket } from "net";
 import { pipeline } from "stream";
 import { execFileSync, execSync } from "child_process";
 import { createProxyMiddleware } from "http-proxy-middleware";
@@ -408,7 +409,8 @@ async function webFetchImpl(url: string): Promise<{ content: string; error?: str
 import { Readable } from "stream";
 
 // Use express.raw() to forward body bytes as-is — avoids JSON parse/re-serialize issues
-app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
+// As much as providers take, since pictures go along.
+app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "50mb" }), async (req, res) => {
   const targetBase = req.headers["x-target-base"] as string;
   if (!targetBase) {
     res.status(400).json({ error: "Missing X-Target-Base header" });
@@ -444,7 +446,7 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
 
     const init: RequestInit = { method: req.method, headers };
     if (req.method !== "GET" && req.method !== "HEAD" && req.body && (req.body as Buffer).length > 0) {
-      init.body = (req.body as Buffer).toString();
+      init.body = new Uint8Array(req.body as Buffer);
     }
 
     const upstream = new AbortController();
@@ -497,6 +499,19 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "5mb" }), asy
     } else if (!res.writableEnded) {
       res.end();
     }
+  }
+});
+
+// What is pasted or dropped in a browser. On the socket, nothing else would get through until it has arrived.
+app.post("/api/keep", express.raw({ type: () => true, limit: "26mb" }), async (req, res) => {
+  const { sessionId, name } = req.query as Record<string, string | undefined>;
+  const { device } = res.locals;
+  if (keepsApart && !(device && mayReach(device, { sessionId }))) return void res.status(403).json({ error: "That belongs to another device." });
+  try {
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    res.json({ path: await fileTools.keep({ sessionId, name, bytes }, ssh.sshSessions, sshOnly) });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
   }
 });
 
@@ -575,20 +590,24 @@ power.on("wake", (within: number) => {
   for (const ws of wss.clients) void answers(ws, within).then((here) => here || ws.terminate());
 });
 
-const silent = new WeakSet<WebSocket>();
+const lines = new WeakMap<WebSocket, Socket>();
+/** Those that have not answered yet, and how much had come from them by then. Whoever sends something large answers late. */
+const silent = new WeakMap<WebSocket, number>();
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (silent.has(ws)) {
+    const bytesRead = lines.get(ws)?.bytesRead ?? 0;
+    if (silent.get(ws) === bytesRead) {
       ws.terminate();
       continue;
     }
-    silent.add(ws);
+    silent.set(ws, bytesRead);
     ws.once("pong", () => silent.delete(ws));
     ws.ping();
   }
 }, 30_000).unref();
 
 wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
+  lines.set(ws, req.socket);
   ws.on("error", () => ws.terminate());
   await ready;
   const guest = await door.letIn(ws, req).catch((error: Error) => {

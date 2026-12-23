@@ -234,12 +234,15 @@ class RemoteConnection {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
       const pingTime = Date.now();
       try { this.ws.send(JSON.stringify({ type: "ping" })); } catch { return; }
+      const unsent = this.ws.bufferedAmount;
       this.heartbeatTimeout = setTimeout(() => {
         this.heartbeatTimeout = null;
         // Backward-compatible: if ANY message was received since the ping
         // (invoke-response, event, pong), the connection is alive — even if
         // the server doesn't support pong (older version).
         if (this.lastMessageTime >= pingTime) return;
+        // A large file is on its way, and the ping behind it.
+        if (this.ws && this.ws.bufferedAmount < unsent) return;
         // No messages at all since ping — connection is dead
         console.warn("[Remote] Heartbeat timeout for", this.url);
         this.forceReconnect();

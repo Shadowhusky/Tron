@@ -1,4 +1,7 @@
+import { deviceToken } from "../services/page";
+import { isRemoteSession } from "../services/remote-bridge";
 import type { Machine } from "./machines";
+import { isElectronApp } from "./platform";
 
 /** Larger things are not copied. */
 export const MOST_COPIED = 25 * 1024 * 1024;
@@ -38,11 +41,20 @@ export function meansText(text: string, files: { name: string }[]): boolean {
   return lines.some((line) => !/^(https?|file|data|blob):\S+$/i.test(line) && !files.some(({ name }) => line === name || line.endsWith(`/${name}`)));
 }
 
+/** A browser sends a file beside the socket, so that everything else goes on meanwhile. Undefined where the server does not take it like that. */
+async function sendBeside(blob: Blob, about: Record<string, string>): Promise<string | undefined> {
+  const answer = await fetch(`/api/keep?${new URLSearchParams(about)}`, { method: "POST", headers: { "X-Tron-Token": deviceToken(), "Content-Type": "application/octet-stream" }, body: blob });
+  if (answer.status === 403 || answer.status === 404) return undefined;
+  return (await answer.json()).path;
+}
+
 /** Saves a copy where the shell can open it, on the computer it runs on, and answers the path there. */
 export async function copyForShell(blob: Blob, { sessionId, ssh }: AtShell): Promise<string | null> {
+  const [name, ext] = [blob instanceof File ? blob.name : "", extension(blob)];
   try {
-    const name = blob instanceof File ? blob.name : undefined;
-    const path: unknown = await window.electron?.ipcRenderer?.invoke("file.saveTempImage", { base64: await base64Of(blob), ext: extension(blob), name, sessionId, ssh });
+    const path: unknown =
+      (!isElectronApp() && !isRemoteSession(sessionId) && (await sendBeside(blob, { sessionId, name: name || `pasted.${ext}` }))) ||
+      (await window.electron?.ipcRenderer?.invoke("file.saveTempImage", { base64: await base64Of(blob), ext, name, sessionId, ssh }));
     return typeof path === "string" ? path : null;
   } catch {
     return null;
