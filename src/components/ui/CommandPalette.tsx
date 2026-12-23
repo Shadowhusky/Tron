@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import type { LineColour } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
@@ -61,12 +61,15 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
   const list = useRef<HTMLDivElement>(null);
   const moved = useRealMove();
 
+  // While it fades out, the keys belong to what was there before, or to what was chosen.
+  const present = useIsPresent();
   useEffect(() => {
+    if (!present) return;
     const before = document.activeElement;
     input.current?.focus();
     input.current?.select();
     return () => returnFocus(before);
-  }, []);
+  }, [present]);
 
   const places = useMemo(
     () =>
@@ -134,6 +137,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
       variants={slideDown}
       className="palette"
       role="dialog"
+      inert={!present}
       aria-modal
       aria-label="Search"
       data-testid={sessionsOnly ? "tab-search-palette" : "command-palette"}

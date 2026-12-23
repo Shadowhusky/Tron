@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 import { returnFocus } from "../../services/keys";
 import { spring } from "../../utils/motion";
@@ -37,11 +37,14 @@ function Whole({ pictures, at, thumb, onMove, onClose }: WholeProps) {
   const [first] = useState(at);
   const { address, name, ...known } = pictures[at];
 
+  // On its way back the keys belong to what was there before.
+  const present = useIsPresent();
   useEffect(() => {
+    if (!present) return;
     const before = document.activeElement;
     panel.current?.focus({ preventScroll: true });
     return () => returnFocus(before);
-  }, []);
+  }, [present]);
 
   const own = { width: thumb()?.naturalWidth || known.width || 1, height: thumb()?.naturalHeight || known.height || 1 };
   const fit = Math.min(1, (innerWidth - 2 * MARGIN) / own.width, (innerHeight - 2 * MARGIN) / own.height);

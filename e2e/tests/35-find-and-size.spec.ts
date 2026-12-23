@@ -69,6 +69,8 @@ test("whoever types on after the shortcut loses no letter, and the menu and the 
     await open();
     await page.keyboard.type("world");
     await expect(field).toHaveValue("world");
+    // By then whatever it was opened from is gone.
+    await page.waitForTimeout(500);
     await expect(field).toBeFocused();
     await expect(page.locator(sel.boxText)).toHaveValue("");
     await page.keyboard.press("Escape");
