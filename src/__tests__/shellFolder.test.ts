@@ -39,7 +39,8 @@ describe("ShellFolder", () => {
   });
 
   it("keeps the shell's name for a linked folder while a program runs", async () => {
-    const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tron-linked-")));
+    // On Windows a temporary folder can have a short name, which the disk does not answer with.
+    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-linked-")));
     const real = path.join(top, "real");
     const linked = path.join(top, "linked");
     fs.mkdirSync(path.join(real, "src"), { recursive: true });
