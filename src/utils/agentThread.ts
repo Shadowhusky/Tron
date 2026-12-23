@@ -26,16 +26,23 @@ export function currentRunStart(thread: AgentStep[]): number {
  * Turn the current run's in-flight `thinking` entry into a finished `thought`.
  * Appends one if this run has none — never touches an earlier run.
  */
-export function finalizeThinking(thread: AgentStep[], output: string): AgentStep[] {
+export function finalizeThinking(thread: AgentStep[], output: string, now = Date.now()): AgentStep[] {
   const start = currentRunStart(thread);
   for (let i = thread.length - 1; i >= start; i--) {
     if (thread[i].step === "thinking") {
       const updated = [...thread];
-      updated[i] = { step: "thought", output };
+      updated[i] = { step: "thought", output, payload: { finishedAt: now, ...thread[i].payload } };
       return updated;
     }
   }
   return [...thread, { step: "thought", output }];
+}
+
+/** The model begins to say something, so it has thought long enough. What it thinks after that counts again. */
+export function endThought(thread: AgentStep[], now = Date.now()): AgentStep[] {
+  const i = thread.length - 1;
+  if (thread[i]?.step !== "thinking" || thread[i].payload?.finishedAt) return thread;
+  return [...thread.slice(0, i), { ...thread[i], payload: { ...thread[i].payload, finishedAt: now } }];
 }
 
 /**

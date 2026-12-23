@@ -3,7 +3,7 @@ import { IPC } from "../../constants/ipc";
 import { useAgent } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
-import { useAllConfiguredModels, useThinkingModelInvalidation } from "../../hooks/useModels";
+import { useAllConfiguredModels, useModelLessons } from "../../hooks/useModels";
 import { useHandler } from "../../hooks/useHandler";
 import { aiService, providerUsesBaseUrl } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
@@ -64,16 +64,15 @@ export function useSessionContext(sessionId: string) {
   const { config } = useConfig();
   const { agentThread, setAgentThread, isAgentRunning } = useAgent(sessionId);
   const { data: models } = useAllConfiguredModels();
-  useThinkingModelInvalidation();
+  useModelLessons();
 
   const session = sessions.get(sessionId);
-  const common = aiService.getConfig();
   const own = session?.aiConfig;
-  const model = own?.model || common.model;
+  const { model, provider, contextWindow } = aiService.configOf(own);
   const summary = session?.contextSummary;
   // Claude Code and Codex keep their own memory and never see this text.
-  const managed = isCliAgentProvider(own?.provider || common.provider);
-  const room = contextCharsFor(model, own?.contextWindow || common.contextWindow);
+  const managed = isCliAgentProvider(provider);
+  const room = contextCharsFor(model, contextWindow || aiService.getConfig().contextWindow);
 
   // Only when nothing was chosen yet. A chosen model can be away for a moment while its provider starts.
   useEffect(() => {

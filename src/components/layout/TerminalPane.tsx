@@ -15,6 +15,7 @@ import { rescanPrograms, scanPrograms } from "../../features/box/programs";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
+import { useFileDrop } from "../../hooks/useFileDrop";
 import { useHandler } from "../../hooks/useHandler";
 import { formatHotkey, matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
@@ -86,11 +87,11 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const active = sessionId === activeSessionId;
   const agent = useAgent(sessionId);
   const runner = useAgentRunner(sessionId, session);
-  const { isAgentRunning: working, isOverlayVisible: open, setIsOverlayVisible: setOpen, pendingCommand, modelCapabilities } = runner;
+  const { isAgentRunning: working, isOverlayVisible: open, setIsOverlayVisible: setOpen, pendingCommand, abilities } = runner;
   const online = useTerminalLink(sessionId) && !session?.disconnected && !serverDisconnected;
   const machine = machineOf(sessionId);
   const away = machine.key === LOCAL_MACHINE ? null : machine.name;
-  const managed = isCliAgentProvider(session?.aiConfig?.provider ?? aiService.getConfig().provider);
+  const managed = isCliAgentProvider(aiService.configOf(session?.aiConfig).provider);
   const single = layout === "single";
 
   const approval = useMemo(
@@ -191,7 +192,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
           model: session?.aiConfig?.model,
         },
         interactions: session?.interactions ?? [],
-        agentThread: agent.agentThread.map(({ step, output, payload }) => ({ step, output, payload })),
+        agentThread: agent.agentThread.map(({ step, output, payload }) => ({ step, output, payload: payload?.images ? { ...payload, images: `${payload.images.length} attached` } : payload })),
         contextSummary: session?.contextSummary,
       });
       if (!saved.success || !saved.filePath) return say(`The log could not be saved: ${saved.error || "unknown error"}`);
@@ -217,7 +218,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const onUse = useHandler<Parameters<BoxHandle["use"]>, void>((text, more) => box.current?.use(text, more));
   const changes = useChangesSheet(sessionId, open, setOpen);
   const focusBox = useHandler(() => box.current?.focus());
-  const onAskAgain = useHandler((prompt: string) => void ask(prompt, { mode: "agent", images: [], attachment: null }));
+  const onAskAgain = useHandler((prompt: string, { mode = "agent", images = [], attachment = null }: Partial<AskOptions> = {}) => void ask(prompt, { mode, images, attachment }));
   const keys = usePaneKeys({
     sessionId, active, root, box, boxOff, working,
     asking: !!approval,
@@ -273,7 +274,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (detail.sessionId !== sessionId) return;
     if (e.type === "tron:addToInput") box.current?.use(detail.text);
     if (e.type === "tron:assist") onAssist(detail.action, detail.selection, detail.command);
-    if (e.type === "tron:agentManuallyStopped" && detail.prompt) box.current?.giveBack(detail.prompt);
+    if (e.type === "tron:agentManuallyStopped") box.current?.giveBack(detail.prompt, detail.images);
   });
   useEffect(() => {
     const stop = new AbortController();
@@ -289,6 +290,9 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (worked.current && !working) rescanPrograms();
     worked.current = working;
   }, [working]);
+
+  // The terminal takes its own. Everything beside it belongs to the box.
+  const files = useFileDrop((dropped) => box.current?.add(dropped), ".terminal-area");
 
   const focusPane = () => {
     setFocusedSession(sessionId);
@@ -328,6 +332,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       data-tall={tall || undefined}
       data-short={short || undefined}
       style={{ "--foot": hidden ? "0px" : `${rest + GAP}px`, ...(thread.width && { "--thread-width": `${thread.width}px` }) } as CSSProperties}
+      {...files.target}
       onPointerDownCapture={focusPane}
       onFocusCapture={() => setFocusedSession(sessionId)}
     >
@@ -463,8 +468,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         replying={runner.awaitingAnswer}
         online={online && session?.exited == null}
         trouble={trouble}
-        sees={modelCapabilities === null || modelCapabilities.includes("vision")}
-        thinks={!!modelCapabilities?.includes("thinking")}
+        abilities={abilities}
+        offered={files.over}
         approval={approval}
         queue={queue}
         onDraft={onDraft}

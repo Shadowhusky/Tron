@@ -50,6 +50,7 @@ import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { makeRoom } from "./agent/room";
 import { claudeOf, claudeRequest, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
+import { splitThoughts, withoutThoughts } from "./thoughts";
 import { oneLine, withPictures, type Answer, type Asked } from "./messages";
 import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
@@ -305,8 +306,28 @@ function isResponsesModel(model: string): boolean {
   return responsesModelCache.has(model.toLowerCase());
 }
 
+const THINKS = /\b(think|reason|r1|qwq)\b/i;
 /** Models that take pictures, by what they are called on servers that do not say. */
 const SEES = /gpt-(4o|4\.1|[5-9])|gemini|kimi-k([3-9]|2\.[5-9])|vision|llava|pixtral|gemma-?[3-9]|qwen[\d.]*-?vl|qwen-?[3-9]\.[5-9]|glm-[\d.]+v/i;
+
+export interface Abilities {
+  /** Takes pictures. Undefined when nobody can say. */
+  sees: boolean | undefined;
+  /** Reasons before it answers, and can be told to do so or not. */
+  thinks: boolean;
+}
+
+/** Whether a model takes pictures, as far as its provider and its name tell. */
+export function seesByName(provider: string, model: string): boolean | undefined {
+  if (isCliAgentProvider(provider) || claudeOf(model)) return true;
+  if (!providerUsesBaseUrl(provider)) return canSee(provider, model);
+  return SEES.test(model) || undefined;
+}
+
+/** How servers say that a model takes no pictures. */
+const REFUSES_PICTURES = /image_url|image[ _]input|support\w* (image(?! format)|vision|multi-?modal)|(image(?! format)|vision|multi-?modal)\S*( \S+){0,4} not (support|enabled|available|loaded)|at most 0 image|mmproj|content\S* must be a string/i;
+export const refusesPictures = (complaint: string) => REFUSES_PICTURES.test(complaint);
+const holdsPictures = (messages: Message[]) => messages.some(({ content, images }) => images?.length || (typeof content !== "string" && content.some(({ type }) => type === "image" || type === "image_url")));
 
 const OLLAMA = "http://localhost:11434";
 /** Tokens that a model gets there at least. The agent's instructions take about half of it. */
@@ -408,9 +429,9 @@ class AIService {
     this.providers = providers;
   }
 
-  /** A session says which model it asks. The key is the provider's, and never goes to another address. */
-  private configOf(session?: AIConfig): AIConfig {
-    if (!session) return this.config;
+  /** A session says which model it asks, unless it began before there was one. The key is the provider's, and never goes to another address. */
+  configOf(session?: AIConfig): AIConfig {
+    if (!session?.model) return this.config;
     if (session.apiKey) return session;
     const { provider, baseUrl } = session;
     const sources = [this.config.provider === provider ? this.config : undefined, this.providers[provider]];
@@ -427,9 +448,15 @@ class AIService {
       if (set.includes(key)) return;
       set.push(key);
       localStorage.setItem(STORAGE_KEYS.DETECTED_THINKING_MODELS, JSON.stringify(set));
-      // Notify listeners so UI updates capabilities immediately (no refresh needed)
-      window.dispatchEvent(new CustomEvent("tron:thinkingModelDetected", { detail: { provider, model } }));
+      window.dispatchEvent(new Event("tron:modelLearned"));
     } catch { /* non-critical */ }
+  }
+
+  /** Models that refused a picture since the start. Not kept, because a server can load the same name with eyes later. */
+  private blind = new Set<string>();
+  private markModelAsBlind(provider: string, model: string): void {
+    this.blind.add(`${provider}:${model}`);
+    window.dispatchEvent(new Event("tron:modelLearned"));
   }
 
   /** Remember that a model answers the agent protocol with NATIVE tool calls
@@ -508,15 +535,24 @@ class AIService {
     return this.config;
   }
 
+  /** What the model of a session can do. Everything that depends on it asks here. */
+  async abilitiesOf(session?: AIConfig): Promise<Abilities> {
+    const { provider, model, baseUrl, apiKey } = this.configOf(session);
+    const told = await this.getModelCapabilities(model, baseUrl, provider, apiKey);
+    return {
+      sees: this.blind.has(`${provider}:${model}`) ? false : told ? told.includes("vision") : seesByName(provider, model),
+      thinks: !!told?.includes("thinking") || this.thinks(provider, model),
+    };
+  }
+
+  /** What the server of a model says about it. Null when it says nothing, or is off. */
   async getModelCapabilities(
     modelName: string,
     baseUrl?: string,
     provider?: string,
     apiKey?: string,
-  ): Promise<string[]> {
+  ): Promise<string[] | null> {
     const effectiveApiKey = apiKey ?? ((!provider || provider===this.config.provider) && (!baseUrl || baseUrl===this.config.baseUrl) ? this.config.apiKey : undefined);
-
-    if (isCliAgentProvider(provider)) return ["vision"];
 
     // LM Studio: fetch capabilities from /api/v1/models
     if (provider === "lmstudio") {
@@ -526,7 +562,7 @@ class AIService {
         if (effectiveApiKey)
           headers.Authorization = `Bearer ${effectiveApiKey}`;
         const response = await catalogFetch(`${url}/api/v1/models`, { headers });
-        if (!response.ok) return [];
+        if (!response.ok) return null;
         const data = await response.json();
         const allModels: any[] = data.models || data.data || [];
         const model = allModels.find(
@@ -536,18 +572,13 @@ class AIService {
           const caps: string[] = [];
           if (model.capabilities.vision) caps.push("vision");
           if (model.capabilities.trained_for_tool_use) caps.push("tools");
-          if (model.capabilities.reasoning || model.capabilities.thinking)
+          if (model.capabilities.reasoning || model.capabilities.thinking || THINKS.test(modelName))
             caps.push("thinking");
           return caps;
         }
-        // Fallback: check model name/key for thinking indicators
-        const key = (model?.key || model?.id || modelName || "").toLowerCase();
-        if (/\b(think|reason|r1|qwq)\b/.test(key)) {
-          return ["thinking"];
-        }
-        return [];
+        return null;
       } catch {
-        return [];
+        return null;
       }
     }
 
@@ -560,7 +591,7 @@ class AIService {
           headers: this.jsonHeaders(effectiveApiKey),
           body: JSON.stringify({ model: modelName }),
         });
-        if (!response.ok) return [];
+        if (!response.ok) return null;
         const data = await response.json();
 
         // Prefer authoritative capabilities array from newer Ollama versions
@@ -603,20 +634,14 @@ class AIService {
         return capabilities;
       } catch (e) {
         console.warn(`Failed to fetch capabilities for ${modelName}`, e);
-        return [];
       }
     }
-
-    const whose = provider || this.config.provider;
-    return [
-      ...(this.thinks(whose, modelName) ? ["thinking"] : []),
-      ...(claudeOf(modelName) || canSee(whose, modelName) || (providerUsesBaseUrl(whose) && SEES.test(modelName)) ? ["vision"] : []),
-    ];
+    return null;
   }
 
   /** Whether a model reasons before it answers, and can be told to do so or not. */
   private thinks(provider: string, model: string): boolean {
-    return !!claudeOf(model) || canThink(provider, model) || this.isDetectedThinkingModel(provider, model);
+    return !!claudeOf(model) || canThink(provider, model) || (provider === "lmstudio" && THINKS.test(model)) || this.isDetectedThinkingModel(provider, model);
   }
 
   async getModels(
@@ -683,7 +708,7 @@ class AIService {
               return {
                 name: m.key || m.id || m.name,
                 provider: "lmstudio" as const,
-                capabilities: caps.length > 0 ? caps : undefined,
+                capabilities: m.capabilities && caps,
               };
             });
         }
@@ -826,7 +851,7 @@ class AIService {
       const selected = models.find(m=>m.name===(cached?.model || this.config.model));
       if(provider==="ollama" && selected) {
         try {
-          selected.capabilities=await this.getModelCapabilities(selected.name,baseUrl,"ollama",apiKey);
+          selected.capabilities=(await this.getModelCapabilities(selected.name,baseUrl,"ollama",apiKey)) ?? undefined;
         } catch { /* Model selection still works without capability information. */ }
       }
 
@@ -965,17 +990,33 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
 
   /** A short answer outside of a run, as soon as the model can give it, and without what it thought. */
   private async askShort(cfg: AIConfig, messages: Message[], wanted: Asked): Promise<string> {
-    const { content } = isCliAgentProvider(cfg.provider)
-      ? { content: await cliComplete(cfg.provider, messages.map((message) => message.content).join("\n\n")) }
-      : await this.ask(cfg, messages, { thought: "little", ...wanted });
-    return (content ?? "").replace(/<(think|thinking|thought)>[\s\S]*?(<\/\1>|$)/gi, "").trim();
+    if (isCliAgentProvider(cfg.provider)) return ((await cliComplete(cfg.provider, messages.map((message) => message.content).join("\n\n"))) ?? "").trim();
+    return (await this.ask(cfg, messages, { thought: "little", ...wanted })).content;
   }
 
   /**
    * One request to a model, in the language of its provider. Everything that is asked goes through here, so what a
    * provider wants is known in one place. `messages` begin with the system prompt, if there is one.
    */
-  private async ask(cfg: AIConfig, messages: Message[], { onToken, signal, lasts, passing, ...wanted }: Asked): Promise<Answer> {
+  private async ask(cfg: AIConfig, messages: Message[], wanted: Asked): Promise<Answer> {
+    const apart = splitThoughts();
+    const onToken = wanted.onToken && ((token: string, thinking = "") => {
+      const piece = apart(token);
+      if (thinking || piece.thinking) wanted.onToken!("", thinking + piece.thinking);
+      if (piece.text) wanted.onToken!(piece.text);
+    });
+    try {
+      const { content, thinking } = await this.send(cfg, messages, { ...wanted, onToken });
+      const whole = withoutThoughts(content);
+      return { content: whole.text, thinking: thinking || whole.thinking };
+    } catch (error) {
+      if (!holdsPictures(messages) || !refusesPictures((error as Error).message)) throw error;
+      this.markModelAsBlind(cfg.provider, cfg.model);
+      throw new ProviderFailure(`${cfg.model} can’t look at pictures.`, error instanceof ProviderFailure ? error.status : 400);
+    }
+  }
+
+  private async send(cfg: AIConfig, messages: Message[], { onToken, signal, lasts, passing, ...wanted }: Asked): Promise<Answer> {
     const { provider, model, apiKey } = cfg;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     if (provider === "ollama") return this.streamOllamaChat(cfg, messages, onToken, signal, wanted);
@@ -1250,10 +1291,11 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
 
         if (delta) {
           // Chat completions API format
-          // Handle reasoning_content (DeepSeek, GLM, Kimi K2)
-          if (delta.reasoning_content) {
-            thinkingText += delta.reasoning_content;
-            if (onToken) onToken("", delta.reasoning_content);
+          // DeepSeek, GLM and Kimi call it the one, vLLM, OpenRouter, Groq and Ollama the other.
+          const reasoning = delta.reasoning_content ?? delta.reasoning;
+          if (reasoning && typeof reasoning === "string") {
+            thinkingText += reasoning;
+            if (onToken) onToken("", reasoning);
           }
           if (delta.content) {
             fullText += delta.content;
@@ -1365,30 +1407,23 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     return this.nameFor(this.configOf(sessionConfig), instructions, `Terminal history:\n${context.slice(-500)}`);
   }
 
-  /**
-   * Direct vision API call — bypasses the agent loop entirely.
-   * Stream text or images directly, without tools or an agent loop.
-   */
+  /** An answer to a question, without tools. */
   async streamAnswer(
     prompt: string,
     images: AttachedImage[],
-    onToken: (token: string) => void,
+    onToken: (token: string, thinking?: string) => void,
+    instructions: string,
     sessionConfig?: AIConfig,
     signal?: AbortSignal,
-    conversationHistory?: { role: "user" | "assistant"; content: string }[],
-    instructions?: string,
+    conversationHistory: { role: "user" | "assistant"; content: string }[] = [],
     thought: Thought = "little",
-  ): Promise<string> {
+  ): Promise<Answer> {
     const cfg = this.configOf(sessionConfig);
-    const systemPrompt = instructions ??
-      "You are a helpful vision assistant. Describe what you see in the user's image(s) and answer their question. Be detailed and specific.";
-    const { content } = await this.ask(
+    return this.ask(
       cfg,
-      // Pictures of earlier questions are not sent again.
-      [{ role: "system", content: systemPrompt }, ...(conversationHistory ?? []), withPictures(cfg.provider, prompt, images)],
-      { onToken: (token) => token && onToken(token), signal, thought },
+      [{ role: "system", content: instructions }, ...conversationHistory, withPictures(cfg.provider, prompt, images)],
+      { onToken, signal, thought },
     );
-    return content;
   }
 
   async runAgent(
@@ -1468,7 +1503,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       offered = await readTools(await toolsFolder());
       // Resume after ask_question — restore full conversation and tracking state
       history = continuation.history;
-      history.push({ role: "user", content: prompt });
+      history.push(withPictures(provider, prompt, images ?? []));
       runLog = createSessionLog(seedFromContinuation(continuation));
       terminalBusy = continuation.terminalBusy;
     } else {
@@ -1688,8 +1723,8 @@ tag with the failure reason — both must be read carefully.
 - SCAFFOLDING: let scaffolders create their own dirs (don't mkdir first).
   Use non-interactive flags (--yes). If a target dir exists and conflicts,
   clean it first.
-- IMAGES the user mentions were analyzed in a prior step — use the
-  description, don't try to access them.
+- IMAGES the user attached are part of their message. Look at them there. They
+  are not files, so never search the disk for them.
 - TASK FOCUS: execute ONLY the [CURRENT TASK]. Prior conversation is
   reference; never re-run previous actions.
 - CONVERSATIONAL: a greeting / casual chat with no task = brief friendly
@@ -2297,84 +2332,14 @@ ${rulesPrompt(rules)}`,
       // API-error path retract the half-finished thinking entry (instead of
       // leaving it spinning) without touching an earlier completed thought.
       let sawReasoning = false;
-      const emitThinking = (text: string) => {
-        sawReasoning = true;
-        onUpdate("streaming_thinking", text);
-      };
-
-      // Thinking-tag interceptor: detects <think>/<thinking>/<thought> in regular
-      // token stream (e.g. LM Studio) and reroutes to thinking accumulator.
-      // Display policy: reasoning the model actually produces is streamed to
-      // the UI whether or not thinking was requested. `thinkingEnabled` only
-      // controls the request (and providers like LM Studio can't switch
-      // reasoning off) — hiding a 60s+ reasoning phase reads as a hang
-      // (log 52e887da4e: muse-glimmer streamed 1666 reasoning tokens into a
-      // blank "thinking" indicator until the user gave up).
-      const thinkTagOpenRe = /^<(think|thinking|thought)>/i;
-      const thinkTagCloseRe = /<\/(think|thinking|thought)>/i;
-      let _inThinkTag = false;
-      let _tokenBuf = ""; // buffer for detecting opening tag at stream start
-      const interceptThinkingTokens = (
-        token: string,
-        thinkingAcc: { value: string },
-        contentAcc: { value: string },
-      ) => {
-        _tokenBuf += token;
-        // Detect opening tag at start of stream
-        if (!_inThinkTag && _tokenBuf.length <= 30) {
-          if (thinkTagOpenRe.test(_tokenBuf.trimStart())) {
-            _inThinkTag = true;
-            // Persist this model as a thinking model for future sessions
-            this.markModelAsThinking(provider, model);
-            const afterTag = _tokenBuf.trimStart().replace(thinkTagOpenRe, "");
-            if (afterTag) {
-              thinkingAcc.value += afterTag;
-              emitThinking(thinkingAcc.value);
-            }
-            return;
-          }
-          // Partial tag — wait for more
-          if (/^<(t|th|thi|thin|think|thinki|thinkin|thinking|thou|thoug|though|thought)$/i.test(_tokenBuf.trimStart())) {
-            return;
-          }
-        }
-        if (_inThinkTag) {
-          const closeMatch = _tokenBuf.match(thinkTagCloseRe);
-          if (closeMatch) {
-            const closeIdx = _tokenBuf.indexOf(closeMatch[0]);
-            _inThinkTag = false;
-            // Anything after closing tag is real content
-            const afterClose = _tokenBuf.substring(closeIdx + closeMatch[0].length);
-            // Flush thinking (strip the close tag from token)
-            const thinkPart = token.replace(thinkTagCloseRe, "").replace(/[\s\S]*$/, "");
-            if (thinkPart) {
-              thinkingAcc.value += thinkPart;
-              emitThinking(thinkingAcc.value);
-            }
-            if (afterClose.trim()) {
-              contentAcc.value += afterClose;
-              onUpdate("streaming_response", contentAcc.value);
-            }
-            // Reset buffer to only content after close
-            _tokenBuf = afterClose;
-          } else {
-            thinkingAcc.value += token;
-            emitThinking(thinkingAcc.value);
-          }
-          return;
-        }
-        contentAcc.value += token;
-        onUpdate("streaming_response", contentAcc.value);
-      };
 
       const silence = watchSilence(
         (since, answering) => onUpdate("silent", waitingFor(model, answering), { since }),
         () => onUpdate("silent", ""),
       );
       try {
-        const thinkAcc = { value: "" };
-        const contentAcc = { value: "" };
         let thought = "";
+        let said = "";
         const reminder = history.map((message) => String(message.content).startsWith(REMINDER)).lastIndexOf(true);
         const result = await this.ask(cfg, history, {
           onToken: (token, thinking) => {
@@ -2383,9 +2348,13 @@ ${rulesPrompt(rules)}`,
               // A model that nobody knew to reason. From now on it has the switch.
               if (!thought && !thinks) this.markModelAsThinking(provider, model);
               thought += thinking;
-              emitThinking(thought);
+              sawReasoning = true;
+              onUpdate("streaming_thinking", thought);
             }
-            if (token) interceptThinkingTokens(token, thinkAcc, contentAcc);
+            if (token) {
+              said += token;
+              onUpdate("streaming_response", said);
+            }
           },
           signal,
           json: askJson,
@@ -2394,9 +2363,8 @@ ${rulesPrompt(rules)}`,
           passing: reminder < 0 ? 0 : history.length - reminder,
           tools: useNativeTools ? AGENT_TOOLS.filter((t) => offered.length || !OTHER_PROGRAMS_TOOLS.has(t.function.name)) : undefined,
         });
-        responseText = thinkAcc.value ? contentAcc.value : result.content;
-        const reasoned = thought || thinkAcc.value;
-        onUpdate(reasoned ? "thinking_complete" : "thinking_done", reasoned);
+        responseText = result.content;
+        onUpdate(thought ? "thinking_complete" : "thinking_done", thought);
         // It is loaded now, so its list says with how much room.
         if (i === 0 && provider === "lmstudio") void this.getModels(baseUrl, provider, cfg.apiKey);
       } catch (e: any) {
@@ -2488,9 +2456,6 @@ ${rulesPrompt(rules)}`,
 
       silence.stop();
       signal?.throwIfAborted();
-      // Strip any remaining thinking tags from response text (providers that embed them inline)
-      responseText = responseText.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/(think|thinking|thought)>|$)/gi, "").trim();
-
       // Only the final assistant message can request actions. Reasoning may contain rejected commands.
       // The whole recovery stack (escape repair, markdown fences, balanced
       // scan, bare-argument inference, XML/bracket calls) lives in

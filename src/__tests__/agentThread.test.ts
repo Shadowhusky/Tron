@@ -30,7 +30,7 @@ describe("currentRunStart", () => {
 describe("finalizeThinking — must not reach into a previous run", () => {
   it("finalizes the current run's thinking entry", () => {
     const out = finalizeThinking(followUp, "reasoning about the FOLLOW-UP");
-    expect(out[5]).toEqual({ step: "thought", output: "reasoning about the FOLLOW-UP" });
+    expect(out[5]).toMatchObject({ step: "thought", output: "reasoning about the FOLLOW-UP" });
     // The earlier run is untouched — this is the bug being fixed.
     expect(out[1]).toEqual({ step: "thought", output: "reasoning about the FIRST task" });
   });

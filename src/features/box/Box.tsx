@@ -1,4 +1,4 @@
-import { memo, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { memo, useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { motion, type MotionValue } from "framer-motion";
 import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -8,8 +8,9 @@ import { useMachines } from "../../contexts/MachineContext";
 import { useHandler } from "../../hooks/useHandler";
 import { matchesHotkey } from "../../hooks/useHotkey";
 import { useAllConfiguredModels } from "../../hooks/useModels";
-import { aiService } from "../../services/ai";
+import { aiService, type Abilities } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
+import { shortName } from "../../services/ai/providerNames";
 import { useRunningCommand, type Block } from "../../services/blocks";
 import { pressKeys, typeLine } from "../../services/keys";
 import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
@@ -31,6 +32,7 @@ import { whyRequest } from "./fix";
 import { keepFocus, Key } from "./Key";
 import { keyState, type Act, type KeyState } from "./keyState";
 import { ModelMenu } from "./ModelMenu";
+import { longPaste } from "./pasted";
 import { Queue, type QueueActions, type QueueItem } from "./Queue";
 import { asksAboutIt } from "./readAs";
 import { Secret } from "./Secret";
@@ -39,11 +41,13 @@ import { TerminalKeys } from "./TerminalKeys";
 import { useAct } from "./useAct";
 import { useBoxHeight } from "./useBoxHeight";
 import { useDraft } from "./useDraft";
-import { IMAGE_TYPES, useImages } from "./useImages";
+import { useImages } from "./useImages";
 import { useLookup } from "./useLookup";
 import { usePlaceholder } from "./usePlaceholder";
 import { useRecall } from "./useRecall";
+import { configFor } from "./useSessionContext";
 import { useSuggestions } from "./useSuggestions";
+import { whoSees } from "./whoSees";
 import { Working } from "./Working";
 
 const ORDER: (Act | null)[] = [null, "run", "agent", "ask", "plan", "suggest"];
@@ -62,8 +66,10 @@ export interface AskOptions {
 export interface BoxHandle {
   /** Puts a text in the box to look at first, on a new line when there is one already. */
   use: (text: string, more?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
-  /** Gives back what was sent, unless something else has been typed since. */
-  giveBack: (text: string) => void;
+  /** Gives back what was sent, unless something else has been typed or added since. */
+  giveBack: (text: string, images: AttachedImage[]) => void;
+  /** Takes files that were dropped next to it. */
+  add: (files: File[]) => void;
   focus: () => void;
   isFilled: () => boolean;
 }
@@ -95,8 +101,9 @@ interface BoxProps {
   /** What happened to the connection or the shell, with what to do about it. */
   trouble: ReactNode;
   /** What the model can do besides text. */
-  sees: boolean;
-  thinks: boolean;
+  abilities: Abilities | undefined;
+  /** Files are held over it, or over what stands above. */
+  offered: boolean;
   approval: Approval | null;
   queue: BoxQueue;
   onDraft: (text: string | undefined) => void;
@@ -116,10 +123,10 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, trouble, sees, thinks, approval, queue } = props;
+  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, trouble, abilities, offered, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
-  const { hotkeys } = useConfig();
-  const { sessions, openSettingsTab } = useLayout();
+  const { hotkeys, config: settings } = useConfig();
+  const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
   const { addToHistory } = useHistory();
   const { machineOf, here: thisComputer } = useMachines();
   const models = useAllConfiguredModels();
@@ -141,20 +148,26 @@ export const Box = memo(function Box(props: BoxProps) {
   const [choosingModel, setChoosingModel] = useState(false);
   /** A command found for a description: it runs as it is, and Esc brings the description back. */
   const [found, setFound] = useState<{ asked: string; about: string } | null>(null);
-  const images = useImages(setProblem);
+  const images = useImages((places) => (field.current ? replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, places) : setText((now) => now + places)), setProblem);
+  /** What was sent while a picture was still made ready. */
+  const held = useRef<{ forced?: Act; steer: boolean } | null>(null);
   const lookup = useLookup(sessionId, sessions.get(sessionId)?.aiConfig);
   const recall = useRecall();
   const notes = useNotes(sessionId);
 
   const config = sessions.get(sessionId)?.aiConfig;
+  const asks = aiService.configOf(config);
   const machine = machineOf(sessionId);
   const lines = useSuggestions(sessionId, machine.key, text);
-  const managed = isCliAgentProvider(config?.provider || aiService.getConfig().provider);
+  const managed = isCliAgentProvider(asks.provider);
   const touch = isTouchDevice();
   const searching = !!lines.search;
   const shown = lines.picked && !searching ? lines.picked.line : text;
-  const along = images.images.length > 0 || texts.length > 0;
-  const filled = !!shown.trim() || images.images.length > 0;
+  const pictured = images.shown.length > 0 || images.busy;
+  const along = pictured || texts.length > 0;
+  const filled = !!shown.trim() || pictured;
+  const blind = pictured && abilities?.sees === false;
+  const other = blind ? whoSees(models.data ?? [], asks.provider, settings.providerConfigs, aiService.getConfig().favoritedModels) : undefined;
 
   /** A program has the terminal. What waits there for a command is a shell like any other. */
   const taken = (running !== null || fullScreen) && wait !== "shell";
@@ -178,8 +191,9 @@ export const Box = memo(function Box(props: BoxProps) {
     sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy,
     taken: taken || wait ? { name: program, here: terminalFocused, waits: hiding ? "secret" : wait } : null,
   });
-  const placeholder = notes.hint ?? said.text;
-  const offer = notes.hint ? null : said.offer;
+  const about = offered ? "Drop it here" : along ? (pictured ? (images.shown.length > 1 ? "Ask about them, or just send them" : "Ask about it, or just send it") : "Say what to do with it") : null;
+  const placeholder = notes.hint ?? about ?? said.text;
+  const offer = notes.hint || about ? null : said.offer;
   const inner = useBoxHeight(height, text);
 
   const inUse = () => secretField.current ?? field.current;
@@ -205,7 +219,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const empty = () => {
     write("");
     setTexts([]);
-    images.put([]);
+    images.clear();
   };
 
   const land = async (looking: ReturnType<typeof lookup.look>, asked: string, otherwise: (about: string) => void) => {
@@ -250,7 +264,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (await onAsk(prompt || "Describe the attached images", { mode, images: sent.images, attachment })) return true;
     setText((now) => now || sent.text);
     setTexts((now) => (now.length ? now : sent.texts));
-    images.put((now) => (now.length ? now : sent.images));
+    images.put(sent.images);
     return false;
   };
 
@@ -266,6 +280,10 @@ export const Box = memo(function Box(props: BoxProps) {
   });
 
   const send = (forced?: Act, steer = false) => {
+    if (images.busy) {
+      held.current = { forced, steer };
+      return;
+    }
     const command = lines.ghost && lines.items[0].note ? lines.items[0].line : shown;
     const value = command.trim();
     if (notes.marked) {
@@ -273,7 +291,7 @@ export const Box = memo(function Box(props: BoxProps) {
       return field.current?.focus();
     }
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
-    if (!value && !images.images.length) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
+    if (!value && !pictured) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
     if (!online) return;
     if (value === "/clear" || value === "/log") {
       empty();
@@ -288,6 +306,26 @@ export const Box = memo(function Box(props: BoxProps) {
     void mine.finally(() => {
       if (late.current === mine) late.current = null;
     });
+  };
+
+  const sendLater = useHandler(send);
+  useEffect(() => {
+    const was = held.current;
+    if (images.busy || !was) return;
+    held.current = null;
+    sendLater(was.forced, was.steer);
+  }, [images.busy, sendLater]);
+
+  const onPaste = (e: ClipboardEvent) => {
+    if (images.paste(e)) return e.preventDefault();
+    const long = !taken && !asked && choice !== "run" ? longPaste(e.clipboardData.getData("text/plain")) : null;
+    if (!long) return;
+    e.preventDefault();
+    setTexts((was) => [...was, long]);
+  };
+  const unpack = (at: number) => {
+    setTexts((was) => was.filter((_, i) => i !== at));
+    if (field.current) replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, texts[at].text);
   };
 
   const accept = (line: string) => {
@@ -476,7 +514,14 @@ export const Box = memo(function Box(props: BoxProps) {
       if (attachment) setTexts((now) => [...now, attachment]);
       field.current?.focus();
     },
-    giveBack: (sent) => setText((now) => now || sent),
+    giveBack: (sent, pictures) => {
+      setText((now) => now || sent);
+      images.put(pictures);
+    },
+    add: (files) => {
+      images.add(files);
+      focus();
+    },
     focus,
     isFilled: () => !!text.trim() || along,
   }));
@@ -491,6 +536,11 @@ export const Box = memo(function Box(props: BoxProps) {
     lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>
     : problem ? <BoxNote action={problem === NO_MODEL ? { label: "Add a model", run: () => openSettingsTab("ai") } : undefined}>{problem}</BoxNote>
     : found?.about ? <BoxNote>{found.about}</BoxNote>
+    : blind ? (
+      <BoxNote action={other ? { label: `Use ${shortName(other)}`, run: () => updateSessionConfig(sessionId, configFor(other, settings.providerConfigs)) } : { label: "Choose another", run: () => setChoosingModel(true) }}>
+        {shortName({ name: asks.model, provider: asks.provider })} can’t look at images.
+      </BoxNote>
+    )
     : null;
 
   return (
@@ -503,14 +553,7 @@ export const Box = memo(function Box(props: BoxProps) {
       hidden={hidden}
       data-short={short || undefined}
       data-asking={!!approval || undefined}
-      onDragOver={(e) => {
-        if (sees && e.dataTransfer.types.includes("Files")) e.preventDefault();
-      }}
-      onDrop={(e) => {
-        if (!sees || !e.dataTransfer.files.length) return;
-        e.preventDefault();
-        void images.add(e.dataTransfer.files);
-      }}
+      data-offered={offered || undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget.querySelector(".box-fields")) inUse()?.focus();
       }}
@@ -522,17 +565,18 @@ export const Box = memo(function Box(props: BoxProps) {
         {!approval && lines.open && !chips.length && (
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={(item) => accept(item.line)} />
         )}
-        {!approval && note}
-        {!approval && (along || notes.marked) && (
+        {!approval && (images.shown.length > 0 || texts.length > 0 || notes.marked) && (
           <Attachments
-            images={images.images}
+            images={images.shown}
             texts={texts}
             onRemoveImage={images.remove}
             onRemoveText={(at) => setTexts((was) => was.filter((_, i) => i !== at))}
+            onUnpack={unpack}
             mark={notes.marked}
             onUnmark={notes.unmark}
           />
         )}
+        {!approval && note}
         <div className="box-fields" data-away={!!approval || undefined}>
           {hiding ? (
             <Secret ref={secretField} placeholder={said.text} value={secret} autoFocus={touch && here} onText={setSecret} onKeyDown={onSecretKeyDown} onFocus={onFocus} />
@@ -548,7 +592,7 @@ export const Box = memo(function Box(props: BoxProps) {
             list={lines.open ? { id: listId, at: lines.at } : undefined}
             onText={type}
             onKeyDown={onKeyDown}
-            onPaste={(e) => sees && images.paste(e)}
+            onPaste={onPaste}
             onFocus={onFocus}
           />}
           {!approval && (
@@ -565,7 +609,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     </div>
                   ) : (
                     <>
-                      {!hiding && <AddMenu sessionId={sessionId} sees={sees} onImages={onImages} onText={onAddText} onHistory={onSearch} />}
+                      {!hiding && <AddMenu sessionId={sessionId} onImages={onImages} onText={onAddText} onHistory={onSearch} />}
                       <button
                         type="button"
                         className="box-machine"
@@ -582,7 +626,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     {working ? <Working onShow={props.onShowThread} />
                       : hiding ? null
                       : notes.to ? <span className="box-model"><span>{notes.to}</span></span>
-                      : <ModelMenu sessionId={sessionId} thinks={thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
+                      : <ModelMenu sessionId={sessionId} thinks={!!abilities?.thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
                     <ContextRing sessionId={sessionId} hidden={working || hiding} onModel={onModel} onNew={props.onNew} />
                     <Key
                       state={state}
@@ -608,9 +652,9 @@ export const Box = memo(function Box(props: BoxProps) {
         type="file"
         multiple
         hidden
-        accept={IMAGE_TYPES.join(",")}
+        accept="image/*"
         onChange={(e) => {
-          void images.add(e.target.files ?? []);
+          images.add([...(e.target.files ?? [])]);
           e.target.value = "";
         }}
       />

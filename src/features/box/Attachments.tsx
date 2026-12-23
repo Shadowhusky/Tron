@@ -1,20 +1,23 @@
 import { FileText, SquareTerminal, X } from "lucide-react";
-import type { AttachedImage } from "../../types";
+import { Pictures } from "../../components/ui/Pictures";
 import type { Attachment } from "../agent/assistant";
 import { keepFocus } from "./Key";
+import type { Shown } from "./useImages";
 
 interface AttachmentsProps {
-  images: AttachedImage[];
+  images: Shown[];
   texts: Attachment[];
-  onRemoveImage: (index: number) => void;
+  onRemoveImage: (id: number) => void;
   onRemoveText: (index: number) => void;
+  /** Puts a text that was attached into the box. */
+  onUnpack: (index: number) => void;
   /** The lines marked in the changes, which what is typed is about. */
   mark?: string | null;
   onUnmark?: () => void;
 }
 
 /** What goes along with the request. */
-export function Attachments({ images, texts, onRemoveImage, onRemoveText, mark, onUnmark }: AttachmentsProps) {
+export function Attachments({ images, texts, onRemoveImage, onRemoveText, onUnpack, mark, onUnmark }: AttachmentsProps) {
   const remove = (what: string, run: () => void) => (
     <button type="button" aria-label={`Remove ${what}`} title="Remove" onPointerDown={keepFocus} onClick={run}>
       <X aria-hidden />
@@ -22,6 +25,7 @@ export function Attachments({ images, texts, onRemoveImage, onRemoveText, mark, 
   );
   return (
     <div className="attachments" data-testid="attachments">
+      {images.length > 0 && <Pictures pictures={images.map(({ id, ...image }) => ({ key: id, ...image }))} onRemove={(id) => onRemoveImage(Number(id))} />}
       {mark && onUnmark && (
         <span className="attachment" data-testid="marked-lines">
           <FileText aria-hidden />
@@ -29,16 +33,12 @@ export function Attachments({ images, texts, onRemoveImage, onRemoveText, mark, 
           {remove(mark, onUnmark)}
         </span>
       )}
-      {images.map((image, i) => (
-        <span key={`${image.name}-${i}`} className="attachment" data-image title={image.name}>
-          <img src={`data:${image.mediaType};base64,${image.base64}`} alt={image.name} />
-          {remove(image.name, () => onRemoveImage(i))}
-        </span>
-      ))}
       {texts.map((text, i) => (
-        <span key={`${text.label}-${i}`} className="attachment" title={text.text.slice(0, 600)}>
-          <SquareTerminal aria-hidden />
-          {text.label}
+        <span key={`${text.label}-${i}`} className="attachment">
+          <button type="button" title={`${text.text.slice(0, 600)}\n\nPress to put it in the text`} onPointerDown={keepFocus} onClick={() => onUnpack(i)}>
+            <SquareTerminal aria-hidden />
+            {text.label}
+          </button>
           {remove(text.label, () => onRemoveText(i))}
         </span>
       ))}

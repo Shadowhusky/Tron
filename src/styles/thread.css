@@ -54,13 +54,19 @@
 }
 .thread-head h3 span[data-open] { display: block; max-height: 38cqh; overflow-y: auto; }
 
-.thread-body { contain-intrinsic-size: auto 240px; padding: 2px calc(var(--inset) - var(--bar)) 40px var(--inset); }
+.thread-body { position: relative; contain-intrinsic-size: auto 240px; padding: 2px calc(var(--inset) - var(--bar)) 40px var(--inset); }
 .thread-part[data-last] > .thread-body { padding-bottom: calc(68px + var(--grow, 0px)); }
 @supports (overflow-anchor: auto) {
   .thread[data-measured] .thread-part[data-folds] > .thread-body { content-visibility: auto; }
 }
-.thread-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 10px; }
-.thread-images img { width: 44px; height: 44px; border-radius: 8px; background: var(--field); object-fit: cover; }
+.thread-body > .pictures { --high: 88px; padding: 2px 0 10px; }
+
+/* What happens now comes in softly. A finished step turns its spinner into a check, and the next row waits for that. */
+.thread-part[data-live] > .thread-body > *, .thread-part[data-unfolded] > .thread-body > .step:not([data-kind="fold"], [data-kind="ending"]) { animation: arrive .2s ease-out backwards; }
+.thread-part[data-live] > .thread-body > :last-child:not(:first-child) { animation-delay: .1s; }
+.thread-part[data-live] .step-label { animation: arrive .2s ease-out; }
+.thread-part[data-live] .step-mark > svg > path { stroke-dasharray: 23; animation: draw .3s ease-out; }
+@media (prefers-reduced-motion: reduce) { .thread-part[data-live] .step-mark > svg > path { animation: none; } }
 
 .step { position: relative; }
 .step-row { display: flex; align-items: center; margin-inline: -8px; }
@@ -78,6 +84,8 @@
   line-height: 20px;
   text-align: left;
 }
+.step[data-state="running"] > .step-row > .step-line { color: var(--ink); }
+.step[data-state="running"] .step-label { font-weight: 500; }
 button.step-line:active { background: var(--press); }
 .step-row > .quiet-button { margin-right: 1px; }
 
@@ -107,24 +115,15 @@ button.step-line:active { background: var(--press); }
 .step[data-kind="added"] .step-line { color: var(--ink); }
 .step[data-state="waiting"] :is(.step-line, .step-result) { color: var(--ink); }
 
-/* Lies over the room at the end of the sheet, so nothing moves when it comes or goes. */
-.step-tail {
-  position: absolute;
-  top: 100%;
-  left: 24px;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  height: 57px;
-  overflow: hidden;
-  color: var(--ink-3);
-  font-size: 13px;
-  line-height: 19px;
-  pointer-events: none;
-}
-.step-tail p { flex-shrink: 0; margin-bottom: auto; overflow-wrap: anywhere; white-space: pre-line; }
-.step-tail[data-code] p { font: 12.5px/19px var(--font-mono); white-space: pre; }
+/* These lie over the room at the end of the sheet, so nothing moves when they come or go. */
+.step-subtitle, .step-lines { position: absolute; top: 100%; left: 24px; right: 0; pointer-events: none; }
+.step-subtitle { color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
+.step-subtitle > p { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.step-subtitle code { font: .93em var(--font-mono); }
+.step-lines { height: 57px; overflow: hidden; color: var(--ink-3); font: 12.5px/19px var(--font-mono); }
+.step-lines > div { position: relative; transform: translateY(calc(var(--up) * -19px)); transition: transform var(--settle-time) var(--settle); }
+.step-lines code { position: absolute; top: calc(var(--at) * 19px); right: 0; left: 0; overflow: hidden; font: inherit; text-overflow: ellipsis; white-space: pre; animation: arrive .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .step-lines > div { transition: none; } }
 
 .step-body { padding: 4px 0 10px; }
 .step-body > * + * { margin-top: 8px; }
@@ -140,7 +139,11 @@ button.step-line:active { background: var(--press); }
   font-size: 13.5px;
   line-height: 1.55;
 }
-.step-thought p { overflow-wrap: anywhere; white-space: pre-line; }
+.step-none { padding: 2px 0 2px 24px; color: var(--ink-3); font-size: 13.5px; line-height: 20px; }
+.step-thought > .answer-text { overflow-wrap: anywhere; }
+.step-thought > .answer-text > * + * { margin-top: 8px; }
+.step-thought > .answer-text :is(h1, h2, h3, h4, h5, h6) { padding-top: 2px; font-size: inherit; }
+.step-thought > .answer-text strong { color: var(--ink); }
 
 .code-field { position: relative; border-radius: 8px; background: var(--field); }
 .code-field pre {
@@ -291,7 +294,7 @@ button.step-line:active { background: var(--press); }
   .step-line { min-height: 40px; font-size: 15px; }
   .step-said, .step-line > .step-said + .step-result { padding-block: 10px; }
   .step-line:has(> .step-said) > .step-mark { margin-block: 13px; }
-  .step-tail, .step-thought { font-size: 14px; }
+  .step-subtitle, .step-thought { font-size: 15px; line-height: 21px; }
   .plan li { min-height: 36px; padding-block: 8px; font-size: 15px; }
   .plan-pinned { height: 44px; font-size: 15px; }
   .quiet-button { min-height: 44px; padding-inline: 14px; font-size: 15px; }

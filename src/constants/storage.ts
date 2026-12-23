@@ -17,6 +17,7 @@ export const STORAGE_KEYS = {
   DETECTED_THINKING_MODELS: "tron_detected_thinking_models",
   NATIVE_TOOL_MODELS: "tron_native_tool_models",
   THREAD_WIDTH: "tron_thread_width",
+  WHOLE_THOUGHTS: "tron_whole_thoughts",
   TERMINAL_SIZE: "tron_terminal_size",
   SCANNED_COMMANDS: "tron.scannedCommands",
   SCANNED_COMMANDS_AT: "tron.scannedCommandsTs",

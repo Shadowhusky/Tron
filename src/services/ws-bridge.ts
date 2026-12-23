@@ -10,6 +10,7 @@ import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
+import { onSameComputer } from "../utils/platform";
 
 type Listener = (...args: any[]) => void;
 
@@ -559,12 +560,11 @@ export function initWebSocketBridge() {
         invoke("sessions.write", data) as Promise<boolean>,
       getSystemPaths: () =>
         invoke("config.getSystemPaths") as Promise<Record<string, string>>,
-      // Clipboard (server-side — bypasses browser secure context requirement)
-      clipboardReadText: () => invoke("clipboard.readText") as Promise<string>,
-      clipboardWriteText: (text: string) =>
-        invoke("clipboard.writeText", text) as Promise<boolean>,
-      readClipboardImage: () =>
-        invoke("clipboard.readImage") as Promise<string | null>,
+      // Browsers only show the clipboard to safe pages. The server reads the one of its own computer, which is no use on another.
+      ...(onSameComputer() && {
+        clipboardReadText: () => invoke("clipboard.readText") as Promise<string>,
+        readClipboardImage: () => invoke("clipboard.readImage") as Promise<string | null>,
+      }),
       // System
       selectFolder: (_defaultPath?: string) =>
         Promise.resolve(null) as Promise<string | null>,

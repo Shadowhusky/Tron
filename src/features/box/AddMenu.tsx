@@ -9,14 +9,13 @@ import { keepFocus } from "./Key";
 
 interface AddMenuProps {
   sessionId: string;
-  sees: boolean;
   onImages: () => void;
   onText: (attachment: Attachment) => void;
   onHistory: () => void;
 }
 
 /** Things to send along: pictures, what the terminal shows, or a line from before. */
-export const AddMenu = memo(function AddMenu({ sessionId, sees, onImages, onText, onHistory }: AddMenuProps) {
+export const AddMenu = memo(function AddMenu({ sessionId, onImages, onText, onHistory }: AddMenuProps) {
   const [found, setFound] = useState<Record<"selection" | "screen" | "last", Attachment | null> | null>(null);
   // Opening the menu clears the selection in some browsers, so it is read first.
   const look = () => {
@@ -39,7 +38,7 @@ export const AddMenu = memo(function AddMenu({ sessionId, sees, onImages, onText
         </button>
       }
     >
-      {sees && <MenuItem icon={ImageIcon} onSelect={onImages}>Images</MenuItem>}
+      <MenuItem icon={ImageIcon} onSelect={onImages}>Images</MenuItem>
       {found?.selection && <MenuItem icon={TextSelect} onSelect={() => add(found.selection)}>Selected text</MenuItem>}
       <MenuItem icon={SquareTerminal} disabled={!found?.last} onSelect={() => add(found?.last)}>Last command and its output</MenuItem>
       <MenuItem icon={Terminal} disabled={!found?.screen} onSelect={() => add(found?.screen)}>What is on screen</MenuItem>

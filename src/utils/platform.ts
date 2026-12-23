@@ -37,6 +37,9 @@ export function isElectronApp(): boolean {
   return false;
 }
 
+/** The page is open on the computer that Tron runs on. */
+export const onSameComputer = () => isElectronApp() || /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
+
 /** Detect if running on a touch device (mobile/tablet). Cached at module load. */
 const _isTouch =
   typeof window !== "undefined"

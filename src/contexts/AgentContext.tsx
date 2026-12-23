@@ -13,6 +13,7 @@ import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
 import { savedSessions } from "../services/savedSessions";
 import { createSaver } from "../utils/saver";
+import { readRequest } from "../features/agent/threadModel";
 import type { BlockedKind } from "../features/terminal/programStatus";
 
 /** What a program in a terminal waits for. Without more to go by it is a permission. */
@@ -283,15 +284,8 @@ export class AgentStore {
       current.permissionResolve(false);
     }
 
-    // Recover the unfinished prompt so SmartInput can offer it back. The running
-    // task is recorded as the most recent "separator" step (see useAgentRunner);
-    // strip any encoded image payload that follows the prompt text.
-    const lastSeparator = [...current.agentThread]
-      .reverse()
-      .find((s) => s.step === "separator");
-    let unfinishedPrompt = lastSeparator?.output ?? "";
-    const imgIdx = unfinishedPrompt.indexOf("\n---images---\n");
-    if (imgIdx >= 0) unfinishedPrompt = unfinishedPrompt.slice(0, imgIdx);
+    // What was asked goes back to the box.
+    const { prompt, along } = readRequest(current.agentThread.filter((s) => s.step === "separator").at(-1));
 
     this.updateState(sessionId, {
       isAgentRunning: false,
@@ -313,7 +307,7 @@ export class AgentStore {
     // (suppresses one queue-drain) listen for this.
     window.dispatchEvent(
       new CustomEvent("tron:agentManuallyStopped", {
-        detail: { sessionId, prompt: unfinishedPrompt },
+        detail: { sessionId, prompt, images: along.images },
       }),
     );
   }

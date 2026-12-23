@@ -46,8 +46,8 @@ describe("applyCliEvent — individual events", () => {
       { type: "thinking_delta", text: "Let me " },
       { type: "thinking_delta", text: "check." },
     ]);
-    expect(t.at(-1)).toEqual({ step: "thinking", output: "Let me check." });
-    expect(applyCliEvent(t, { type: "thinking_end" }).at(-1)).toEqual({ step: "thought", output: "Let me check." });
+    expect(t.at(-1)).toMatchObject({ step: "thinking", output: "Let me check." });
+    expect(applyCliEvent(t, { type: "thinking_end" }).at(-1)).toMatchObject({ step: "thought", output: "Let me check." });
   });
 
   it("streams text into one streaming entry and cleans it up when a tool starts", () => {

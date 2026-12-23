@@ -12,9 +12,11 @@
   border-radius: 14px;
   background: var(--raised);
   box-shadow: var(--rest);
+  transition: background-color .12s;
   container: box / inline-size;
 }
 .box[hidden] { display: none; }
+.box[data-offered] { background: color-mix(in srgb, var(--raised), var(--ink) 7%); }
 .box-inner { position: absolute; right: 0; bottom: 0; left: 0; }
 .box-fields { padding: 13px var(--edge) var(--edge) var(--inset); cursor: text; }
 /* While something else is asked, what was typed waits here and keeps the keyboard. */
@@ -172,14 +174,15 @@
 .queue-count svg { width: 14px; height: 14px; }
 
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: var(--edge) var(--edge) 0; }
-.attachment { position: relative; display: flex; align-items: center; gap: 8px; max-width: 240px; height: 34px; padding: 0 5px 0 var(--text); border-radius: 9px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; }
-.attachment > svg { width: 15px; height: 15px; stroke-width: 1.75; color: var(--ink-2); }
-.attachment > button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-2); }
-.attachment > button:hover { background: var(--hover); color: var(--ink); }
-.attachment > button svg { width: 13px; height: 13px; stroke-width: 2; }
-.attachment[data-image] { width: 52px; height: 52px; padding: 0; }
-.attachment > img { width: 100%; height: 100%; border-radius: 9px; object-fit: cover; }
-.attachment[data-image] > button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; background: rgb(16 17 19 / .72); color: #fff; }
+.attachments > .pictures { flex-basis: 100%; }
+.attachments > .pictures > .picture { animation: arrive .2s ease-out; }
+.attachment { position: relative; display: flex; align-items: center; gap: 8px; max-width: 280px; height: 34px; padding: 0 5px 0 var(--text); border-radius: 9px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; animation: arrive .2s ease-out; }
+.attachment svg { flex-shrink: 0; width: 15px; height: 15px; stroke-width: 1.75; color: var(--ink-2); }
+.attachment > button:last-child { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 6px; color: var(--ink-2); }
+.attachment > button:last-child:hover { background: var(--hover); color: var(--ink); }
+.attachment > button:last-child svg { width: 13px; height: 13px; stroke-width: 2; }
+.attachment > button:not(:last-child) { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment > button:not(:last-child):hover { text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
 
 .decision { padding: 15px var(--edge) var(--edge) var(--inset); animation: word .18s ease-out; }
 .decision > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
@@ -278,7 +281,7 @@
   .queue-grip { opacity: 1; }
   .queue-text, .queue-row > input { font-size: 16px; }
   .attachment { height: 40px; }
-  .attachment > button { width: 34px; height: 34px; }
+  .attachment > button:last-child { width: 34px; height: 34px; }
   .box[data-short] .composer { margin-bottom: 7px; }
   .session-models > input { height: 46px; font-size: 16px; }
 }

@@ -18,7 +18,7 @@ const PATIENCE = { cloud: 30, server: 60, plan: 60, local: 120 };
 
 async function ask(config: AIConfig, signal: AbortSignal): Promise<string> {
   if (!isCliAgentProvider(config.provider))
-    return aiService.streamAnswer("Reply only with OK.", [], () => {}, config, signal, [], "This is a connectivity check. Respond with OK.");
+    return (await aiService.streamAnswer("Reply only with OK.", [], () => {}, "This is a connectivity check. Respond with OK.", config, signal)).content;
   const paths = await window.electron?.ipcRenderer?.invoke("config.getSystemPaths");
   const { text, isError } = await runCliAgent({
     provider: config.provider,

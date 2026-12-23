@@ -149,7 +149,7 @@ describe.each(MODELS.map((cfg) => [cfg.model, cfg] as const))("%s", (_, cfg) => 
     answer = () => "A cat.";
     const picture = { base64: "AAAA", mediaType: "image/png", name: "cat.png" } as never;
     let said = "";
-    expect(await aiService.streamAnswer("What is it?", [picture], (token) => (said += token), cfg)).toBe("A cat.");
+    expect(await aiService.streamAnswer("What is it?", [picture], (token) => (said += token), "Answer.", cfg)).toMatchObject({ content: "A cat." });
     expect(said).toBe("A cat.");
     const { url, body } = asked.at(-1)!;
     const last = (body.messages ?? body.input).at(-1);
@@ -159,6 +159,19 @@ describe.each(MODELS.map((cfg) => [cfg.model, cfg] as const))("%s", (_, cfg) => 
 });
 
 describe("the agent", () => {
+  it("works with its tools on a request that came with a picture", async () => {
+    const cfg: AIConfig = { provider: "openai", model: "gpt-5.6-luna", apiKey: "k" };
+    let turn = 0;
+    answer = () => JSON.stringify(turn++ ? { tool: "final_answer", content: "It is /srv." } : { tool: "execute_command", command: "pwd" });
+    const ran: string[] = [];
+    const picture = { base64: "AAAA", mediaType: "image/png", name: "error.png" };
+    const result = await aiService.runAgent("Fix this", async (command) => (ran.push(command), "/srv"), () => {}, async () => "", () => {}, cfg, undefined, true, undefined, [picture], { rawUserTask: "Fix this" });
+    expect(result).toMatchObject({ success: true, message: "It is /srv." });
+    expect(ran).toEqual(["pwd"]);
+    // Every step sees it, not only the first.
+    for (const { body } of asked) expect(body.messages[1].content.map((part: Body) => part.type)).toEqual(["text", "image_url"]);
+  });
+
   const run = (cfg: AIConfig, thinking = true) => {
     const steps: string[] = [];
     let turn = 0;

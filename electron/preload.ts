@@ -30,6 +30,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "storage.keychain",
   "storage.broken",
   "file.saveTempImage",
+  "file.readPicture",
   "file.writeFile",
   "file.readFile",
   "file.editFile",

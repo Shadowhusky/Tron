@@ -1069,16 +1069,6 @@ async function handleInvoke(
         return null;
       } catch { return null; }
     }
-    case "clipboard.writeText": {
-      try {
-        const text = typeof data === "string" ? data : data?.text || "";
-        const platform = process.platform;
-        if (platform === "darwin") execSync("pbcopy", { input: text, timeout: 2000 });
-        else if (platform === "linux") execSync("xclip -selection clipboard", { input: text, timeout: 2000 });
-        else if (platform === "win32") askPowerShell("Set-Clipboard -Value $env:TRON_TEXT", { TRON_TEXT: text });
-        return true;
-      } catch { return false; }
-    }
     case "system.selectFolder":
       return null; // Not available in web mode
     case "browser.probe":

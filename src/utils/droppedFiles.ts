@@ -1,7 +1,7 @@
 /** Larger things that are not a file on this computer are not copied. */
 export const MOST_COPIED = 25 * 1024 * 1024;
 
-function base64Of(blob: Blob): Promise<string> {
+export function base64Of(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).slice(String(reader.result).indexOf(",") + 1));

@@ -92,6 +92,11 @@
   --fill: var(--line);
   --on-fill: #0b1013;
 
+  /* Whatever moves takes the one spring of utils/motion.ts. Whatever is new comes in faint and takes its ink. */
+  --settle: linear(0, .0151 2%, .0535 4%, .107 6%, .1694 8%, .2361 10%, .3375 13%, .4346 16%, .5509 20%, .6493 24%, .7298 28%, .8078 33%, .865 38%, .9129 44%, .9445 50%, .9676 57%, .9827 65%, .9922 75%, .9971 87%, 1);
+  --settle-time: .35s;
+  --ink-time: .26s;
+
   --gap: 8px;
   --radius: 12px;
   --inset: 22px;

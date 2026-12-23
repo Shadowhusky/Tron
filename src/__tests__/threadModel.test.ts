@@ -44,6 +44,19 @@ describe("readThread", () => {
     expect(section.steps).toBe(1);
   });
 
+  it("says for how long it thought before it answered, in the place where it was thinking", () => {
+    const thinking: AgentStep = { step: "thinking", output: "**Reading the test**\n\nIt counts twice.", payload: { startedAt: 1000 } };
+    const over: AgentStep = { ...thinking, payload: { startedAt: 1000, finishedAt: 7400 } };
+    const words: AgentStep = { step: "streaming", output: "It counts", payload: { plainText: true } };
+    const [now] = readThread([request(), thinking], busy);
+    const [then] = readThread([request(), over, words], busy);
+    expect(say(now)).toEqual(["running | Reading the test"]);
+    expect(say(then)).toEqual(["quiet | Thought for 6.4 s", "answer | It counts"]);
+    expect(then.items[0].key).toBe(now.items[0].key);
+    expect(then.steps).toBe(0);
+    expect(only([thought("Hm."), { step: "done", output: "Yes." }])).toEqual(["quiet | Thought about it", "answer | Yes."]);
+  });
+
   it("ends a run in exactly one live row, which becomes the finished step in place", () => {
     const base = [request(), ran("ls")];
     const states: [AgentStep[], string][] = [

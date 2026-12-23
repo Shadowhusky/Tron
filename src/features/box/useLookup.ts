@@ -33,7 +33,7 @@ export function useLookup(sessionId: string, config: AIConfig | undefined) {
     setBusy(true);
     try {
       const answer = await ask(mine.signal);
-      const { provider, model } = config ?? aiService.getConfig();
+      const { provider, model } = aiService.configOf(config);
       if (THINKS_ALOUD.test(answer) && provider && model) aiService.markModelAsThinking(provider, model);
       return mine.signal.aborted ? undefined : read(answer);
     } catch (e) {

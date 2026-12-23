@@ -1,7 +1,7 @@
 import { pause } from "../services/ai/agent/transport";
 import { emptyLine, typeLine } from "../services/keys";
 import { canSendInput } from "../services/terminalLink";
-import { useState, useRef, useEffect, startTransition } from "react";
+import { useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig, AgentStep } from "../types";
 import { aiService, type AgentContinuation } from "../services/ai";
 import type { ToolUse } from "../services/mcp";
@@ -10,10 +10,11 @@ import { useHistory } from "../contexts/HistoryContext";
 import { useAgent } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
 import { useConfig } from "../contexts/ConfigContext";
+import { useAbilities } from "./useModels";
 import { IPC } from "../constants/ipc";
 import { cleanContextForAI, endOf } from "../utils/contextCleaner";
 import { buildOlderConversation } from "../utils/agentContext";
-import { finalizeThinking, retractThought } from "../utils/agentThread";
+import { endThought, finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
 import { classifyCommand } from "../utils/dangerousCommand";
 import { isWindowsPath } from "../utils/platform";
@@ -26,8 +27,15 @@ import { restartClock, stampTimes } from "../features/agent/stampTimes";
 import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 import { followRequest } from "../features/changes/requests";
+import { recentImages } from "../features/agent/threadModel";
 
 const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
+
+/** Tells the model where the images in its message come from. */
+const picturesNote = (own: AttachedImage[], all: AttachedImage[]) =>
+  !all.length ? ""
+  : own.length ? `[IMAGES] The user attached ${own.length === 1 ? "one image" : `${own.length} images`} to this task. You see ${own.length === 1 ? "it" : "them"} in this message.`
+  : `[IMAGES] The ${all.length === 1 ? "image" : `${all.length} images`} in this message came with an earlier request. The user may still mean ${all.length === 1 ? "it" : "them"}.`;
 
 /**
  * Extracts agent orchestration logic from the terminal pane component.
@@ -69,8 +77,8 @@ export function useAgentRunner(
     setCliSession,
   } = useAgent(sessionId);
 
-  // Model capabilities state — null means "unknown" (cloud providers), [] means "known but none"
-  const [modelCapabilities, setModelCapabilities] = useState<string[] | null>(null);
+  const asks = aiService.configOf(session?.aiConfig);
+  const abilities = useAbilities(session?.aiConfig);
 
   // Persisted agent state for resuming after ask_question
   const continuationRef = useRef<AgentContinuation | null>(null);
@@ -101,23 +109,28 @@ export function useAgentRunner(
           const lastIdx = prev.length - 1;
           if (lastIdx >= 0 && prev[lastIdx].step === "thinking") {
             const updated = [...prev];
-            updated[lastIdx] = { step: "thinking", output };
+            updated[lastIdx] = { ...prev[lastIdx], output };
             return updated;
           }
-          return [...prev, { step: "thinking", output }];
+          return [...prev, { step: "thinking", output, payload: { startedAt: Date.now() } }];
         });
       } else {
-        setAgentThread((prev) => {
-          const lastIdx = prev.length - 1;
-          if (lastIdx >= 0 && prev[lastIdx].step === "streaming") {
-            const updated = [...prev];
-            updated[lastIdx] = { step: "streaming", output, payload: { plainText: stepType === "streaming_plain" } };
-            return updated;
-          }
-          return [...prev, { step: "streaming", output, payload: { plainText: stepType === "streaming_plain" } }];
-        });
+        const step = { step: "streaming", output, payload: { plainText: stepType === "streaming_plain" } };
+        setAgentThread((prev) => [...(prev.at(-1)?.step === "streaming" ? prev.slice(0, -1) : endThought(prev)), step]);
       }
     });
+  };
+
+  /** Shows a text that grows, about ten times a second. */
+  const stream = (step: "streaming_thinking" | "streaming_response" | "streaming_plain", output: string) => {
+    const buf = streamBufferRef.current;
+    if (buf.step && buf.step !== step) flushStreamBuffer();
+    buf.output = output;
+    buf.step = step;
+    const wait = buf.lastFlush + 100 - Date.now();
+    if (wait <= 0) flushStreamBuffer();
+    else buf.timer ??= setTimeout(flushStreamBuffer, wait);
+    setIsThinking(step === "streaming_thinking");
   };
 
   const clearStreamBuffer = () => {
@@ -126,60 +139,6 @@ export function useAgentRunner(
     buf.output = null;
     buf.step = null;
   };
-
-  // Fetch capabilities when model changes (session-level or global)
-  const effectiveModel = session?.aiConfig?.model || aiService.getConfig().model;
-  const effectiveProvider = session?.aiConfig?.provider || aiService.getConfig().provider;
-  // Re-check capabilities when a thinking model is detected at runtime
-  const [thinkingBump, setThinkingBump] = useState(0);
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const { provider, model } = (e as CustomEvent).detail;
-      if (provider === effectiveProvider && model === effectiveModel) {
-        setThinkingBump((n) => n + 1);
-      }
-    };
-    window.addEventListener("tron:thinkingModelDetected", handler);
-    return () => window.removeEventListener("tron:thinkingModelDetected", handler);
-  }, [effectiveProvider, effectiveModel]);
-  useEffect(() => {
-    if (effectiveModel && (effectiveProvider === "ollama" || effectiveProvider === "lmstudio")) {
-      const baseUrl = session?.aiConfig?.baseUrl || aiService.getConfig().baseUrl;
-      aiService.getModelCapabilities(effectiveModel, baseUrl, effectiveProvider).then((caps) => {
-        // Also check runtime-detected thinking models (from <think> tags seen in previous responses)
-        if (!caps.includes("thinking") && aiService.isDetectedThinkingModel(effectiveProvider, effectiveModel)) {
-          caps.push("thinking");
-        }
-        setModelCapabilities(caps);
-      });
-    } else if (effectiveModel) {
-      const m = effectiveModel.toLowerCase();
-      const caps: string[] = [];
-      if (
-        effectiveProvider === "anthropic" || effectiveProvider === "anthropic-compat" ||
-        effectiveProvider === "openai-compat" ||                           // Local models commonly support thinking
-        /\b(o[134]|reasoner|thinking|r1|qwq|qwen)\b/.test(m) ||
-        /\bgemini.*\b/.test(m)
-      ) {
-        caps.push("thinking");
-      }
-      if (
-        effectiveProvider === "anthropic" || effectiveProvider === "anthropic-compat" ||
-        effectiveProvider === "openai" ||
-        effectiveProvider === "gemini" ||
-        /\b(claude-3|gpt-4|gemini|pixtral|llava)\b/.test(m)
-      ) {
-        caps.push("vision");
-      }
-      if (!caps.includes("thinking") && effectiveProvider && aiService.isDetectedThinkingModel(effectiveProvider, effectiveModel)) {
-        caps.push("thinking");
-      }
-      setModelCapabilities(caps);
-    } else {
-      setModelCapabilities([]);
-    }
-  }, [effectiveModel, effectiveProvider, thinkingBump]);
-
 
   // "Always allow" skips prompts for everything except truly destructive
   // (danger-level) commands; warning-level is covered by the user's explicit
@@ -417,9 +376,8 @@ export function useAgentRunner(
 
     const mode = opts?.mode ?? "agent";
     const readOnly = mode !== "agent";
-    const cliConfig = session?.aiConfig ?? aiService.getConfig();
     // Do not fall back to a tool-capable CLI when the user asked for a tool-free response.
-    if (readOnly && isCliAgentProvider(cliConfig.provider)) return false;
+    if (readOnly && isCliAgentProvider(asks.provider)) return false;
     // Create and register controller
     const controller = new AbortController();
     registerAbortController(controller);
@@ -432,88 +390,72 @@ export function useAgentRunner(
 
     setIsAgentRunning(true);
     window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: true } }));
-    const modelSupportsThinking = modelCapabilities?.includes("thinking") ?? false;
-    if (!readOnly && thinkingEnabled && modelSupportsThinking) {
+    if (!readOnly && thinkingEnabled && abilities?.thinks) {
       setIsThinking(true);
     }
     setIsOverlayVisible(true);
 
-    // Add a run separator (always, including first run) — encode images if present
-    const separatorOutput = images && images.length > 0
-      ? prompt + "\n---images---\n" + JSON.stringify(images.map(img => ({ base64: img.base64, mediaType: img.mediaType, name: img.name })))
-      : prompt;
-    const usesTools = !readOnly && !session?.sshProfileId && (isCliAgentProvider(cliConfig.provider) || !images?.length);
-    const work = followRequest(usesTools ? sessionId : null, controller.signal);
-    setAgentThread((prev) => [...prev, { step: "separator", output: separatorOutput, payload: { mode, context: opts?.attachment?.label, cwd: session?.cwd, startedAt: Date.now(), request: work.id } }]);
+    const own = images ?? [];
+    const pictures = own.length || abilities?.sees === false ? own : recentImages(agentThread);
+    const work = followRequest(!readOnly && !session?.sshProfileId ? sessionId : null, controller.signal);
+    const payload = { mode, context: opts?.attachment?.label, attachment: opts?.attachment, images: own, cwd: session?.cwd, startedAt: Date.now(), request: work.id };
+    setAgentThread((prev) => [...prev, { step: "separator", output: prompt, payload }]);
     const userPrompt = prompt;
     prompt = withContext(prompt, opts?.attachment ?? null);
 
     // Tab title will be generated after agent finishes (local models can't handle concurrent requests)
     const shouldGenerateTitle = !isTabTitleLocked(sessionId) && sessionId && prompt.trim() && aiBehavior.aiTabTitles;
 
-    if (isCliAgentProvider(cliConfig.provider)) {
-      await runCliAgentTurn(cliConfig, cliConfig.provider, prompt, images, controller, !!shouldGenerateTitle, work);
+    if (isCliAgentProvider(asks.provider)) {
+      await runCliAgentTurn(asks, asks.provider, prompt, images, controller, !!shouldGenerateTitle, work);
       work.end();
       return true;
     }
 
     // Tool-free turns never collect shell history, enumerate files or invoke the agent.
-    if (readOnly || images?.length) {
-      // Build conversation history from recent interactions so model has context
-      const recentInteractions = (session?.interactions || []).slice(-10);
-      const conversationHistory = recentInteractions.map((i) => ({
-        role: i.role === "user" ? "user" as const : "assistant" as const,
-        content: i.content,
-      }));
-
+    if (readOnly) {
+      const before = (session?.interactions || []).slice(-10).map(({ role, content }) => ({ role: role === "user" ? "user" as const : "assistant" as const, content }));
+      let said = "";
+      let thought = "";
+      const settleThought = () => {
+        flushStreamBuffer();
+        setAgentThread((prev) => finalizeThinking(prev, thought));
+        thought = "";
+      };
       try {
-        let accumulated = "";
-        const result = await aiService.streamAnswer(
-          prompt,
-          images ?? [],
-          (token) => {
+        const { content } = await aiService.streamAnswer(
+          [picturesNote(own, pictures), prompt].filter(Boolean).join("\n\n"),
+          pictures,
+          (token, thinking) => {
             if (controller.signal.aborted) return;
-            accumulated += token;
-            // Throttle: buffer streaming updates instead of calling setAgentThread per token
-            const buf = streamBufferRef.current;
-            buf.output = accumulated;
-            buf.step = "streaming_plain";
-            const now = Date.now();
-            const elapsed = now - buf.lastFlush;
-            if (elapsed >= 100) {
-              flushStreamBuffer();
-            } else if (!buf.timer) {
-              buf.timer = setTimeout(flushStreamBuffer, 100 - elapsed);
-            }
+            if (thinking) stream("streaming_thinking", (thought += thinking));
+            if (!token) return;
+            if (thought) settleThought();
+            stream("streaming_plain", (said += token));
           },
+          readOnlyInstructions(mode),
           session?.aiConfig,
           controller.signal,
-          conversationHistory,
-          readOnly ? readOnlyInstructions(mode) : undefined,
+          before,
           thinkingEnabled ? "own" : "little",
         );
         if (controller.signal.aborted) return true;
-        flushStreamBuffer(); // Flush remaining buffer before finalizing
-        const finalText = result || accumulated || "The model returned an empty response.";
-        setAgentThread((prev) => {
-          const updated = [...prev];
-          if (updated.at(-1)?.step === "streaming") updated.pop();
-          return [...updated, { step: "done", output: finalText, payload: { mode } }];
-        });
-        // Persist to session interactions using addInteraction (avoids stale closure)
-        if (sessionId) {
-          addInteraction(sessionId, { role: "user", content: userPrompt, timestamp: Date.now() });
-          addInteraction(sessionId, { role: "agent", content: finalText, timestamp: Date.now() });
-        }
+        if (thought) settleThought();
+        clearStreamBuffer();
+        const finalText = content || said || "The model returned an empty response.";
+        setAgentThread((prev) => [...(prev.at(-1)?.step === "streaming" ? prev.slice(0, -1) : prev), { step: "done", output: finalText, payload: { mode } }]);
+        addInteraction(sessionId, { role: "user", content: userPrompt, timestamp: Date.now() });
+        addInteraction(sessionId, { role: "agent", content: finalText, timestamp: Date.now() });
       } catch (error: any) {
         if (!controller.signal.aborted) {
-          flushStreamBuffer();
+          clearStreamBuffer();
           setAgentThread((prev) => [
-            ...(prev.at(-1)?.step === "streaming" ? prev.slice(0, -1) : prev),
+            ...prev.filter((s) => s.step !== "streaming" && s.step !== "thinking"),
             { step: "error", output: `Error: ${error.message}` },
           ]);
         }
       } finally {
+        work.end();
         if (!controller.signal.aborted) {
           setIsAgentRunning(false);
           window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
@@ -610,8 +552,8 @@ System Paths:
 
         // How much of all this goes along depends on the model. The agent can read more of the terminal itself.
         const contextChars = contextCharsFor(
-          session?.aiConfig?.model || aiService.getConfig().model,
-          session?.aiConfig?.contextWindow || aiService.getConfig().contextWindow,
+          asks.model,
+          asks.contextWindow || aiService.getConfig().contextWindow,
         );
         sessionHistory = endOf(sessionHistory, terminalBudgetChars(contextChars));
         if (session?.contextSummary) {
@@ -685,19 +627,6 @@ System Paths:
 
         const interactionContext = olderSection + lastExchangeSection;
 
-        if (images && images.length > 0) {
-          // Image analysis mode: strip noisy terminal context to avoid the model
-          // latching onto project files / history and executing random commands.
-          // Put the image instruction front-and-center.
-          finalPrompt = `[IMAGE ANALYSIS — READ CAREFULLY]
-The user has attached ${images.length} image(s). The images are ALREADY EMBEDDED in this message — you can SEE them directly as inline visual content. You do NOT need to open, read, or access any files. Do NOT use read_file, execute_command, or ls to find the images. They are RIGHT HERE in this conversation.
-
-Current Working Directory: ${cwd || "Unknown"}
-
-User: ${prompt}
-
-Respond with {"tool":"final_answer","content":"your detailed description of what you see in the image(s), plus any response to the user's request"}. If the user explicitly asks you to perform actions based on the image (e.g. "implement this design"), you may then use other tools AFTER first describing what you see.`;
-        } else {
           // Vague follow-up cue: short prompts like "find more", "do it again",
           // "try harder", "what about X" almost always refer to the immediately
           // preceding agent action. Detect this so we can flag it explicitly
@@ -719,10 +648,10 @@ ${projectFiles ? `\n[PROJECT FILES]\n${projectFiles}\n` : ""}
 [TERMINAL OUTPUT]
 ${sessionHistory}
 ${interactionContext}
+${picturesNote(own, pictures)}
 [CURRENT TASK — focus ONLY on this; if it is a follow-up, it follows the IMMEDIATELY PRECEDING EXCHANGE above, NOT older tasks]${followUpHint}
 ${prompt}
 `;
-        }
       } // end else (new run — not continuing from question)
 
       const assertLive = () => {
@@ -867,30 +796,7 @@ ${prompt}
         },
         (step, output, payload) => {
           if (controller.signal.aborted) return;
-          const THROTTLE_MS = 100; // Max ~10 updates/sec for streaming
-
-          // Streaming steps: buffer and throttle to reduce re-renders
-          if (step === "streaming_thinking" || step === "streaming_response") {
-            const buf = streamBufferRef.current;
-            buf.output = output;
-            buf.step = step;
-
-            const now = Date.now();
-            const elapsed = now - buf.lastFlush;
-            if (elapsed >= THROTTLE_MS) {
-              flushStreamBuffer();
-            } else if (!buf.timer) {
-              buf.timer = setTimeout(flushStreamBuffer, THROTTLE_MS - elapsed);
-            }
-
-            // isThinking transitions (bail-early in AgentContext deduplicates)
-            if (step === "streaming_thinking") {
-              setIsThinking(true);
-            } else {
-              setIsThinking(false);
-            }
-            return;
-          }
+          if (step === "streaming_thinking" || step === "streaming_response") return stream(step, output);
 
           // Non-streaming step: flush any pending buffer first
           flushStreamBuffer();
@@ -938,7 +844,7 @@ ${prompt}
               // Avoid duplicate — streaming_thinking may have already added one
               const lastIdx = prev.length - 1;
               if (lastIdx >= 0 && prev[lastIdx].step === "thinking") return prev;
-              return [...prev, { step: "thinking", output }];
+              return [...prev, { step: "thinking", output, payload: { startedAt: Date.now() } }];
             });
           } else {
             // Plan: replace streaming entry with structured plan step
@@ -985,9 +891,10 @@ ${prompt}
         session?.aiConfig,
         controller.signal,
         // Not known yet right after the start, and then the run finds out.
-        thinkingEnabled && (modelCapabilities?.includes("thinking") ?? true),
+        thinkingEnabled && (abilities?.thinks ?? true),
         currentContinuation || undefined,
-        images,
+        // A conversation that goes on holds the earlier ones already.
+        currentContinuation ? own : pictures,
         {
           isSSH: !!session?.sshProfileId,
           sessionId,
@@ -1126,8 +1033,7 @@ ${prompt}
     // True when agent returned ask_question and is waiting for user's answer
     clearContinuation: () => { continuationRef.current = null; },
     awaitingAnswer: !!continuationRef.current,
-    // Model info
-    modelCapabilities,
+    abilities,
     // Actions
     handleCommand,
     handleAgentRun,

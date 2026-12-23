@@ -6,6 +6,7 @@ import {
   clipboard,
   globalShortcut,
   ipcMain,
+  nativeImage,
   nativeTheme,
   shell,
   systemPreferences,
@@ -339,6 +340,12 @@ async function fromClipboard(type: string): Promise<Blob | null> {
 ipcMain.handle("clipboard.readImage", async () => {
   const image = await fromClipboard("image/png");
   return image && Buffer.from(await image.arrayBuffer()).toString("base64");
+});
+
+/** A picture in a format that the window cannot read, like a photo from an iPhone. The system can. */
+ipcMain.handle("file.readPicture", async (_event, { path, longest }: { path: string; longest: number }) => {
+  const picture = await nativeImage.createThumbnailFromPath(path, { width: longest, height: longest }).catch(() => null);
+  return picture && !picture.isEmpty() ? picture.toPNG().toString("base64") : null;
 });
 
 // Files copied in Finder or Explorer

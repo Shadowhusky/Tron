@@ -1,24 +1,33 @@
-import { memo, useMemo, useState, type MouseEvent } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { FileText } from "lucide-react";
+import { useUnfold } from "../../../hooks/useUnfold";
+import { fadeAway } from "../../../utils/glide";
 import { openFile, openPage } from "../links";
 import { copyText, readOutput } from "../stepOutput";
 import { useThread } from "../threadContext";
 import type { StepRow } from "../threadModel";
 import { Countdown, CopyIcon, Elapsed, Field, Mark } from "./ThreadParts";
+import { useSubtitle } from "../useSubtitle";
+import { Subtitle, WholeThought } from "./ThreadThought";
 
 const FILES = new Set(["read", "write", "edit", "list"]);
-const TAIL = 800;
+/** So many lines can be seen, and a few more are kept above them while they move up. */
+const [SEEN, KEPT] = [3, 12];
 
-/** The part of a growing text that can be seen. It moves on in large steps so its lines don't wrap anew each time. */
-function lastPart(text: string): string {
-  const cut = Math.max(0, Math.floor(text.length / TAIL) - 1) * TAIL;
-  return cut ? text.slice(cut).replace(/^\S*\s/, "") : text;
-}
-
-function Tail({ text, code }: { text: string; code: boolean }) {
+/** The end of a file while it is written. Each line has its place, so all of them go up together and none jumps. */
+function Lines({ text }: { text: string }) {
+  const lines = text.replace(/\n$/, "").split("\n");
+  const from = Math.max(0, lines.length - KEPT);
+  const sheet = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = sheet.current!;
+    return () => fadeAway(el, el.closest(".step"));
+  }, []);
   return (
-    <div className="step-tail" data-code={code || undefined} aria-hidden>
-      <p>{lastPart(code ? text : text.replace(/\n{2,}/g, "\n"))}</p>
+    <div ref={sheet} className="step-lines" aria-hidden>
+      <div style={{ "--up": Math.max(0, lines.length - SEEN) } as CSSProperties}>
+        {lines.slice(from).map((line, i) => <code key={from + i} style={{ "--at": from + i } as CSSProperties}>{line}</code>)}
+      </div>
     </div>
   );
 }
@@ -87,7 +96,7 @@ interface ThreadStepProps {
 }
 
 export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: ThreadStepProps) {
-  const { sessionId, hold } = useThread();
+  const { sessionId, hold, wholeThoughts, setWholeThoughts } = useThread();
   const [choice, setChoice] = useState<boolean | null>(null);
   // Once a row has opened by itself it stays open, whatever comes after it.
   const [opened, setOpened] = useState(row.startsOpen);
@@ -95,14 +104,22 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   const [cut, setCut] = useState(false);
 
   const { state, deed } = row;
-  const opens = row.hasOutput || !!row.thought;
-  const open = opens && (choice ?? opened);
+  // A row that thinks can be opened from its first moment on, so it does not turn into a button in front of somebody.
+  const opens = row.hasOutput || row.thinks || !!row.thought;
   const live = state === "running";
+  const thinking = live && row.thinks;
+  // Whoever opens a thought while it grows wants to read along, also the next ones.
+  const open = thinking ? wholeThoughts : opens && (choice ?? opened);
+  const { shown, headline } = useSubtitle(thinking ? row.thought : null);
+  const name = headline || row.name;
   const file = FILES.has(deed.kind) && deed.outcome !== "failed" && !deed.subject.includes(", ");
   const page = deed.kind === "page";
 
+  const { row: line, body, prepare } = useUnfold();
   const press = (e: MouseEvent<HTMLElement>) => {
     if (opens) {
+      if (!open) prepare();
+      if (thinking) return setWholeThoughts(!open);
       if (!open) {
         const name = e.currentTarget.querySelector(".step-name");
         setCut(!!name && name.scrollWidth > name.clientWidth);
@@ -115,10 +132,10 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   const label = (
     <>
       <Mark state={state} />
-      <span className="step-label" title={row.full || row.folder + row.name}>
+      <span key={`${row.verb} ${row.folder}${name}`} className="step-label" title={row.full || row.folder + name}>
         {row.verb && <span>{row.verb}&nbsp;</span>}
         {row.folder && <span className="step-folder"><bdi>{row.folder}</bdi></span>}
-        <span className="step-name">{row.name}</span>
+        <span className="step-name">{name}</span>
       </span>
       {!onContinue && (
         <span className="step-result">
@@ -129,7 +146,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   );
 
   return (
-    <div className="step" data-state={state} data-open={open || undefined}>
+    <div ref={line} className="step" data-state={state} data-open={open || undefined}>
       <div className="step-row">
         {opens || ((file || page) && !live && state !== "waiting") ? (
           <button type="button" className="step-line" aria-expanded={opens ? open : undefined} onClick={press}>{label}</button>
@@ -139,12 +156,13 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         {onContinue && <button type="button" className="quiet-button" onClick={onContinue}>Continue</button>}
       </div>
       {open && (
-        <div className="step-body" data-peek={choice === null || undefined}>
-          {row.thought && (choice || !row.hasOutput) && <div className="step-thought"><p>{row.thought}</p></div>}
+        <div ref={body} className="step-body" data-peek={choice === null || undefined}>
+          {row.thought && (choice || !row.hasOutput) && <WholeThought text={row.thought} growing={thinking} />}
+          {row.thinks && !row.thought && <p className="step-none">Nothing to read yet. Some models keep this to themselves.</p>}
           {row.hasOutput && <Output row={row} cut={cut} cwd={cwd} />}
         </div>
       )}
-      {live && !open && row.tail && <Tail text={row.tail} code={row.code} />}
+      {live && !open && (row.tail ? <Lines text={row.tail} /> : row.thinks && <Subtitle shown={shown} />)}
     </div>
   );
 });

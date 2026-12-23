@@ -69,6 +69,14 @@
 }
 .spin { animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
+@keyframes arrive { from { opacity: 0; } }
+@keyframes ink { from { background-color: transparent; color: transparent; } }
+@keyframes draw { from { stroke-dashoffset: -23; } }
+.ink { animation: ink var(--ink-time) ease-out backwards; }
+/* A picture of something that is gone, while it fades. */
+.ghost { position: absolute !important; right: auto !important; bottom: auto !important; margin: 0 !important; pointer-events: none; }
+.ghost, .ghost * { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .ink { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
   :is(.spin, .spinner) { animation-duration: 3s; }
 }

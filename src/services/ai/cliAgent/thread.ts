@@ -109,7 +109,7 @@ function closeThinking(thread: AgentStep[]): AgentStep[] {
   if (i < 0) return thread;
   const text = thread[i].output.trim();
   const next = [...thread];
-  if (text) next[i] = { step: "thought", output: text };
+  if (text) next[i] = { step: "thought", output: text, payload: { ...next[i].payload, finishedAt: Date.now() } };
   else next.splice(i, 1);
   return next;
 }
@@ -117,12 +117,12 @@ function closeThinking(thread: AgentStep[]): AgentStep[] {
 export function applyCliEvent(thread: AgentStep[], ev: CliAgentEvent): AgentStep[] {
   switch (ev.type) {
     case "thinking_start":
-      return thread.at(-1)?.step === "thinking" ? thread : [...thread, { step: "thinking", output: "" }];
+      return thread.at(-1)?.step === "thinking" ? thread : [...thread, { step: "thinking", output: "", payload: { startedAt: Date.now() } }];
     case "thinking_delta": {
       const i = lastIndexInRun(thread, (s) => s.step === "thinking");
-      if (i < 0) return [...thread, { step: "thinking", output: ev.text }];
+      if (i < 0) return [...thread, { step: "thinking", output: ev.text, payload: { startedAt: Date.now() } }];
       const next = [...thread];
-      next[i] = { step: "thinking", output: next[i].output + ev.text };
+      next[i] = { ...next[i], output: next[i].output + ev.text };
       return next;
     }
     case "thinking_end":

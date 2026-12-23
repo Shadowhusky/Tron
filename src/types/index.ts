@@ -54,6 +54,9 @@ export interface AttachedImage {
   base64: string;      // raw base64 data (no data: prefix)
   mediaType: string;   // image/jpeg, image/png, image/webp, image/gif
   name: string;        // original filename
+  /** In pixels. Missing in conversations from before 1.14. */
+  width?: number;
+  height?: number;
 }
 
 // --- AI Behavior Types ---

@@ -1,12 +1,16 @@
 import { createContext, useContext } from "react";
 import type { AssistantMode, Attachment } from "./assistant";
+import type { Along } from "./threadModel";
 
 export interface ThreadActions {
   sessionId: string;
   put: (text: string, opts?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
-  ask: (prompt: string) => void;
+  ask: (prompt: string, along?: Along) => void;
   /** Keeps the view still while something in it opens. */
   hold: () => void;
+  /** Thoughts show every word while they grow, not one sentence at a time. */
+  wholeThoughts: boolean;
+  setWholeThoughts: (on: boolean) => void;
 }
 
 export const ThreadContext = createContext<ThreadActions | null>(null);

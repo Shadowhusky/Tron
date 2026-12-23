@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, SquarePen, X } from "lucide-react";
+import { STORAGE_KEYS } from "../../../constants/storage";
 import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
@@ -7,7 +8,7 @@ import { whenIdle } from "../../../utils/whenIdle";
 import type { AgentStep } from "../../../types";
 import type { AssistantMode, Attachment } from "../assistant";
 import { ThreadContext, type ThreadActions } from "../threadContext";
-import { countSections, readThread, type Now, type Section } from "../threadModel";
+import { countSections, readThread, type Along, type Now, type Section } from "../threadModel";
 import { useFollow } from "../useFollow";
 import { ThreadEmpty } from "./ThreadEmpty";
 import { ThreadSection } from "./ThreadSection";
@@ -17,7 +18,7 @@ export interface AgentThreadProps {
   /** Puts text in the box for the person to finish or send. */
   onUse: (text: string, opts?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
   /** Runs a prompt right away. */
-  onAsk: (prompt: string) => void;
+  onAsk: (prompt: string, along?: Along) => void;
   onNew: () => void;
   /** Missing when the conversation is the whole screen. */
   onClose?: () => void;
@@ -118,8 +119,13 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
     latest.current = { onUse, onAsk };
   });
   const put = useCallback<ThreadActions["put"]>((text, opts) => latest.current.onUse(text, opts), []);
-  const ask = useCallback((prompt: string) => latest.current.onAsk(prompt), []);
-  const actions = useMemo(() => ({ sessionId, put, ask, hold }), [sessionId, put, ask, hold]);
+  const ask = useCallback<ThreadActions["ask"]>((prompt, along) => latest.current.onAsk(prompt, along), []);
+  const [wholeThoughts, setWhole] = useState(() => localStorage.getItem(STORAGE_KEYS.WHOLE_THOUGHTS) === "true");
+  const setWholeThoughts = useCallback((on: boolean) => {
+    setWhole(on);
+    localStorage.setItem(STORAGE_KEYS.WHOLE_THOUGHTS, String(on));
+  }, []);
+  const actions = useMemo(() => ({ sessionId, put, ask, hold, wholeThoughts, setWholeThoughts }), [sessionId, put, ask, hold, wholeThoughts, setWholeThoughts]);
 
   return (
     <ThreadContext value={actions}>

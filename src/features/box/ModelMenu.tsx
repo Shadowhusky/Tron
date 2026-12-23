@@ -9,8 +9,7 @@ import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { useRealMove } from "../../hooks/useRealMove";
 import { aiService } from "../../services/ai";
-import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
-import { PROVIDER_NAMES, presetName } from "../../services/ai/providerNames";
+import { PROVIDER_NAMES, shortName } from "../../services/ai/providerNames";
 import type { AIModel } from "../../types";
 import { isTouchDevice } from "../../utils/platform";
 import { keepFocus } from "./Key";
@@ -25,8 +24,6 @@ interface Group {
 }
 
 const same = (a: Pick<AIModel, "name" | "provider">, b: Pick<AIModel, "name" | "provider">) => a.name === b.name && a.provider === b.provider;
-const shortName = ({ name, provider }: Pick<AIModel, "name" | "provider">) =>
-  isCliAgentProvider(provider) ? presetName(name) : name.split("/").pop() || name;
 
 /** The one in use and the starred ones first, then a few of every provider. Looking for one searches them all. */
 function groupModels(models: AIModel[], query: string, current: Pick<AIModel, "name" | "provider">, starred: string[]): Group[] {
@@ -49,9 +46,8 @@ function groupModels(models: AIModel[], query: string, current: Pick<AIModel, "n
 export function useCurrentModel(sessionId: string) {
   const { sessions } = useLayout();
   const { data: models = [] } = useAllConfiguredModels();
-  const common = aiService.getConfig();
-  const own = sessions.get(sessionId)?.aiConfig;
-  const current = { name: own?.model || common.model || "", provider: own?.provider || common.provider };
+  const { model, provider } = aiService.configOf(sessions.get(sessionId)?.aiConfig);
+  const current = { name: model || "", provider };
   const name = current.name === "default" ? PROVIDER_NAMES[current.provider] : shortName(current);
   return { models, current, label: models.length ? name || "Choose a model" : "Add a model" };
 }

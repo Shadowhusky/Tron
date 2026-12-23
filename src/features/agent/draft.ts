@@ -20,7 +20,6 @@ export interface Draft {
   deed: Deed | null;
   /** What is being written, to read along. */
   text: string;
-  code: boolean;
 }
 
 const SUBJECTS: Record<string, [Deed["kind"], string]> = {
@@ -54,7 +53,7 @@ export function readDraft(raw: string): Draft | null {
   const tool = /"tool"\s*:\s*"([^"]+)"/.exec(raw)?.[1];
   if (!tool) return null;
   const text = WRITING[tool] ? (draftField(raw, WRITING[tool])?.text ?? "") : "";
-  const draft = { tool, text, code: !SAYINGS[tool] };
+  const draft = { tool, text };
   if (SAYINGS[tool]) return { ...draft, deed: { kind: "say", subject: SAYINGS[tool] } };
   if (tool === "read_terminal") return { ...draft, deed: { kind: "look", subject: "the terminal" } };
   if (!SUBJECTS[tool]) return { ...draft, deed: null };

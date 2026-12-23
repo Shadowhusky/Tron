@@ -1,7 +1,9 @@
 import type { AgentStep, AgentTodo, AttachedImage } from "../../types";
+import type { AssistantMode, Attachment } from "./assistant";
 import { draftPayload, readDraft, type Draft } from "./draft";
 import { countChanges, hasOutput, readDiff, type DiffLine } from "./stepOutput";
 import { formatTime, readStep, sayDeed, SPLIT, type Deed, type StepText, type Tense } from "./stepText";
+import { headlineOf } from "./subtitle";
 
 /** quiet: nothing to show in the state slot, like a step that was skipped or stopped. */
 export type StepState = "running" | "waiting" | "done" | "failed" | "quiet";
@@ -14,13 +16,14 @@ export interface StepRow extends StepText {
   deed: Deed;
   /** What the agent thought before this step. */
   thought: string;
+  /** No step, but what the model thinks now, or thought before it answered. */
+  thinks: boolean;
   /** Holds the output. It is only read once the row is opened. */
   source: AgentStep | null;
   hasOutput: boolean;
   startsOpen: boolean;
-  /** What is being written or thought right now. */
+  /** What is being written right now. */
   tail: string;
-  code: boolean;
   since?: number;
   /** Milliseconds until the terminal is checked again. */
   nextCheck: number;
@@ -31,7 +34,6 @@ export interface AnswerItem {
   kind: "answer";
   key: string;
   text: string;
-  thought: string;
   growing: boolean;
   plan: boolean;
 }
@@ -44,11 +46,18 @@ export interface TextItem {
 }
 export type ThreadItem = StepRow | PlanItem | AnswerItem | EndingItem | TextItem;
 
+/** What a request came with. */
+export interface Along {
+  mode?: AssistantMode;
+  images: AttachedImage[];
+  attachment?: Attachment | null;
+}
+
 export interface Section {
   key: string;
   /** Empty for commands that were typed straight into the conversation. */
   prompt: string;
-  images: AttachedImage[];
+  along: Along;
   running: boolean;
   items: ThreadItem[];
   steps: number;
@@ -87,15 +96,33 @@ function split(steps: AgentStep[]): AgentStep[][] {
   return parts;
 }
 
-function readRequest(output: string): Pick<Section, "prompt" | "images"> {
-  const at = output.indexOf(IMAGES);
-  if (at < 0) return { prompt: output.trim(), images: [] };
-  let images: AttachedImage[] = [];
+/** Until 1.13 the images stood in the text. */
+function imagesIn(output: string): AttachedImage[] {
   try {
-    images = JSON.parse(output.slice(at + IMAGES.length));
-  } catch { /* a cut-off session file */ }
-  return { prompt: output.slice(0, at).trim(), images };
+    return JSON.parse(output.slice(output.indexOf(IMAGES) + IMAGES.length));
+  } catch {
+    return [];
+  }
 }
+
+const NOTHING: Pick<Section, "prompt" | "along"> = { prompt: "", along: { images: [] } };
+const requests = new WeakMap<AgentStep, typeof NOTHING>();
+export function readRequest(step: AgentStep | undefined): typeof NOTHING {
+  if (step?.step !== "separator") return NOTHING;
+  let found = requests.get(step);
+  if (!found) {
+    const { output, payload } = step;
+    const at = output.indexOf(IMAGES);
+    const { mode, attachment, images = at < 0 ? [] : imagesIn(output) } = payload ?? {};
+    requests.set(step, (found = { prompt: (at < 0 ? output : output.slice(0, at)).trim(), along: { mode, images, attachment } }));
+  }
+  return found;
+}
+
+/** So many requests later somebody can still mean the same pictures, as in "and the button below it?" */
+const STILL_MEANT = 3;
+export const recentImages = (steps: AgentStep[]): AttachedImage[] =>
+  steps.filter((s) => s.step === "separator").slice(-STILL_MEANT).reverse().map((s) => readRequest(s).along.images).find((images) => images.length) ?? [];
 
 const read = new WeakMap<AgentStep, { deed: Deed; changes?: DiffLine[] }>();
 function describe(step: AgentStep) {
@@ -173,26 +200,28 @@ function stepRow(at: Builder, key: string, step: AgentStep, state: StepState, th
       : changes?.length ? countChanges(changes)
       : deed.result || took(step.payload),
     thought,
+    thinks: false,
     source: step,
     hasOutput: opens,
     startsOpen:
       opens && at.latest &&
       (at.typed || (state === "waiting" ? deed.kind !== "run" : settled && !!changes?.length && changes.length <= SMALL_EDIT)),
     tail: "",
-    code: false,
     since: settled ? undefined : step.payload?.startedAt,
     nextCheck: 0,
   };
 }
 
-function liveRow(key: string, deed: Deed, thought: string, since?: number, cwd?: string): StepRow {
+/** A row without a step of its own. */
+function ownRow(key: string, state: StepState, deed: Deed, thought: string, more: Partial<StepRow> = {}, cwd?: string): StepRow {
   return {
-    kind: "step", key, state: "running", ...sayDeed(deed, "now", cwd), deed, result: "", thought,
-    source: null, hasOutput: false, startsOpen: false, tail: thought, code: false, since, nextCheck: 0,
+    kind: "step", key, state, ...sayDeed(deed, "now", cwd), deed, result: "", thought, thinks: false,
+    source: null, hasOutput: false, startsOpen: false, tail: "", nextCheck: 0, ...more,
   };
 }
 
 const THINKING: Deed = { kind: "say", subject: "Thinking" };
+const thoughtFor = (ms: number): Deed => ({ kind: "say", subject: ms >= 1000 ? `Thought for ${formatTime(ms)}` : "Thought about it" });
 const ANSWERS = new Set(["final_answer", "ask_question"]);
 
 /** The answer as far as it has arrived, in words or inside a tool call. */
@@ -205,6 +234,7 @@ function answerDraft({ output, payload }: AgentStep): string {
 function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?: number): ThreadItem[] {
   const items: ThreadItem[] = [];
   let thought = "";
+  let thoughtMs = 0;
   let since = startedAt;
   const key = () => `${at.section}.${items.length}`;
   const add = (item: ThreadItem) => {
@@ -212,9 +242,12 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
     if (before?.kind === "ending") items[items.length - 1] = { kind: "note", key: before.key, text: before.text, state: "failed" };
     items.push(item);
     thought = "";
+    thoughtMs = 0;
   };
-  const answer = (text: string, more: Partial<AnswerItem> = {}) =>
-    add({ kind: "answer", key: key(), text, thought, growing: false, plan: false, ...more });
+  const answer = (text: string, more: Partial<AnswerItem> = {}) => {
+    if (thought) add(ownRow(key(), "quiet", thoughtFor(thoughtMs), thought, { thinks: true }));
+    add({ kind: "answer", key: key(), text, growing: false, plan: false, ...more });
+  };
   const write = (kind: TextItem["kind"], text: string, state: TextItem["state"] = "") =>
     add({ kind, key: key(), text, state });
   const again = (step: AgentStep) => {
@@ -235,7 +268,9 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
     switch (step.step) {
       case "thinking":
       case "thought":
-        if (output && output !== PLACEHOLDER) thought += (thought && "\n\n") + output;
+        if (!output || output === PLACEHOLDER) return;
+        thought += (thought && "\n\n") + output;
+        thoughtMs += Math.max(0, payload?.finishedAt - payload?.startedAt || 0);
         return;
       case "silent":
         return;
@@ -265,7 +300,6 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         add({
           ...stepRow(at, key(), step, checking ? "running" : "done", thought),
           tail: checking ? output.slice(output.indexOf(SPLIT) + SPLIT.length) : "",
-          code: true,
           nextCheck: checking ? payload._nextCheckMs : 0,
         });
         return;
@@ -332,9 +366,11 @@ function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, 
   } else if (!running.length && (!said || quiet)) {
     const writing = !!draft && (draft.deed?.kind !== "run" || draft.tool === "run_in_terminal");
     const long = !writing && !!draft && draft.text.length > LONG_COMMAND;
-    const deed = quiet ? { ...THINKING, subject: quiet.output } : long ? { ...THINKING, subject: "Writing a command" } : (writing && draft.deed) || THINKING;
-    const row = liveRow(key, deed, thought, quiet?.payload?.since ?? since, at.cwd);
-    items.push((writing || long) && draft!.text ? { ...row, tail: draft!.text, code: draft!.code } : row);
+    const headline = headlineOf(thought);
+    const thinking = headline ? { ...THINKING, subject: headline } : THINKING;
+    const deed = quiet ? { ...THINKING, subject: quiet.output } : long ? { ...THINKING, subject: "Writing a command" } : (writing && draft.deed) || thinking;
+    const tail = writing || long ? draft!.text : "";
+    items.push(ownRow(key, "running", deed, thought, { thinks: deed === thinking, tail, since: quiet?.payload?.since ?? since }, at.cwd));
   }
 }
 
@@ -372,14 +408,12 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
     const at = { section: String(i), latest, typed: !head && !!source[0] && isTyped(source[0]), cwd };
     const items = readItems(at, head ? source.slice(1) : source, running ? now : null, head?.payload?.startedAt)
       .map((item, n) => keep(before?.items[n], item));
-    const { prompt, images } = readRequest(head?.output ?? "");
     return {
       key: at.section,
-      prompt,
-      images: before?.prompt === prompt && before.images.length === images.length ? before.images : images,
+      ...readRequest(head),
       running,
       items,
-      steps: items.filter((item) => item.kind === "step" && item.source?.step !== "following").length,
+      steps: items.filter((item) => item.kind === "step" && !item.thinks && item.source?.step !== "following").length,
       source,
       cwd,
       request: head?.payload?.request,

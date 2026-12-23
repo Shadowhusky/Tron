@@ -17,14 +17,36 @@ export interface AnswerBlocks {
 
 const count = (text: string, mark: RegExp) => text.match(mark)?.length ?? 0;
 
-/** Closes what is still being written, so half a link or a lone ** never shows. */
+/** A line that only holds the mark of a list, a heading, a quote or a rule. A lone dash would turn the text above into a heading. */
+const BARE_MARK = /(^|\n)[ \t]*(?:[-*_=+]+|\d+[.)]?|#{1,6}|>|`{1,2}|~{1,2})[ \t]*$/;
+const OPENING_FENCE = /(^|\n)[ \t]*(?:```|~~~)[^\n]*$/;
+/** The first lines of a table. Until the second one is there, it is text with strokes in it. */
+const HALF_TABLE = /(?:^|\n)[ \t]*\|[^\n]*(?:\n[ \t]*\|?[-:| \t]*)?$/;
+const OPEN_EMPHASIS = /(?:^|[\s(])\*(?![\s*])[^*]*$/;
+
+/** Closes what is still being written, so half a link or a lone ** never shows, and nothing turns into something else. */
 export function closeEnds(text: string): string {
-  if (count(text, /^\s*(?:```|~~~)/gm) % 2) return text;
+  if (count(text, /^\s*(?:```|~~~)/gm) % 2) return text.replace(OPENING_FENCE, "");
+  const bare = text.replace(BARE_MARK, "");
+  if (bare !== text) return bare;
+  const table = HALF_TABLE.exec(text);
+  // A later row stands under another one.
+  if (table && !/(?:^|\n)[ \t]*\|[^\n]*$/.test(text.slice(0, table.index))) return text.slice(0, table.index);
+
   const at = text.lastIndexOf("\n") + 1;
-  let line = text.slice(at);
+  // Marks with nothing behind them yet.
+  let line = text.slice(at).replace(/(^|[\s(])\*+$/, "$1");
+  // Marks only close right behind a word.
+  const close = (mark: string) => `${line.trimEnd()}${mark}`;
   if (count(line, /`/g) % 2) line = line.endsWith("`") ? line.slice(0, -1) : `${line}\``;
   else line = line.replace(/\[([^\]]*)(?:\](?:\([^)]*)?)?$/, "$1");
-  if (count(line, /\*\*/g) % 2) line = line.endsWith("**") ? line.slice(0, -2) : `${line.replace(/\*$/, "")}**`;
+  if (count(line, /\*\*/g) % 2) {
+    if (line.endsWith("**")) line = line.slice(0, -2);
+    else {
+      line = line.replace(/\*$/, "");
+      line = close("**");
+    }
+  } else if (OPEN_EMPHASIS.test(line)) line = close("*");
   return text.slice(0, at) + line;
 }
 
