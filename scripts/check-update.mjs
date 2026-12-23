@@ -112,6 +112,8 @@ const MACHINE = { id: "old-1", name: "Old box", host: "127.0.0.1", port: 9, user
 const program = await here.install();
 await until(`Tron ${from} is installed`, () => here.version() === from || platform === "linux");
 const { app, page } = await open(program);
+// What the page of a new installation still has to save would go over the settings that follow.
+await page.waitForTimeout(3000);
 await page.evaluate(async ([model, machine]) => {
   const { provider, ...entry } = model;
   const { ipcRenderer } = window.electron;
@@ -123,6 +125,7 @@ await page.evaluate(async ([model, machine]) => {
 await page.reload();
 await page.waitForSelector(".xterm-screen", { timeout: 60_000 });
 await page.waitForTimeout(4000);
+if ((await page.evaluate(() => window.electron.ipcRenderer.readConfig())).theme !== "light") throw new Error(`Tron ${from} did not take the settings, so there is nothing to lose`);
 // Not through the page, because that looked different in every version.
 await page.evaluate(() => {
   const { tabs } = JSON.parse(Object.entries(localStorage).find(([name]) => name.startsWith("tron_layout_v1"))[1]);

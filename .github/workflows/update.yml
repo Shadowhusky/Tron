@@ -114,15 +114,30 @@ jobs:
               });
             const did = () => electronApp.evaluate(() => { const all = (globalThis as { did?: string[] }).did ?? []; return all.splice(0); });
             await quiet();
-            await page.evaluate((address) => {
-              const ipc = window.electron!.ipcRenderer;
-              void ipc.invoke("ssh.profiles.write", [
-                { id: "a", name: "studio", host: "127.0.0.1", port: 9, username: "dev", authMethod: "password", savedPassword: "x" },
-                { id: "b", name: "attic", host: "127.0.0.1", port: 9, username: "sam", authMethod: "password" },
-              ]);
-              void address;
-            }, model.address);
+            page.setDefaultTimeout(8000);
+            /** Like a Tron that was just set up, whatever the last press did. */
+            const reset = () =>
+              page.evaluate(async (address) => {
+                const ipc = window.electron!.ipcRenderer;
+                document.querySelectorAll<HTMLElement>("[data-pane-session]").forEach((el) => ipc.send("terminal.close", el.dataset.paneSession));
+                // What the page has to save itself is written by then.
+                await new Promise((done) => setTimeout(done, 500));
+                await ipc.writeConfig({
+                  configured: true, tutorialCompleted: true, theme: "dark", webServer: { enabled: false }, desktopNotifications: false, lastVersion: "1.13.1",
+                  ai: { provider: "openai-compat", model: "some-model", baseUrl: address },
+                  providerConfigs: { "openai-compat": { model: "some-model", baseUrl: address } },
+                });
+                await ipc.writeSessions({ _discardLayout: true });
+                await ipc.invoke("ssh.profiles.write", [
+                  { id: "a", name: "studio", host: "127.0.0.1", port: 9, username: "dev", authMethod: "password", savedPassword: "x" },
+                  { id: "b", name: "attic", host: "127.0.0.1", port: 9, username: "sam", authMethod: "password" },
+                ]);
+                localStorage.clear();
+                localStorage.setItem("tron_configured", "true");
+                localStorage.setItem("tron_tutorial_completed", "true");
+              }, model.address);
             const fresh = async (open: (page: Page) => Promise<unknown>) => {
+              await reset().catch((error) => console.log(`AUDIT could not start afresh: ${String(error).split("\n")[0]}`));
               await page.reload();
               await page.locator(sel.box).first().waitFor({ timeout: 20_000 }).catch(() => {});
               await page.waitForTimeout(500);
@@ -171,7 +186,6 @@ jobs:
           SPEC
           xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test --config e2e/playwright.config.ts --reporter=list 95-audit 2>&1 | grep -aE "AUDIT|Error|passed|failed"
   update:
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
