@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { keyOf } from "../helpers/keys";
 import { sel } from "../helpers/selectors";
-import { asks, oldConsole, print } from "../helpers/shell";
+import { asks, oldConsole, print, runsNode } from "../helpers/shell";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { waitForTerminalOutput } from "../helpers/wait";
 
@@ -288,4 +288,18 @@ test.describe("Terminal", () => {
       });
     await expect.poll(green).toBe(160 * 120);
   });
+});
+
+test("a terminal goes on after everything up to its last cell was erased, which some programs do to clear the screen", async ({ page }) => {
+  const screen = page.locator(".xterm-screen").locator("visible=true").first();
+  const run = async (line: string) => {
+    await page.locator(sel.boxText).fill(line);
+    await page.locator(sel.boxText).press("Enter");
+  };
+  await expectScreen(screen).toMatch(/\S/);
+  await run(runsNode(test.info().outputPath(), 'process.stdout.write("before\\n\\x1b[999;999H\\x1b[1J"); setTimeout(() => console.log("\\x1b[Hafter-it"), 300);'));
+  await expectScreen(screen).toContain("after-it");
+  await expectScreen(screen).not.toContain("before");
+  await run("echo still-$((40+2))");
+  await expectScreen(screen).toContain("still-42");
 });

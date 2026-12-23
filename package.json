@@ -33,6 +33,8 @@
     "update-models": "npx tsx scripts/update-models.ts"
   },
   "dependencies": {
+    "@xterm/addon-unicode11": "^0.9.0",
+    "@xterm/headless": "6.0.0",
     "compression": "^1.8.1",
     "dotenv": "^17.3.1",
     "duck-duck-scrape": "^2.2.7",
@@ -78,7 +80,6 @@
     "@xterm/addon-image": "^0.9.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-serialize": "^0.14.0",
-    "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
     "autoprefixer": "^10.4.24",

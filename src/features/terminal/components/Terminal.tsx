@@ -50,6 +50,7 @@ import { keyboardComposes, macKey, readKeyboard } from "../macKeys";
 import { asPaste } from "../../../utils/pasteToTerminal";
 import { findColours, terminalColours } from "../theme";
 import { keepCommandLines } from "../commandLines";
+import { makeSturdy } from "../sturdy";
 import { suitWindows } from "../windows";
 import { TerminalFind, type Matches } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -239,6 +240,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       ...(isMacOS() ? { macOptionIsMeta: true } : {}),
     });
 
+    makeSturdy(term);
     if (onWindowsRef.current) suitWindows(term, sessionId);
 
     const fitAddon = new FitAddon();
