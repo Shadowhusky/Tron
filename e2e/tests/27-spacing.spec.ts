@@ -13,7 +13,7 @@ import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { closeSettings, openProvider, openSettings, useServer } from "../helpers/settings";
-import { asks, count, runsAs, show } from "../helpers/shell";
+import { asks, count, runsAs, runsNode, show } from "../helpers/shell";
 import { runsIn, typeInTerminal } from "../helpers/terminal";
 
 // What a person sees as tidy: nothing too close to an edge, as much room on one side as on the other, nothing cut off
@@ -163,10 +163,13 @@ test("pictures, thoughts, a program without the box, notices and links", async (
     fs.writeFileSync(path.join(info.outputDir, "several.txt"), `${line}\nand that was all ${width}\n`);
     await typeInTerminal(page, show(`"${path.join(info.outputDir, "several.txt")}"`));
     await expectScreen(screen).toMatch(new RegExp(`^and that was all ${width}[^]*[❯%$#>]\\s*$`, "m"));
-    const rows = (await page.evaluate((id) => window.__tronScreen!(id), await firstSession(page))).split("\n");
-    const { height: high } = (await screen.boundingBox())!;
-    await screen.click({ position: { x: 20, y: ((rows.findLastIndex((row) => row.startsWith(line)) + 0.5) * high) / rows.length } });
-    await expect(page.getByRole("menu", { name: "Which file" })).toBeVisible();
+    // The console of Windows still draws after it was resized.
+    await expect(async () => {
+      const rows = (await page.evaluate((id) => window.__tronScreen!(id), await firstSession(page))).split("\n");
+      const { height: high } = (await screen.boundingBox())!;
+      await screen.click({ position: { x: 20, y: ((rows.findLastIndex((row) => row.startsWith(line)) + 0.5) * high) / rows.length } });
+      await expect(page.getByRole("menu", { name: "Which file" })).toBeVisible({ timeout: 2000 });
+    }).toPass();
     await expectTidy(page, at("a choice of files"));
     await page.keyboard.press("Escape");
 
@@ -185,8 +188,8 @@ test("pictures, thoughts, a program without the box, notices and links", async (
   model.stop();
 
   await resize(electronApp, 1280, 720);
-  await typeInTerminal(page, asks(info.outputDir, "Password: ", "\r"));
-  await expect(box).toContainText("What you type goes to node");
+  // A question that somebody has seen gets no notice.
+  await typeInTerminal(page, runsNode(info.outputDir, 'setTimeout(() => process.stdout.write("Password: "), 3000); process.stdin.resume();'));
   await page.keyboard.press(keyOf("newTab"));
   await expect(page.locator(".notice")).toContainText("node asks for a password");
   await expectTidy(page, "a notice in the sidebar");

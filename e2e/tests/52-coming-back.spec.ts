@@ -103,8 +103,9 @@ test("after a gap larger than what anybody keeps, the terminal is drawn anew and
   expect(numbers.every((n, i) => !i || n === numbers[i - 1] + 1)).toBe(true);
 });
 
-/** Draws again whenever its size changes, and is busy half of the time. */
+/** Draws again whenever its size changes, and is busy half of the time. On Windows only a program that reads keys hears of its size. */
 const DRAWS = `
+process.stdin.setRawMode(true).resume();
 let drawn = 0;
 const draw = () => process.stdout.write("\\x1b[2J\\x1b[Hdrawn " + ++drawn + " times");
 process.stdout.on("resize", draw);
