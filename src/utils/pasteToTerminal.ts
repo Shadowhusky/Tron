@@ -68,11 +68,15 @@ function fromField(): Promise<string | null> {
   });
 }
 
-/** A text as a terminal gets it. Nothing in it can act as a key, or end the paste early and run the rest. */
-export function asPaste(text: string, inOnePiece: boolean): string {
+/**
+ * A text as a terminal gets it. Nothing in it can act as a key, or end the paste early and run the rest.
+ * A shell that takes no paste in one piece, like bash before 5.1, completes something at a tab, unless ⌃V stands before it.
+ */
+export function asPaste(text: string, inOnePiece: boolean, quoteTabs = false): string {
   // eslint-disable-next-line no-control-regex
   const plain = text.replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\n/g, "\r");
-  return inOnePiece ? `\x1b[200~${plain}\x1b[201~` : plain;
+  if (inOnePiece) return `\x1b[200~${plain}\x1b[201~`;
+  return quoteTabs ? plain.replaceAll("\t", "\x16\t") : plain;
 }
 
 /** What is on the clipboard. Call it straight from a click: browsers ask for that. */

@@ -277,6 +277,18 @@ test("after anything that was opened, typing goes on where it was", async ({ pag
   await expectScreen(screen(page)).toMatch(/[❯%$#>] in the terminal!$/m);
 });
 
+test("what is typed right after calling the palette goes to it, also while the page has just started", async ({ page }) => {
+  const slow = await page.context().newCDPSession(page);
+  await slow.send("Emulation.setCPUThrottlingRate", { rate: 8 });
+  await page.reload();
+  await expect(box(page)).toBeFocused({ timeout: 30_000 });
+  await page.keyboard.press(keysFor("Meta+p", "Control+Shift+P"));
+  await page.keyboard.type("find in the");
+  await expect(page.getByTestId("command-palette-input")).toHaveValue("find in the");
+  await expect(box(page)).toHaveValue("");
+  await expect(page.getByRole("option", { selected: true })).toContainText("Find in the terminal");
+});
+
 test("what somebody selects to copy stays selected while commands come and go", async ({ page }) => {
   await expectScreen(screen(page)).toMatch(/[❯%$#>]\s*$/);
   const id = await firstSession(page);

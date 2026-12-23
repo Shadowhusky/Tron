@@ -66,9 +66,15 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test --config e2e/playwright.config.ts --reporter=list --shard=${{ matrix.part }}/4
         env:
           SHELL: /usr/bin/zsh
-      - name: The app on Windows and on a Mac
-        if: runner.os != 'Linux'
+      - name: The app on Windows
+        if: runner.os == 'Windows'
         run: npx playwright test --config e2e/playwright.config.ts --reporter=list --shard=${{ matrix.part }}/4
+      - name: The app on a Mac
+        if: runner.os == 'macOS'
+        run: npx playwright test --config e2e/playwright.config.ts --reporter=list --shard=${{ matrix.part }}/4
+        env:
+          # The account there has bash. Everybody else's Mac has had zsh since 2019.
+          SHELL: /bin/zsh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

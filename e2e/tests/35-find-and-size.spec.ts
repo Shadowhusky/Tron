@@ -62,7 +62,7 @@ test("whoever types on after the shortcut loses no letter, and the menu and the 
     async () => {
       await page.keyboard.press(isMac ? "Meta+p" : "Control+Shift+P");
       await page.keyboard.type("find in the");
-      await expect(page.getByRole("option", { name: "Find in the terminal" })).toBeVisible();
+      await expect(page.getByRole("option", { name: "Find in the terminal", selected: true })).toBeVisible();
       await page.keyboard.press("Enter");
     },
   ]) {

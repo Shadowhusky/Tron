@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Star } from "lucide-react";
+import { useRealMove } from "../../../hooks/useRealMove";
 import { isTouchDevice } from "../../../utils/platform";
 
 const MOST = 100;
@@ -61,6 +62,7 @@ export function ModelMenu(props: ModelMenuProps) {
 function Models({ value, models, favourites, empty, testIds, nameOf = (m) => m, onChoose, onFavourite }: ModelMenuProps) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
+  const moved = useRealMove();
   const [query, setQuery] = useState("");
   // Starring one must not send it to the top while somebody is pointing at it.
   const [starred] = useState(favourites);
@@ -123,7 +125,7 @@ function Models({ value, models, favourites, empty, testIds, nameOf = (m) => m, 
         style={{ "--rows": Math.min(8, Math.max(listed.length, 3)) } as CSSProperties}
       >
         {rows.map((model, i) => (
-          <div key={model} className="model-row" data-at={i} data-current={i === current || undefined} onPointerMove={() => i !== current && setAt(i)}>
+          <div key={model} className="model-row" data-at={i} data-current={i === current || undefined} onPointerMove={(e) => moved(e) && setAt(i)}>
             <button
               type="button"
               id={`${id}-${i}`}
@@ -151,7 +153,7 @@ function Models({ value, models, favourites, empty, testIds, nameOf = (m) => m, 
           </div>
         ))}
         {unlisted && (
-          <div className="model-row" data-at={rows.length} data-current={current === rows.length || undefined} onPointerMove={() => setAt(rows.length)}>
+          <div className="model-row" data-at={rows.length} data-current={current === rows.length || undefined} onPointerMove={(e) => moved(e) && setAt(rows.length)}>
             <button type="button" id={`${id}-${rows.length}`} role="option" aria-selected={false} tabIndex={-1} onClick={() => choose(rows.length)}>
               <Check aria-hidden />
               <span>Use “{typed}”</span>

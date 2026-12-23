@@ -103,6 +103,25 @@ test("several lines and tabs arrive as they are", async ({ page, electronApp }) 
   await expectScreen(screen(page)).toMatch(/^upper$[^]*^lower$/m);
 });
 
+test("tabs arrive in an old bash too, which takes no text in one piece", async ({ page, electronApp }) => {
+  test.skip(onWindows, "PowerShell has no here-documents like these.");
+  await prompt(page);
+  const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+  const file = path.join(home, "tabs.txt");
+  await box(page).click();
+  await box(page).fill("bash --norc");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/bash-[\d.]+\$\s*$/);
+  // Bash from 5.1 on can do it, and older ones do not know the name.
+  await box(page).fill("bind 'set enable-bracketed-paste off' 2>/dev/null; echo off''now");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen(page)).toMatch(/^offnow$[^]*\$\s*$/m);
+  const text = "first\n\tindented\ta tab\nlast";
+  await box(page).fill(`cat > ${quoted(file)} <<'END'\n${text}\nEND`);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => fs.existsSync(file) && fs.readFileSync(file, "utf8")).toBe(`${text}\n`);
+});
+
 /** The clipboard belongs to whoever runs the tests. */
 const pasteWithKeys = (page: Page, text: string) =>
   page.locator(".xterm-helper-textarea").evaluate((field, text) => {

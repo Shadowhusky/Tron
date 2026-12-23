@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { LineColour } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
 import { readScreenBuffer } from "../../services/terminalBuffer";
 import { fuzzyFilter } from "../../utils/fuzzy";
@@ -58,6 +59,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const moved = useRealMove();
 
   useEffect(() => {
     const before = document.activeElement;
@@ -178,7 +180,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
               aria-selected={i === current}
               data-at={i}
               data-line={row.line}
-              onPointerMove={() => i !== current && setAt(i)}
+              onPointerMove={(e) => moved(e) && setAt(i)}
               onClick={() => run(row)}
             >
               {row.line && <i className="dot" aria-hidden />}

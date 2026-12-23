@@ -7,6 +7,7 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { useAllConfiguredModels } from "../../hooks/useModels";
+import { useRealMove } from "../../hooks/useRealMove";
 import { aiService } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { PROVIDER_NAMES, presetName } from "../../services/ai/providerNames";
@@ -117,6 +118,7 @@ function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => voi
   const { thinkingEnabled, setThinkingEnabled } = useAgent(sessionId);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
+  const moved = useRealMove();
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const groups = groupModels(models, query, current, aiService.getConfig().favoritedModels ?? []);
@@ -177,7 +179,7 @@ function Models({ sessionId, thinks, onDone }: ModelsProps & { onDone: () => voi
                   data-testid={`model-option-${model.name}`}
                   aria-selected={same(model, current)}
                   title={model.name}
-                  onPointerMove={() => i !== at && setAt(i)}
+                  onPointerMove={(e) => moved(e) && setAt(i)}
                   onClick={() => choose(model)}
                 >
                   <Check aria-hidden />

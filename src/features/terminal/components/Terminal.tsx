@@ -937,7 +937,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         if (!marked) await (started ??= window.electron?.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null));
         await empty();
         // A tab would complete something, and each of several lines would run on its own.
-        press(`${/[\t\r\n]/.test(line) ? asPaste(line, await pasteMode()) : line}\r`);
+        const quoteTabs = !onWindowsRef.current && term.buffer.active.type === "normal";
+        press(`${/[\t\r\n]/.test(line) ? asPaste(line, await pasteMode(), quoteTabs) : line}\r`);
       }),
       paste: (text) => void paste(text),
     });

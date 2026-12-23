@@ -26,6 +26,7 @@ import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { loadWhenIdle, onDemand } from "../../utils/onDemand";
 import { isElectronApp, isMacOS, isTouchDevice } from "../../utils/platform";
+import CommandPalette from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
 import { Once } from "../ui/Once";
 import { TabWheel, type WheelItem } from "../ui/TabWheel";
@@ -33,13 +34,12 @@ import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { Notices } from "./Notices";
+import { Overview } from "./Overview";
 import { Sidebar } from "./Sidebar";
 import { WindowClose } from "./WindowClose";
 import { Workspace } from "./Workspace";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
-const CommandPalette = onDemand(() => import("../ui/CommandPalette"));
-const Overview = onDemand(() => import("./Overview").then((m) => ({ default: m.Overview })));
 const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
 
 /** Longer than the sidebar's transition, so terminals resize once, after it. */

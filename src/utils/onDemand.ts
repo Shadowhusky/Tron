@@ -7,7 +7,8 @@ const waiting: (() => Promise<unknown>)[] = [];
 
 /**
  * A part of the page that is loaded the first time it is shown, or before that while the page has nothing to do.
- * Once it is here it shows without a gap.
+ * Once it is here it shows without a gap. What somebody types into right after calling it, like the palette, belongs
+ * to the page itself: until it is there, the first letters would go elsewhere.
  */
 export function onDemand<P extends object>(load: () => Promise<Module<P>>) {
   let loaded: Module<P> | undefined;

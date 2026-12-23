@@ -72,6 +72,8 @@ describe("a paste", () => {
   it("comes in one piece where the program can take it, with its tabs", () => {
     expect(asPaste("a\n\tb\r\nc", true)).toBe("\x1b[200~a\r\tb\rc\x1b[201~");
     expect(asPaste("a\nb", false)).toBe("a\rb");
+    expect(asPaste("a\n\tb", false, true)).toBe("a\r\x16\tb");
+    expect(asPaste("a\n\tb", true, true)).toBe("\x1b[200~a\r\tb\x1b[201~");
   });
 
   it("cannot end itself early, and holds no keys", () => {
