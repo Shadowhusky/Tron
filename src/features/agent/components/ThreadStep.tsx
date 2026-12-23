@@ -132,7 +132,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
   const label = (
     <>
       <Mark state={state} />
-      <span key={`${row.verb} ${row.folder}${name}`} className="step-label" title={row.full || row.folder + name}>
+      <span key={`${row.verb} ${row.folder}${name}`} className="step-label">
         {row.verb && <span>{row.verb}&nbsp;</span>}
         {row.folder && <span className="step-folder"><bdi>{row.folder}</bdi></span>}
         <span className="step-name">{name}</span>
@@ -149,9 +149,9 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
     <div ref={line} className="step" data-state={state} data-open={open || undefined}>
       <div className="step-row">
         {opens || ((file || page) && !live && state !== "waiting") ? (
-          <button type="button" className="step-line" aria-expanded={opens ? open : undefined} onClick={press}>{label}</button>
+          <button type="button" className="step-line" title={row.full || row.folder + name} aria-expanded={opens ? open : undefined} onClick={press}>{label}</button>
         ) : (
-          <div className="step-line">{label}</div>
+          <div className="step-line" title={row.full || row.folder + name}>{label}</div>
         )}
         {onContinue && <button type="button" className="quiet-button" onClick={onContinue}>Continue</button>}
       </div>

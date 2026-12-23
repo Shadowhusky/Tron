@@ -15,6 +15,7 @@ import { rescanPrograms, scanPrograms } from "../../features/box/programs";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
+import { useBoxPlace } from "../../hooks/useBoxPlace";
 import { useFileDrop } from "../../hooks/useFileDrop";
 import { useHandler } from "../../hooks/useHandler";
 import { formatHotkey, matchesHotkey, useHotkey } from "../../hooks/useHotkey";
@@ -22,10 +23,9 @@ import { useLongPress } from "../../hooks/useLongPress";
 import { usePaneKeys } from "../../hooks/usePaneKeys";
 import { usePromptQueue } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
-import { useCovered, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
+import { useCovered, useFitNow, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService } from "../../services/ai";
-import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { getRecentCompletedBlocks, type Block } from "../../services/blocks";
 import { setFocusedSession } from "../../services/panelFocus";
 import { checkRemoteConnection } from "../../services/remote-bridge";
@@ -40,6 +40,7 @@ import { isTouchDevice, isWindowsPath } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
+import { BoxSign } from "../ui/BoxSign";
 import { Trouble } from "../ui/Trouble";
 import { DisconnectedBanner } from "./DisconnectedBanner";
 
@@ -81,7 +82,7 @@ function ConnectPane({ sessionId }: { sessionId: string }) {
 function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProps) {
   const layoutState = useLayout();
   const { activeSessionId, sessions, serverDisconnected, focusSession, markSessionDirty, clearInteractions, refreshCwd } = layoutState;
-  const { config, hotkeys } = useConfig();
+  const { hotkeys } = useConfig();
   const { machineOf } = useMachines();
   const session = sessions.get(sessionId);
   const active = sessionId === activeSessionId;
@@ -91,15 +92,14 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const online = useTerminalLink(sessionId) && !session?.disconnected && !serverDisconnected;
   const machine = machineOf(sessionId);
   const away = machine.key === LOCAL_MACHINE ? null : machine.name;
-  const managed = isCliAgentProvider(aiService.configOf(session?.aiConfig).provider);
   const single = layout === "single";
 
   const approval = useMemo(
     () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd) : null),
     [pendingCommand, agent.pendingKind, away, session?.cwd],
   );
-  const boxOff = !!config.hidePanelInput;
-  const hidden = boxOff && !approval;
+  const place = useBoxPlace(sessionId, { active, speaks: !!approval || working || runner.awaitingAnswer });
+  const { hidden, there } = place;
   const rest = short ? REST.short : REST.full;
 
   const root = useRef<HTMLDivElement>(null);
@@ -108,8 +108,9 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const box = useRef<BoxHandle>(null);
   const height = useMotionValue(rest);
   const { lifted, y } = useLift(root, tight);
-  const covered = useCovered(root, terminalSheet, height, !hidden, lifted);
-  const threadCovered = useCovered(root, threadSheet, height, !hidden, lifted);
+  const covered = useCovered(root, terminalSheet, height, there, lifted, place.whole);
+  const threadCovered = useCovered(root, threadSheet, height, there, lifted, place.whole);
+  useFitNow(place.whole);
   useMotionValueEvent(threadCovered, "change", (px) => threadSheet.current?.style.setProperty("--grow", `${px}px`));
   const thread = useThreadWidth(root);
   useOneResize(single ? "single" : `${layout}${open}`);
@@ -127,10 +128,19 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const offering = useRef(false);
   /** Something was selected before the right button came down, which selects the word under it. */
   const chosen = useRef(false);
+  /** Gives the terminal the keys. A box that was only called goes, unless something stands in it. */
+  const toTerminal = () => {
+    if (place.called && !box.current?.isFilled()) place.dismiss();
+    else if (!hidden) agent.setFocusTarget("terminal");
+  };
+  const toBox = () => {
+    if (hidden) place.call();
+    agent.setFocusTarget("input");
+  };
   const onDown = (e: PointerEvent) => {
     offering.current = e.button === 2 || e.ctrlKey;
     chosen.current = !!getTerminalSelection(sessionId);
-    if (!offering.current) agent.setFocusTarget("terminal");
+    if (!offering.current) toTerminal();
   };
   const offerMenu = (point: MenuPoint) =>
     setAsked({
@@ -150,7 +160,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const ask = useHandler(async (prompt: string, { mode, images, attachment }: AskOptions) => {
     markSessionDirty(sessionId);
     if (isTouchDevice()) (document.activeElement as HTMLElement | null)?.blur();
-    return runner.handleAgentRun(prompt, undefined, images, { mode, attachment });
+    return runner.handleAgentRun(prompt, images, { mode, attachment });
   });
   const steer = useHandler((text: string) => {
     if (working) aiService.postSteeringMessage(sessionId, text);
@@ -160,9 +170,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     sessionId,
     working,
     online,
-    managed,
     onRun: run,
-    onAsk: ({ content, images, mode, attachment }) => runner.handleAgentRun(content, undefined, images, { fromQueue: true, mode, attachment }),
+    onAsk: ({ content, images, mode, attachment }) => runner.handleAgentRun(content, images, { mode, attachment }),
     onSteer: steer,
   });
 
@@ -215,12 +224,15 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   });
   const openThread = useHandler(() => setOpen(true));
   const closeThread = useHandler(() => show(false));
-  const onUse = useHandler<Parameters<BoxHandle["use"]>, void>((text, more) => box.current?.use(text, more));
+  const onUse = useHandler<Parameters<BoxHandle["use"]>, void>((text, more) => {
+    toBox();
+    box.current?.use(text, more);
+  });
   const changes = useChangesSheet(sessionId, open, setOpen);
-  const focusBox = useHandler(() => box.current?.focus());
+  const focusBox = useHandler(toBox);
   const onAskAgain = useHandler((prompt: string, { mode = "agent", images = [], attachment = null }: Partial<AskOptions> = {}) => void ask(prompt, { mode, images, attachment }));
   const keys = usePaneKeys({
-    sessionId, active, root, box, boxOff, working,
+    sessionId, active, root, box, boxOff: hidden, working,
     asking: !!approval,
     covered: single && open,
     target: agent.focusTarget,
@@ -228,10 +240,19 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   });
   const onDraft = useHandler((text: string | undefined) => agent.setDraftInput(text));
   const onStop = useHandler(() => agent.stopAgent());
+  const leaveBox = useHandler(() => place.called && place.dismiss());
+  const putAway = useHandler(() => place.keep(false));
   const onAnswer = useHandler(runner.handlePermission);
   const onActivity = useHandler(() => markSessionDirty(sessionId));
   const onFirstCommand = useSessionNaming(sessionId);
 
+  useHotkey("goToBox", () => {
+    if (!active) return;
+    if (keys.inTerminal) toBox();
+    else if (place.called) place.dismiss();
+    else agent.setFocusTarget("terminal");
+  }, [active, keys.inTerminal, place.called, hidden]);
+  useHotkey("togglePanelChrome", () => active && place.keep(hidden), [active, hidden]);
   useHotkey("toggleOverlay", () => active && show(!open), [active, open]);
   useHotkey("clearTerminal", () => active && clearScreen(), [active, sessionId]);
   useHotkey("find", () => {
@@ -258,21 +279,21 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     const { prompt, mode } = starterPrompts[action];
     if (command) {
       const attachment = commandSnapshot(command) ?? snapshot("Output so far", `$ ${command.command}\n${outputOf(sessionId, command.id)}`);
-      return box.current?.use(prompt, { mode, attachment });
+      return onUse(prompt, { mode, attachment });
     }
     const last = getRecentCompletedBlocks(sessionId, 1)[0];
     const about = action === "explain" || action === "diagnose";
     const attachment = about
       ? (snapshot("Selected text", selection || getTerminalSelection(sessionId)) ?? (last && commandSnapshot(last)) ?? snapshot("Screen", readViewportText(sessionId)))
       : null;
-    box.current?.use(prompt, { mode, attachment });
+    onUse(prompt, { mode, attachment });
   });
   const onEvent = useHandler((e: Event) => {
     const detail = (e as CustomEvent).detail ?? {};
     if (e.type === "tron:ask") return active && detail.prompt && onAskAgain(detail.prompt);
     if (e.type === "tron:toggleAgent") return active && show(!open);
     if (detail.sessionId !== sessionId) return;
-    if (e.type === "tron:addToInput") box.current?.use(detail.text);
+    if (e.type === "tron:addToInput") onUse(detail.text);
     if (e.type === "tron:assist") onAssist(detail.action, detail.selection, detail.command);
     if (e.type === "tron:agentManuallyStopped") box.current?.giveBack(detail.prompt, detail.images);
   });
@@ -292,7 +313,10 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   }, [working]);
 
   // The terminal takes its own. Everything beside it belongs to the box.
-  const files = useFileDrop((dropped) => box.current?.add(dropped), ".terminal-area");
+  const files = useFileDrop((dropped) => {
+    toBox();
+    box.current?.add(dropped);
+  }, ".terminal-area");
 
   const focusPane = () => {
     setFocusedSession(sessionId);
@@ -331,7 +355,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       data-open={open || undefined}
       data-tall={tall || undefined}
       data-short={short || undefined}
-      style={{ "--foot": hidden ? "0px" : `${rest + GAP}px`, ...(thread.width && { "--thread-width": `${thread.width}px` }) } as CSSProperties}
+      data-lent={place.lent || undefined}
+      style={{ "--foot": place.whole ? "0px" : `${rest + GAP}px`, ...(thread.width && { "--thread-width": `${thread.width}px` }) } as CSSProperties}
       {...files.target}
       onPointerDownCapture={focusPane}
       onFocusCapture={() => setFocusedSession(sessionId)}
@@ -354,6 +379,19 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         >
           {!session?.sshProfileId && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
+          {place.away && (
+            <button
+              type="button"
+              className="icon-button"
+              data-testid="call-box"
+              aria-label="The box you type in"
+              aria-pressed={!hidden}
+              title={`${hidden ? "Bring the box" : "Put the box away"} (${formatHotkey(hotkeys.goToBox)})`}
+              onClick={() => (hidden ? toBox() : place.dismiss())}
+            >
+              <BoxSign />
+            </button>
+          )}
           {(single || !open) && (
             <button
               type="button"
@@ -375,7 +413,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
             className="terminal-area"
             // A menu leaves the keys where they are, but xterm takes the focus at any press.
             onContextMenuCapture={() => setTimeout(() => (offering.current = false))}
-            onFocus={(e) => !offering.current && e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
+            onFocus={(e) => !offering.current && !place.away && e.target.closest(".xterm") && agent.setFocusTarget("terminal")}
             onPointerDown={(e) => {
               onDown(e);
               press(e);
@@ -459,6 +497,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         ref={box}
         sessionId={sessionId}
         height={height}
+        there={there}
         hidden={hidden}
         short={short || tight}
         active={active}
@@ -480,6 +519,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onStop={onStop}
         onSlash={slash}
         onAnswer={onAnswer}
+        onLeave={leaveBox}
+        onAway={putAway}
         onShowThread={openThread}
         onNew={startOver}
       />

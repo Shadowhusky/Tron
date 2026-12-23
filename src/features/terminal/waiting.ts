@@ -55,8 +55,8 @@ export function waitsFor({ before, behind, alternate, agent, takesKeys, cursorHi
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 const OPENERS = /^(?:sudo|doas|env|time|nohup|nice|command|exec|builtin|\w+=\S*)$/;
 
-/** The program a command starts, to name it. Null when it starts several, since nobody can tell which one is in front. */
-export function programIn(command: string, wait?: Wait | null): string | null {
+/** The words of a command from the program on that it starts. Null when it starts several, since nobody can tell which one is in front. */
+function started(command: string, wait?: Wait | null): string[] | null {
   // PowerShell starts a program in quotes with an &.
   const line = command.trim().replace(/^& /, "");
   if (/[;\n&`]|\$\(|\|\|/.test(line.replace(/"[^"]*"|'[^']*'/g, "_"))) return null;
@@ -64,6 +64,27 @@ export function programIn(command: string, wait?: Wait | null): string | null {
   const last = words.slice(words.lastIndexOf("|") + 1);
   // sudo asks for the password itself.
   const from = wait === "secret" ? 0 : last.findIndex((word) => !OPENERS.test(word));
-  const name = (last[Math.max(0, from)] ?? "").replace(/^["']|["']$/g, "").split(/[/\\]/).at(-1)!.replace(/\.(?:exe|cmd|bat|ps1|sh)$/i, "");
+  const [first = "", ...rest] = last.slice(Math.max(0, from));
+  return [first.replace(/^["']|["']$/g, "").split(/[/\\]/).at(-1)!.replace(/\.(?:exe|cmd|bat|ps1|sh)$/i, ""), ...rest];
+}
+
+/** The program a command starts, to name it. */
+export function programIn(command: string, wait?: Wait | null): string | null {
+  const name = started(command, wait)?.[0] ?? "";
   return NAMES[name] ?? (/^[\w.+@-]{1,24}$/.test(name) && !name.startsWith("-") ? name : null);
+}
+
+/** Agents, editors and monitors have a place to type of their own, and people stay in them. A pager is left within seconds, and in tmux waits a shell. */
+const STAYS = new Set(
+  ("claude codex gemini opencode aider amp goose cursor-agent copilot crush droid qwen kimi " +
+    "vim nvim vi view emacs nano micro hx helix kak " +
+    "htop top btop btm glances lazygit lazydocker gitui tig k9s ranger yazi nnn lf mc vifm weechat irssi mutt neomutt").split(" "),
+);
+/** Then it only answers something and ends. */
+const AT_ONCE = /^(?:-p|--print|-h|--help|-v|-V|--version|exec|mcp|config|doctor|update|install|login|logout)$/;
+
+/** Whether what runs needs no box next to it. */
+export function hasOwnPlace(command: string): boolean {
+  const [name, ...rest] = started(command) ?? [];
+  return !!name && STAYS.has(name) && !rest.some((word) => AT_ONCE.test(word));
 }

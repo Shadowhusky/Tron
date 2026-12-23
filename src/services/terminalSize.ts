@@ -12,11 +12,11 @@ export function usualSize(): { cols: number; rows: number } {
   }
 }
 
-/** `terminal` is any element inside its pane. A split or an open conversation makes it narrower than usual. */
+/** `terminal` is any element inside its pane. A split or an open conversation makes it narrower than usual, and without the box it is higher. */
 export function noteSize(terminal: Element, cols: number, rows: number) {
   const tab = terminal.closest(".workspace-tab");
   const pane = terminal.closest(".pane-slot");
-  if (!tab || !pane || pane.clientWidth < tab.clientWidth || pane.clientHeight < tab.clientHeight || pane.querySelector("[data-open]")) return;
+  if (!tab || !pane || pane.clientWidth < tab.clientWidth || pane.clientHeight < tab.clientHeight || pane.querySelector("[data-open], [data-lent]")) return;
   try {
     localStorage.setItem(STORAGE_KEYS.TERMINAL_SIZE, JSON.stringify({ cols, rows }));
   } catch { /* it is only a guess */ }

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { spring } from "../../utils/motion";
 
-/** Shows the latest `tron:toast` message for a few seconds. */
+/** Shows the latest `tron:toast` message for a few seconds. One without a message takes it away. */
 export function Toast() {
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
 
@@ -11,8 +11,8 @@ export function Toast() {
     let id = 0;
     const onToast = (e: Event) => {
       const message = (e as CustomEvent).detail?.message;
-      if (!message) return;
       clearTimeout(timer);
+      if (!message) return setToast(null);
       setToast({ id: ++id, message });
       timer = window.setTimeout(() => setToast(null), 4000);
     };

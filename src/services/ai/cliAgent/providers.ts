@@ -18,6 +18,8 @@ export interface CliAgentProviderInfo {
   models: string[];
   modes: CliMode[];
   defaultMode: string;
+  /** The mode in which it can look at everything and change nothing. */
+  readOnly: string;
   /** Where it can be installed from. */
   site: string;
   /** What to type to sign in. */
@@ -37,6 +39,7 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
       { id: "bypassPermissions", label: "Never ask", hint: "Everything runs. Only for a machine you can throw away." },
     ],
     defaultMode: "default",
+    readOnly: "plan",
     site: "claude.com/claude-code",
     signIn: "claude",
   },
@@ -50,6 +53,7 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
       { id: "danger-full-access", label: "Do anything", hint: "Nothing holds it back. Only for a machine you can throw away." },
     ],
     defaultMode: "workspace-write",
+    readOnly: "read-only",
     site: "github.com/openai/codex",
     signIn: "codex login",
   },

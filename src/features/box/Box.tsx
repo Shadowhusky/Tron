@@ -1,5 +1,5 @@
-import { memo, useEffect, useId, useImperativeHandle, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { motion, type MotionValue } from "framer-motion";
+import { memo, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { motion, useMotionValueEvent, useTransform, type MotionValue } from "framer-motion";
 import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useHistory } from "../../contexts/HistoryContext";
@@ -56,6 +56,8 @@ const NO_MODEL = "Add a model to ask questions. Commands work without one.";
 /** What an empty line passes on, as in any shell: stop, end of input, set aside, quit. */
 const CONTROL: Record<string, string> = { c: "\x03", d: "\x04", z: "\x1a", "\\": "\x1c" };
 const CLEAR = "\x0c";
+/** What its shadow needs around it. */
+const SHADOW = 40;
 
 export interface AskOptions {
   mode: AssistantMode;
@@ -87,6 +89,8 @@ interface BoxProps {
   ref: Ref<BoxHandle>;
   sessionId: string;
   height: MotionValue<number>;
+  /** How much of it is there, from 0 to 1. */
+  there: MotionValue<number>;
   hidden: boolean;
   /** Only room for one row. */
   short: boolean;
@@ -114,6 +118,10 @@ interface BoxProps {
   onStop: () => void;
   onSlash: (command: "clear" | "log") => void;
   onAnswer: (answer: Answer) => void;
+  /** Nothing is left to step back from. */
+  onLeave: () => void;
+  /** Puts the box away for good. */
+  onAway: () => void;
   onShowThread: () => void;
   onNew: () => void;
 }
@@ -123,7 +131,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, hidden, short, active, terminalFocused, working, replying, online, trouble, abilities, offered, approval, queue } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, working, replying, online, trouble, abilities, offered, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -195,6 +203,18 @@ export const Box = memo(function Box(props: BoxProps) {
   const placeholder = notes.hint ?? about ?? said.text;
   const offer = notes.hint || about ? null : said.offer;
   const inner = useBoxHeight(height, text);
+  const section = useRef<HTMLElement>(null);
+  // It sinks into the edge that it stands on, and what is above rides on it. Nothing of it shows below that edge.
+  const down = useTransform<number, number>([there, height], ([now, high]) => (1 - now) * (high + 2));
+  const cut = useTransform(down, (px) => (px ? `inset(${-SHADOW}px ${-SHADOW}px ${px}px)` : "none"));
+  // Once it has gone nothing of it can be found, and it can take the keys as soon as it comes.
+  const show = (on: boolean) => {
+    section.current!.style.visibility = on ? "" : "hidden";
+  };
+  useLayoutEffect(() => {
+    if (!hidden || !there.get()) show(!hidden);
+  }, [hidden, there]);
+  useMotionValueEvent(there, "change", (now) => !now && show(false));
 
   const inUse = () => secretField.current ?? field.current;
   const focus = () => {
@@ -380,6 +400,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (choice) return setChoice(null);
     const back = queue.takeBack();
     if (back) write(back);
+    else props.onLeave();
   };
   const upOrDown = (step: 1 | -1): boolean => {
     if (lines.open) {
@@ -434,8 +455,7 @@ export const Box = memo(function Box(props: BoxProps) {
     }
     if (matchesHotkey(e, hotkeys.cycleMode)) {
       done();
-      const order = managed ? ORDER.filter((a) => a !== "ask" && a !== "plan") : ORDER;
-      return setChoice(order[(order.indexOf(choice) + 1) % order.length]);
+      return setChoice(ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length]);
     }
     if (ctrl && e.key === "c" && lookup.busy) {
       done();
@@ -545,12 +565,13 @@ export const Box = memo(function Box(props: BoxProps) {
 
   return (
     <motion.section
+      ref={section}
       className="box"
-      style={{ height }}
+      style={{ height, y: down, clipPath: cut }}
+      inert={hidden}
       aria-label="Command or request"
       data-testid="box"
       data-tutorial="smart-input"
-      hidden={hidden}
       data-short={short || undefined}
       data-asking={!!approval || undefined}
       data-offered={offered || undefined}
@@ -632,13 +653,13 @@ export const Box = memo(function Box(props: BoxProps) {
                       state={state}
                       choice={choice}
                       to={taken ? program : null}
-                      managed={managed}
                       filled={filled}
                       working={working}
                       onPress={onPress}
                       onChoose={onChoose}
                       onSteer={onSteerNow}
                       onStop={onStop}
+                      onAway={props.onAway}
                     />
                   </span>
                 </>

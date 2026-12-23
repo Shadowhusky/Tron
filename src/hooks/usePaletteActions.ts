@@ -104,7 +104,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       onTerminal && { id: "clear", label: "Clear the terminal", hint: key("clearTerminal"), section: "Terminal", run: send("tron:clearTerminal", { sessionId: activeSessionId }) },
       onTerminal && { id: "prev", label: "Go to the previous command", hint: key("jumpPrevCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: -1 }) },
       onTerminal && { id: "next", label: "Go to the next command", hint: key("jumpNextCommand"), section: "Terminal", run: send("tron:jumpCommand", { sessionId: activeSessionId, dir: 1 }) },
-      { id: "input", label: hidesBox ? "Show the box you type in" : "Hide the box you type in", hint: key("togglePanelChrome"), section: "Terminal", run: onToggleBox },
+      { id: "input", label: hidesBox ? "Bring back the box you type in" : "Put away the box you type in", hint: key("togglePanelChrome"), section: "Terminal", run: onToggleBox },
       onTerminal && !!session?.sshProfileId && !isSshOnly() && { id: "forward", label: "Forward a port", section: "Terminal", run: send("tron:openPortForwards", { sessionId: activeSessionId }) },
       onTerminal && local && isElectronApp() && !!session?.cwd && {
         id: "reveal",

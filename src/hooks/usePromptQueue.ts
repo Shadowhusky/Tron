@@ -11,8 +11,6 @@ interface Options {
   sessionId: string;
   working: boolean;
   online: boolean;
-  /** Claude Code and Codex cannot only answer or plan, so such items wait for another model. */
-  managed: boolean;
   onRun: (command: string) => void;
   /** False when it could not start. */
   onAsk: (item: QueueItem) => Promise<boolean>;
@@ -23,7 +21,7 @@ const withId = (item: Omit<QueueItem, "id">): QueueItem => ({ ...item, id: crypt
 const onlyText = (item: QueueItem) => !item.images?.length && !item.attachment && (!item.mode || item.mode === "agent");
 
 /** What was sent while the agent was busy. An item leaves the queue only once it has really started. */
-export function usePromptQueue({ sessionId, working, online, managed, onRun, onAsk, onSteer }: Options): BoxQueue {
+export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSteer }: Options): BoxQueue {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState<string | null>(null);
@@ -53,9 +51,9 @@ export function usePromptQueue({ sessionId, working, online, managed, onRun, onA
   useEffect(() => {
     if (working) return setPaused(false);
     if (!next || paused || held === next.id) return;
-    if (!online || (managed && !!next.mode && next.mode !== "agent")) return setPaused(true);
+    if (!online) return setPaused(true);
     start(next);
-  }, [held, managed, next, online, paused, start, turn, working]);
+  }, [held, next, online, paused, start, turn, working]);
 
   const waiting = !working && !paused && items.length > 0;
   useEffect(() => {

@@ -28,18 +28,17 @@ interface KeyProps {
   choice: Act | null;
   /** The program that gets a line instead of the shell. */
   to: string | null;
-  /** Claude Code and Codex have their own ways to plan and to only answer. */
-  managed: boolean;
   filled: boolean;
   working: boolean;
   onPress: () => void;
   onChoose: (act: Act | null) => void;
   onSteer: () => void;
   onStop: () => void;
+  onAway: () => void;
 }
 
 /** Says what happens next and does it. The small key beside it changes what that is. */
-export const Key = memo(function Key({ state, choice, to, managed, filled, working, onPress, onChoose, onSteer, onStop }: KeyProps) {
+export const Key = memo(function Key({ state, choice, to, filled, working, onPress, onChoose, onSteer, onStop, onAway }: KeyProps) {
   const { hotkeys } = useConfig();
   const hints: Partial<Record<Act, string>> = {
     run: formatHotkey(hotkeys.forceCommand),
@@ -80,11 +79,17 @@ export const Key = memo(function Key({ state, choice, to, managed, filled, worki
             <MenuItem hint={formatHotkey(hotkeys.stopAgent)} testId="key-option-stop" onSelect={onStop}>Stop</MenuItem>
           </>
         ) : (
-          CHOICES.filter(({ act }) => !managed || (act !== "ask" && act !== "plan")).map(({ act, label }) => (
+          CHOICES.map(({ act, label }) => (
             <MenuItem key={label} checked={choice === act} hint={act ? hints[act] : undefined} testId={`key-option-${act ?? "auto"}`} onSelect={() => onChoose(act)}>
               {act === "run" && to ? `Send it to ${to}` : label}
             </MenuItem>
           ))
+        )}
+        {!working && (
+          <>
+            <MenuRule />
+            <MenuItem hint={formatHotkey(hotkeys.togglePanelChrome)} testId="put-box-away" onSelect={onAway}>Put the box away</MenuItem>
+          </>
         )}
       </Menu>}
     </span>

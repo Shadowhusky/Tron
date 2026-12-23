@@ -561,6 +561,8 @@ export const useAgent = (sessionId: string) => {
     cliSession: state.cliSession,
     setCliSession: (cliSession: CliSession | undefined) => store.updateState(sessionId, { cliSession }),
     registerAbortController: (controller: AbortController) => store.registerAbortController(sessionId, controller),
+    /** Also in the moment after a run has begun, before anything was drawn again. */
+    isRunningNow: () => store.getSessionSnapshot(sessionId).isAgentRunning,
     stopAgent: () => store.stopAgent(sessionId),
     resetSession: () => store.resetSession(sessionId),
   }), [state, store, sessionId]);

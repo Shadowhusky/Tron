@@ -49,7 +49,8 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
       { id: "clearTerminal", label: "Clear the terminal" },
       { id: "jumpPrevCommand", label: "Go to the previous command" },
       { id: "jumpNextCommand", label: "Go to the next command" },
-      { id: "togglePanelChrome", label: "Show or hide the box you type in" },
+      { id: "goToBox", label: "Go to the box, or back to the terminal" },
+      { id: "togglePanelChrome", label: "Put the box away, or bring it back for good" },
     ],
   },
   {

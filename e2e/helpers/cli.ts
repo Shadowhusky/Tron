@@ -10,8 +10,8 @@ const FAKE = `const fs = require("node:fs");
 const { execSync } = require("node:child_process");
 const [name, ...args] = process.argv.slice(2);
 const claude = name === "claude";
-// A title or a piece of advice: the real programs cannot change files then.
-const asking = args.includes("read-only") || args.includes("--tools");
+// A title, a piece of advice or a question: the real programs cannot change files then.
+const asking = args.some((arg) => arg.includes("read-only")) || args.includes("--tools") || args[args.indexOf("--permission-mode") + 1] === "plan";
 const say = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 if (args[0] === "--version") { console.log(claude ? "2.1.294 (Claude Code)" : "codex-cli 0.140.0"); process.exit(0); }
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }

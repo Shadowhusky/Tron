@@ -29,6 +29,14 @@ export function runsNode(folder: string, code: string) {
   return `${onWindows ? "& " : ""}"${process.execPath}" "${file}"`;
 }
 
+/** The same under a name of its own, since Tron knows some programs by their name. */
+export function runsAs(folder: string, name: string, code: string) {
+  const line = runsNode(folder, code).replace(/^& /, "");
+  const file = path.join(folder, onWindows ? `${name}.cmd` : name);
+  fs.writeFileSync(file, onWindows ? `@${line}\r\n` : `#!/bin/sh\nexec ${line}\n`, { mode: 0o755 });
+  return `${onWindows ? "& " : ""}"${file}"`;
+}
+
 /** Asks the terminal something and prints the answer, which is over at `last`. */
 export const asks = (folder: string, question: string, last: string) =>
   runsNode(

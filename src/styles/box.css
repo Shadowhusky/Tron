@@ -15,7 +15,6 @@
   transition: background-color .12s;
   container: box / inline-size;
 }
-.box[hidden] { display: none; }
 .box[data-offered] { background: color-mix(in srgb, var(--raised), var(--ink) 7%); }
 .box-inner { position: absolute; right: 0; bottom: 0; left: 0; }
 .box-fields { padding: 13px var(--edge) var(--edge) var(--inset); cursor: text; }

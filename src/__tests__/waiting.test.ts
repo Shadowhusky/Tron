@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LONG_PAUSE, PAUSE, programIn, waitsFor, type Front } from "../features/terminal/waiting";
+import { hasOwnPlace, LONG_PAUSE, PAUSE, programIn, waitsFor, type Front } from "../features/terminal/waiting";
 
 const at = (before: string, more: Partial<Front> = {}): Front => ({
   before,
@@ -116,4 +116,11 @@ describe("the name of a program", () => {
   });
 
   it.each(["make && ./run", "cd a; vim b", "sleep 9 & vim", "a || b", "echo $(date)", "one\ntwo", "", "-x"])("is not guessed for %j", (command) => expect(programIn(command)).toBeNull());
+});
+
+describe("a program with a place to type of its own", () => {
+  it.each(["claude", "claude --resume 1f", "sudo vim /etc/hosts", "EDITOR=vi nvim .", "/usr/bin/htop", '& "C:\\Users\\sam\\claude.cmd"', "git diff | vim -"])("needs no box next to it: %s", (command) =>
+    expect(hasOwnPlace(command)).toBe(true));
+  it.each(["claude -p 'say hi'", "codex exec 'fix it'", "claude --version", "less log.txt", "git log", "tmux", "ssh build-box", "python3", "npm run dev", "vim a && ls", ""])("needs one: %s", (command) =>
+    expect(hasOwnPlace(command)).toBe(false));
 });

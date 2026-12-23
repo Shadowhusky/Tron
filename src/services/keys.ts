@@ -6,10 +6,10 @@ import { canSendInput } from "./terminalLink";
 /** Something that had the keys is gone, so they go back to the session in front. */
 export const giveKeysBack = () => window.dispatchEvent(new Event("tron:giveKeysBack"));
 
-/** Puts the focus back where it was, or to the session in front when that is gone. */
+/** Puts the focus back where it was, or to the session in front when that is gone or cannot take it any more. */
 export function returnFocus(before: Element | null) {
-  if (before instanceof HTMLElement && before.isConnected && before !== document.body) before.focus({ preventScroll: true });
-  else giveKeysBack();
+  if (before instanceof HTMLElement && before !== document.body) before.focus({ preventScroll: true });
+  if (document.activeElement === document.body) giveKeysBack();
 }
 
 /** Presses keys in the terminal of a session. */

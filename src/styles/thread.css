@@ -87,6 +87,8 @@
 .step[data-state="running"] > .step-row > .step-line { color: var(--ink); }
 .step[data-state="running"] .step-label { font-weight: 500; }
 button.step-line:active { background: var(--press); }
+/* A word that changes between press and release would take the press along. */
+button.step-line > * { pointer-events: none; }
 .step-row > .quiet-button { margin-right: 1px; }
 
 .step-mark { display: grid; place-items: center; flex-shrink: 0; width: 14px; height: 14px; }

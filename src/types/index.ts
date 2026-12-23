@@ -109,6 +109,7 @@ export interface HotkeyMap {
   switchTabLast: string;
   tabSearch: string;
   tabWheel: string;
+  goToBox: string;
   togglePanelChrome: string;
   jumpPrevCommand: string;
   jumpNextCommand: string;
@@ -149,6 +150,8 @@ export interface TronConfig {
   size?: number;
   /** Without the box, typing goes straight to the terminal. */
   hidePanelInput?: boolean;
+  /** Keeps the box next to programs that have a place to type of their own. */
+  boxStays?: boolean;
 }
 
 /** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */

@@ -149,7 +149,6 @@ export function AppShell() {
   useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);
   const toggleBox = useCallback(() => updateConfig({ hidePanelInput: !config.hidePanelInput }), [config.hidePanelInput, updateConfig]);
-  useHotkey("togglePanelChrome", toggleBox, [toggleBox]);
   useHotkey("maximizePane", () => toggleMaximizePane(), [toggleMaximizePane]);
   const [overview, setOverview] = useState(false);
   const openOverview = useCallback(() => setOverview(true), []);

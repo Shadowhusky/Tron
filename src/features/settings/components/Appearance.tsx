@@ -4,7 +4,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { formatHotkey } from "../../../hooks/useHotkey";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
 import { placeOf, SIZES } from "../../../hooks/useSize";
-import { isElectronApp } from "../../../utils/platform";
+import { isElectronApp, isTouchDevice } from "../../../utils/platform";
 import { Looks } from "./Looks";
 
 export function Appearance() {
@@ -40,11 +40,20 @@ export function Appearance() {
         )}
         <SwitchRow
           label="Show the box you type in"
-          note={`Without it you type straight into the terminal. ${formatHotkey(hotkeys.togglePanelChrome)} hides it from anywhere.`}
+          note={`Without it you type straight into the terminal, and ${formatHotkey(hotkeys.goToBox)} brings it when you need it.`}
           on={!config.hidePanelInput}
           testId="toggle-input"
           onChange={(on) => updateConfig({ hidePanelInput: !on })}
         />
+        {!config.hidePanelInput && !isTouchDevice() && (
+          <SwitchRow
+            label="Make room for other programs"
+            note={`Claude Code, vim and others have a place to type of their own. The box steps aside while they run, and ${formatHotkey(hotkeys.goToBox)} brings it back.`}
+            on={!config.boxStays}
+            testId="toggle-room"
+            onChange={(on) => updateConfig({ boxStays: !on })}
+          />
+        )}
       </section>
     </>
   );

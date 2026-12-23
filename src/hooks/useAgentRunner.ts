@@ -31,6 +31,12 @@ import { recentImages } from "../features/agent/threadModel";
 
 const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
 
+/** What Claude Code and Codex are told besides being held to it. */
+const ONLY: Partial<Record<AssistantMode, string>> = {
+  ask: "[Only answer. Change nothing, and do not make a plan for approval.]",
+  plan: "[Only make a plan. Change nothing yet.]",
+};
+
 /** Tells the model where the images in its message come from. */
 const picturesNote = (own: AttachedImage[], all: AttachedImage[]) =>
   !all.length ? ""
@@ -70,6 +76,7 @@ export function useAgentRunner(
     setAlwaysAllowSession,
     isOverlayVisible,
     setIsOverlayVisible,
+    isRunningNow,
     thinkingEnabled,
     setThinkingEnabled,
     registerAbortController,
@@ -173,15 +180,7 @@ export function useAgentRunner(
     write(cmd + "\r");
   };
 
-  const handleCommand = async (
-    cmd: string,
-    queueCallback?: (item: { type: "command"; content: string }) => void,
-  ) => {
-    if (isAgentRunning && queueCallback) {
-      queueCallback({ type: "command", content: cmd });
-      return;
-    }
-
+  const handleCommand = (cmd: string) => {
     if (!isTabTitleLocked(sessionId) && sessionId && session?.title === "Terminal") {
       const name = nameFromCommand(cmd);
       if (name) renameTab(sessionId, name);
@@ -193,9 +192,6 @@ export function useAgentRunner(
     if (!/^\s/.test(cmd)) addToHistory(cmd);
   };
 
-  // Cooldown ref to prevent rapid-fire agent runs (e.g. on error loops)
-  const lastAgentRunRef = useRef(0);
-
   /** One turn on a Claude Code / Codex backend — the CLI owns the agent loop;
    *  Tron renders its events, answers its permission prompts and stops it. */
   const runCliAgentTurn = async (
@@ -206,6 +202,7 @@ export function useAgentRunner(
     controller: AbortController,
     shouldGenerateTitle: boolean,
     work: ReturnType<typeof followRequest>,
+    asked: AssistantMode,
   ) => {
     const label = CLI_AGENT_PROVIDERS[provider].shortLabel;
     const finish = () => {
@@ -232,6 +229,7 @@ export function useAgentRunner(
     const fullPrompt = [
       `[Sent from the Tron terminal app. The user's pane is at: ${cwd || "unknown"}]`,
       screen ? `Recent output in that pane:\n\`\`\`\n${screen.slice(-4000)}\n\`\`\`` : "",
+      ONLY[asked] ?? "",
       prompt,
     ].filter(Boolean).join("\n\n");
 
@@ -268,6 +266,7 @@ export function useAgentRunner(
       }
     };
     const requestPermission = async (req: CliPermissionRequest, signal?: AbortSignal) => {
+      if (asked === "ask" && req.tool === "ExitPlanMode") return false;
       // Approving a plan starts implementation — never implied by "always allow".
       const needsPrompt = req.tool === "ExitPlanMode"
         || (req.tool === "Bash" ? requiresPrompt(String(req.input.command ?? "")) : !alwaysAllowRef.current);
@@ -295,10 +294,9 @@ export function useAgentRunner(
         provider,
         prompt: fullPrompt,
         cwd,
-        mode: resolveCliMode(
-          provider,
-          cfg.cliMode ?? (aiService.getConfig().provider === provider ? aiService.getConfig().cliMode : undefined),
-        ),
+        mode: asked === "agent"
+          ? resolveCliMode(provider, cfg.cliMode ?? (aiService.getConfig().provider === provider ? aiService.getConfig().cliMode : undefined))
+          : CLI_AGENT_PROVIDERS[provider].readOnly,
         model: cfg.model,
         resumeId,
         images: images?.map((img) => ({ base64: img.base64, mediaType: img.mediaType })),
@@ -337,47 +335,15 @@ export function useAgentRunner(
     }
   };
 
-  /** Returns true when the prompt was accepted (queued or a run started).
-   *  False = silently rejected (empty / throttled) — callers draining a queue
-   *  MUST re-queue the item instead of letting it drop. */
+  /** False when nothing was started: another run came first, or the session cannot be reached. Whoever asked keeps the request. */
   const handleAgentRun = async (
     prompt: string,
-    queueCallback?: (item: { type: "agent"; content: string; images?: AttachedImage[] }) => void,
     images?: AttachedImage[],
-    opts?: { fromQueue?: boolean; mode?: AssistantMode; attachment?: Attachment | null },
+    opts?: { mode?: AssistantMode; attachment?: Attachment | null },
   ): Promise<boolean> => {
-    if (isAgentRunning && queueCallback) {
-      queueCallback({ type: "agent", content: prompt, images });
-      return true;
-    }
-    if (isAgentRunning) {
-      // No queue to fall back on — refuse to start a concurrent run. Queue
-      // drains hit this when a run raced in; they re-queue the item and retry.
-      return false;
-    }
-
-    // Guard: reject empty prompts (unless images are attached)
-    const hasImages = images && images.length > 0;
-    if (!prompt.trim() && !hasImages) {
-      console.warn("handleAgentRun: ignoring empty prompt");
-      return false;
-    }
-
-    // Cooldown: prevent rapid-fire runs (min 500ms between starts). Queue
-    // drains are exempt — they are paced by isAgentRunning transitions, and
-    // throttling one used to silently DROP the dequeued prompt.
-    if (!canSendInput(sessionId)) return false;
-    const now = Date.now();
-    if (!opts?.fromQueue && now - lastAgentRunRef.current < 500) {
-      console.warn("handleAgentRun: throttled (too fast)");
-      return false;
-    }
-    lastAgentRunRef.current = now;
-
+    if (isRunningNow() || !canSendInput(sessionId) || (!prompt.trim() && !images?.length)) return false;
     const mode = opts?.mode ?? "agent";
     const readOnly = mode !== "agent";
-    // Do not fall back to a tool-capable CLI when the user asked for a tool-free response.
-    if (readOnly && isCliAgentProvider(asks.provider)) return false;
     // Create and register controller
     const controller = new AbortController();
     registerAbortController(controller);
@@ -407,7 +373,7 @@ export function useAgentRunner(
     const shouldGenerateTitle = !isTabTitleLocked(sessionId) && sessionId && prompt.trim() && aiBehavior.aiTabTitles;
 
     if (isCliAgentProvider(asks.provider)) {
-      await runCliAgentTurn(asks, asks.provider, prompt, images, controller, !!shouldGenerateTitle, work);
+      await runCliAgentTurn(asks, asks.provider, prompt, images, controller, !!shouldGenerateTitle, work, mode);
       work.end();
       return true;
     }

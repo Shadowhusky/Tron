@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react";
+import { useConfig } from "../contexts/ConfigContext";
+import { hasOwnPlace, programIn } from "../features/terminal/waiting";
+import { useRunningCommand } from "../services/blocks";
+import { isTouchDevice } from "../utils/platform";
+import { formatHotkey } from "./useHotkey";
+import { useHandler } from "./useHandler";
+import { useThere, useWholeHeight } from "./useSheets";
+
+/** So often it is said why the box went. */
+const SAID = "tron_box_steps_aside";
+const OFTEN_ENOUGH = 2;
+
+function sayWhy(program: string, keys: string) {
+  const times = Number(localStorage.getItem(SAID)) || 0;
+  if (times >= OFTEN_ENOUGH) return;
+  localStorage.setItem(SAID, String(times + 1));
+  toast(`The box makes room for ${program}. ${keys} brings it back.`);
+}
+const toast = (message?: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
+
+/**
+ * Where the box is. Somebody can put it away, and it steps aside for programs that have a place to type of their own.
+ * Away, it comes when it is called or has something to say, over the terminal, and goes again.
+ */
+export function useBoxPlace(sessionId: string, { active, speaks }: { active: boolean; speaks: boolean }) {
+  const { config, hotkeys, updateConfig } = useConfig();
+  const command = useRunningCommand(sessionId);
+  // A phone lacks keys that such a program needs, and the box has them.
+  const lent = !config.boxStays && !isTouchDevice() && !!command && hasOwnPlace(command);
+  const away = !!config.hidePanelInput || lent;
+  const [called, setCalled] = useState(false);
+  if (called && !away) setCalled(false);
+  const hidden = away && !called && !speaks;
+  const there = useThere(!hidden);
+
+  const explain = useHandler(() => active && !config.hidePanelInput && sayWhy(programIn(command ?? "") ?? "it", formatHotkey(hotkeys.goToBox)));
+  useEffect(() => {
+    if (lent) explain();
+  }, [lent, explain]);
+
+  return {
+    /** The person or a program does without it. */
+    away,
+    /** It made room for a program, only as long as that runs. */
+    lent,
+    hidden,
+    there,
+    whole: useWholeHeight(away, there),
+    called,
+    call: () => {
+      setCalled(true);
+      if (lent) toast();
+    },
+    dismiss: () => setCalled(false),
+    /** For good, until somebody asks for it again. Over a program it only comes and goes. */
+    keep: (on: boolean) => {
+      setCalled(on && lent);
+      if (on || !lent) updateConfig({ hidePanelInput: !on });
+    },
+  };
+}

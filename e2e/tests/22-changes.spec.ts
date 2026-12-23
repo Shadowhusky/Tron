@@ -93,6 +93,11 @@ for (const provider of ["claude-code", "codex-cli"]) {
       await conversation.getByRole("button", { name: "Undo" }).click();
       await expect(conversation.locator(".made")).toContainText("2 files put back");
       expect([project.read("src/total.ts"), project.read("old.txt")]).toEqual([null, "Not needed\n"]);
+
+      // Asked for an answer only, it cannot change anything.
+      await submit(page, `What would you do? DO:${JSON.stringify(steps)}`, "ask");
+      await expect(conversation.locator(".answer")).toHaveCount(2);
+      expect([project.read("src/total.ts"), project.read("old.txt")]).toEqual([null, "Not needed\n"]);
     } finally {
       await quitTron(app);
       removeFolder(profile);
