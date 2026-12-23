@@ -115,9 +115,8 @@ test("a computer that shuts down does not wait for an answer from Tron", async (
     await page.locator(sel.boxText).fill("echo used");
     await page.keyboard.press("Enter");
     await screen(page).toMatch(/^used$/m);
-    const gone = new Promise((done) => app.process().once("exit", () => done("it ended")));
     await end(app);
-    expect(await Promise.race([gone, page.waitForTimeout(15_000).catch(() => gone)]), name).toBe("it ended");
+    await expect.poll(() => app.process().exitCode !== null || app.process().signalCode !== null, { message: name, timeout: 15_000 }).toBe(true);
   }
   await removeFolder(profile);
 });

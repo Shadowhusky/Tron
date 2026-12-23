@@ -109,7 +109,6 @@ function endNow() {
   forceQuit = true;
   app.quit();
 }
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, endNow);
 
 // --- Menu Helper ---
 const createMenu = (win: BrowserWindow) => {
@@ -431,6 +430,8 @@ app.whenReady().then(async () => {
   if (!firstCopy) return;
   setLanguage(app.getSystemLocale());
   watchPower();
+  // Not before, because Electron sets its own way with them until then, which ends in a question.
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, endNow);
   serveModelProxy();
   limitWebPages();
   createWindow();

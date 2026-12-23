@@ -152,8 +152,9 @@ if (platform === "darwin") {
   run("screencapture", "-x", path.join(pictures, "2-the-mac-afterwards.png"));
 }
 if (platform === "win32") for (const name of ["Tron.exe", `Tron-Setup-${to}.exe`, "installer.exe"]) try { run("taskkill", "/F", "/T", "/IM", name); } catch { /* was not running */ }
-// An AppImage runs from a place of its own, under the name it has there.
-else run("pkill", "-f", platform === "linux" ? "/tmp/.mount_Tron" : here.after());
+// An AppImage runs from a place of its own. Only the main part is told to end, and that ends the others.
+else if (platform === "linux") run("sh", "-c", "ps -eo pid,args | grep '/tmp/.mount_Tron' | grep -v -e --type= -e grep | awk '{print $1}' | xargs -r kill");
+else run("pkill", "-f", here.after());
 await wait(6000);
 
 const next = await open(here.after());
