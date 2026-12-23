@@ -1,0 +1,54 @@
+import { expect, type Page } from "@playwright/test";
+
+const BUTTONS = "button, a[href], [role=button], [role=option], [role=tab], [role^=menuitem]";
+
+/** Holds down every button at once, and expects that each still lies under the mouse wherever it did before. */
+export async function expectPressable(page: Page, screen: string) {
+  const before = await page.evaluateHandle(readButtons, BUTTONS);
+  const browser = await page.context().newCDPSession(page);
+  try {
+    await browser.send("DOM.enable");
+    await browser.send("CSS.enable");
+    const { root } = await browser.send("DOM.getDocument", { depth: 0 });
+    const { nodeIds } = await browser.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: BUTTONS });
+    // A button may have gone by now.
+    await Promise.all(nodeIds.map((nodeId) => browser.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] }).catch(() => {})));
+    const lost = await before.evaluate(({ places, still }, buttons) => {
+      const found = new Map<Element, string>();
+      for (const { el, x, y } of places) {
+        // Its neighbours are held too, and may reach over it by a hair.
+        if (!el.isConnected || found.has(el) || document.elementsFromPoint(x, y).some((at) => at.closest(buttons) === el)) continue;
+        const box = el.getBoundingClientRect();
+        const at = `${Math.round(x - box.left)}, ${Math.round(y - box.top)} of ${Math.round(box.width)} × ${Math.round(box.height)}`;
+        found.set(el, `${el.tagName.toLowerCase()}.${el.className} (${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40)}) slips away at ${at}`);
+      }
+      still.remove();
+      return [...found.values()];
+    }, BUTTONS);
+    expect.soft(lost, screen).toEqual([]);
+  } finally {
+    // Lets go of all of them.
+    await browser.detach();
+  }
+}
+
+/** Every place where a button can be pressed: all over the page, and just inside the edges of each. */
+function readButtons(buttons: string) {
+  const still = document.head.appendChild(document.createElement("style"));
+  still.textContent = "*, ::before, ::after { transition: none !important; }";
+  const places: { el: Element; x: number; y: number }[] = [];
+  const look = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest(buttons);
+    if (el) places.push({ el, x, y });
+  };
+  for (let y = 4; y < innerHeight; y += 8) for (let x = 4; x < innerWidth; x += 8) look(x, y);
+  for (const el of document.querySelectorAll(buttons)) {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    look(left + 1, y);
+    look(right - 1, y);
+    look(x, top + 1);
+    look(x, bottom - 1);
+  }
+  return { places, still };
+}

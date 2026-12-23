@@ -57,7 +57,8 @@ const TROUBLES = { NeedsLogin: "signed-out", NeedsMachineAuth: "waiting" };
 async function askTailscale(command) {
   try {
     const { stdout } = await run(command, ["status", "--json"], {
-      timeout: 4000,
+      // A busy computer takes a few seconds to start it.
+      timeout: 10_000,
       maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
       // Without a terminal around it, the one file on a Mac takes itself for the app and refuses.

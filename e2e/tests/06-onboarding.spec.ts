@@ -1,6 +1,8 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
+import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
+import { expectTidy } from "../helpers/tidy";
 
 const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.getItem(k), key);
 
@@ -57,6 +59,33 @@ test.describe("Setup", () => {
     if (await more.isVisible()) await more.click();
     await page.locator(sel.setupConnect("openai")).click();
     await expect(page.locator(sel.setupStep("model")).locator(sel.apiKeyInput)).toBeVisible();
+  });
+
+  test("a server that does not say which models it has lets one be named", async ({ page }) => {
+    const server = await startModel([]);
+    try {
+      await openSetup(page);
+      await page.locator(sel.onboardingNext).click();
+      const others = page.locator(sel.setupOthers);
+      const more = page.locator(sel.setupMore);
+      await expect(others.or(more)).toBeVisible({ timeout: 15_000 });
+      if (await more.isVisible()) await more.click();
+      await page.locator(sel.setupConnect("openai-compat")).click();
+      const step = page.locator(sel.setupStep("model"));
+      await step.locator(sel.baseUrlInput).fill(server.address);
+      await step.locator(sel.baseUrlConfirm).click();
+      const row = page.getByTestId("setup-openai-compat");
+      await expect(row).toContainText("It does not say which models it has.");
+      await expectTidy(page, "a server without a list of models");
+      await row.getByTestId("setup-model").click();
+      await page.keyboard.type("quiet-model");
+      await page.keyboard.press("Enter");
+      await expect(row).toContainText("Answers with quiet-model.");
+      await row.getByRole("button", { name: /^Use / }).click();
+      await expect(row).toContainText("Replied in");
+    } finally {
+      server.stop();
+    }
   });
 
   for (const way of ["the button", "Escape"]) {

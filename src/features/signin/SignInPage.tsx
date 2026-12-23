@@ -25,6 +25,7 @@ export function SignInPage() {
   const [door, setDoor] = useState(now!);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<Refusal>();
+  const [missing, setMissing] = useState(false);
   if (now && now !== door) {
     setDoor(now);
     if (now.refusal && now.refusal !== door.refusal) {
@@ -34,7 +35,8 @@ export function SignInPage() {
   }
   const seconds = useCountdown(problem?.why === "slow" ? problem.until : 0);
   const isCode = door.needs === "code";
-  const said = problem && (problem.why !== "slow" || seconds) ? explainRefusal({ ...problem, wait: seconds }, door.needs) : "";
+  const refused = problem && (problem.why !== "slow" || seconds) ? explainRefusal({ ...problem, wait: seconds }, door.needs) : "";
+  const said = missing ? (isCode ? "Type the code first." : "Type the password first.") : refused;
 
   useAppHeight();
   useEffect(() => document.getElementById("tron-loader")?.remove(), []);
@@ -42,12 +44,16 @@ export function SignInPage() {
   const type = (typed: string) => {
     setText(typed);
     setProblem(undefined);
+    setMissing(false);
     if (isCode && typed.length === CODE_LENGTH && typed !== text) signIn(typed);
   };
   const code = useCodeInput(text, type);
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (text && !door.trying) signIn(text);
+    if (door.trying) return;
+    if (text) return signIn(text);
+    setMissing(true);
+    e.currentTarget.querySelector("input")?.focus();
   };
 
   return (

@@ -28,7 +28,9 @@ test.describe("Saved sessions", () => {
     const row = dialog.locator(SAVED).first();
     await expect(row).toContainText(/just now|ago/);
     const before = await page.locator(".workspace-tab").count();
-    await row.click();
+    // At the word Open, where people press.
+    const bar = dialog.locator(".saved-row .connect-bar").first();
+    await bar.click({ position: { x: (await bar.boundingBox())!.width - 40, y: 28 } });
     await expect(dialog).toBeHidden();
     await expect(page.locator(".workspace-tab")).toHaveCount(before + 1);
   });

@@ -73,10 +73,12 @@ export function ProviderRow({ id, models, looking, open, current, onToggle, onUs
     const model = startingModel(draft, provider.models);
     if (!model) {
       if (!open) onToggle();
-    } else {
-      models.save(id, { model }, true);
-      onUse();
+      // Its list is where to choose one, or to type its name.
+      requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(".model-select")?.click());
+      return;
     }
+    models.save(id, { model }, true);
+    onUse();
     focusSoon(".model-select");
   };
 

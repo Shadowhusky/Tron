@@ -60,6 +60,7 @@
 .setup-ready { min-height: 204px; gap: 0; }
 .setup-ready > .provider-head { min-height: 62px; }
 .setup-ready .button { min-width: 138px; }
+.setup-ready .model-select { width: 178px; }
 .setup-ready small { white-space: normal; }
 .setup-more { min-height: 34px; margin-top: 8px; font-size: 14px; }
 .setup-more:disabled { opacity: .5; }

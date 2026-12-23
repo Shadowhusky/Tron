@@ -114,6 +114,7 @@ export function ModelStep({ onAnswered }: { onAnswered: (name: string, seconds: 
                   models.save(id, { model: chosen.model }, true);
                   onAnswered(PROVIDER_NAMES[id], seconds);
                 }}
+                onNamed={(model) => models.save(id, { model })}
               />
             );
           })}

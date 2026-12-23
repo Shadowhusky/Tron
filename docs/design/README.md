@@ -27,7 +27,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 5. **Mark only what needs a look.** A failed command gets a red dot in the margin. Success is silent.
 6. **The terminal never resizes for the box.** The box grows upward over the sheets, and the terminal slides up only as far as it takes to keep the cursor in view. Opening the conversation and dragging a divider resize it once, at the end.
 7. **Nothing shifts.** Slots have their size before their content arrives. The key has a fixed minimum width. Status text uses tabular figures.
-8. **Colour means machine.** It appears as a small dot beside the machine's name and as the fill of the key, nowhere else. Red as a state is only ever a 6 px dot or a word.
+8. **Colour means machine.** It appears as a small dot beside the machine's name and as the fill of the key, nowhere else. Red as a state is only ever a 6 px dot, a word, or the ring around a field that still needs something.
 
 ## Surfaces
 
@@ -128,6 +128,13 @@ Closing asks only when something would be lost: a program that still runs in the
 A notice never takes the keys from somebody who is typing, neither when it comes nor when it is pressed. That is also why a new version is offered as one: it says "Tron 1.14 is out", counts while it downloads, and ends as "Restart". A dialog with what is new opens only when it is asked for.
 
 What was closed leaves a notice at the bottom, "Closed" with Bring back, for ten seconds. Bring back (⌘⇧T, or ⌃⇧Z on keyboards without ⌘) returns the session to its place. Within the ten seconds the program in it is still running. Later the session comes back with what it showed, from the File menu or the palette. The last ten closings are kept.
+
+## Pressing
+
+- **Every press leads somewhere.** When something is missing, what was pressed opens, the field that needs it gets a red ring and the focus, and one sentence says what to type. The ring goes with the first letter.
+- **Connect tries first.** Tron signs in with what it has, like `ssh` does. What the machine still wants shows when it asks for it. Only a password that is known to be missing is asked for at once.
+- **What looks like a key goes down**, by 3 %. Rows and words stay in place and answer with their tone: one that shrinks takes its end away from under the mouse, and the press is lost.
+- **A row that is one button** can be pressed anywhere. The word at its end, such as Connect or Open, only says what the press does.
 
 ## Nothing here, or something wrong
 

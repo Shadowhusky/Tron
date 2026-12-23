@@ -93,13 +93,26 @@ button:disabled {
   }
 }
 
-/* Buttons answer on the press, not on the release. */
+/* Buttons answer on the press, not on the release. What looks like a key goes down. Rows and words stay in place:
+   one that shrinks takes its end away from under the mouse, and the press is lost. */
+:where(button):active {
+  opacity: 0.7;
+}
+:where(.button, .icon-button, .head-button, .key > button, .menu-item, .quiet-button, .step-line, .thread-starters > button):active {
+  opacity: 1;
+}
 @media (prefers-reduced-motion: no-preference) {
-  button {
+  :where(.button, .icon-button, .key > button, .mini) {
     transition: transform 80ms ease-out;
   }
-  button:active {
+  :where(.button, .icon-button, .key > button, .mini):active {
     transform: scale(0.97);
+  }
+  /* It can still be pressed at its very edge. */
+  :where(.button, .icon-button, .key > button, .mini):active::before {
+    content: "";
+    position: absolute;
+    inset: -1.6%;
   }
 }
 

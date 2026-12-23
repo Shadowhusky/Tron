@@ -97,7 +97,6 @@
 .tool-state { display: grid; place-items: center; flex-shrink: 0; width: 14px; height: 14px; margin-right: 12px; color: var(--ink-2); }
 .tool-state[data-state="failed"]::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
 .tool-open { display: flex; flex: 1; align-items: center; align-self: stretch; gap: 14px; min-width: 0; text-align: left; }
-.tool-open:active { transform: none; }
 .tool-open > small { flex-shrink: 0; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .tool > .switch-button { display: grid; place-items: center; margin-left: 6px; padding: 10px 0 10px 10px; }
 .tool-more { padding: 0 0 14px 26px; }

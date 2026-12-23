@@ -8,7 +8,8 @@ import { getRemoteHostName } from "../../services/remote-bridge";
 import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
 import type { Ways } from "./attempt";
-import { draftOf, type Draft, tronOrigin } from "./draft";
+import { draftOf, tronOrigin } from "./draft";
+import { explain, missingFor } from "./explain";
 import { searchMachines, typedMachine, type Listed, type Source } from "./machineList";
 import { MachineRow } from "./MachineRow";
 import { noteFor } from "./note";
@@ -21,9 +22,17 @@ import { useMachineList, type Why } from "./useMachineList";
 import { usePointed } from "./usePointed";
 import { WaysCard } from "./WaysCard";
 
+/** A saved machine to open the page on: to change it, to press Connect there, or to sign in again after `error`. */
+export interface Wanted {
+  ssh?: string;
+  remote?: string;
+  connect?: boolean;
+  resume?: boolean;
+  error?: string;
+}
+
 interface ConnectPageProps extends Ways {
-  /** Open straight on a saved machine, to change it or, with `resume`, to sign in to it again. */
-  machine?: { ssh?: string; remote?: string; resume?: boolean };
+  machine?: Wanted;
   /** Leave out when the page is a pane of its own. */
   onClose?: () => void;
 }
@@ -40,13 +49,6 @@ const LABELS: Record<Source, string> = {
   openssh: "From your SSH config",
   saved: "Saved",
 };
-
-/** The form comes first while the machine still lacks something only a person knows. */
-const asks = ({ source, ssh, saved }: Listed, draft: Draft) =>
-  draft.via === "ssh" &&
-  (!draft.username ||
-    (!ssh?.username && source !== "openssh") ||
-    (!!saved && "ssh" in saved && saved.ssh.authMethod === "password" && !saved.ssh.savedPassword));
 
 export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPageProps) {
   const straight = machine?.ssh || machine?.remote ? machine : undefined;
@@ -108,9 +110,9 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
       if (!busy) connect.stop();
       return;
     }
-    const draft = draftFor(m);
-    if (asks(m, draft)) connect.open(m.key, draft, false);
-    else connect.start(m.key, draft);
+    const missing = missingFor(m);
+    if (missing) connect.open(m.key, draftFor(m), false, missing);
+    else connect.start(m.key, draftFor(m));
   };
   const options = (m: Listed) => (active?.key === m.key ? connect.stop() : connect.open(m.key, draftFor(m), true));
 
@@ -134,12 +136,15 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
       ({ saved, tronUrl }) => saved && ("ssh" in saved ? saved.ssh.id === wanted.ssh : saved.tron.id === wanted.remote || tronUrl === wanted.remote),
     );
     // Another Tron says best what it wants to see now.
-    if (row?.tronUrl && wanted.resume) setKnock(row);
-    else if (row) connect.show(row.key, draftFor(row), !wanted.resume);
-    else if (wanted.remote?.includes("://")) setText(wanted.remote);
+    if (row && (wanted.connect || (row.tronUrl && wanted.resume))) setKnock(row);
+    else if (row) {
+      const draft = draftFor(row);
+      const why = missingFor(row) ?? (wanted.error ? explain(new Error(wanted.error), draft) : undefined);
+      connect.show(row.key, draft, !wanted.resume, wanted.resume ? why : undefined);
+    } else if (wanted.remote?.includes("://")) setText(wanted.remote);
   }
   useEffect(() => {
-    if (knock) connect.start(knock.key, draftFor(knock));
+    if (knock) pick(knock);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for the machine that was asked for
   }, [knock]);
 
@@ -222,6 +227,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
               data-testid="remote-address"
               aria-label="Machine"
               aria-describedby="connect-note"
+              aria-invalid={note.failed || undefined}
               placeholder="user@host, a name, or a link"
               inputMode="email"
               enterKeyHint="go"

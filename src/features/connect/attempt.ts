@@ -41,7 +41,7 @@ async function readKey({ host, port }: SSHConnectionConfig): Promise<string> {
 }
 
 async function overSsh({ draft, goal, ways, signal, say }: Run): Promise<Attempt | null> {
-  say(`Waiting for ${draft.host.trim()}`);
+  say(`Waiting for ${draft.name.trim() || draft.host.trim()}`);
   const profile = toProfile(draft, await readSsh());
   signal.throwIfAborted();
   if (!profile.fingerprint) return { step: "key", goal, pin: await readKey(profile) };

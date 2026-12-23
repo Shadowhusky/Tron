@@ -1853,7 +1853,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const session = sessionsRef.current.get(sessionId);
     if (!session?.disconnected?.signIn) return attemptReconnect(sessionId, true);
     if (session.remoteUrl) return void window.dispatchEvent(new CustomEvent("tron:open-remote-modal", { detail: { url: session.remoteUrl, resume: true } }));
-    window.dispatchEvent(new CustomEvent("tron:open-ssh-modal", { detail: { profileId: session.sshProfileId, resume: true } }));
+    window.dispatchEvent(new CustomEvent("tron:open-ssh-modal", { detail: { profileId: session.sshProfileId, resume: true, error: session.disconnected.error } }));
   }, [attemptReconnect]);
 
   /** Signed in again: the sessions that were lost there come back, or a new one opens. */

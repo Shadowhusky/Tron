@@ -6,6 +6,7 @@ const PRIVATE = /^(localhost|127\.|\[::1\]|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])
 export function noteFor(target: Target, state: { refused: boolean; nothing: boolean }): { text: string; failed: boolean } {
   if (target.kind === "invalid") return { text: target.reason, failed: state.refused };
   if (state.nothing) return { text: "No machine matches. Type an address, like user@host.", failed: state.refused };
+  if (target.kind === "none" && state.refused) return { text: "Type an address, like user@host.", failed: true };
   if (target.kind === "ssh") return { text: target.note ?? "", failed: false };
   if (target.kind !== "tron") return { text: "", failed: false };
   const { protocol, hostname } = new URL(target.url);

@@ -12,15 +12,18 @@ import { removeFolder } from "./shell";
 
 /**
  * Another computer, reached over SSH: its commands really run, in a home folder of its own. The terminal shows
- * `screen` and takes no input. `leave` ends every connection, and no new one comes about.
+ * `screen` and takes no input. It lets everybody in, or those who know its password. `leave` ends every connection,
+ * and no new one comes about.
  */
-export async function startMachine(screen: string) {
+export async function startMachine(screen: string, password?: string) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron machine's ")));
   const clients = new Set<ssh2.Connection>();
   const server = new ssh2.Server({ hostKeys: [sshKey().private] }, (client) => {
     clients.add(client);
     client.on("error", () => {}).on("close", () => clients.delete(client));
-    client.on("authentication", (ctx) => ctx.accept());
+    client.on("authentication", (ctx) =>
+      password === undefined || (ctx.method === "password" && ctx.password === password) ? ctx.accept() : ctx.reject(["password"]),
+    );
     // A forwarded port ends at whatever answers under that address on this computer.
     client.on("tcpip", (accept, reject, { destIP, destPort }) => {
       const there = net.connect(destPort, destIP === "localhost" ? "127.0.0.1" : destIP);

@@ -1,7 +1,9 @@
+import type { MouseEvent } from "react";
 import { Ellipsis, X } from "lucide-react";
 import type { LineColour } from "../../types";
 import { HostKey } from "./HostKey";
 import { MachineForm } from "./MachineForm";
+import { Missing } from "./missing";
 import type { Listed } from "./machineList";
 import type { Active, Connect } from "./useConnect";
 import { useGrow } from "./useGrow";
@@ -22,6 +24,19 @@ interface MachineRowProps {
   onSave: () => void;
   onRemove: () => void;
 }
+
+/**
+ * The second half of a double click would undo the first: it takes the focus from the form, closes it, or hits Cancel,
+ * which stands where Connect was.
+ */
+const once = (act: () => void) => ({
+  onMouseDown: (e: MouseEvent) => {
+    if (e.detail > 1) e.preventDefault();
+  },
+  onClick: (e: MouseEvent) => {
+    if (e.detail < 2) act();
+  },
+});
 
 export function MachineRow({ machine, colour, health, here, active, connect, onPick, onOptions, onBack, onSave, onRemove }: MachineRowProps) {
   const { key, name, address, source, saved, ssh, expired } = machine;
@@ -48,12 +63,12 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
         <span className="state-slot" aria-hidden>
           {busy ? <i className="spinner" /> : <i className="dot" data-off={off || undefined} />}
         </span>
-        <button type="button" className="connect-pick" aria-expanded={open || undefined} onClick={onPick}>
+        <button type="button" className="connect-pick" aria-expanded={open || undefined} {...once(onPick)}>
           <b>{name}</b>
           <small className={typed ? undefined : "font-mono"}>{busy && !open ? busy.text : address}</small>
         </button>
         {busy && !open ? (
-          <button type="button" className="button connect-cancel" onClick={onBack}>Cancel</button>
+          <button type="button" className="button connect-cancel" {...once(onBack)}>Cancel</button>
         ) : (
           <>
             <button
@@ -83,18 +98,20 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
               onCancel={onBack}
             />
           ) : (
-            <MachineForm
-              key={active.draft.via}
-              active={active}
-              saved={!!saved}
-              eitherWay={!saved && !!ssh && !ssh.username}
-              onEdit={connect.edit}
-              onMore={connect.toggleMore}
-              onSubmit={connect.submit}
-              onSave={onSave}
-              onRemove={onRemove}
-              onCancel={connect.cancel}
-            />
+            <Missing value={attempt?.step === "failed" ? attempt.need : undefined}>
+              <MachineForm
+                key={active.draft.via}
+                active={active}
+                saved={!!saved}
+                eitherWay={!saved && !!ssh && !ssh.username}
+                onEdit={connect.edit}
+                onMore={connect.toggleMore}
+                onSubmit={connect.submit}
+                onSave={onSave}
+                onRemove={onRemove}
+                onCancel={connect.cancel}
+              />
+            </Missing>
           )}
         </div>
       )}

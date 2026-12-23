@@ -18,6 +18,15 @@ export interface Active {
 
 const UNDER_MORE: (Need | undefined)[] = ["host", "port"];
 
+/** Its form is shown, and says what to do in it. */
+const refused = (form: Omit<Active, "attempt">, { changes, ...failure }: Failure): Active => ({
+  ...form,
+  draft: { ...form.draft, ...changes },
+  open: true,
+  more: form.more || UNDER_MORE.includes(failure.need),
+  attempt: { step: "failed", ...failure },
+});
+
 /** The key the machine's sessions and colour go by. */
 export const keyOf = (draft: Draft) =>
   machineKey(draft.via === "tron" ? { remoteUrl: tronOrigin(draft) ?? draft.url } : { sshProfileId: draft.id });
@@ -34,19 +43,12 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
   useEffect(() => () => running.current?.abort(), []);
 
   const busy = active?.attempt?.step === "busy";
-  const show = (key: string, draft: Draft, more: boolean) => setActive({ key, draft, open: true, more, attempt: null });
+  const show = (key: string, draft: Draft, more: boolean, failure?: Failure) => {
+    const form = { key, draft, open: true, more };
+    setActive(failure ? refused(form, failure) : { ...form, attempt: null });
+  };
   const report = (next: Attempt) => setActive((now) => now && { ...now, attempt: next });
-  const fail = ({ changes, ...failure }: Failure) =>
-    setActive(
-      (now) =>
-        now && {
-          ...now,
-          draft: changes ? { ...now.draft, ...changes } : now.draft,
-          open: true,
-          more: now.more || UNDER_MORE.includes(failure.need),
-          attempt: { step: "failed", ...failure },
-        },
-    );
+  const fail = (failure: Failure) => setActive((now) => now && refused(now, failure));
 
   const run = async (next: Omit<Active, "attempt">, goal: Goal, pin?: string) => {
     running.current?.abort();
@@ -79,9 +81,9 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
     busy,
     /** Shows a machine's form. Safe while rendering. */
     show,
-    open: (key: string, draft: Draft, more: boolean) => {
+    open: (...form: Parameters<typeof show>) => {
       running.current?.abort();
-      show(key, draft, more);
+      show(...form);
     },
     start: (key: string, draft: Draft) => void run({ key, draft, open: false, more: false }, "connect"),
     submit: (goal: Goal) => active && !busy && void run(active, goal),

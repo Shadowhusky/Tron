@@ -55,6 +55,7 @@ export function PortField({ port, own, onSave }: PortFieldProps) {
         inputMode="numeric"
         maxLength={5}
         data-testid="web-server-port"
+        aria-invalid={!!problem || undefined}
         value={text}
         onChange={(e) => setTyped(e.target.value.replace(/\D/g, ""))}
         onBlur={() => !changed && setTyped(null)}

@@ -35,6 +35,9 @@ test("the front door asks for the code, says what is wrong, and lets the device 
   const code = page.getByTestId("sign-in-code");
   await expect(code).toBeFocused();
 
+  await page.getByTestId("sign-in").click();
+  await expect(alert(page)).toHaveText("Type the code first.");
+  await expect(code).toBeFocused();
   await code.pressSequentially("aaaa-aaaa");
   await expect(code).toHaveValue("AAAA AAAA");
   await expect(alert(page)).toHaveText("That is not the code.");

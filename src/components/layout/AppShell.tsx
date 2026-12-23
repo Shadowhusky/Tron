@@ -22,6 +22,7 @@ import { useShareSessions } from "../../hooks/useShareSessions";
 import { setAsker } from "../../services/ask";
 import { setSummon } from "../../services/summon";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
+import type { Wanted } from "../../features/connect/ConnectPage";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { loadWhenIdle, onDemand } from "../../utils/onDemand";
@@ -95,7 +96,7 @@ export function AppShell() {
 
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [connect, setConnect] = useState<{ ssh?: string; remote?: string; resume?: boolean } | null>(null);
+  const [connect, setConnect] = useState<Wanted | null>(null);
   const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false });
 
   const connecting = !!connect && !settingUp;
@@ -131,8 +132,8 @@ export function AppShell() {
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on<{ profileId?: string; resume?: boolean }>("tron:open-ssh-modal", ({ profileId, resume }) => setConnect({ ssh: profileId, resume })),
-      on<{ id?: string; url?: string; resume?: boolean }>("tron:open-remote-modal", ({ id, url, resume }) => setConnect({ remote: id ?? url, resume })),
+      on<{ profileId?: string } & Wanted>("tron:open-ssh-modal", ({ profileId, ...how }) => setConnect({ ssh: profileId, ...how })),
+      on<{ id?: string; url?: string } & Wanted>("tron:open-remote-modal", ({ id, url, ...how }) => setConnect({ remote: id ?? url, ...how })),
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => setPalette({ open: true, query, sessionsOnly: false })),
       on("tron:toggleSidebar", toggleSidebar),

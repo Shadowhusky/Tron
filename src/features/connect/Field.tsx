@@ -1,5 +1,6 @@
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useContext, useId, type ComponentProps, type ReactNode } from "react";
 import type { Need } from "./draft";
+import { Missing } from "./missing";
 
 interface FieldProps extends ComponentProps<"input"> {
   label: string;
@@ -15,6 +16,7 @@ interface FieldProps extends ComponentProps<"input"> {
 
 export function Field({ label, need, wide, aside, children, ...input }: FieldProps) {
   const id = useId();
+  const missing = useContext(Missing);
   return (
     <div className="connect-cell" data-wide={wide || undefined}>
       <p>
@@ -22,7 +24,7 @@ export function Field({ label, need, wide, aside, children, ...input }: FieldPro
         {aside}
       </p>
       <div className="field">
-        <input id={id} data-need={need} autoComplete="off" autoCapitalize="off" spellCheck={false} {...input} />
+        <input id={id} data-need={need} aria-invalid={(!!need && need === missing) || undefined} autoComplete="off" autoCapitalize="off" spellCheck={false} {...input} />
         {children}
       </div>
     </div>

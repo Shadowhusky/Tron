@@ -65,6 +65,9 @@ test("a port is forwarded from the menu, and what cannot work says why", async (
   const form = page.getByTestId("port-forward-form");
   const there = form.getByRole("textbox").first();
   await expect(there).toBeFocused();
+  await form.getByRole("button", { name: "Forward" }).click();
+  await expect(there).toHaveAttribute("aria-invalid", "true");
+  await expect(there).toBeFocused();
   await page.keyboard.type("the web server");
   await page.keyboard.press("Enter");
   await expect(form.getByRole("status")).toHaveText("Type a port, like 5173, or a host and port, like db:5432.");

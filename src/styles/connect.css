@@ -45,6 +45,7 @@
   border-color: var(--line);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--line) 22%, transparent);
 }
+.connect-address[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
 /* Two lines fit, so the list below never moves for what is said here. */
 .connect-note {
   min-height: 44px;
@@ -125,6 +126,9 @@
 }
 .connect-row[data-here] .connect-slot > span { visibility: hidden; }
 .connect-row[data-here] .connect-slot > .button { visibility: visible; }
+/* The whole row is one button, so the word at its end only shows the press. */
+.connect-row:has(> .connect-bar > .connect-pick:active) > .connect-back { background: var(--press); }
+.connect-bar:has(> .connect-pick:active) .connect-slot > .button { filter: brightness(.94); transform: scale(.97); }
 @media (hover: hover) {
   .connect-options { opacity: 0; }
   .connect-row:is([data-here], [data-open], :focus-within) .connect-options { opacity: 1; }

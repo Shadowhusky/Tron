@@ -49,7 +49,6 @@
 
 .change-file { z-index: 1; background: var(--bg); }
 .change-name { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row-head); padding: 0 var(--inset); font-size: 13.5px; text-align: left; }
-.change-name:active { transform: none; }
 .change-name > svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-3); transition: transform .16s ease-out; }
 .change-name[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 .change-name .step-folder { color: var(--ink-2); }
@@ -81,7 +80,6 @@
 .change-line[data-marked] { background: color-mix(in srgb, var(--ink) 16%, var(--bg)); color: var(--ink); }
 .change-line[data-marked] > i { color: var(--ink); }
 .change-gap { display: block; height: 26px; padding-left: var(--code); color: var(--ink-3); font-size: 12.5px; text-align: left; }
-.change-gap:active { transform: none; }
 .change-says { padding: 3px var(--inset) 3px var(--code); color: var(--ink-3); font-size: 12.5px; line-height: 20px; }
 .change-space { height: 14px; }
 .changes-scroll:focus-visible [data-here] { background: color-mix(in srgb, var(--ink) 9%, var(--bg)); color: var(--ink); }

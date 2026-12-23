@@ -43,7 +43,6 @@
   background: var(--bg);
 }
 .thread-head h3 { font-size: 15px; font-weight: 600; line-height: 20px; }
-.thread-head button:active { transform: none; }
 .thread-head h3 > button { display: block; width: 100%; border-radius: 4px; text-align: left; }
 .thread-head h3 span {
   display: -webkit-box;
@@ -79,7 +78,7 @@
   line-height: 20px;
   text-align: left;
 }
-button.step-line:active { transform: none; background: var(--press); }
+button.step-line:active { background: var(--press); }
 .step-row > .quiet-button { margin-right: 1px; }
 
 .step-mark { display: grid; place-items: center; flex-shrink: 0; width: 14px; height: 14px; }
@@ -276,7 +275,7 @@ button.step-line:active { transform: none; background: var(--press); }
   text-align: left;
   overflow-wrap: anywhere;
 }
-.thread-starters > button:active { transform: none; background: var(--press); }
+.thread-starters > button:active { background: var(--press); }
 
 /* A tap would leave these on. */
 @media (hover: hover) {

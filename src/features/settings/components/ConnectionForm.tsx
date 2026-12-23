@@ -32,13 +32,20 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
   const [address, setAddress] = useState(kept?.address ?? draft.baseUrl ?? "");
   const [key, setKey] = useState(kept?.key ?? "");
   const [shown, setShown] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<{ text: string; field: "address" | "key" } | null>(null);
   const [silent, setSilent] = useState(false);
   const [checking, setChecking] = useState(false);
   const form = useRef<HTMLDivElement>(null);
   const attempt = useRef<AbortController | null>(null);
+  const focus = (field = "") => {
+    if (!isTouchDevice()) form.current?.querySelector<HTMLElement>(`${field} input`)?.focus({ preventScroll: true });
+  };
+  const fail = (text: string, field: "address" | "key") => {
+    setProblem({ text, field });
+    focus(`.connection-${field}`);
+  };
   const opened = useEffectEvent(() => {
-    if (onCancel && !isTouchDevice()) form.current?.querySelector("input")?.focus({ preventScroll: true });
+    if (onCancel) focus();
   });
   useEffect(() => {
     opened();
@@ -50,7 +57,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
     unsaved.set(provider, now);
     setAddress(now.address);
     setKey(now.key);
-    setProblem("");
+    setProblem(null);
     setSilent(false);
   };
 
@@ -62,17 +69,17 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
     const apiKey = typedKey.trim() || keptKey;
     const next = normalizeProvider({ ...draft, baseUrl: address, apiKey });
     const issue = providerIssue(next, true);
-    if (issue) return setProblem(issue);
+    if (issue) return fail(issue, kind === "cloud" ? "key" : "address");
 
     attempt.current?.abort();
     const { signal } = (attempt.current = new AbortController());
-    setProblem("");
+    setProblem(null);
     setChecking(true);
     const check = await checkProvider(next, signal).catch(() => null);
     if (signal.aborted) return;
     setChecking(false);
     if (check?.state === "refused") {
-      return setProblem(next.apiKey ? "That key was refused. Check it and paste it again." : "This server asks for a key.");
+      return fail(next.apiKey ? "That key was refused. Check it and paste it again." : "This server asks for a key.", "key");
     }
     if (check) client.setQueryData(checkKey(next), check);
     const models = check?.state === "ready" ? check.models : [];
@@ -114,6 +121,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
             className="connection-address"
             data-testid="base-url-input"
             placeholder={localAddresses[provider] ?? "https://api.example.com/v1"}
+            aria-invalid={problem?.field === "address" || undefined}
             value={address}
             onChange={(e) => type({ address: e.target.value })}
           />
@@ -126,6 +134,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
           data-1p-ignore
           data-lpignore="true"
           placeholder={kind === "cloud" ? "Paste your key" : keptKey ? "Key saved" : "Key, if it needs one"}
+          aria-invalid={problem?.field === "key" || undefined}
           value={key}
           onChange={(e) => type({ key: e.target.value })}
           onPaste={(e) => {
@@ -152,7 +161,7 @@ export function ConnectionForm({ draft, onSave, onCancel }: ConnectionFormProps)
         )}
       </div>
       <p className="provider-note" role="status" data-failed={!!problem || undefined}>
-        {problem || note || (keyPage ? (
+        {problem?.text || note || (keyPage ? (
           <>
             Tron sends it only to {name}. {unsealed}{" "}
             <a className="text-link" href={keyPage} target="_blank" rel="noreferrer">
