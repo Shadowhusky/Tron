@@ -35,6 +35,9 @@ async function until(what, look, seconds = 60) {
     const found = await look();
     if (found) return console.log(`ok  ${what}${found === true ? "" : `: ${found}`}`);
   }
+  try {
+    console.log(platform === "win32" ? run("powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object CommandLine -match 'tron' | Format-List Name, CommandLine") : run("sh", "-c", "ps -eo pid,etime,args | grep -i tron | grep -v grep"));
+  } catch { /* nothing runs */ }
   throw new Error(`${what}: not after ${seconds} s`);
 }
 
@@ -125,10 +128,9 @@ await page.screenshot({ path: path.join(pictures, `1-offered-${platform}.png`) }
 await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.downloadUpdate"));
 await until("it is downloaded", async () => (await state()).status === "downloaded", 400);
 await page.waitForTimeout(platform === "darwin" ? 15_000 : 1000); // a Mac still unpacks it
-const closed = app.waitForEvent("close", { timeout: 90_000 });
+const old = app.process();
 await page.evaluate(() => void window.electron.ipcRenderer.invoke("updater.quitAndInstall")).catch(() => {});
-await closed;
-console.log("ok  it made way for the installer");
+await until("the old one has ended", () => old.exitCode !== null || old.signalCode !== null, 90);
 await until(`Tron ${to} is in its place`, () => here.version() === to, 180);
 if (here.whole) console.log(`ok  ${here.whole()}`);
 // The installer for Windows waits for a press on "Finish" at its end.
