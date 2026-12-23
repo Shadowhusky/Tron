@@ -1,4 +1,5 @@
 import { ipcMain, dialog, shell, BrowserWindow } from "electron";
+import fs from "fs";
 import path from "path";
 import { probeBrowserUrl } from "./browserProbe";
 
@@ -35,17 +36,17 @@ export function registerSystemHandlers() {
     }
   });
 
+  // Both answer with what went wrong, or with nothing.
   ipcMain.handle("shell.openPath", async (_event, filePath: string) => {
-    if (typeof filePath === "string" && isAbsolutePath(filePath)) {
-      return await shell.openPath(filePath);
-    }
-    return "Invalid path";
+    if (typeof filePath !== "string" || !isAbsolutePath(filePath)) return "Invalid path";
+    return fs.existsSync(filePath) ? shell.openPath(filePath) : "gone";
   });
 
   ipcMain.handle("shell.showItemInFolder", (_event, filePath: string) => {
-    if (typeof filePath === "string" && isAbsolutePath(filePath)) {
-      shell.showItemInFolder(filePath);
-    }
+    if (typeof filePath !== "string" || !isAbsolutePath(filePath)) return "Invalid path";
+    if (!fs.existsSync(filePath)) return "gone";
+    shell.showItemInFolder(filePath);
+    return "";
   });
 
   // Flush localStorage/IndexedDB to disk — ensures data is persisted before window close

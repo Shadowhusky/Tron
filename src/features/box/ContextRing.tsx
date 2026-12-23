@@ -22,13 +22,14 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
   const { percent, text, managed, summarising, summarise } = useSessionContext(sessionId);
   const { models, label } = useCurrentModel(sessionId);
   const [looking, setLooking] = useState(false);
-  const [problem, setProblem] = useState("");
+  /** How shortening went. */
+  const [said, setSaid] = useState("");
   const focus = useFocusReturn();
   if (hidden || managed || !models.length) return null;
 
   return (
     <>
-      <Popover.Root onOpenChange={() => setProblem("")}>
+      <Popover.Root onOpenChange={() => setSaid("")}>
         <Popover.Trigger asChild>
           <button type="button" className="context-ring" data-testid="context-ring" aria-label={`${percent}% of the context is used`} title="What the model can see" onPointerDown={keepFocus}>
             <svg viewBox="0 0 16 16" aria-hidden>
@@ -43,7 +44,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
               <b>What the model can see</b>
               <span>{percent}%</span>
             </header>
-            <p>{problem || "The terminal and this conversation. It is shortened before it gets full."}</p>
+            <p role="status">{said || "The terminal and this conversation. It is shortened before it gets full."}</p>
             <Popover.Close asChild>
               <button type="button" className="menu-item" onClick={() => requestAnimationFrame(onModel)}>
                 <span>Model</span>
@@ -59,7 +60,12 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
               type="button"
               className="menu-item"
               disabled={summarising}
-              onClick={() => summarise().catch((e: Error) => setProblem(`That did not work: ${e.message || "the model did not answer"}`))}
+              onClick={() =>
+                summarise().then(
+                  (left) => setSaid(`Shortened. It takes ${left}% now.`),
+                  (e: Error) => setSaid(`That did not work: ${e.message || "the model did not answer"}`),
+                )
+              }
             >
               <span>Shorten it now</span>
               {summarising && <i className="spinner" />}

@@ -1,6 +1,5 @@
 import { useMemo, type KeyboardEvent } from "react";
 import { ExternalLink } from "lucide-react";
-import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
 import { FileEditor } from "../../features/files/FileEditor";
 import { fileHome, isNear } from "../../features/files/fileHome";
@@ -8,6 +7,7 @@ import { useFile } from "../../features/files/useFile";
 import { useOutside } from "../../features/files/useOutside";
 import { usePageColour } from "../../features/pages/usePageColour";
 import { leaves } from "../../utils/machines";
+import { openOutside } from "../../utils/openOutside";
 import { abbreviateHome, extractFilename, isElectronApp, isMacOS } from "../../utils/platform";
 import { PaneHead } from "./PaneHead";
 
@@ -72,7 +72,7 @@ export default function CodeEditorPane({ sessionId, filePath, sourceSessionId }:
             className="icon-button"
             aria-label="Open in another app"
             title="Open in another app"
-            onClick={() => void window.electron.ipcRenderer.invoke(IPC.SHELL_OPEN_PATH, filePath)?.catch(() => {})}
+            onClick={() => void openOutside(filePath)}
           >
             <ExternalLink />
           </button>

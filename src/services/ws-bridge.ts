@@ -571,8 +571,7 @@ export function initWebSocketBridge() {
       openExternal: (url: string) =>
         window.open(url, "_blank") as unknown as Promise<void>,
       openPath: (_filePath: string) => Promise.resolve("") as Promise<string>,
-      showItemInFolder: (_filePath: string) =>
-        Promise.resolve() as Promise<void>,
+      showItemInFolder: (_filePath: string) => Promise.resolve("") as Promise<string>,
       flushStorage: () => Promise.resolve() as Promise<void>,
       saveSessionLog: (data: {
         sessionId: string;

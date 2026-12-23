@@ -39,7 +39,7 @@ interface Window {
       writeSessions: (data: Record<string, unknown>) => Promise<boolean>;
       openExternal: (url: string) => Promise<void>;
       openPath: (filePath: string) => Promise<string>;
-      showItemInFolder: (filePath: string) => Promise<void>;
+      showItemInFolder: (filePath: string) => Promise<string>;
       flushStorage: () => Promise<void>;
       saveSessionLog: (data: {
         sessionId: string;

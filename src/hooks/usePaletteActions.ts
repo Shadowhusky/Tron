@@ -7,8 +7,9 @@ import { useTheme } from "../contexts/ThemeContext";
 import { isSshOnly } from "../services/mode";
 import { disconnectRemote, getActiveRemoteConnections } from "../services/remote-bridge";
 import type { SSHConnectionConfig } from "../types";
-import { extractFilename, isElectronApp } from "../utils/platform";
+import { openOutside } from "../utils/openOutside";
 import type { FocusDirection } from "../utils/paneNav";
+import { extractFilename, isElectronApp } from "../utils/platform";
 import { formatHotkey } from "./useHotkey";
 
 interface Options {
@@ -109,7 +110,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
         id: "reveal",
         label: `Open the folder ${extractFilename(session.cwd)}`,
         section: "Terminal",
-        run: () => void ipc?.invoke("shell.openPath", session.cwd!)?.catch(() => {}),
+        run: () => void openOutside(session.cwd!),
       },
 
       { id: "sidebar", label: "Show or hide the sidebar", hint: key("toggleSidebar"), section: "Tron", run: onToggleSidebar },

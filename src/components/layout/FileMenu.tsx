@@ -4,6 +4,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { requestEditorReveal } from "../../services/editorReveal";
 import { writeClipboardText } from "../../utils/clipboard";
 import { LOCAL_MACHINE, machineKey } from "../../utils/machines";
+import { openOutside } from "../../utils/openOutside";
 import { isElectronApp, isMacOS } from "../../utils/platform";
 import { isTextFile } from "../../utils/terminalLinks";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../ui/Menu";
@@ -42,16 +43,11 @@ export function FileMenu() {
     return () => window.removeEventListener("tron:openEditorTab", onOpen);
   }, [openEditorTab]);
 
-  const ipc = window.electron?.ipcRenderer;
   const edit = (open: typeof openEditorTab) => () => {
     if (file!.line) requestEditorReveal(file!.filePath, file!.line);
     open(file!.filePath, file!.sourceSessionId);
   };
-  const reveal = () => {
-    const { filePath, isDirectory } = file!;
-    if (isDirectory) void ipc?.invoke("shell.openPath", filePath)?.catch(() => {});
-    else ipc?.invoke("shell.showItemInFolder", filePath)?.catch(() => ipc.invoke("shell.openPath", filePath)?.catch(() => {}));
-  };
+  const reveal = () => void openOutside(file!.filePath, file!.isDirectory ? "open" : "show");
   const isHere = machineKey(sessions.get(file?.sourceSessionId ?? "")) === LOCAL_MACHINE;
   const position = [file?.line, file?.line && file.col].filter(Boolean).join(":");
 

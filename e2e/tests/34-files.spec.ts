@@ -50,6 +50,18 @@ test("a file is opened at the line that was clicked, changed and saved", async (
   await project.clean();
 });
 
+test("a file that is gone is said to be gone", async ({ page }) => {
+  const project = makeProject();
+  await goTo(page, project.top);
+  await typeInTerminal(page, `echo "src/cart.ts:10:3"`);
+  await clickRow(page, "src/cart.ts");
+  const show = page.getByRole("menuitem", { name: /^Show in/ });
+  await expect(show).toBeVisible();
+  await project.clean();
+  await show.click();
+  await expect(page.getByText("cart.ts is not there any more.")).toBeVisible();
+});
+
 test("an open file follows what an agent writes, and keeps the place and what was typed", async ({ page }) => {
   const project = makeProject();
   await goTo(page, project.top);

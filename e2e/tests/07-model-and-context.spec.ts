@@ -28,7 +28,8 @@ test.describe("Place, model and context", () => {
     await page.locator(sel.contextRing).click();
     const sheet = page.locator(sel.contextSheet);
     await expect(sheet).toContainText("%");
-    await expect(sheet).toContainText("Shorten it now");
+    await sheet.getByRole("button", { name: "Shorten it now" }).click();
+    await expect(sheet.getByRole("status")).toHaveText(/^Shortened\. It takes \d+% now\.$/);
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   });

@@ -280,7 +280,7 @@ const electronAPI = {
     openPath: (filePath: string) =>
       ipcRenderer.invoke("shell.openPath", filePath) as Promise<string>,
     showItemInFolder: (filePath: string) =>
-      ipcRenderer.invoke("shell.showItemInFolder", filePath) as Promise<void>,
+      ipcRenderer.invoke("shell.showItemInFolder", filePath) as Promise<string>,
     flushStorage: () =>
       ipcRenderer.invoke("system.flushStorage") as Promise<void>,
     saveSessionLog: (data: {
