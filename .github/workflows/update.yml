@@ -13,65 +13,100 @@ on:
 permissions:
   contents: read
 jobs:
-  # Temporary: do first installations crash or hang on Windows, and on what?
-  first:
+  # Temporary: does this Tron show its icon in a Dock that has a picture of the old one?
+  dock:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4]
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: x=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); echo "$x"; sudo xcode-select -s "$x"
+      - run: npm ci --no-audit --no-fund && npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir --publish never -c.mac.notarize=false
       - run: |
-          for v in 1.12.2 1.13.0; do curl -sSLo setup-$v.exe https://github.com/Shadowhusky/Tron/releases/download/v$v/Tron-Setup-$v.exe; done
-          mkdir -p shots
-          cat > shot.ps1 <<'PS'
-          param($to)
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
-          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Left, $all.Top, 0, 0, $picture.Size)
-          $picture.Save($to)
-          Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'setup|tron|powershell|cmd|tasklist|find|WerFault|Uninst|conhost' } | ForEach-Object { "   $($_.ProcessId) from $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
-          Get-Process | Where-Object MainWindowTitle | ForEach-Object { "   window: $($_.ProcessName) '$($_.MainWindowTitle)'" }
-          PS
-          cat > first.mjs <<'JS'
-          import { spawn, spawnSync } from "node:child_process";
-          import path from "node:path";
-          const reg = (...args) => spawnSync("reg", args, { encoding: "utf8" });
-          const run = (version, args) =>
-            new Promise((done) => {
-              const began = Date.now();
-              const setup = spawn(path.resolve(`setup-${version}.exe`), args, { stdio: "ignore" });
-              const late = setTimeout(() => {
-                const shot = `shots\\${version}-${began}.png`;
-                console.log(spawnSync("powershell", ["-NoProfile", "-File", "shot.ps1", shot], { encoding: "utf8" }).stdout);
-                spawnSync("taskkill", ["/T", "/F", "/PID", String(setup.pid)]);
-                done(`HANGS`);
-              }, 90_000);
-              setup.on("exit", (code) => (clearTimeout(late), done(`${code === 0 ? "ok" : "0x" + (code >>> 0).toString(16)} ${((Date.now() - began) / 1000).toFixed(1)}s`)));
-            });
-          for (const version of ["1.13.0", "1.12.2", "1.13.0", "1.12.2"]) {
-            for (const [what, args, first] of [["first", ["/S", "/currentuser"], true], ["update", ["--updated", "/S"], false]]) {
-              const seen = [];
-              for (const until = Date.now() + 4 * 60_000; seen.length < 12 && Date.now() < until; ) {
-                if (first) for (const key of ["HKCU\\Software\\b114e0c8-2c65-593e-a520-c210efc41840", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\b114e0c8-2c65-593e-a520-c210efc41840"]) reg("delete", key, "/f");
-                seen.push(await run(version, args));
-              }
-              console.log("SETUP", version, what, seen.join(", "));
+          ls release; codesign -dv release/mac-arm64/Tron.app 2>&1 | grep -E "Signature|Identifier"
+          python3 -m venv ~/v && ~/v/bin/pip -q install pillow
+          curl -sSLo ~/1.9.1.zip https://github.com/Shadowhusky/Tron/releases/download/v1.9.1/Tron-1.9.1-arm64-mac.zip
+          cat > ~/dock.py <<'PY'
+          import json, os, plistlib, shutil, subprocess, time
+          from PIL import Image
+          home = os.path.expanduser("~"); shots = f"{home}/shots"; os.makedirs(shots, exist_ok=True)
+          APP = "/Applications/Tron.app"; NEW = os.path.abspath("release/mac-arm64/Tron.app"); profile = f"{home}/Library/Application Support/Tron"
+          LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+          def sh(*a): return subprocess.run(a, capture_output=True, text=True)
+          cache = sh("getconf", "DARWIN_USER_CACHE_DIR").stdout.strip() + "com.apple.dock.iconcache"
+          def look(name, want, wait=4):
+              time.sleep(wait); file = f"{shots}/{name}.png"; sh("screencapture", "-x", file)
+              im = Image.open(file).convert("RGB"); w, h = im.size; im = im.crop((0, int(h * .9), w, h)); new = old = 0
+              for r, g, b in im.getdata():
+                  if r < 60 and 90 < g < 145 and 50 < b < 105: new += 1
+                  if 150 < r < 200 and 90 < g < 150 and b > 185: old += 1
+              got = "green" if new > 150 else "purple" if old > 40 else "?"
+              print(f"   {'ok ' if got == want else 'BAD'} {name:28} {got:7} new {new} old {old}", flush=True)
+          def note(): print("       note:", open(f"{profile}/dock.json").read() if os.path.exists(f"{profile}/dock.json") else "none", flush=True)
+          def start(): sh("open", "-g", "-a", APP); time.sleep(9)
+          def stop(): sh("pkill", "-x", "Tron"); time.sleep(5); sh("pkill", "-9", "-x", "Tron"); time.sleep(1)
+          def dock(): sh("killall", "Dock"); time.sleep(6)
+          def tiles(pinned):
+              p = plistlib.loads(subprocess.run(["defaults", "export", "com.apple.dock", "-"], capture_output=True).stdout)
+              p["recent-apps"] = []; p["persistent-apps"] = [t for t in p.get("persistent-apps", []) if "Tron" not in str(t)]
+              if pinned: p["persistent-apps"].append({"tile-data": {"file-data": {"_CFURLString": APP, "_CFURLStringType": 0}}})
+              subprocess.run(["defaults", "import", "com.apple.dock", "-"], input=plistlib.dumps(p)); dock()
+          def put(app): shutil.rmtree(APP, ignore_errors=True); sh("ditto", app, APP); sh(LS, "-f", APP)
+          def settings(): os.makedirs(profile, exist_ok=True); open(f"{profile}/tron.config.json", "w").write(json.dumps({"configured": True, "tutorialCompleted": True, "autoUpdate": False, "webServer": {"enabled": False}}))
+          os.makedirs(f"{home}/a", exist_ok=True); sh("ditto", "-xk", f"{home}/1.9.1.zip", f"{home}/a")
+          for pinned in (True, False):
+              kind = "pinned" if pinned else "recent"; print(f"== {kind}: from 1.9.1", flush=True)
+              stop(); shutil.rmtree(profile, ignore_errors=True); put(f"{home}/a/Tron.app"); settings()
+              if os.path.exists(cache): os.remove(cache)
+              tiles(pinned); start(); stop(); look(f"{kind}-0-old", "purple")
+              put(NEW); start(); look(f"{kind}-1-updated-running", "green"); note(); stop(); look(f"{kind}-2-closed", "purple")
+              dock(); start(); look(f"{kind}-3-the-next-day", "green"); note(); stop()
+              tiles(False); tiles(True); look(f"{kind}-4-put-in-again", "green"); start(); look(f"{kind}-5-and-running", "green"); stop()
+          print("== after an update of macOS", flush=True)
+          json.dump({"icon": "", "macos": "1.0"}, open(f"{profile}/dock.json", "w")); start(); note(); look("macos-running", "green"); stop()
+          print("== a new installation", flush=True)
+          shutil.rmtree(profile, ignore_errors=True); shutil.rmtree(APP); tiles(False); put(NEW); start(); note(); look("new-running", "green"); stop(); look("new-closed", "green")
+          PY
+          ~/v/bin/python ~/dock.py
+          cat > ~/icons.swift <<'SWIFT'
+          import AppKit
+          // The icon macOS has for each app, at several sizes in points, on a dark ground. Arguments: picture, apps.
+          let args = CommandLine.arguments
+          let sizes = [16, 32, 64, 128]
+          let apps = Array(args.dropFirst(2))
+          let width = sizes.reduce(0) { $0 + $1 + 16 } + 16, rowHeight = 144
+          let sheet = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: rowHeight * apps.count, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: sheet)
+          NSColor(white: 0.3, alpha: 1).setFill()
+          NSRect(x: 0, y: 0, width: width, height: rowHeight * apps.count).fill()
+          for (row, app) in apps.enumerated() {
+            let icon = NSWorkspace.shared.icon(forFile: app)
+            var x = 16
+            for size in sizes {
+              icon.draw(in: NSRect(x: x, y: rowHeight * (apps.count - 1 - row) + 8, width: size, height: size))
+              x += size + 16
             }
           }
-          JS
-          node first.mjs
+          NSGraphicsContext.restoreGraphicsState()
+          try! sheet.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[1]))
+          SWIFT
+          swiftc ~/icons.swift -o ~/icons && ~/icons ~/shots/sizes.png /Applications/Tron.app /System/Applications/Notes.app
+          ls -la /Applications/Tron.app/Contents/Resources | grep -E "Assets|icns"; plutil -extract CFBundleIconName raw /Applications/Tron.app/Contents/Info.plist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: setup-${{ matrix.machine }}
-          path: shots/
-          if-no-files-found: ignore
+          name: dock-${{ matrix.os }}
+          path: ~/shots/
           retention-days: 2
   update:
     if: github.event_name == 'workflow_dispatch'
