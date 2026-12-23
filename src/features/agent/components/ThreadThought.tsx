@@ -46,8 +46,9 @@ export function WholeThought({ text, growing }: { text: string; growing: boolean
     const sheet = el.parentElement!;
     let high = el.offsetHeight;
     const watch = new ResizeObserver(() => {
-      const hidden = el.offsetHeight - sheet.clientHeight;
-      if (sheet.scrollTop > -1) glide(el, Math.min(el.offsetHeight - high, hidden));
+      // Only what goes past the top moves. A short thought stands still.
+      const past = el.offsetHeight - sheet.clientHeight;
+      if (sheet.scrollTop > -1) glide(el, Math.max(0, Math.min(el.offsetHeight - high, past)));
       high = el.offsetHeight;
     });
     watch.observe(el);
