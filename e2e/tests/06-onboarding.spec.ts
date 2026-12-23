@@ -78,6 +78,8 @@ test.describe("Setup", () => {
       await expect(row).toContainText("It does not say which models it has.");
       await expectTidy(page, "a server without a list of models");
       await row.getByTestId("setup-model").click();
+      await expect(page.getByTestId("setup-model-name")).toBeFocused();
+      if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/setup-model.png` });
       await page.keyboard.type("quiet-model");
       await page.keyboard.press("Enter");
       await expect(row).toContainText("Answers with quiet-model.");

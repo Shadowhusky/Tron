@@ -41,7 +41,8 @@ function readButtons(buttons: string) {
     const el = document.elementFromPoint(x, y)?.closest(buttons);
     if (el) places.push({ el, x, y });
   };
-  for (let y = 4; y < innerHeight; y += 8) for (let x = 4; x < innerWidth; x += 8) look(x, y);
+  // No row is lower than the steps of this grid.
+  for (let y = 8; y < innerHeight; y += 16) for (let x = 8; x < innerWidth; x += 16) look(x, y);
   for (const el of document.querySelectorAll(buttons)) {
     const { left, right, top, bottom } = el.getBoundingClientRect();
     const [x, y] = [(left + right) / 2, (top + bottom) / 2];
