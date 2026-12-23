@@ -542,9 +542,14 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     let started: Promise<unknown> | undefined;
     const shellTells = () => marked && runningCommand(sessionId) === null;
     let promptAt = 0;
-    /** A shell says after its prompt that it takes several lines in one piece. On a busy computer that takes a moment. */
+    let isOldShell = false;
+    /** A shell says after its prompt that it takes several lines in one piece. On a busy computer that takes a moment, and an old one never says it. */
     const pasteMode = async () => {
-      while (!term.modes.bracketedPasteMode && shellTells() && Date.now() - promptAt < 600) await new Promise((done) => setTimeout(done, 25));
+      while (!term.modes.bracketedPasteMode && !isOldShell && shellTells()) {
+        if (Date.now() - promptAt > 600) isOldShell = true;
+        else await new Promise((done) => setTimeout(done, 25));
+      }
+      if (term.modes.bracketedPasteMode) isOldShell = false;
       return term.modes.bracketedPasteMode;
     };
     const paste = async (text: string) => {

@@ -93,7 +93,11 @@ test("what a session printed is still there after everything has ended at once",
 
   const again = await launchTron(profile);
   try {
-    await screen(await again.firstWindow()).toContain("kept-42");
+    const back = await again.firstWindow();
+    await screen(back).toMatch(/[❯%$#>]\s*$/);
+    // On Windows the console clears the screen as the shell starts, and what was there is one scroll up.
+    const id = await firstSession(back);
+    await expect.poll(() => back.evaluate((id) => window.__tronScreen!(id, 200), id)).toContain("kept-42");
   } finally {
     await quitTron(again);
     await removeFolder(profile);

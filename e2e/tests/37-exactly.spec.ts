@@ -161,6 +161,7 @@ test("a shell that would run each line at once is asked about first", async ({ p
   await screen(page).click();
   // One line waits for Return, also when it was copied with its end.
   await pasteWithKeys(page, "echo single-$((40+1))\n");
+  await expectScreen(screen(page)).toMatch(/echo single-/);
   await page.waitForTimeout(500);
   expect(await screenText(screen(page))).not.toContain("single-41");
   await page.keyboard.press("Enter");
