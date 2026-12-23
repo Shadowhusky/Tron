@@ -13,68 +13,133 @@ on:
 permissions:
   contents: read
 jobs:
-  # Temporary: how often does the Windows setup crash, where, and does the newer NSIS cure it?
-  loop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022]
-        toolset: ["0.0.0", "1.2.1", "real"]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+  # Temporary: do first installations crash on Windows, and what makes the Dock take the new icon?
+  first:
+    runs-on: windows-latest
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
+      - run: |
+          for v in 1.12.2 1.13.0; do curl -sSLo setup-$v.exe https://github.com/Shadowhusky/Tron/releases/download/v$v/Tron-Setup-$v.exe; done
+          cat > first.mjs <<'JS'
+          import { spawnSync } from "node:child_process";
+          import path from "node:path";
+          for (const version of ["1.12.2", "1.13.0", "1.12.2"]) {
+            const codes = {};
+            let n = 0;
+            for (const until = Date.now() + 8 * 60_000; n < 40 && Date.now() < until; n++) {
+              spawnSync("reg", ["delete", "HKCU\\Software\\b114e0c8-2c65-593e-a520-c210efc41840", "/f"]);
+              const { status } = spawnSync(path.resolve(`setup-${version}.exe`), ["/S", "/currentuser"]);
+              const code = "0x" + status.toString(16);
+              codes[code] = (codes[code] ?? 0) + 1;
+            }
+            console.log("FIRST", version, n, "times", JSON.stringify(codes));
+          }
+          JS
+          node first.mjs
+  dock:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: A small Tron
-        if: matrix.toolset != 'real'
-        run: |
-          npm ci --no-audit --no-fund --ignore-scripts
-          mkdir -p small/resources
-          cp /c/Windows/System32/where.exe small/Tron.exe
-          head -c 3000000 /dev/urandom > small/resources/app.asar
-          npx electron-builder --win nsis --x64 --prepackaged small --publish never -c.toolsets.nsis=${{ matrix.toolset }}
-          mv release/*.exe setup.exe
-      - name: The real one
-        if: matrix.toolset == 'real'
-        run: curl -sSLo setup.exe https://github.com/Shadowhusky/Tron/releases/download/v1.12.2/Tron-Setup-1.12.2.exe
-      - name: Again and again
-        run: |
-          ls -la setup.exe
-          cat > loop.mjs <<'JS'
-          import { spawnSync } from "node:child_process";
-          import path from "node:path";
-          const real = process.argv[2] === "real";
-          const end = Date.now() + 18 * 60_000;
-          for (const args of [["/S", "/currentuser"], ["--updated", "/S"]]) {
-            const codes = {}, bad = [];
-            let n = 0, slowest = 0;
-            const until = Date.now() + 9 * 60_000;
-            for (; n < (real ? 60 : 300) && Date.now() < until; n++) {
-              const began = Date.now();
-              const { status, error } = spawnSync(path.resolve("setup.exe"), args);
-              const code = error ? error.code : "0x" + status.toString(16);
-              codes[code] = (codes[code] ?? 0) + 1;
-              slowest = Math.max(slowest, Date.now() - began);
-              if (status !== 0) bad.push(`${n} after ${Date.now() - began} ms`);
-            }
-            console.log(args.join(" "), n, "times", JSON.stringify(codes), "slowest", slowest, "ms", bad.slice(0, 12).join(", "));
+      - run: |
+          sw_vers
+          python3 -m venv ~/v && ~/v/bin/pip -q install pillow
+          for v in 1.9.1 1.13.0; do curl -sSLo ~/$v.zip https://github.com/Shadowhusky/Tron/releases/download/v$v/Tron-$v-arm64-mac.zip; done
+          cat > ~/dock.py <<'PY'
+          import json, os, plistlib, shutil, subprocess, sys, time
+          from PIL import Image
+          home = os.path.expanduser("~"); shots = f"{home}/shots"; os.makedirs(shots, exist_ok=True)
+          APP = "/Applications/Tron.app"
+          LS = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+          def sh(*a, **k): return subprocess.run(a, capture_output=True, text=True, **k)
+          cache = sh("getconf", "DARWIN_USER_CACHE_DIR").stdout.strip() + "com.apple.dock.iconcache"
+          def look(name, wait=5):
+              time.sleep(wait); file = f"{shots}/{name}.png"; sh("screencapture", "-x", file)
+              im = Image.open(file).convert("RGB"); w, h = im.size; im = im.crop((0, int(h * .9), w, h)); new = old = 0
+              for r, g, b in im.getdata():
+                  if r < 60 and 90 < g < 145 and 50 < b < 105: new += 1
+                  if 150 < r < 200 and 90 < g < 150 and b > 185: old += 1
+              answer = "GREEN" if new > 150 else "purple" if old > 40 else "?"
+              print(f"   {name:34} {answer:7} new {new} old {old}", flush=True); return answer
+          def start(): sh("open", "-g", "-a", APP); time.sleep(9)
+          def stop(): sh("pkill", "-x", "Tron"); time.sleep(4); sh("pkill", "-9", "-x", "Tron"); time.sleep(1)
+          def dock(): sh("killall", "Dock"); time.sleep(6)
+          def note():
+              try:
+                  p = plistlib.loads(subprocess.run(["defaults", "export", "com.apple.dock", "-"], capture_output=True).stdout)
+                  for kind in ("persistent-apps", "recent-apps"):
+                      for t in p.get(kind, []):
+                          d = t.get("tile-data", {})
+                          if "Tron" in str(d.get("file-label")) or "Tron" in str(d.get("file-data")): print("   ", kind, "file-mod-date", d.get("file-mod-date"), "parent-mod-date", d.get("parent-mod-date"), flush=True)
+              except Exception as e: print("   note:", e)
+          def unpack(v, to): shutil.rmtree(to, ignore_errors=True); os.makedirs(to); sh("ditto", "-xk", f"{home}/{v}.zip", to)
+          def fresh(pinned):
+              stop(); shutil.rmtree(APP, ignore_errors=True); unpack("1.9.1", f"{home}/a"); shutil.move(f"{home}/a/Tron.app", APP); sh(LS, "-f", APP)
+              p = plistlib.loads(subprocess.run(["defaults", "export", "com.apple.dock", "-"], capture_output=True).stdout)
+              p["recent-apps"] = []
+              p["persistent-apps"] = [t for t in p.get("persistent-apps", []) if "Tron" not in str(t)]
+              if pinned: p["persistent-apps"].append({"tile-data": {"file-data": {"_CFURLString": APP, "_CFURLStringType": 0}}})
+              subprocess.run(["defaults", "import", "com.apple.dock", "-"], input=plistlib.dumps(p))
+              if os.path.exists(cache): os.remove(cache)
+              dock(); start(); stop()
+          def replaced(change=None):
+              """As the updater does it: the old one goes away, the new one takes its place."""
+              unpack("1.13.0", f"{home}/b")
+              if change: change(f"{home}/b/Tron.app")
+              shutil.rmtree(f"{home}/gone", ignore_errors=True); os.rename(APP, f"{home}/gone"); os.rename(f"{home}/b/Tron.app", APP)
+              start(); stop()
+          def renamed(app):
+              info = f"{app}/Contents/Info.plist"; p = plistlib.load(open(info, "rb")); os.rename(f"{app}/Contents/Resources/{p['CFBundleIconFile']}", f"{app}/Contents/Resources/tron.icns")
+              p["CFBundleIconFile"] = "tron.icns"; plistlib.dump(p, open(info, "wb")); sh("codesign", "--force", "--deep", "-s", "-", app)
+          def modern(app):
+              d = f"{home}/Icon.icon"; out = f"{home}/compiled"; os.makedirs(d + "/Assets", exist_ok=True); os.makedirs(out, exist_ok=True)
+              Image.open("build/icon.png").convert("RGB").save(d + "/Assets/key.png")
+              json.dump({"fill": {"solid": "srgb:0.10588,0.47843,0.29804,1.00000"}, "groups": [{"layers": [{"image-name": "key.png", "name": "key", "glass": False}], "shadow": {"kind": "none", "opacity": 0}, "specular": False, "translucency": {"enabled": False, "value": 0.5}}], "supported-platforms": {"squares": ["macOS"]}}, open(d + "/icon.json", "w"))
+              r = sh("xcrun", "actool", d, "--compile", out, "--platform", "macosx", "--minimum-deployment-target", "26.0", "--app-icon", "Icon", "--output-partial-info-plist", out + "/p.plist", "--target-device", "mac"); print("    actool", r.returncode, os.listdir(out))
+              info = f"{app}/Contents/Info.plist"; p = plistlib.load(open(info, "rb")); shutil.copy(out + "/Assets.car", f"{app}/Contents/Resources/Assets.car")
+              p["CFBundleIconName"] = "Icon"; plistlib.dump(p, open(info, "wb")); sh("codesign", "--force", "--deep", "-s", "-", app)
+          touch = lambda: os.utime(APP)
+          register = lambda: sh(LS, "-f", APP)
+          def forget(): os.path.exists(cache) and os.remove(cache)
+          cures = {
+              "nothing": [], "touch": [touch], "register": [register], "touch+register": [touch, register],
+              "dock": [dock], "touch+dock": [touch, dock], "register+dock": [register, dock], "touch+register+dock": [touch, register, dock],
+              "forget": [forget], "forget+dock": [lambda: sh("killall", "-STOP", "Dock"), forget, lambda: sh("killall", "-9", "Dock"), lambda: time.sleep(6)],
           }
-          JS
-          node loop.mjs ${{ matrix.toolset }}
-      - name: What Windows says about the crashes
-        shell: pwsh
-        run: |
-          $all = Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error'} -ErrorAction SilentlyContinue
-          "$($all.Count) crashes in the log"
-          $all | ForEach-Object { ($_.Message -split "`n" | Select-String 'module name|code|offset|application name').Line.Trim() -join ' | ' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 12 Count, Name | Format-List
+          def others(kind, pinned):
+              for name, change in (("another-name", renamed), ("new-format", modern)):
+                  print(f"== {kind}: {name}", flush=True)
+                  try:
+                      fresh(pinned); replaced(change); look(f"{kind}-{name}-1-updated"); start(); look(f"{kind}-{name}-3-running"); stop(); look(f"{kind}-{name}-4-closed"); dock(); look(f"{kind}-{name}-5-dock")
+                  except Exception as e: print("   ", repr(e), flush=True)
+          for pinned in (True, False):
+              kind = "pinned" if pinned else "recent"
+              for name, steps in cures.items():
+                  if not pinned and name not in ("nothing", "touch", "touch+register"): continue
+                  print(f"== {kind}: {name}", flush=True)
+                  fresh(pinned); look(f"{kind}-{name}-0-old", 3); replaced(); look(f"{kind}-{name}-1-updated", 3)
+                  if name == "nothing": note()
+                  for step in steps: step()
+                  look(f"{kind}-{name}-2-cured"); start(); look(f"{kind}-{name}-3-running", 2); stop(); look(f"{kind}-{name}-4-closed", 3)
+                  if name in ("nothing", "touch"): note()
+              if pinned: others(kind, pinned)
+          PY
+          ~/v/bin/python ~/dock.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dock-${{ matrix.os }}
+          path: ~/shots/
+          retention-days: 2
   update:
     if: github.event_name == 'workflow_dispatch'
     strategy:
