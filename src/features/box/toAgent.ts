@@ -14,14 +14,14 @@ const LONGEST_MS = 2500;
 const shown = (sessionId: string) => (readScreenBuffer(sessionId, ROWS) ?? "").replace(/[\s│┃|]/g, "");
 const countPictures = (sessionId: string) => shown(sessionId).match(/\[Image/g)?.length ?? 0;
 
-/** Claude Code and Codex put `[Image #1]` or the like in the place of the path. Others keep the path. */
-async function pastePicture(sessionId: string, path: string) {
-  const before = countPictures(sessionId);
+const pause = () => new Promise((done) => setTimeout(done, 50));
+
+/** Until so many pictures stand there. Claude Code and Codex put `[Image #1]` or the like in the place of a path. Others keep the path. */
+async function taken(sessionId: string, path: string, pictures: number) {
   const folder = path.split(/[/\\]/).at(-2)!;
-  pasteInto(sessionId, typedPaths([path]));
   for (const until = Date.now() + LONGEST_MS; Date.now() < until; ) {
-    await new Promise((done) => setTimeout(done, 50));
-    if (countPictures(sessionId) > before || shown(sessionId).includes(folder)) return;
+    await pause();
+    if (countPictures(sessionId) >= pictures || shown(sessionId).includes(folder)) return;
   }
 }
 
@@ -30,7 +30,16 @@ export const copiesOf = (images: AttachedImage[], shell: AtShell) =>
   placesOf(images.map(({ base64, mediaType }) => new File([blobOf(base64, mediaType)], mediaType === "image/jpeg" ? "image.jpg" : "image.png", { type: mediaType })), { ...shell, isHere: false });
 
 /** Gives an agent that runs in a terminal what stood in the box: each picture in a paste of its own, and then the text. */
-export async function tellAgent(sessionId: string, pictures: string[], typed: string, attachment: Attachment | null) {
-  for (const path of pictures) await pastePicture(sessionId, path);
+export async function tellAgent(sessionId: string, paths: string[], typed: string, attachment: Attachment | null) {
+  // A program that is just drawing its screen again shows fewer for a moment.
+  let pictures = 0;
+  for (let i = 0; paths.length && i < 3; i++) {
+    pictures = Math.max(pictures, countPictures(sessionId));
+    await pause();
+  }
+  for (const path of paths) {
+    pasteInto(sessionId, typedPaths([path]));
+    await taken(sessionId, path, ++pictures);
+  }
   sendAsPaste(sessionId, [typed.trim(), attachment && `${attachment.label}\n${attachment.text}`].filter(Boolean).join("\n\n"));
 }

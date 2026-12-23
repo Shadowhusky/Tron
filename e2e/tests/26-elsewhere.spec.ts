@@ -117,7 +117,7 @@ test("on a phone, the box writes to the agent in the terminal, and pictures go a
     await expectScreen(shell(phone)).toContain('key: "\\u001b"');
     // Claude Code changes its mode with this one, and no keyboard of a phone has it.
     await key("ctrl").tap();
-    await key("⇧tab").tap();
+    await key("Shift Tab").tap();
     await expectScreen(shell(phone)).toContain('key: "[Z"');
     await key("ctrl").tap();
 
@@ -152,7 +152,8 @@ test("a browser gets a terminal as the app shows it, also while a program has it
     await shell(phone).click();
     await expectScreen(shell(page)).toContain('heard "\\u001b[<0;');
     await phone.keyboard.press("ArrowUp");
-    for (const where of [page, phone]) await expectScreen(shell(where)).toContain('heard "\\u001bOA"');
+    // On a busy computer it comes together with what the click sent last.
+    for (const where of [page, phone]) await expectScreen(shell(where)).toMatch(/heard ".*\\u001bOA"/);
     await phone.keyboard.press("q");
     await expectScreen(shell(phone)).not.toContain("FULL SCREEN");
   });
