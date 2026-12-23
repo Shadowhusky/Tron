@@ -79,6 +79,8 @@ def main():
             "large": photograph(folder, "large", 1024, share=0.635, weight=64),
             "small": photograph(folder, "small", 288, share=0.70, weight=90),
             "tiny": photograph(folder, "tiny", 144, share=0.80, weight=70, solid=True),
+            # The same picture at every size, so its lines have to last down to 16 pixels.
+            "mac": photograph(folder, "mac", 1024, share=0.68, weight=78),
         }
         for _, process in shots.values():
             if process.wait():
@@ -101,13 +103,13 @@ def main():
             canvas.alpha_composite(cap, at)
             return canvas
 
-        def full(size):
-            """iOS cuts the corners itself, so they have to be filled."""
+        def full(size, kind="large"):
+            """iOS and macOS 26 cut the corners themselves, so they have to be filled."""
             wide = round(size * 1.3)
-            back = keys["large"].resize((wide, wide), Image.LANCZOS)
+            back = keys[kind].resize((wide, wide), Image.LANCZOS)
             edge = (wide - size) // 2
             canvas = back.crop((edge, edge, edge + size, edge + size)).filter(ImageFilter.GaussianBlur(size * 0.02))
-            canvas.alpha_composite(key(size))
+            canvas.alpha_composite(keys[kind].resize((size, size), Image.LANCZOS))
             return canvas.convert("RGB")
 
         build, public = root / "build", root / "public"
@@ -121,6 +123,7 @@ def main():
             icon(size, 0.8047, True).save(iconset / f"icon_{size}x{size}.png")
             icon(size * 2, 0.8047, True).save(iconset / f"icon_{size}x{size}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", iconset, "-o", build / "icon.icns"], check=True)
+        full(1024, "mac").save(build / "Tron.icon" / "Assets" / "key.png", optimize=True)
 
         for size in (16, 32):
             icon(size, 1).save(public / f"favicon-{size}x{size}.png", optimize=True)

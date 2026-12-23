@@ -12,10 +12,28 @@
 // This hook patches the replacement to be safe by using a negative lookahead
 // regex that only matches 'app.asar' when NOT already followed by '.unpacked'.
 
+const { execFileSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
+// macOS 26 draws an icon in Apple's own format as it is. It puts the small sizes of an .icns on a grey plate.
+function addIcon(resources) {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "tron-icon-"));
+  const compiled = path.join(out, "Assets.car");
+  execFileSync("xcrun", [
+    "actool", path.join(__dirname, "Tron.icon"), "--compile", out, "--app-icon", "Tron", "--platform", "macosx",
+    "--target-device", "mac", "--minimum-deployment-target", "26.0", "--output-partial-info-plist", path.join(out, "Info.plist"),
+  ]);
+  if (!fs.existsSync(compiled)) throw new Error("The icon needs Xcode 26 or later.");
+  fs.copyFileSync(compiled, path.join(resources, "Assets.car"));
+  fs.rmSync(out, { recursive: true });
+}
+
 module.exports = async function afterPack(context) {
+  if (context.packager.platform.name === "mac")
+    addIcon(path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app/Contents/Resources`));
+
   const unpackedDir = path.join(
     context.appOutDir,
     // macOS .app bundle path

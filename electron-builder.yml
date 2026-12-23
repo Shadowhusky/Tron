@@ -43,6 +43,8 @@ mac:
   notarize: true
   # Folders can be dropped on the icon in the Dock, and "Open With" knows Tron. Finder stays their own program.
   extendInfo:
+    # Assets.car has it, see build/afterPack.cjs.
+    CFBundleIconName: Tron
     CFBundleDocumentTypes:
       - CFBundleTypeName: Folder
         CFBundleTypeRole: Viewer
