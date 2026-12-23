@@ -57,6 +57,7 @@ class SessionOutput {
   }
 
   resize(cols, rows) {
+    if (cols === this.#shell.cols && rows === this.#shell.rows) return;
     this.#shell.resize(cols, rows);
     this.picture.resize(cols, rows);
   }

@@ -211,6 +211,7 @@
 .terminal-keys > button:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .terminal-keys > [aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .terminal-keys svg { width: 17px; height: 17px; stroke-width: 1.9; }
+.box .box-add + .terminal-keys { margin-left: 0; }
 
 .session-models { width: 300px; }
 .session-models > input { display: block; width: calc(100% - 18px); height: 34px; margin: 0 9px 5px; border-bottom: 1px solid var(--hair); background: none; font-size: 14px; }

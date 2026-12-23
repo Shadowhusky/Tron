@@ -1,5 +1,5 @@
 import type { AttachedImage } from "../../types";
-import { base64Of } from "../../utils/droppedFiles";
+import { base64Of, blobOf } from "../../utils/droppedFiles";
 
 /** Models look at no more detail than this, and providers refuse what is much larger. */
 const LONGEST = 2048;
@@ -17,17 +17,6 @@ export function sizeToSend(width: number, height: number) {
   const scale = Math.min(1, LONGEST / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
-
-/**
- * Excel, Word and others copy a picture of a text beside the text, and then the text is meant. A copied file or picture
- * can bring its name or its address along, which is not.
- */
-export function meansText(text: string, files: { name: string }[]): boolean {
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return lines.some((line) => !/^(https?|file|data|blob):\S+$/i.test(line) && !files.some(({ name }) => line === name || line.endsWith(`/${name}`)));
-}
-
-export const blobOf = (base64: string, type: string) => new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))], { type });
 
 async function load(source: Blob) {
   const address = URL.createObjectURL(source);

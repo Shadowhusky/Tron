@@ -16,7 +16,6 @@ import {OutputJournal} from "./handlers/replay.js";
 import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
 import * as fileTools from "../shared/fileTools.cjs";
-import pasted from "../shared/pasted.cjs";
 import project from "../shared/project.cjs";
 import * as shellWords from "../shared/shellWords.cjs";
 import * as ssh from "./handlers/ssh.js";
@@ -808,6 +807,7 @@ if (sshOnly) ssh.disableForwarding();
 // Terminal channels that take a sessionId — in SSH-only mode, must be an SSH session
 const SSH_ONLY_SESSION_CHANNELS = new Set([
   ...fileTools.CHANNELS,
+  "file.saveTempImage",
   "terminal.exec",
   "terminal.getCwd",
   "terminal.getCompletions",
@@ -1002,7 +1002,7 @@ async function handleInvoke(
     case "skills.read":
       return readSkill(data?.path || "");
     case "file.saveTempImage":
-      return pasted.savePasted(data);
+      return fileTools.keep(data, ssh.sshSessions, sshOnly);
     case "log.saveSessionLog":
       return terminal.saveSessionLog(data);
     case "sessions.read":

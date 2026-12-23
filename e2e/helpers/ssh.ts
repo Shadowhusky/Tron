@@ -12,12 +12,13 @@ import { removeFolder } from "./shell";
 
 /**
  * Another computer, reached over SSH: its commands really run, in a home folder of its own. The terminal shows
- * `screen` and takes no input. It lets everybody in, or those who know its password. `leave` ends every connection,
- * and no new one comes about.
+ * `screen` and only keeps what is `typed`. It lets everybody in, or those who know its password. `leave` ends every
+ * connection, and no new one comes about.
  */
 export async function startMachine(screen: string, password?: string) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron machine's ")));
   const clients = new Set<ssh2.Connection>();
+  let typed = "";
   const server = new ssh2.Server({ hostKeys: [sshKey().private] }, (client) => {
     clients.add(client);
     client.on("error", () => {}).on("close", () => clients.delete(client));
@@ -40,10 +41,14 @@ export async function startMachine(screen: string, password?: string) {
       const session = accept();
       session.on("pty", (ok) => ok?.());
       session.on("window-change", (ok) => ok?.());
-      session.on("shell", (ok) => void ok().write(screen.replace(/\n/g, "\r\n")));
+      session.on("shell", (ok) => {
+        const terminal = ok();
+        terminal.on("data", (keys: Buffer) => (typed += keys));
+        terminal.write(screen.replace(/\n/g, "\r\n"));
+      });
       session.on("exec", (ok, _no, { command }) => {
         const channel = ok();
-        const child = spawn("/bin/sh", ["-c", command], { cwd: home, env: { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh" } });
+        const child = spawn("/bin/sh", ["-c", command], { cwd: home, env: { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh", TMPDIR: home } });
         channel.on("error", () => {});
         child.stdin.on("error", () => {});
         channel.pipe(child.stdin);
@@ -72,6 +77,7 @@ export async function startMachine(screen: string, password?: string) {
       fs.writeFileSync(at(name), text);
     },
     read: (name: string) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), "utf8") : null),
+    typed: () => typed,
     leave,
     async stop() {
       await leave();

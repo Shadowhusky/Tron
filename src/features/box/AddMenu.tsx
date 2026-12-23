@@ -11,7 +11,8 @@ interface AddMenuProps {
   sessionId: string;
   onImages: () => void;
   onText: (attachment: Attachment) => void;
-  onHistory: () => void;
+  /** None where a program takes what is typed. */
+  onHistory?: () => void;
 }
 
 /** Things to send along: pictures, what the terminal shows, or a line from before. */
@@ -42,8 +43,12 @@ export const AddMenu = memo(function AddMenu({ sessionId, onImages, onText, onHi
       {found?.selection && <MenuItem icon={TextSelect} onSelect={() => add(found.selection)}>Selected text</MenuItem>}
       <MenuItem icon={SquareTerminal} disabled={!found?.last} onSelect={() => add(found?.last)}>Last command and its output</MenuItem>
       <MenuItem icon={Terminal} disabled={!found?.screen} onSelect={() => add(found?.screen)}>What is on screen</MenuItem>
-      <MenuRule />
-      <MenuItem icon={History} hint={formatHotkey("ctrl+r")} onSelect={onHistory}>Earlier commands</MenuItem>
+      {onHistory && (
+        <>
+          <MenuRule />
+          <MenuItem icon={History} hint={formatHotkey("ctrl+r")} onSelect={onHistory}>Earlier commands</MenuItem>
+        </>
+      )}
     </Menu>
   );
 });

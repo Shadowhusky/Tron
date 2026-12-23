@@ -11,21 +11,23 @@ interface TerminalKey {
   sign?: ReactNode;
 }
 
-const FIRST: TerminalKey[] = [
-  { name: "esc", sends: "\x1b" },
-  { name: "tab", sends: "\t" },
-];
+const ESCAPE: TerminalKey = { name: "esc", sends: "\x1b" };
+const TAB: TerminalKey = { name: "tab", sends: "\t" };
+const BACK_TAB: TerminalKey = { name: "⇧tab", sends: "\x1b[Z" };
 const ARROWS: TerminalKey[] = [
   { name: "Left", sends: "\x1b[D", sign: <ArrowLeft aria-hidden /> },
   { name: "Up", sends: "\x1b[A", sign: <ArrowUp aria-hidden /> },
   { name: "Down", sends: "\x1b[B", sign: <ArrowDown aria-hidden /> },
   { name: "Right", sends: "\x1b[C", sign: <ArrowRight aria-hidden /> },
 ];
-const WITH_CTRL: TerminalKey[] = ["C", "D", "R", "Z"].map((name) => ({ name, sends: name.toLowerCase() }));
+const letters = (names: string): TerminalKey[] => [...names].map((name) => ({ name, sends: name.toLowerCase() }));
+const FOR_SHELLS = letters("CDRZ");
+/** Claude Code and Codex name these on the screen: everything that was printed, the tasks, and go on in the background. */
+const FOR_AGENTS = letters("COTB");
 const RETURN: TerminalKey = { name: "Return", sends: "\r", sign: <ReturnSign /> };
 
 /** The keys a phone keyboard does not have, for programs in the terminal. */
-export function TerminalKeys({ sessionId }: { sessionId: string }) {
+export function TerminalKeys({ sessionId, forAgent }: { sessionId: string; forAgent: boolean }) {
   const ctrl = useCtrlHeld(sessionId);
   useEffect(() => () => holdCtrl(null), []);
 
@@ -45,7 +47,8 @@ export function TerminalKeys({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="terminal-keys" role="toolbar" aria-label="Terminal keys" data-testid="terminal-keys">
-      {FIRST.map(key)}
+      {key(ESCAPE)}
+      {key(ctrl ? BACK_TAB : TAB)}
       <button
         type="button"
         aria-pressed={ctrl}
@@ -56,7 +59,7 @@ export function TerminalKeys({ sessionId }: { sessionId: string }) {
       >
         ctrl
       </button>
-      {(ctrl ? WITH_CTRL : ARROWS).map(key)}
+      {(!ctrl ? ARROWS : forAgent ? FOR_AGENTS : FOR_SHELLS).map(key)}
       {key(RETURN)}
     </div>
   );

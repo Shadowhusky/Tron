@@ -15,7 +15,7 @@ export interface ShellSpec {
   tells?: boolean;
 }
 
-/** `screen` names who typed or wants the size, for the size follows the screen that typed last. */
+/** `screen` names who typed or wants the size, for the size follows the screen that was used last. */
 export type Order =
   | { type: "write"; id: string; data: string; screen?: string }
   | { type: "resize"; id: string; cols: number; rows: number; screen?: string }

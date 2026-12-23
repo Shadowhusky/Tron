@@ -284,7 +284,7 @@ class SSHSession implements PtyLike {
   }
 
   /** Runs a command where nobody sees it, and hands `input` to it. */
-  exec(command: string, timeout?: number, input?: string) {
+  exec(command: string, timeout?: number, input?: string | Uint8Array) {
     return execOver(this.client, command, timeout, input);
   }
 

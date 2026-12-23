@@ -1,5 +1,19 @@
-/** Larger things that are not a file on this computer are not copied. */
+import type { Machine } from "./machines";
+
+/** Larger things are not copied. */
 export const MOST_COPIED = 25 * 1024 * 1024;
+
+/** The shell that wants a file. */
+export interface AtShell {
+  sessionId: string;
+  /** The computer it runs on. */
+  machine: string;
+  /** That is this one, where a file has its own place already. */
+  isHere: boolean;
+  /** It runs at the other end of an SSH connection. */
+  ssh: boolean;
+}
+export const atShell = (sessionId: string, { name, kind }: Pick<Machine, "name" | "kind">): AtShell => ({ sessionId, machine: name, isHere: kind === "local", ssh: kind === "ssh" });
 
 export function base64Of(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -10,34 +24,40 @@ export function base64Of(blob: Blob): Promise<string> {
   });
 }
 
+export const blobOf = (base64: string, type: string) => new Blob([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))], { type });
+
 const extension = (blob: Blob) =>
   (blob instanceof File && /\.([a-z0-9]{1,8})$/i.exec(blob.name)?.[1]) || blob.type.split("/")[1]?.replace("jpeg", "jpg") || "bin";
 
-/** Saves a copy where the shell can open it, on the computer the shell runs on. */
-export async function copyForShell(blob: Blob): Promise<string | null> {
-  const base64 = await base64Of(blob);
-  return (await window.electron?.ipcRenderer?.invoke("file.saveTempImage", { base64, ext: extension(blob) })) ?? null;
+/**
+ * Excel, Word and others copy a picture of a text beside the text, and then the text is meant. A copied file or picture
+ * can bring its name or its address along, which is not.
+ */
+export function meansText(text: string, files: { name: string }[]): boolean {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.some((line) => !/^(https?|file|data|blob):\S+$/i.test(line) && !files.some(({ name }) => line === name || line.endsWith(`/${name}`)));
 }
 
-/**
- * Where dropped or pasted files are: their own place on this computer, otherwise a copy.
- * Copies over the limit are left out and counted.
- */
-export async function placesOf(files: (Blob | File)[]): Promise<{ paths: string[]; tooLarge: number }> {
-  const paths: string[] = [];
-  let tooLarge = 0;
-  for (const file of files) {
-    const own = file instanceof File ? window._electronBridge?.pathOf?.(file) : undefined;
-    if (own) {
-      paths.push(own);
-      continue;
-    }
-    if (file.size > MOST_COPIED) {
-      tooLarge++;
-      continue;
-    }
-    const copy = await copyForShell(file).catch(() => null);
-    if (copy) paths.push(copy);
+/** Saves a copy where the shell can open it, on the computer it runs on, and answers the path there. */
+export async function copyForShell(blob: Blob, { sessionId, ssh }: AtShell): Promise<string | null> {
+  try {
+    const name = blob instanceof File ? blob.name : undefined;
+    const path: unknown = await window.electron?.ipcRenderer?.invoke("file.saveTempImage", { base64: await base64Of(blob), ext: extension(blob), name, sessionId, ssh });
+    return typeof path === "string" ? path : null;
+  } catch {
+    return null;
   }
-  return { paths, tooLarge };
+}
+
+/** Where dropped or pasted files are for a shell: their own place, or otherwise a copy. Those without one are told in `problem`. */
+export async function placesOf(files: (Blob | File)[], shell: AtShell): Promise<{ paths: string[]; problem: string | null }> {
+  const paths: string[] = [];
+  let problem: string | null = null;
+  for (const file of files) {
+    const own = shell.isHere && file instanceof File ? window._electronBridge?.pathOf?.(file) : undefined;
+    const path = own || (file.size <= MOST_COPIED && (await copyForShell(file, shell)));
+    if (path) paths.push(path);
+    else problem = file.size > MOST_COPIED ? `Files over 25 MB can’t be copied to ${shell.machine}.` : `${file instanceof File ? file.name : "The picture"} could not be copied to ${shell.machine}.`;
+  }
+  return { paths, problem };
 }

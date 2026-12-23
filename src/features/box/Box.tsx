@@ -13,12 +13,14 @@ import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { shortName } from "../../services/ai/providerNames";
 import { useRunningCommand, type Block } from "../../services/blocks";
 import { pressKeys, typeLine } from "../../services/keys";
+import { readAgentTitle } from "../../services/programSays";
 import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
 import { useNotes } from "../changes/notes";
 import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
+import { atShell } from "../../utils/droppedFiles";
 import { isTouchDevice } from "../../utils/platform";
-import { programIn } from "../terminal/waiting";
+import { opensAgent, programIn } from "../terminal/waiting";
 import { commandSnapshot, type AssistantMode, type Attachment } from "../agent/assistant";
 import { AddMenu } from "./AddMenu";
 import type { Approval } from "./approval";
@@ -38,6 +40,7 @@ import { asksAboutIt } from "./readAs";
 import { Secret } from "./Secret";
 import { SuggestionList } from "./SuggestionList";
 import { TerminalKeys } from "./TerminalKeys";
+import { copiesOf, tellAgent } from "./toAgent";
 import { useAct } from "./useAct";
 import { useBoxHeight } from "./useBoxHeight";
 import { useDraft } from "./useDraft";
@@ -156,16 +159,19 @@ export const Box = memo(function Box(props: BoxProps) {
   const [choosingModel, setChoosingModel] = useState(false);
   /** A command found for a description: it runs as it is, and Esc brings the description back. */
   const [found, setFound] = useState<{ asked: string; about: string } | null>(null);
-  const images = useImages((places) => (field.current ? replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, places) : setText((now) => now + places)), setProblem);
+  const machine = machineOf(sessionId);
+  const shell = atShell(sessionId, machine);
+  const images = useImages(shell, (places) => (field.current ? replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, places) : setText((now) => now + places)), setProblem);
   /** What was sent while a picture was still made ready. */
   const held = useRef<{ forced?: Act; steer: boolean } | null>(null);
+  const telling = useRef(false);
+  const [copying, setCopying] = useState(false);
   const lookup = useLookup(sessionId, sessions.get(sessionId)?.aiConfig);
   const recall = useRecall();
   const notes = useNotes(sessionId);
 
   const config = sessions.get(sessionId)?.aiConfig;
   const asks = aiService.configOf(config);
-  const machine = machineOf(sessionId);
   const lines = useSuggestions(sessionId, machine.key, text);
   const managed = isCliAgentProvider(asks.provider);
   const touch = isTouchDevice();
@@ -174,30 +180,32 @@ export const Box = memo(function Box(props: BoxProps) {
   const pictured = images.shown.length > 0 || images.busy;
   const along = pictured || texts.length > 0;
   const filled = !!shown.trim() || pictured;
-  const blind = pictured && abilities?.sees === false;
-  const other = blind ? whoSees(models.data ?? [], asks.provider, settings.providerConfigs, aiService.getConfig().favoritedModels) : undefined;
 
   /** A program has the terminal. What waits there for a command is a shell like any other. */
   const taken = (running !== null || fullScreen) && wait !== "shell";
   const program = programIn(running ?? "", wait) ?? "the program";
+  /** On a touch screen the box is the place to write to an agent that runs in the terminal. */
+  const talks = touch && taken && !working && wait !== "secret" && !choice && (opensAgent(running ?? "") || !!readAgentTitle(sessionId));
   const asked = (wait === "answer" || wait === "line") && !working;
   const hiding = wait === "secret" && !approval && !text && !along;
+  const blind = pictured && !talks && abilities?.sees === false;
+  const other = blind ? whoSees(models.data ?? [], asks.provider, settings.providerConfigs, aiService.getConfig().favoritedModels) : undefined;
   if (!hiding && secret) setSecret("");
 
   // No answer is looked up as if it were a command.
-  const { act: read, decide, settled } = useAct(asked ? "" : shown, choice, sessionId, machine.key);
+  const { act: read, decide, settled } = useAct(asked || talks ? "" : shown, choice, sessionId, machine.key);
   // The first letters of a command are not a question yet.
   const begun = !choice && lines.items.length > 0 && /^[^\sA-Z]+$/.test(shown) && !isDefinitelyNaturalLanguage(shown);
   const settle = (value: string, by: (text: string) => Act = decide): Act => {
     if (found) return "run";
-    const act = replying || (along && !choice) ? "agent" : begun || (asked && !choice && !asksAboutIt(value)) ? "run" : by(value);
+    const act = replying || (along && !choice && !talks) ? "agent" : begun || talks || (asked && !choice && !asksAboutIt(value)) ? "run" : by(value);
     return act === "suggest" && working ? "agent" : act;
   };
   const act = settle(shown, asked ? decide : () => read);
   const decision = useDecision(approval, props.onAnswer);
   const said = usePlaceholder({
     sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy,
-    taken: taken || wait ? { name: program, here: terminalFocused, waits: hiding ? "secret" : wait } : null,
+    taken: taken || wait ? { name: program, here: terminalFocused || talks, waits: hiding ? "secret" : wait } : null,
   });
   const about = offered ? "Drop it here" : along ? (pictured ? (images.shown.length > 1 ? "Ask about them, or just send them" : "Ask about it, or just send it") : "Say what to do with it") : null;
   const placeholder = notes.hint ?? about ?? said.text;
@@ -288,10 +296,27 @@ export const Box = memo(function Box(props: BoxProps) {
     return false;
   };
 
+  /** Pictures for an agent in the terminal stay in the box until its computer has them. */
+  const tell = async (typed: string) => {
+    if (telling.current) return;
+    telling.current = true;
+    const slow = setTimeout(setCopying, 400, true);
+    const { paths, problem } = await copiesOf(images.images, shell);
+    clearTimeout(slow);
+    setCopying(false);
+    telling.current = false;
+    if (problem) return setProblem(problem);
+    setText((now) => (now === typed ? "" : now));
+    setTexts((now) => now.filter((one) => !texts.includes(one)));
+    for (const { id } of images.shown) images.remove(id);
+    await tellAgent(sessionId, paths, typed, together(texts));
+  };
+
   const deliver = useHandler((command: string, act: Act, steer: boolean, gone = false) => {
     const value = command.trim();
     if (act === "suggest") return void find(value);
     if (act !== "run") return void ask(value, act, steer, value, gone ? command : undefined);
+    if (talks && along) return void tell(command);
     if (!gone) empty();
     if (taken && !working) return typeLine(sessionId, command);
     const line = command.replace(/^\n+|\s+$/g, "");
@@ -313,7 +338,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
     if (!value && !pictured) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
     if (!online) return;
-    if (value === "/clear" || value === "/log") {
+    if (!talks && (value === "/clear" || value === "/log")) {
       empty();
       return onSlash(value === "/clear" ? "clear" : "log");
     }
@@ -550,10 +575,11 @@ export const Box = memo(function Box(props: BoxProps) {
   const state: KeyState = hiding && (secret || !working)
     ? { word: secret ? "Send" : "", does: secret ? "send" : "focus", strong: here && !!secret, plain: true }
     : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0 });
-  const keys = touch && (terminalFocused || fullScreen);
+  const keys = touch && (terminalFocused || (!filled && (fullScreen || (talks && !short))));
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
     lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>
+    : copying ? <BoxNote busy>Copying to {machine.name}…</BoxNote>
     : problem ? <BoxNote action={problem === NO_MODEL ? { label: "Add a model", run: () => openSettingsTab("ai") } : undefined}>{problem}</BoxNote>
     : found?.about ? <BoxNote>{found.about}</BoxNote>
     : blind ? (
@@ -606,7 +632,7 @@ export const Box = memo(function Box(props: BoxProps) {
             text={shown}
             ghost={lines.ghost}
             more={lines.open ? 0 : lines.items.length - 1}
-            command={!!shown && act === "run"}
+            command={!!shown && act === "run" && !talks}
             placeholder={searching ? "Search earlier commands" : placeholder}
             onTake={offer && !searching && (here || touch) ? takeOffer : undefined}
             offersCommand={offer?.does === "run" && !searching}
@@ -618,7 +644,12 @@ export const Box = memo(function Box(props: BoxProps) {
           />}
           {!approval && (
             <div className="box-row">
-              {keys ? <TerminalKeys sessionId={sessionId} /> : (
+              {keys ? (
+                <>
+                  {talks && <AddMenu sessionId={sessionId} onImages={onImages} onText={onAddText} />}
+                  <TerminalKeys sessionId={sessionId} forAgent={talks} />
+                </>
+              ) : (
                 <>
                   {chips.length > 0 ? (
                     <div className="box-chips">
@@ -630,7 +661,7 @@ export const Box = memo(function Box(props: BoxProps) {
                     </div>
                   ) : (
                     <>
-                      {!hiding && <AddMenu sessionId={sessionId} onImages={onImages} onText={onAddText} onHistory={onSearch} />}
+                      {!hiding && <AddMenu sessionId={sessionId} onImages={onImages} onText={onAddText} onHistory={talks ? undefined : onSearch} />}
                       <button
                         type="button"
                         className="box-machine"
@@ -646,9 +677,9 @@ export const Box = memo(function Box(props: BoxProps) {
                   <span className="box-end">
                     {working ? <Working onShow={props.onShowThread} />
                       : hiding ? null
-                      : notes.to ? <span className="box-model"><span>{notes.to}</span></span>
+                      : notes.to || talks ? <span className="box-model"><span>{notes.to ?? program}</span></span>
                       : <ModelMenu sessionId={sessionId} thinks={!!abilities?.thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
-                    <ContextRing sessionId={sessionId} hidden={working || hiding} onModel={onModel} onNew={props.onNew} />
+                    <ContextRing sessionId={sessionId} hidden={working || hiding || talks} onModel={onModel} onNew={props.onNew} />
                     <Key
                       state={state}
                       choice={choice}

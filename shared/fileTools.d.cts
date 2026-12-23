@@ -28,10 +28,19 @@ export interface Lead {
   shut?: boolean;
 }
 interface Session {
-  exec(command: string, timeout?: number, input?: string): Promise<{ stdout: string; stderr: string; exitCode: number }>;
+  exec(command: string, timeout?: number, input?: string | Uint8Array): Promise<{ stdout: string; stderr: string; exitCode: number }>;
+}
+/** Something without a file at the shell that wants it. `ssh` says that the shell runs at the other end of a connection. */
+export interface Pasted {
+  base64: string;
+  ext?: string;
+  name?: string;
+  sessionId?: string;
+  ssh?: boolean;
 }
 /** Does one of `CHANNELS`. `sessions` are those over SSH, whose files are at the other end. `onlyThere` never opens one of this computer. */
 export function answer(channel: string, data: any, sessions: Map<string, Session>, onlyThere?: boolean): Promise<Reply>;
+export function keep(data: Pasted, sessions: Map<string, Session>, onlyThere?: boolean): Promise<string>;
 export const CHANNELS: string[];
 /** Bytes of the biggest file that opens. */
 export const MOST: number;

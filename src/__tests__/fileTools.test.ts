@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answer, MOST } from "../../shared/fileTools.cjs";
+import { answer, keep, MOST } from "../../shared/fileTools.cjs";
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron files ")));
 const WINDOWS = process.platform === "win32";
@@ -19,7 +19,7 @@ const has = (name: string) => fs.readFileSync(at(name), "utf8");
 
 /** What a server does with a command: hands it to the shell of whoever is signed in. Some of those say hello first. */
 const through = (shell: string, hello = "", more = {}) => ({
-  exec: (command: string, timeout = 30_000, input?: string) =>
+  exec: (command: string, timeout = 30_000, input?: string | Uint8Array) =>
     new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve, reject) => {
       const child = spawn(shell, ["-c", command], { env: { ...process.env, HOME: folder, XDG_CONFIG_HOME: base, XDG_DATA_HOME: base, ...more } });
       const said = { stdout: hello, stderr: "" };
@@ -60,7 +60,10 @@ beforeEach(() => {
   folder = path.join(base, `it's ${++count} \\ 价格`.replace(WINDOWS ? /\\/ : /(?!)/, ""));
   fs.mkdirSync(folder);
 });
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 afterAll(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
 
 describe.each(places)("files %s", (where, sessions) => {
@@ -187,7 +190,51 @@ describe.each(places)("files %s", (where, sessions) => {
   });
 });
 
+describe.each(places)("what was pasted, kept %s,", (where, sessions) => {
+  const bytes = Buffer.from([0x89, 0x50, 0x00, 0xff, 0x0d, 0x0a, 0x80]);
+  const kept = (name?: string) => keep({ sessionId: "s", base64: bytes.toString("base64"), ext: "png", name }, sessions());
+  beforeEach(() => ["TMPDIR", "TEMP", "TMP"].forEach((name) => vi.stubEnv(name, folder)));
+
+  it("has its name and every byte, and nobody else can read it", async () => {
+    const [one, other] = [await kept("it's $HOME (1) 价格.png"), await kept("it's $HOME (1) 价格.png")];
+    expect(one).not.toBe(other);
+    for (const file of [one, other]) {
+      expect(path.basename(file)).toBe("it's $HOME (1) 价格.png");
+      expect(file.startsWith(folder)).toBe(true);
+      expect(fs.readFileSync(file).equals(bytes)).toBe(true);
+      if (!WINDOWS) for (const own of [file, path.dirname(file)]) expect(fs.statSync(own).mode & 0o077).toBe(0);
+    }
+  });
+
+  it("gets a name that every system allows", async () => {
+    const names = await Promise.all([undefined, "../../up/passwd", "C:\\a\\b.txt", "two\nlines: a?.txt", "...", `${"x".repeat(300)}.jpeg`].map(kept));
+    expect(names.map((file) => path.basename(file))).toEqual(["pasted.png", "passwd", "b.txt", "two_lines_ a_.txt", "pasted.png", `${"x".repeat(115)}.jpeg`]);
+  });
+
+  it("goes after a week, and nothing else does", async () => {
+    const ours = where === "here" ? "tron-images/p-" : "tron-pasted-";
+    const days: [string, number][] = [[`${ours}oldold`, 9], [`${ours}recent`, 5], ["tron-notes", 90]];
+    for (const [name, ago] of days) {
+      put(`${name}/a.png`, "x");
+      const then = new Date(Date.now() - ago * 86_400_000);
+      fs.utimesSync(at(name), then, then);
+    }
+    await kept();
+    expect(days.map(([name]) => fs.existsSync(at(name)))).toEqual([where.includes("busybox") ? expect.any(Boolean) : false, true, true]);
+  });
+});
+
 describe("files at the other end of a connection", () => {
+  it.skipIf(WINDOWS)("are not kept in part", async () => {
+    vi.stubEnv("TMPDIR", folder);
+    const session = through("/bin/sh");
+    const broken = { exec: (command: string, timeout?: number, input?: string | Uint8Array) => session.exec(command, timeout, input?.slice(0, 3)) };
+    const pasted = { sessionId: "s", base64: Buffer.from("0123456789").toString("base64"), name: "a.txt" };
+    await expect(keep(pasted, new Map([["s", broken]]))).rejects.toThrow("Not all of it arrived.");
+    expect(fs.readdirSync(folder)).toEqual([]);
+    await expect(keep({ ...pasted, sessionId: "gone", ssh: true }, new Map())).rejects.toThrow("is not connected");
+  });
+
   it("are never looked for here", async () => {
     put("a.txt", "here");
     const data = { filePath: at("a.txt"), dirPath: folder, content: "x", query: "here", search: "here", replace: "x" };
@@ -202,7 +249,7 @@ describe("files at the other end of a connection", () => {
   it.skipIf(WINDOWS)("stay as they are when the connection breaks in the middle of a new text", async () => {
     put("nginx.conf", "worker_processes 4;\n");
     const session = through("/bin/sh");
-    const broken = { exec: (command: string, timeout?: number, input?: string) => session.exec(command, timeout, input?.slice(0, 10)) };
+    const broken = { exec: (command: string, timeout?: number, input?: string | Uint8Array) => session.exec(command, timeout, input?.slice(0, 10)) };
     expect(await answer("file.writeFile", { sessionId: "s", filePath: at("nginx.conf"), content: "worker_processes auto;\n" }, new Map([["s", broken]]))).toEqual({ success: false, error: "The connection broke off." });
     expect(has("nginx.conf")).toBe("worker_processes 4;\n");
   });

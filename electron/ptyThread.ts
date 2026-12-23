@@ -25,9 +25,10 @@ const commands = new VisibleCommands((id) => {
   return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
 });
 
-/** All input goes through here: an Enter can change the folder, and the size follows the screen that types. */
+/** All input goes through here: an Enter can change the folder, and the size follows the screen that types. One that is only looked at sends nothing to type. */
 function typeInto(id: string, data: string, screen?: string) {
-  if (screen) sizes.typed(id, screen);
+  if (screen) sizes.used(id, screen);
+  if (!data) return;
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }

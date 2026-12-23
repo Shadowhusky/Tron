@@ -2,6 +2,7 @@ import { ArrowLeftRight, ClipboardCopy, ClipboardPaste, Columns2, Copy, Maximize
 import { hasCommandKey } from "../../constants/hotkeys";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
+import { useMachines } from "../../contexts/MachineContext";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { outputOf } from "../../features/terminal/commandLines";
 import type { Block } from "../../services/blocks";
@@ -11,6 +12,7 @@ import { writeClipboardText } from "../../utils/clipboard";
 import { isFailure } from "../../utils/commandMarks";
 import { countLeaves, subtreeContainsSession } from "../../utils/paneNav";
 import { pasteInto } from "../../services/keys";
+import { atShell } from "../../utils/droppedFiles";
 import { readClipboard } from "../../utils/pasteToTerminal";
 import { isTouchDevice } from "../../utils/platform";
 import { Menu, MenuItem, MenuNote, MenuRule, type MenuPoint } from "../ui/Menu";
@@ -29,6 +31,7 @@ const COPIED_LINES = 200;
 export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuProps) {
   const { tabs, sessions, focusSession, splitUserAction, closePane, toggleMaximizePane } = useLayout();
   const { hotkeys } = useConfig();
+  const { machineOf } = useMachines();
   const tab = tabs.find((t) => subtreeContainsSession(t.root, sessionId));
   const split = !!tab && countLeaves(tab.root) > 1;
   const full = tab?.maximizedSessionId === sessionId;
@@ -44,7 +47,7 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
   return (
     <Menu label="Terminal" point={asked?.at ?? null} onOpenChange={(open) => !open && onClose()}>
       <MenuItem icon={Copy} disabled={!selection.trim()} hint={formatHotkey(hasCommandKey ? "meta+c" : "ctrl+shift+c")} onSelect={() => writeClipboardText(selection)}>Copy</MenuItem>
-      <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void readClipboard().then((text) => text && pasteInto(sessionId, text))}>Paste</MenuItem>
+      <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void readClipboard(atShell(sessionId, machineOf(sessionId))).then((text) => text && pasteInto(sessionId, text))}>Paste</MenuItem>
       <MenuItem icon={Search} hint={formatHotkey(hotkeys.find)} onSelect={() => send("tron:terminalSearch")}>Find</MenuItem>
       {isTouchDevice() && (
         <>

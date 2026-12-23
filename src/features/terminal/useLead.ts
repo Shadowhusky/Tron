@@ -1,0 +1,44 @@
+import { useEffect, useEffectEvent } from "react";
+import { IPC } from "../../constants/ipc";
+import { appSessions } from "../../services/appSessions";
+import { isRemoteSession } from "../../services/remote-bridge";
+import { onConnectionChange } from "../../services/ws-bridge";
+import { isElectronApp } from "../../utils/platform";
+
+const send = (channel: string, data: object) => window.electron?.ipcRenderer?.send(channel, data);
+
+/** The terminals of the app can be open on other devices as well. */
+const isShared = (sessionId: string) => (isElectronApp() ? !isRemoteSession(sessionId) : appSessions().some(({ id }) => id === sessionId));
+
+/**
+ * A terminal has one size, also when several devices show it. It takes that of the screen where somebody is: where it
+ * is opened, comes to the front or is clicked. A screen that nobody can see lets go of it. See electron/ipc/sizes.ts.
+ */
+export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { cols: number; rows: number } | null) {
+  const lead = useEffectEvent(() => {
+    const size = sizeOf();
+    if (!size || document.hidden || !isShared(sessionId)) return;
+    send(IPC.TERMINAL_RESIZE, { id: sessionId, ...size });
+    // Whoever types leads, and this is somebody who only looks.
+    send(IPC.TERMINAL_WRITE, { id: sessionId, data: "" });
+  });
+  const seen = useEffectEvent(() => {
+    if (!document.hidden) lead();
+    else if (!isElectronApp() && isShared(sessionId)) send(IPC.TERMINAL_DRAWN, { id: sessionId, at: null });
+  });
+  useEffect(() => {
+    if (!isInFront) return;
+    const stop = new AbortController();
+    const { signal } = stop;
+    window.addEventListener("focus", () => lead(), { signal });
+    window.addEventListener("pointerdown", () => lead(), { signal, capture: true });
+    document.addEventListener("visibilitychange", () => seen(), { signal });
+    if (isElectronApp()) lead();
+    // Tells at once whether it is connected, and again when it comes back.
+    const stopWatching = isElectronApp() ? () => {} : onConnectionChange((connected) => void (connected && lead()));
+    return () => {
+      stop.abort();
+      stopWatching();
+    };
+  }, [isInFront, sessionId]);
+}

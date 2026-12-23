@@ -1,8 +1,8 @@
 import { useRef, useState, type ClipboardEvent } from "react";
 import type { AttachedImage } from "../../types";
-import { placesOf } from "../../utils/droppedFiles";
+import { blobOf, meansText, placesOf, type AtShell } from "../../utils/droppedFiles";
 import { typedPaths } from "../../utils/shellPaths";
-import { addressOf, blobOf, isPicture, meansText, openPicture } from "./pictures";
+import { addressOf, isPicture, openPicture } from "./pictures";
 
 /** As many as Claude Code and Codex get from Tron. */
 const MOST = 8;
@@ -38,7 +38,7 @@ let last = 0;
 const asShown = (image: AttachedImage): Shown => ({ id: ++last, name: image.name, address: addressOf(image), width: image.width, height: image.height, image });
 
 /** The pictures that go along with the next request. Other files go into the text as their place on the disk. */
-export function useImages(onPlaces: (typed: string) => void, onProblem: (problem: string) => void) {
+export function useImages(shell: AtShell, onPlaces: (typed: string) => void, onProblem: (problem: string) => void) {
   const [shown, setShown] = useState<Shown[]>([]);
   const [waiting, setWaiting] = useState(0);
   /** One after the other, since each takes as much memory as it has pixels. */
@@ -69,10 +69,10 @@ export function useImages(onPlaces: (typed: string) => void, onProblem: (problem
     const more = pictures.slice(0, Math.max(0, room));
     setWaiting((n) => n + more.length);
     for (const file of more) line.current = line.current.then(() => take(named(file)));
-    if (others.length) void placesOf(others).then(({ paths, tooLarge }) => {
+    if (others.length) void placesOf(others, shell).then(({ paths, problem }) => {
       const typed = typedPaths(paths);
       if (typed) onPlaces(typed);
-      if (tooLarge) onProblem("Files over 25 MB can’t be copied to Tron.");
+      if (problem) onProblem(problem);
     });
   };
 

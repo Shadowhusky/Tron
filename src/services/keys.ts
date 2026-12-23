@@ -1,5 +1,7 @@
 import { IPC } from "../constants/ipc";
+import { opensAgent } from "../features/terminal/waiting";
 import { sendAsPaste } from "../utils/pasteToTerminal";
+import { runningCommand } from "./blocks";
 import { readAgentTitle } from "./programSays";
 import { canSendInput } from "./terminalLink";
 
@@ -39,6 +41,6 @@ export const pasteInto = (sessionId: string, text: string) => typists.get(sessio
 /** Types a line in the terminal, for the shell or for the program that has it, and Return. */
 export function typeLine(sessionId: string, text: string) {
   // An agent would take the Return for a part of the text.
-  if (readAgentTitle(sessionId)) return sendAsPaste(sessionId, text);
+  if (readAgentTitle(sessionId) || opensAgent(runningCommand(sessionId) ?? "")) return sendAsPaste(sessionId, text);
   void typists.get(sessionId)?.type(text);
 }

@@ -49,10 +49,13 @@ function attach({ id, client }: Asked) {
   relayWhileWatched();
 }
 
+/** Nobody sees it there now: no shell waits for it, and its size counts no more. */
+const rest = (id: string, screen: string) => host.tell({ type: "left", id, screen });
+
 function detach({ id, client }: Asked) {
   const screens = watched.get(id);
   if (!screens?.delete(screenOf(client))) return;
-  host.tell({ type: "left", id, screen: screenOf(client) });
+  rest(id, screenOf(client));
   if (!screens.size) watched.delete(id);
   relayWhileWatched();
 }
@@ -94,11 +97,13 @@ const appSessions = {
     if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
   },
   "app.drawn": ({ at, ...asked }: Asked & { at: number | null }) => {
-    if (shows(asked)) host.drawn(screenOf(asked.client), asked.id, at);
+    if (!shows(asked)) return;
+    if (at === null) rest(asked.id, screenOf(asked.client));
+    else host.drawn(screenOf(asked.client), asked.id, at);
   },
-  /** Its connection is gone for now: no shell waits for it, and it keeps what it has open. */
+  /** Its connection is gone for now, and it keeps what it has open. */
   "app.away": (client: string) => {
-    for (const [id, screens] of watched) if (screens.has(screenOf(client))) host.drawn(screenOf(client), id, null);
+    for (const [id, screens] of watched) if (screens.has(screenOf(client))) rest(id, screenOf(client));
   },
 };
 
@@ -106,7 +111,7 @@ const appSessions = {
 function serveDevices(tell: typeof tellServer) {
   tellServer = tell;
   if (tell) return;
-  for (const [id, screens] of watched) for (const screen of screens) host.tell({ type: "left", id, screen });
+  for (const [id, screens] of watched) for (const screen of screens) rest(id, screen);
   watched.clear();
   relayWhileWatched();
 }

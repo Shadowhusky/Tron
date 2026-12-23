@@ -5,6 +5,7 @@ import type { Locator } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { expectScreen, screenText } from "../helpers/screen";
 import { onWindows, removeFolder } from "../helpers/shell";
+import { connectTo, startMachine } from "../helpers/ssh";
 
 /** Drops a file made in the page onto the terminal, the way a drag from a browser ends. */
 const dropMadeFile = (terminal: Locator) =>
@@ -59,8 +60,38 @@ test.describe("Dropping files", () => {
     await page.keyboard.type("cat ");
     await dropMadeFile(terminal);
     // Windows breaks a long line itself, so there the rows are put together again.
-    await expect.poll(async () => (await screenText(terminal)).replace(/\n/g, "")).toMatch(/tron-images[\\/]paste-\d+-[0-9a-f]{6}\.txt\s*$/);
+    await expect.poll(async () => (await screenText(terminal)).replace(/\n/g, "")).toMatch(/tron-images[\\/]p-\w{6}[\\/]note\.txt\s*$/);
     await page.keyboard.press("Enter");
     await expectScreen(terminal).toContain("made in a page");
+  });
+
+  test("on another computer it is copied there, also when it has a place on this one", async ({ page }) => {
+    test.skip(onWindows, "the other computer is a Unix one");
+    const machine = await startMachine("sam@box:~$ ");
+    try {
+      await connectTo(page, machine.address);
+      const terminal = page.locator(".xterm-screen:visible").first();
+      await expectScreen(terminal).toContain("sam@box");
+      await dropMadeFile(terminal);
+      await expect.poll(() => machine.typed()).toMatch(/note\.txt' $/);
+
+      const own = path.join(folder, "it's mine.png");
+      fs.writeFileSync(own, Buffer.from([0x89, 0x50, 0x00, 0xff, 0x0a]));
+      const input = await page.evaluateHandle(() => document.body.appendChild(Object.assign(document.createElement("input"), { type: "file" })));
+      await input.setInputFiles(own);
+      await terminal.evaluate((el, input) => {
+        const data = new DataTransfer();
+        data.items.add(input.files![0]);
+        el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+      }, input);
+      await expect.poll(() => machine.typed()).toMatch(/mine\.png' $/);
+
+      const [note, mine] = machine.typed().trim().split(/(?<=\.txt') /).map((word) => word.replace(/^'|'$/g, "").replaceAll("'\\''", "'"));
+      expect(path.dirname(path.dirname(note))).toBe(machine.home);
+      expect(fs.readFileSync(note, "utf8")).toBe("made in a page");
+      expect([...fs.readFileSync(mine)]).toEqual([0x89, 0x50, 0x00, 0xff, 0x0a]);
+    } finally {
+      await machine.stop();
+    }
   });
 });

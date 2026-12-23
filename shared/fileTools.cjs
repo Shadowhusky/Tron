@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { applyEdit, nearest } = require("./fileEdit.cjs");
 const leads = require("./leads.cjs");
+const { KEEP, keepHere, nameFor } = require("./pasted.cjs");
 const { NOT_LISTED } = require("./project.cjs");
 
 const MB = 1024 * 1024;
@@ -15,6 +16,8 @@ const MOST_FOUND = 50;
 const MOST_SEARCHED = 2 * MB;
 const SEARCH_MS = 10_000;
 const LONGEST_LINE = 150;
+/** A photo can take minutes over a slow connection. */
+const KEEP_MS = 10 * 60_000;
 
 const sizeOf = (bytes) => (bytes < MB ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 * MB ? `${Math.round(bytes / MB)} MB` : `${(bytes / 1024 / MB).toFixed(1)} GB`);
 const tooBig = (file, size, most) => new Error(`${file} is too big to open: ${sizeOf(size)}, and the limit is ${sizeOf(most)}.`);
@@ -145,6 +148,7 @@ const here = {
 
   follow: (asked) => leads.follow(asked),
   named: (asked) => leads.named(asked),
+  keep: keepHere,
 };
 
 /** One word for any shell. Fish reads a backslash in single quotes, so it stands outside of them, like the quote itself. */
@@ -220,6 +224,10 @@ const there = (exec) => {
 
     async named({ folder, names }) {
       return leads.readNamed((await run(leads.NAMED, folder, { words: leads.namedWords({ names }), timeout: SEARCH_MS })).text);
+    },
+
+    async keep(name, bytes) {
+      return (await run(KEEP, "/", { words: [bytes.length, name], input: bytes, timeout: KEEP_MS })).text.replace(/\n$/, "");
     },
   };
 };
@@ -303,18 +311,26 @@ const TOOLS = {
 };
 
 /**
- * Does one of the jobs. `sessions` are those over SSH: the files of such a session are at the other end. What says
- * that it belongs there (`ssh`) is never looked for here instead, where the same path can be another file.
+ * `sessions` are those over SSH: the files of such a session are at the other end. What says that it belongs there
+ * (`ssh`) is never looked for here instead, where the same path can be another file.
  */
+function diskOf(data, sessions, onlyThere) {
+  const session = data?.sessionId ? sessions.get(data.sessionId) : undefined;
+  if (!session && (data?.ssh || onlyThere)) throw new Error("The computer this file is on is not connected.");
+  return session ? there((command, timeout, input) => session.exec(command, timeout, input)) : here;
+}
+
+/** Does one of the jobs. */
 async function answer(channel, data, sessions, onlyThere = false) {
   try {
-    const session = data?.sessionId ? sessions.get(data.sessionId) : undefined;
-    if (!session && (data?.ssh || onlyThere)) throw new Error("The computer this file is on is not connected.");
-    const disk = session ? there((command, timeout, input) => session.exec(command, timeout, input)) : here;
-    return { success: true, ...(await TOOLS[channel](disk, data)) };
+    return { success: true, ...(await TOOLS[channel](diskOf(data, sessions, onlyThere), data)) };
   } catch (error) {
     return { success: false, error: error.message };
   }
 }
 
-module.exports = { answer, CHANNELS: Object.keys(TOOLS), MOST };
+/** Keeps what was pasted or dropped where the shell of a session can open it, and answers the path there. */
+const keep = async (data, sessions, onlyThere) =>
+  diskOf(data, sessions, onlyThere).keep(nameFor(data), Buffer.from(String(data.base64 ?? ""), "base64"));
+
+module.exports = { answer, keep, CHANNELS: Object.keys(TOOLS), MOST };

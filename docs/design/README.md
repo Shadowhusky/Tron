@@ -122,7 +122,18 @@ Claude Code, vim and htop have a place to type of their own. Two of them, one ab
 - **It comes by itself when it has something to say**: a command that waits for a yes, a question of the agent.
 - **⌘⇧H, the menu of the key and the settings put it away for good.** Then what is typed goes to the terminal, and ⌘L brings the box for one request.
 - The first two times a notice says why the box went and which keys bring it back.
-- "Make room for other programs" in the settings turns it off. On a touch screen the box always stays, because it has the keys that a phone lacks.
+- "Make room for other programs" in the settings turns it off. On a touch screen the box always stays.
+
+## An agent on a phone
+
+Claude Code runs on the computer, and somebody looks after it from the sofa.
+
+- **The box writes to it.** With an agent in the terminal, "What you type goes to Claude Code" stands in the box, with everything a phone offers for writing: dictation, corrections, a line that can be edited. The menu of the key still leads to Tron's own agent.
+- **Pictures go along.** A photo or a screenshot of the phone becomes a file on the computer, and the agent gets its path the way it expects one. It stays in the box until it has arrived.
+- **While nothing is typed, the row holds the keys a phone lacks**: esc, tab, ctrl, the arrows and Return. With ctrl held it has ⇧tab and the letters that agents name on the screen. The plus stays where it is.
+- **Return in an empty box does nothing**, since it could say yes to a question that has just come up. The key in the row does it.
+- **The terminal has the size of the screen where somebody is**: where it is opened, clicked or typed in, or looked at again. A phone that is put away gives the computer its size back.
+- **It moves like a list.** The lines follow the finger, a flick goes on by itself, and a touch stops it without pressing anything. A program that has the whole screen scrolls itself.
 
 ## Pictures and long texts
 
@@ -131,6 +142,7 @@ Claude Code, vim and htop have a place to type of their own. Two of them, one ab
 - **It goes along.** The agent keeps its tools while it looks at a picture, and a follow-up still sees it.
 - **A pasted text of 20 lines or more** becomes a chip that goes along with the request, instead of filling the box. A press on it puts the text into the box after all.
 - A file that is no picture is typed as its path.
+- **Files get to where the session is.** On another computer a path of this one leads nowhere, so what is dropped or pasted there is copied first, up to 25 MB, and its path there is typed. Copies are readable only by the person, and go after a week.
 
 ## Links
 
@@ -234,7 +246,7 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A browser signs in on a page that works like everything else: the text above, one box below, and the key says what Enter does. The eighth character sends the code.
 - A wrong code makes the next try wait. A wait of up to four seconds is sat out without a word; only a longer one is shown.
 - "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
-- On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy. Its size follows whoever typed last. Closing it there only lets go of it.
+- On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
 
 ## Machines
 

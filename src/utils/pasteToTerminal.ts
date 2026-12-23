@@ -1,6 +1,9 @@
+import { hasCommandKey } from "../constants/hotkeys";
 import { IPC } from "../constants/ipc";
-import { copyForShell } from "./droppedFiles";
+import { blobOf, copyForShell, meansText, placesOf, type AtShell } from "./droppedFiles";
+import { isTouchDevice } from "./platform";
 import { typedPaths } from "./shellPaths";
+
 /** Asks at once, because browsers only answer within the click itself. */
 async function quietly<T>(ask: () => Promise<T> | undefined): Promise<T | null> {
   try {
@@ -11,40 +14,36 @@ async function quietly<T>(ask: () => Promise<T> | undefined): Promise<T | null> 
 }
 
 /** Programs in a terminal cannot take a picture, but they can open a file. */
-const saved = async (picture: Blob) => {
-  const path = await quietly(() => copyForShell(picture));
+const saved = async (picture: Blob, shell: AtShell) => {
+  const path = await copyForShell(picture, shell);
   return path && typedPaths([path]);
 };
 
-async function fromBrowser(): Promise<string | null> {
+async function fromBrowser(shell: AtShell): Promise<string | null> {
   const items = await quietly(() => navigator.clipboard?.read?.());
   for (const item of items ?? []) {
     const image = item.types.find((t) => t.startsWith("image/"));
-    if (image) return saved(await item.getType(image));
-    if (item.types.includes("text/plain")) {
-      const text = await (await item.getType("text/plain")).text();
-      if (text) return text;
-    }
+    const text = item.types.includes("text/plain") ? await (await item.getType("text/plain")).text() : "";
+    if (image && !meansText(text, [])) return saved(await item.getType(image), shell);
+    if (text) return text;
   }
   return quietly(() => navigator.clipboard?.readText?.());
 }
 
-async function fromApp(): Promise<string | null> {
+async function fromApp(shell: AtShell): Promise<string | null> {
   const ipc = window.electron?.ipcRenderer;
-  const paths = await quietly(() => ipc?.readClipboardFilePaths?.());
-  if (paths?.length) return typedPaths(paths);
   const text = await quietly(() => ipc?.clipboardReadText?.());
   if (text) return text;
   const image = await quietly(() => ipc?.readClipboardImage?.());
-  return image ? saved(new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: "image/png" })) : null;
+  return image ? saved(blobOf(image, "image/png"), shell) : null;
 }
 
 /** Some phones only paste into a field somebody is in, so this shows one. */
-function fromField(): Promise<string | null> {
+function fromField(shell: AtShell): Promise<string | null> {
   return new Promise((resolve) => {
     const field = document.createElement("textarea");
     field.className = "paste-field";
-    field.placeholder = "Tap here and paste";
+    field.placeholder = isTouchDevice() ? "Tap here and paste" : `Press ${hasCommandKey ? "⌘V" : "Ctrl+V"} to paste`;
     const finish = (text: string | null) => {
       clearTimeout(timer);
       field.remove();
@@ -52,9 +51,14 @@ function fromField(): Promise<string | null> {
     };
     const timer = setTimeout(finish, 10_000, null);
     field.addEventListener("paste", (e) => {
-      const image = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
-      if (image) void saved(image).then(finish);
-      else setTimeout(() => finish(field.value), 50);
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length && !meansText(e.clipboardData!.getData("text/plain"), files)) {
+        clearTimeout(timer);
+        void placesOf(files, shell).then(({ paths, problem }) => {
+          if (problem) window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: problem } }));
+          finish(typedPaths(paths));
+        });
+      } else setTimeout(() => finish(field.value), 50);
     });
     field.addEventListener("keydown", (e) => {
       if (e.key === "Escape") finish(null);
@@ -80,14 +84,22 @@ export function asPaste(text: string, inOnePiece: boolean, quoteTabs = false): s
 }
 
 /** What is on the clipboard. Call it straight from a click: browsers ask for that. */
-export const readClipboard = async () => (await fromBrowser()) || (await fromApp()) || (await fromField());
+export async function readClipboard(shell: AtShell): Promise<string | null> {
+  const copied = window.electron?.ipcRenderer?.readClipboardFilePaths;
+  // Files copied in Finder or Explorer are there as text too, but only by their names.
+  const paths = copied && (await quietly(copied));
+  if (paths?.length) return shell.isHere ? typedPaths(paths) : fromField(shell);
+  return (await fromBrowser(shell)) || (await fromApp(shell)) || (await fromField(shell));
+}
 
 /** Leaves time for the program to take the paste in before Enter. */
 const ENTER_AFTER = 300;
 
 /** Gives a program in a session a text as one paste, like Claude Code or Codex, and sends it. */
 export function sendAsPaste(sessionId: string, text: string) {
-  const ipc = window.electron?.ipcRenderer;
-  ipc?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: asPaste(text, true) });
-  setTimeout(() => ipc?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: "\r" }), ENTER_AFTER);
+  const write = (data: string) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
+  // An empty paste would make some look for a picture on the clipboard of their computer.
+  if (!text) return write("\r");
+  write(asPaste(text, true));
+  setTimeout(write, ENTER_AFTER, "\r");
 }

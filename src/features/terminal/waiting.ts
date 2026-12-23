@@ -94,3 +94,6 @@ export function agentIn(command: string): string | null {
   const name = started(command)?.[0] ?? "";
   return AGENTS.has(name) ? name : null;
 }
+
+/** Whether somebody can talk with the agent that a command starts. */
+export const opensAgent = (command: string) => !!agentIn(command) && hasOwnPlace(command);

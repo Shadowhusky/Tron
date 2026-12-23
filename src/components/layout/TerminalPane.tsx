@@ -35,6 +35,7 @@ import { reconnectNow } from "../../services/ws-bridge";
 import { asCommand } from "../../utils/commandText";
 import { LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
+import { atShell } from "../../utils/droppedFiles";
 import { onDemand } from "../../utils/onDemand";
 import { isTouchDevice, isWindowsPath } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
@@ -91,6 +92,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const { isAgentRunning: working, isOverlayVisible: open, setIsOverlayVisible: setOpen, pendingCommand, abilities } = runner;
   const online = useTerminalLink(sessionId) && !session?.disconnected && !serverDisconnected;
   const machine = machineOf(sessionId);
+  const { name: machineName, kind } = machine;
+  const shell = useMemo(() => atShell(sessionId, { name: machineName, kind }), [sessionId, machineName, kind]);
   const away = machine.key === LOCAL_MACHINE ? null : machine.name;
   const single = layout === "single";
 
@@ -434,7 +437,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               onReading={setReading}
               selectionMode={selecting !== null}
               onWindows={!session?.sshProfileId && isWindowsPath(session?.cwd ?? "")}
-              isSsh={!!session?.sshProfileId}
+              shell={shell}
             />
             {selecting !== null && (
               <div className="select-text">

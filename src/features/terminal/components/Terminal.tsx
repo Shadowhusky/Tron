@@ -31,7 +31,7 @@ import type { SessionDrawing } from "../../../../shared/sessionOutput.cjs";
 import { createConfirmer, onTyped, writeNow } from "../output";
 import { INPUT_REPORT_RESET } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
-import { placesOf } from "../../../utils/droppedFiles";
+import { blobOf, meansText, placesOf, type AtShell } from "../../../utils/droppedFiles";
 import { typedPaths } from "../../../utils/shellPaths";
 import { readTermSnapshot, serializeWithinBudget, termSnapshotKey } from "../../../utils/termSnapshot";
 import { applyCtrl } from "../ctrlKey";
@@ -53,6 +53,8 @@ import { asPaste } from "../../../utils/pasteToTerminal";
 import { findColours, terminalColours } from "../theme";
 import { keepCommandLines } from "../commandLines";
 import { makeSturdy } from "../sturdy";
+import { scrollByTouch } from "../touchScroll";
+import { useLead } from "../useLead";
 import { suitWindows } from "../windows";
 import { TerminalFind, type Matches } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
@@ -86,8 +88,8 @@ interface TerminalProps {
   selectionMode?: boolean;
   /** Its shell runs on Windows. */
   onWindows?: boolean;
-  /** Its files are at the other end of an SSH connection. */
-  isSsh?: boolean;
+  /** Where its shell runs, for the files that go there. */
+  shell: AtShell;
   /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
   covered: MotionValue<number>;
 }
@@ -109,7 +111,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, isSsh = false }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, shell }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -117,6 +119,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const searchAddonRef = useRef<SearchAddon | null>(null);
   const { resolvedTheme } = useTheme();
   const { hotkeys } = useConfig();
+
+  const [isThere, setIsThere] = useState(false);
+  useLead(sessionId, !!isActive && isThere, () => xtermRef.current && { cols: xtermRef.current.cols, rows: xtermRef.current.rows });
 
   const [finding, setFinding] = useState<{ query: string; round: number } | null>(null);
   const isFinding = finding !== null;
@@ -141,8 +146,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
   // Known at the start for a session that comes back, and otherwise once its shell has said where it is
   const onWindowsRef = useRef(onWindows);
-  const isSshRef = useRef(isSsh);
-  useEffect(() => { isSshRef.current = isSsh; }, [isSsh]);
+  const shellRef = useRef(shell);
+  useEffect(() => { shellRef.current = shell; }, [shell]);
   useEffect(() => {
     if (onWindows && !onWindowsRef.current && xtermRef.current) suitWindows(xtermRef.current, sessionId);
     onWindowsRef.current = onWindows;
@@ -217,7 +222,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       term.write("", () => void (isPast = false));
     };
 
-    const disk = diskOf(sessionId, () => isSshRef.current);
+    const disk = diskOf(sessionId, () => shellRef.current.ssh);
     const openPage = (url: string, { clientX, clientY }: MouseEvent) =>
       window.dispatchEvent(new CustomEvent("tron:linkClicked", { detail: { url, x: clientX, y: clientY, sessionId } }));
     const openFile = ({ path, isDirectory, line, col, others }: Pick<FileLink, "path" | "isDirectory" | "line" | "col" | "others">, { clientX, clientY }: MouseEvent) =>
@@ -427,19 +432,15 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       term.write("", goOn);
     };
     let redrawing: ReturnType<typeof setInterval> | undefined;
-    /**
-     * For a Tron that keeps no pictures. The kernel tells a program only about a size that is new, and one that is busy
-     * has to see both. On Windows the console answers in its place, so nobody knows when the program has.
-     */
+    /** For a Tron that keeps no pictures. The kernel tells a program only about a size that is new, and one that is busy has to see both. */
     const redrawProgram = (then = () => {}) => {
-      const least = onWindowsRef.current ? 400 : 50;
       const { cols, rows } = term;
       const from = performance.now();
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: cols - 1, rows });
       clearInterval(redrawing);
       redrawing = setInterval(() => {
         const waited = performance.now() - from;
-        if (waited < least || (receivedAt < from && waited < 600)) return;
+        if (waited < 50 || (receivedAt < from && waited < 600)) return;
         clearInterval(redrawing);
         window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols, rows });
         then();
@@ -487,11 +488,17 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       return false;
     };
 
+    /** Each in a paste of its own: Claude Code and Codex take a picture from its path only like that. */
+    const pastePaths = async (paths: string[]) => {
+      for (const text of paths.map((path) => typedPaths([path]))) if (text) await paste(text);
+    };
     const typeFiles = async (files: (Blob | File)[]) => {
-      const { paths, tooLarge } = await placesOf(files);
-      if (tooLarge) toast("Files over 25 MB are left out.");
-      const text = typedPaths(paths);
-      if (text) window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: text });
+      const { isHere, machine } = shellRef.current;
+      const slow = isHere ? undefined : setTimeout(toast, 400, `Copying to ${machine}…`);
+      const { paths, problem } = await placesOf(files, shellRef.current);
+      clearTimeout(slow);
+      if (problem) toast(problem);
+      await pastePaths(paths);
     };
 
     // Custom key handling — intercept configurable hotkeys before xterm
@@ -575,17 +582,14 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const onPaste = (e: ClipboardEvent) => {
       const cd = e.clipboardData;
       if (!cd) return;
-      const items = Array.from(cd.items);
-      // Check images FIRST — clipboard often has both text + image
-      const imageItems = items.filter((i) => i.kind === "file" && i.type.startsWith("image/"));
-      if (imageItems.length > 0) {
+      const files = [...cd.files];
+      const text = cd.getData("text/plain");
+      if (files.length && !meansText(text, files)) {
         e.preventDefault();
         e.stopPropagation();
-        const files = imageItems.map((i) => i.getAsFile()).filter(Boolean) as File[];
         if (!pastedTwice()) void typeFiles(files);
         return;
       }
-      const text = e.clipboardData?.getData("text/plain");
       if (text) {
         e.preventDefault();
         e.stopPropagation();
@@ -600,10 +604,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         // Check for file paths from system clipboard
         try {
           const paths = await window.electron?.ipcRenderer?.readClipboardFilePaths?.();
-          if (paths && paths.length > 0) {
-            window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data: typedPaths(paths) });
-            return;
-          }
+          if (paths?.length && shellRef.current.isHere) return await pastePaths(paths);
         } catch { /* IPC not available */ }
         // Try server-side clipboard text IPC (web mode)
         try {
@@ -626,9 +627,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           if (window.electron?.ipcRenderer?.readClipboardImage) {
             const base64 = await window.electron.ipcRenderer.readClipboardImage();
             if (base64) {
-              const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-              const blob = new Blob([bytes], { type: "image/png" });
-              if (!pastedTwice()) await typeFiles([blob]);
+              if (!pastedTwice()) await typeFiles([blobOf(base64, "image/png")]);
             }
           }
         } catch {}
@@ -1024,9 +1023,19 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         term.write("", () => {
           if (!mounted) return;
           isDrawn = true;
+          const before = `${term.cols} ${term.rows}`;
           refit();
           if (!picture && reconnecting) redrawProgram();
-          setLoading(false);
+          setIsThere(true);
+          // In another size the program draws again, and nobody has to see it in the old one.
+          if (!picture || `${term.cols} ${term.rows}` === before || runningCommand(sessionId) === null) return setLoading(false);
+          const from = performance.now();
+          redrawing = setInterval(() => {
+            const now = performance.now();
+            if (now - from < 600 && (receivedAt < from || now - receivedAt < 40)) return;
+            clearInterval(redrawing);
+            setLoading(false);
+          }, 10);
         });
 
         // App restart restore: persisted history + a fresh PTY (not a
@@ -1065,13 +1074,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       term.write("\r\n\x1b[33m[Mock Mode] Electron not detected.\x1b[0m\r\n");
     }
 
-    // Touch scroll — xterm v6 has no built-in touch scroll support.
-    // The .xterm-screen canvas sits on top of .xterm-viewport (the native
-    // scroll container), so touch events never reach it. We manually
-    // translate touch-move deltas into term.scrollLines() calls.
-    let touchStartY = 0;
-    let touchAccum = 0;
-
     // The keyboard's own animation sends touch moves that would scroll to the top,
     // and panes that do shrink with it should resize once, when it has settled.
     let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1087,28 +1089,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     };
     vv?.addEventListener("resize", onViewportResize);
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || viewportResizing) return;
-      // In selection mode, touch is handled by the native text overlay — skip
-      if (selectionModeRef.current) return;
-      touchStartY = e.touches[0].clientY;
-      touchAccum = 0;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || viewportResizing || selectionModeRef.current) return;
-      const touch = e.touches[0];
-      const dy = touchStartY - touch.clientY;
-      touchStartY = touch.clientY;
-      touchAccum += dy;
-      const lines = Math.trunc(touchAccum / cell);
-      if (lines !== 0) {
-        term.scrollLines(lines);
-        touchAccum -= lines * cell;
-      }
-    };
-
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    const stopTouch = scrollByTouch(el, term, { lineHeight: () => cell, isOff: () => viewportResizing || !!selectionModeRef.current });
 
     // A dropped file is typed as its path. Only what has no place on this computer is copied.
     const onDragOver = (e: DragEvent) => {
@@ -1231,8 +1212,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       fitAddonRef.current = null;
       searchAddonRef.current = null;
       resizeObserver.disconnect();
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
+      stopTouch();
       vv?.removeEventListener("resize", onViewportResize);
       clearTimeout(viewportResizeTimer);
       if (preventPageScroll) window.removeEventListener("scroll", preventPageScroll);

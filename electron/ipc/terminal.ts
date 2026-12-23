@@ -11,7 +11,6 @@ import { readableHistory, stripOscSequences, stripSentinels } from "../../shared
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { Resizable } from "../../shared/sessionOutput.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { savePasted } from "../../shared/pasted.cjs";
 import { atPrompt } from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
@@ -58,11 +57,10 @@ export function openOutput(
 
 const forgetScreen = (screen: string) => outputs.forget(screen);
 
-/** Spawn a child process and track it for cleanup. */
-/** `screen` is who typed, when it was a person: the size follows the screen that typed last. */
+/** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
   if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data, screen });
-  else sessions.get(sessionId)?.write(data);
+  else if (data) sessions.get(sessionId)?.write(data);
 }
 
 export async function getCwd(sessionId: string): Promise<string | null> {
@@ -316,7 +314,7 @@ export function registerTerminalHandlers(
       host.sessions.has(sessionId) ? host.call("run", sessionId, command) : commands.run(sessionId, command),
   );
 
-  ipcMain.handle("file.saveTempImage", (_event, data: { base64: string; ext?: string }) => savePasted(data));
+  ipcMain.handle("file.saveTempImage", (_event, data: fileTools.Pasted) => fileTools.keep(data, sshSessions));
 
   for (const channel of fileTools.CHANNELS) {
     ipcMain.handle(channel, (_event, data) => fileTools.answer(channel, data, sshSessions));

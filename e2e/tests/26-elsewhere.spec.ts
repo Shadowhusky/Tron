@@ -1,9 +1,11 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
-import { expectScreen, screenText } from "../helpers/screen";
+import { pastePictures } from "../helpers/pictures";
+import { expectScreen, firstSession, screenText } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
 import { Client } from "../helpers/server";
-import { FULL_SCREEN, runsNode } from "../helpers/shell";
+import { FULL_SCREEN, runsAs, runsNode } from "../helpers/shell";
 
 /** Sessions of this computer, elsewhere: a signed-in device opens the terminals of the app. */
 
@@ -19,9 +21,13 @@ async function run(page: Page, command: string, shows: string | RegExp) {
   await expectScreen(shell(page)).toMatch(shows);
 }
 
-const sizeShown = 'echo "size-$(stty size | tr " " x)-end"';
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+async function openOnPhone(phone: Page) {
+  await phone.getByRole("button", { name: "Sessions" }).tap();
+  await phone.locator(".session-row[data-elsewhere] .session-open").tap({ timeout: 15_000 });
+}
 
-test("a browser opens a terminal of the app: the same shell, sized for whoever typed last, let go when closed", async ({ page, browser }) => {
+test("a browser opens a terminal of the app: the same shell, let go when closed", async ({ page, browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     await run(page, "echo from-the-app-$((6*7))", "from-the-app-42");
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
@@ -36,18 +42,103 @@ test("a browser opens a terminal of the app: the same shell, sized for whoever t
     await run(phone, "echo from-the-phone-$((6*7))", "from-the-phone-42");
     await expectScreen(shell(page)).toContain("from-the-phone-42");
 
-    const rows = async (where: Page) => (await screenText(shell(where))).split("\n").length;
-    const [phoneRows, appRows] = [await rows(phone), await rows(page)];
-    expect(phoneRows).not.toBe(appRows);
-    await run(phone, sizeShown, new RegExp(`size-${phoneRows}x\\d+-end`));
-    await run(page, sizeShown, new RegExp(`size-${appRows}x\\d+-end`));
-
     // Closing it in the browser lets go of it: the shell goes on in the app, and the browser can open it again.
     const opened = phone.locator(".session").last();
     await opened.hover();
     await opened.locator('[data-testid^="tab-close-"]').click();
     await expect(inTheApp).toHaveCount(1, { timeout: 20_000 });
     await run(page, "echo still-here-$((6*7))", "still-here-42");
+  });
+});
+
+/** Says its size at the start, and whenever it gets another one. */
+const SIZES = `
+const say = () => process.stdout.write("\\r\\nsize " + process.stdout.columns + "x" + process.stdout.rows);
+process.stdin.setRawMode(true).resume();
+process.stdout.on("resize", say);
+say();`;
+
+test("a terminal has the size of the screen where somebody is", async ({ page, browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    await run(page, runsNode(test.info().outputPath(), SIZES), /^size \d+x\d+/m);
+    const id = await firstSession(page);
+    /** The size that this screen has room for is the one the program was told last. */
+    const leads = async (where: Page) => {
+      const cols = await where.evaluate((id) => window.__tronScroll!(id)!.cols, id);
+      const rows = (await screenText(shell(where))).split("\n").length;
+      await expectScreen(shell(page)).toMatch(new RegExp(`size ${cols}x${rows}\\s*$`));
+    };
+    await leads(page);
+    const phone = await signedInBrowser(browser, url, ipc, PHONE);
+    await openOnPhone(phone);
+    await expectScreen(shell(phone)).toContain("size ");
+    await leads(phone);
+    await shell(page).click();
+    await leads(page);
+    await shell(phone).tap();
+    await leads(phone);
+    // Nobody is there any more.
+    await phone.close();
+    await leads(page);
+  });
+});
+
+/** Stands for Claude Code: a paste comes in one piece, the path of a picture becomes a picture after a moment, and it shows what it got. */
+const AGENT = `
+const { statSync } = require("node:fs");
+const heard = [];
+let line = "", pictures = 0;
+const draw = () => process.stdout.write("\\x1b[2J\\x1b[H" + heard.join("\\r\\n") + "\\r\\nagent-box> " + line);
+process.stdin.setRawMode(true).on("data", (data) => {
+  for (const [piece, pasted] of String(data).matchAll(/\\x1b\\[200~([^]*?)\\x1b\\[201~|[^\\x1b\\r]+|[^]/g)) {
+    const picture = /^["']?(.*\\.png)["']? $/.exec(pasted ?? "")?.[1];
+    if (picture) setTimeout(() => { statSync(picture); line += "[Image #" + ++pictures + "] "; draw(); }, 400);
+    else if (piece === "\\r") heard.push("sent: " + line), (line = "");
+    else if (pasted !== undefined) line += pasted;
+    else heard.push("key: " + JSON.stringify(piece));
+  }
+  draw();
+});
+process.stdout.write("\\x1b[?2004h\\x1b]0;✳ Claude Code\\x07");
+process.stdout.on("resize", draw);
+draw();`;
+
+test("on a phone, the box writes to the agent in the terminal, and pictures go along", async ({ page, browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    await run(page, runsAs(test.info().outputPath(), "claude", AGENT), "agent-box>");
+    const phone = await signedInBrowser(browser, url, ipc, PHONE);
+    await openOnPhone(phone);
+    // The phone has a session of its own as well.
+    const box = phone.locator(sel.box).locator("visible=true");
+    const text = box.locator(sel.boxText);
+    const key = (name: string) => box.getByTestId("terminal-keys").getByRole("button", { name });
+    await expect(box).toContainText("What you type goes to Claude Code");
+    await key("esc").tap();
+    await expectScreen(shell(phone)).toContain('key: "\\u001b"');
+    // Claude Code changes its mode with this one, and no keyboard of a phone has it.
+    await key("ctrl").tap();
+    await key("⇧tab").tap();
+    await expectScreen(shell(phone)).toContain('key: "[Z"');
+    await key("ctrl").tap();
+
+    // What means something to Tron's own agent goes to this one here.
+    await text.fill("/clear");
+    await text.press("Enter");
+    await expectScreen(shell(phone)).toContain("sent: /clear");
+    await expect(text).toHaveValue("");
+
+    await pastePictures(phone, [[800, 600], [600, 800]]);
+    await expect(box.locator(".picture")).toHaveCount(2);
+    await text.fill("Look at these");
+    await expect(box).toContainText("Claude Code");
+    await box.getByRole("button", { name: "Send" }).tap();
+    await expectScreen(shell(phone)).toContain("sent: [Image #1] [Image #2] Look at these");
+    await expect(box.locator(".picture")).toHaveCount(0);
+
+    // An empty line could say yes to a question that has just come up.
+    await text.press("Enter");
+    await phone.waitForTimeout(500);
+    expect((await screenText(shell(phone))).match(/sent:/g)).toHaveLength(2);
   });
 });
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiService, refusesPictures, seesByName } from "../services/ai";
-import { isPicture, meansText, sizeToSend } from "../features/box/pictures";
+import { isPicture, sizeToSend } from "../features/box/pictures";
+import { meansText } from "../utils/droppedFiles";
 import { longPaste } from "../features/box/pasted";
 import { whoSees } from "../features/box/whoSees";
 import { readRequest, recentImages } from "../features/agent/threadModel";

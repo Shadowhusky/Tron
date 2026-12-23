@@ -256,6 +256,7 @@ export function createSession(
 
 /** All input goes through here: an Enter can change the folder. */
 export function writeToSession(id: string, data: string) {
+  if (!data) return;
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }

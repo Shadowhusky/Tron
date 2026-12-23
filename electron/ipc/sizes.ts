@@ -4,12 +4,12 @@ export const ELSEWHERE = "elsewhere:";
 const roleOf = (screen: string) => (screen.startsWith(ELSEWHERE) ? screen : "app");
 
 /**
- * The size of a shell follows the screen that typed in it last. The app leads until a device types, and again once
- * it types itself or the device lets go.
+ * The size of a shell follows the screen that somebody used last: opened it, looked at it again, clicked or typed. The
+ * app leads until a device does, and again once somebody is back there or the device lets go.
  */
 export class Sizes {
   private wanted = new Map<string, Map<string, [cols: number, rows: number]>>();
-  private typer = new Map<string, string>();
+  private leader = new Map<string, string>();
   private resize: (id: string, cols: number, rows: number) => void;
 
   constructor(resize: (id: string, cols: number, rows: number) => void) {
@@ -30,7 +30,7 @@ export class Sizes {
     if (this.lead(id) === role) this.resize(id, cols, rows);
   }
 
-  typed(id: string, screen: string) {
+  used(id: string, screen: string) {
     const role = roleOf(screen);
     if (this.lead(id) === role) return;
     this.follow(id, role);
@@ -46,16 +46,16 @@ export class Sizes {
 
   ended(id: string) {
     this.wanted.delete(id);
-    this.typer.delete(id);
+    this.leader.delete(id);
   }
 
   private lead(id: string) {
-    return this.typer.get(id) ?? "app";
+    return this.leader.get(id) ?? "app";
   }
 
   private follow(id: string, role: string) {
-    if (role === "app") this.typer.delete(id);
-    else this.typer.set(id, role);
+    if (role === "app") this.leader.delete(id);
+    else this.leader.set(id, role);
     const size = this.wanted.get(id)?.get(role);
     if (size) this.resize(id, ...size);
   }
