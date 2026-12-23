@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { runningCommand } from "../../services/blocks";
-import { readAgentTitle } from "../../services/terminalBuffer";
+import { readAgentTitle } from "../../services/programSays";
 import { plainLine } from "./programStatus";
 import { programIn } from "./waiting";
 

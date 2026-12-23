@@ -9,9 +9,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Run } from "../features/terminal/miniScreen";
-import type { ProgramStatus } from "../features/terminal/programStatus";
 import type { Wait } from "../features/terminal/waiting";
-import { isAgentTitle } from "../utils/agentStatusDisplay";
 
 export type ScreenBufferReader = (lines: number) => string;
 
@@ -158,37 +156,4 @@ export function getTerminalSelection(sessionId: string): string {
   const reader = selectionReaders.get(sessionId);
   if (!reader) return "";
   return reader();
-}
-
-// --- Agent CLI titles ---
-// The pane's agent session name. Only agent titles are kept (`isAgentTitle`),
-// so the shell retitling the pane doesn't rename it; cleared when the CLI
-// blanks its title or the command ends. Kept across remounts — CLIs only
-// re-send the title on change.
-
-const agentTitles = new Map<string, string>();
-
-export function recordTerminalTitle(sessionId: string, title: string, inAlternateBuffer: boolean) {
-  if (!title.trim()) agentTitles.delete(sessionId);
-  else if (isAgentTitle(title, inAlternateBuffer)) agentTitles.set(sessionId, title);
-}
-
-export function clearAgentTitle(sessionId: string) {
-  agentTitles.delete(sessionId);
-}
-
-export function readAgentTitle(sessionId: string): string | null {
-  return agentTitles.get(sessionId) ?? null;
-}
-
-// What a program running in the pane says about itself (OSC 7501), while it runs.
-const programStatuses = new Map<string, ProgramStatus>();
-
-export function recordProgramStatus(sessionId: string, status: ProgramStatus | null) {
-  if (status) programStatuses.set(sessionId, status);
-  else programStatuses.delete(sessionId);
-}
-
-export function readProgramStatus(sessionId: string): ProgramStatus | null {
-  return programStatuses.get(sessionId) ?? null;
 }

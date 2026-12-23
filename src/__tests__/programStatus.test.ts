@@ -97,21 +97,15 @@ describe("status records", () => {
     expect(kept.list()[0].id).toBe("t44");
   });
 
-  it("forgets work and waiting when the program ends, and keeps what it finished", () => {
-    const kept = records("state=done:id=a", "state=error:id=b", "state=working:id=c", "state=blocked:id=d", "state=idle");
-    kept.end();
-    expect(ids(kept)).toEqual(["a:done", "b:error"]);
-    kept.reset();
-    expect(ids(kept)).toEqual([]);
-  });
 });
 
 describe("summarize", () => {
   const summary = (...payloads: string[]) => summarize(payloads.map((payload) => report(payload) as never));
 
-  it("puts someone waiting first, then work, then the program itself", () => {
+  it("puts someone waiting first, then the program itself, then its parts", () => {
     expect(summary("state=working:id=a", "state=blocked:id=b:kind=auth", "state=idle")).toEqual({ state: "blocked", kind: "auth" });
-    expect(summary("state=working:id=a", "state=idle")).toEqual({ state: "working" });
+    expect(summary("state=working:id=server", "state=done")).toEqual({ state: "done" });
+    expect(summary("state=done:id=a", "state=working:id=b")).toEqual({ state: "working" });
     expect(summary("state=done:id=a", "state=idle")).toEqual({ state: "idle" });
     expect(summary("state=error:id=a")).toEqual({ state: "error" });
     expect(summary()).toBeNull();
@@ -120,7 +114,7 @@ describe("summarize", () => {
   it("names the program by its own title and app, made plain", () => {
     const title = b64(`\u202eevil\u2028 ${"long ".repeat(20)}`);
     expect(summary(`state=working:id=a:title=${b64("child")}`, `state=idle:app=claude:title=${title}`)).toEqual({
-      state: "working",
+      state: "idle",
       app: "claude",
       title: plainLine(`evil ${"long ".repeat(20)}`, 60),
     });

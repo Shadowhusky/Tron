@@ -103,7 +103,8 @@ async function sshHost() {
             shells++;
             const stream = ok();
             stream.on("error", () => {});
-            stream.write(`TRON_TEST_SHELL_${shells}\r\n$ `);
+            // An agent runs in the first one, and ends with the connection.
+            stream.write(`TRON_TEST_SHELL_${shells}\r\n${shells === 1 ? "\x1b]7501;state=working\x07" : ""}$ `);
           });
         }),
       );
@@ -130,6 +131,8 @@ test("after waking up, an SSH terminal whose host stopped answering says so and 
     await expect(connect).toBeHidden();
     const shell = page.locator(".xterm-screen:visible").last();
     await expectScreen(shell).toContain("TRON_TEST_SHELL_1");
+    const working = page.locator(".session-row .spinner");
+    await expect(working).toBeVisible();
 
     line.quiet();
     await wakeUp(electronApp);
@@ -141,6 +144,7 @@ test("after waking up, an SSH terminal whose host stopped answering says so and 
     await expectScreen(shell).toContain("TRON_TEST_SHELL_2");
     await expectScreen(shell).toContain("TRON_TEST_SHELL_1");
     expect(host.shells()).toBe(2);
+    await expect(working).toHaveCount(0);
   } finally {
     line.close();
     host.close();

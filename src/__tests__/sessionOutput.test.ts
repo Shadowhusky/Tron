@@ -133,3 +133,77 @@ describe("ExecCapture", () => {
     expect(capture.text.length).toBeLessThan(400_000);
   });
 });
+
+describe("a page that comes back", () => {
+  const { HistoryStore }: typeof import("../../shared/sessionHistory.cjs") = require("../../shared/sessionHistory.cjs");
+  const { historyToDraw, missedSince }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
+
+  function shell() {
+    const { output, text, sent } = session();
+    const histories = new HistoryStore(() => "/nowhere");
+    histories.open("a", false);
+    const print = (data: string) => {
+      output.says.hear(histories.add("a", data));
+      output.push(data);
+    };
+    return { output, histories, print, text, sent, missed: (at: number) => missedSince(output, histories, "a", at), history: () => historyToDraw(output, histories.text("a")) };
+  }
+
+  it("gets exactly what was printed since", () => {
+    const { print, missed } = shell();
+    print("one ");
+    print(`two ${ESC}]7501;state=wor`);
+    print("king\x07three");
+    expect(missed(4)).toEqual({ data: `two ${ESC}]7501;state=working\x07three`, at: 4 + 4 + 21 + 5 });
+    expect(missed(33)).toEqual({ data: "e", at: 34 });
+    expect(missed(34)).toEqual({ data: "", at: 34 });
+  });
+
+  it("gets nothing rather than something wrong", () => {
+    const { output, histories, print, missed } = shell();
+    print("x".repeat(60_000));
+    print("y".repeat(60_000));
+    expect(missed(10)).toBeNull();
+    expect(missed(119_990)!.data).toBe("y".repeat(10));
+    expect(missed(120_001)).toBeNull();
+    // A picture is left out of the history.
+    print(`${ESC}Pq${"~".repeat(40_000)}${ESC}\\after`);
+    expect(missed(120_000)).toBeNull();
+    expect(missed(output.total - 5)).toBeNull();
+    const { total } = output;
+    print(" it");
+    expect(missed(total)!.data).toBe(" it");
+    histories.replace("a", "z".repeat(50));
+    expect(missed(total)).toBeNull();
+    expect(missedSince(undefined, histories, "a", 0)).toBeNull();
+    expect(missed(NaN)).toBeNull();
+  });
+
+  it("hears at the end of the history what the program in front has said and still holds", () => {
+    const { print, history } = shell();
+    const said = () => {
+      const [, note] = history().split("]1337;TronSays;");
+      return note ? JSON.parse(decodeURIComponent(note.slice(0, -1))) : null;
+    };
+    print(`~ % ${ESC}]2;me@here: ~\x07`);
+    expect(said()).toBeNull();
+    print(`${ESC}]1337;TronBlockStart;12;3;claude\x07`);
+    expect(said()).toEqual({ command: { mark: "TronBlockStart;12;3;claude", ms: expect.any(Number) }, titles: [], reports: [] });
+    print(`${ESC}]0;✳ Claude Code\x07${ESC}]7501;?\x07${ESC}]7501;state=idle:app=claude-code\x07${ESC}]0;Claude Code\x07`);
+    print(`${ESC}]7501;state=working:app=claude-code\x07${ESC}]0;Push to ma`);
+    print(`in\x07${ESC}]7501;state=blocked:id=task/1\x07`);
+    expect(said()).toMatchObject({ titles: ["✳ Claude Code", "Push to main"], reports: ["state=working:app=claude-code", "state=blocked:id=task/1"] });
+    print(`${ESC}]7501;state=clear:id=task\x07${ESC}]7501;state=done\x07`);
+    expect(said().reports).toEqual(["state=done"]);
+    print(`${ESC}]0;\x07`);
+    expect(said().titles).toEqual([]);
+    print(`${ESC}]1337;TronBlockEnd;12;3;0;%2Ftmp\x07${ESC}]2;me@here: ~\x07`);
+    expect(said()).toBeNull();
+    print(`${ESC}]0;⠋ tron\x07${ESC}]0;tron\x07`);
+    expect(said().titles).toEqual(["⠋ tron", "tron"]);
+    print(`${ESC}]133;A\x07`);
+    expect(said()).toBeNull();
+    print(`${ESC}]7501;state=working\x07${ESC}c`);
+    expect(said()).toBeNull();
+  });
+});

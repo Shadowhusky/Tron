@@ -2,7 +2,7 @@
 // there without passing every kilobyte through Chromium's event loop, as the process's main thread has to.
 import * as pty from "node-pty";
 import { parentPort } from "worker_threads";
-import { drawableHistory, readableHistory } from "../shared/execOutput.cjs";
+import { readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
 import { isPowerShell } from "../shared/shellIntegration.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
@@ -72,12 +72,8 @@ function close(id: string) {
   histories.remove(id);
 }
 
-/** What a running session printed. Output still on its way goes out first, so that nothing arrives twice. */
-function historyOf(id: string) {
-  if (!sessions.has(id)) return null;
-  outputs.get(id)?.flush();
-  return drawableHistory(histories.text(id));
-}
+/** What a running session printed. */
+const historyOf = (id: string) => (sessions.has(id) ? outputs.history(id) : null);
 
 function closeAll() {
   histories.closeAll();
@@ -95,6 +91,7 @@ const calls = {
   atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
+  missed: (id: string, at: number | null) => outputs.missed(id, at),
   setHistory: (id: string, text: string) => {
     if (sessions.has(id)) histories.replace(id, text);
   },

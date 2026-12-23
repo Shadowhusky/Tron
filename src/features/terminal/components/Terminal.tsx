@@ -15,13 +15,15 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { readAgentTitle, readScreenBuffer, setAlternateBuffer, recordTerminalTitle, clearAgentTitle } from "../../../services/terminalBuffer";
+import { agentThere } from "../../../services/agentActivity";
+import { readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
+import { readScreenBuffer, setAlternateBuffer } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
-import { createBlockCapture, clearBlocks, runningCommand, type Block } from "../../../services/blocks";
+import { createBlockCapture, clearBlocks, forgetRunning, getBlocks, runningCommand, type Block } from "../../../services/blocks";
 import { isElectronApp, isMacOS, isWindows, isTouchDevice, normalizePath } from "../../../utils/platform";
-import { isRemoteSession } from "../../../services/remote-bridge";
+import { getRemoteConnection, isRemoteSession } from "../../../services/remote-bridge";
 import { smartUnwrapSelection, joinHardWrappedLink } from "../../../utils/textUnwrap";
 import {
   findLinks,
@@ -31,6 +33,7 @@ import {
   type LinkMatch,
   type LogicalLine,
 } from "../../../utils/terminalLinks";
+import { createIntake, type Output } from "../intake";
 import { createConfirmer, writeNow } from "../output";
 import { INPUT_REPORT_RESET, stripInputReportEnables } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
@@ -84,7 +87,7 @@ interface TerminalProps {
 }
 
 /** `at` counts everything the shell has printed up to the end of `data`. An older Tron does not send it. */
-type IncomingData = { id: string; data: string; at?: number };
+type IncomingData = Output & { id: string };
 
 // Sessions that already ran (or skipped) the AI-CLI auto-resume check this
 // app run. Guards against Terminal remounts (split layout changes, StrictMode)
@@ -590,8 +593,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           const parts = data.split(";");
           // [TronBlockEnd, pid, id, exit_code, urlencCwd, ...]
           if (parts.length >= 5) {
-            // The foreground command (possibly an agent CLI) is gone.
-            clearAgentTitle(sessionId);
             commands.finish(`${parts[1]}-${parts[2]}`, parseInt(parts[3], 10));
           }
           // A command just finished and the shell prompt is back — clear any
@@ -606,10 +607,6 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       }
       return false;
     });
-
-    term.onTitleChange((title) =>
-      recordTerminalTitle(sessionId, title, term.buffer.active.type === "alternate"),
-    );
 
     const unregisterReaders = registerReaders(sessionId, term);
 
@@ -638,6 +635,38 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       captureBlocks(data);
       pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
     };
+    /** The kernel tells a program only about a size that is new. */
+    const redrawProgram = (before = () => {}) => {
+      const { cols, rows } = term;
+      window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: cols - 1, rows });
+      setTimeout(() => {
+        before();
+        window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols, rows });
+      }, 50);
+    };
+    /** Goes on with the program in front, and with what it has said last. Call it when both may have been missed. */
+    const recall = (note: string | null) =>
+      term.write("", () => {
+        recallSaid(sessionId, note);
+        if (runningCommand(sessionId) !== null) waiting.goesOn();
+      });
+    const askAgain = async () => {
+      const history = await window.electron?.ipcRenderer?.getHistory(sessionId).catch(() => null);
+      if (history != null && mounted) recall(takeSaid(history).note);
+    };
+    const intake = createIntake(
+      receive,
+      (at) => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_GET_MISSED, { sessionId, at }) as Promise<{ data: string; at: number } | null>,
+      () => {
+        if (term.buffer.active.type === "normal" && !agentThere(sessionId)) receive("\r\n\x1b[2m[Some output is missing here]\x1b[0m\r\n");
+        redrawProgram();
+        void askAgain();
+      },
+    );
+    const onMissing = (e: Event) => {
+      if ((e as CustomEvent).detail.connection === getRemoteConnection(sessionId)) void intake.fill();
+    };
+    window.addEventListener("tron:outputMissing", onMissing);
 
     // Local-only fit (adjusts xterm cols/rows to container — no IPC to backend).
     // We must NOT send resize IPC before history is restored, because resizing
@@ -955,6 +984,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const handleReattached = (e: Event) => {
       if ((e as CustomEvent).detail?.sessionId !== sessionId) return;
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
+      void askAgain();
     };
     window.addEventListener("tron:terminalReattached", handleReattached);
 
@@ -1159,20 +1189,25 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           (message: IncomingData) => {
             if (message.id !== sessionId) return;
             if (earlyDataBuf) earlyDataBuf.push(message);
-            else receive(message.data, message.at);
+            else intake.take(message);
           },
         );
       }
 
       const SNAPSHOT_KEY = termSnapshotKey(sessionId);
 
-      const finishSetup = (history?: string, knownReconnect = false) => {
+      const finishSetup = (answer?: string, knownReconnect = false) => {
           if (!mounted) return;
+          const { history, note } = takeSaid(answer ?? "");
 
           // Prefer saved history from loaded tabs (pendingHistory) over server
           // getHistory. In web mode, the fresh PTY outputs a shell prompt before
           // getHistory responds, making it non-empty and masking the saved content.
-          let effectiveHistory = pendingHistory || ((history && history.length > 0) ? history : undefined);
+          let effectiveHistory = (pendingHistory && takeSaid(pendingHistory).history) || history || undefined;
+          // The commands in it, and the one that still runs, are known however much of it is drawn.
+          if (effectiveHistory && !getBlocks(sessionId).length) captureBlocks(effectiveHistory);
+          // A command that was still running when its shell ended has ended with it.
+          if (!knownReconnect) forgetRunning(sessionId);
           // On mobile, truncate history to reduce write time and layout thrashing.
           // Scrollback is limited to 1000 lines anyway, so excess data is discarded.
           if (effectiveHistory && isTouch && effectiveHistory.length > 20000) {
@@ -1249,10 +1284,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
               const safeHistory = stripInputReportEnables(
                 cleanHistory.replace(/\x1b\[[\?>]?[\d;]*[cn]/g, ""),
               );
-              if (safeHistory) {
-                captureBlocks(safeHistory);
-                programStatus.replay(() => term.write(safeHistory));
-              }
+              if (safeHistory) programStatus.replay(() => term.write(safeHistory));
             }
           }
 
@@ -1265,18 +1297,20 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           // Web mode: early data that arrived during the getHistory round-trip.
           const early = earlyDataBuf?.map((message) => message.data).join("") ?? "";
           const at = earlyDataBuf?.at(-1)?.at;
+          recall(note);
           // Below a saved history goes all that the new shell has printed, also before anybody listened.
-          if (pendingHistory && history?.endsWith(early)) receive(history, at);
+          if (pendingHistory && history.endsWith(early)) intake.take({ data: history, at });
           // WebSocket history can already include the initial prompt.
-          else if (early && (usedSnapshot || !history?.endsWith(early))) receive(early, at);
+          else intake.take({ data: early && (usedSnapshot || !history.endsWith(early)) ? early : "", at });
           earlyDataBuf = null; // switch to direct write mode
+          if (isWebBridge) void intake.begin();
 
           // Electron mode: register listener after history (original behavior)
           if (!isWebBridge) {
             removeIncomingListener = window.electron.ipcRenderer.on(
               IPC.TERMINAL_INCOMING_DATA,
               ({ id, data, at }: IncomingData) => {
-                if (id === sessionId) receive(data, at);
+                if (id === sessionId) intake.take({ data, at });
               },
             );
           }
@@ -1290,17 +1324,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
             // shrink by 1 col then restore — two SIGWINCHs guaranteed.
             // The loading overlay hides the terminal, so all redraws happen
             // behind it — the user only sees the final clean state.
-            const { cols, rows } = term;
-            if (window.electron && cols > 2) {
-              window.electron.ipcRenderer.send(IPC.TERMINAL_RESIZE, {
-                id: sessionId, cols: cols - 1, rows,
-              });
-              setTimeout(() => {
+            if (term.cols > 2) {
+              redrawProgram(() => {
                 suppressOutgoingRef.current = false;
-                window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, {
-                  id: sessionId, cols, rows,
-                });
-              }, 50);
+              });
             } else {
               suppressOutgoingRef.current = false;
               reconnectSettled = true;
@@ -1324,7 +1351,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
             // page-refresh reconnect, not a saved-tab load). One check per
             // session per app run — remounts of live sessions must never
             // type a resume command into an already-running CLI.
-            if (!pendingHistory && !isDisconnected && history && history.length > 0 && !attemptedAgentResume.has(sessionId)) {
+            if (!pendingHistory && !isDisconnected && history && !attemptedAgentResume.has(sessionId)) {
               attemptedAgentResume.add(sessionId);
               const brand = detectResumableAgent(history);
               if (brand) {
@@ -1536,6 +1563,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
       unregisterTypist();
       window.removeEventListener("tron:terminalReattached", handleReattached);
+      window.removeEventListener("tron:outputMissing", onMissing);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);
       el.removeEventListener("dragover", onDragOver);
       el.removeEventListener("drop", onDrop);

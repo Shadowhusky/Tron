@@ -1,11 +1,10 @@
-import { titleActivity } from "../utils/agentStatusDisplay";
+import { agentIn } from "../features/terminal/waiting";
 import { extractFilename } from "../utils/platform";
+import { readActivity } from "./agentActivity";
 import { getBlocks } from "./blocks";
-import { readAgentTitle } from "./terminalBuffer";
 
 /** Shells, and programs that go on without their window. */
 const QUIET = /^-?(zsh|bash|fish|sh|dash|ksh|csh|tcsh|nu|elvish|xonsh|pwsh|powershell|cmd|tmux|screen|zellij)(\.exe)?$/i;
-const AGENT = /^(claude|codex|aider|gemini|opencode|cursor-agent)$/;
 /** Another computer may be slow to answer, and closing should not be. */
 const PATIENCE_MS = 400;
 
@@ -25,6 +24,7 @@ export async function runningProgram(sessionId: string): Promise<string | null> 
   const [, , quoted, plain] = /^(?:& ?)?(?:(["'])(.*?)\1|(\S+))/.exec(program) ?? [];
   const first = extractFilename(quoted ?? plain ?? "").replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
   if (QUIET.test(first)) return null;
-  if (AGENT.test(first) && titleActivity(readAgentTitle(sessionId) ?? "") !== "working") return null;
+  const { works, asks } = readActivity(sessionId);
+  if (agentIn(first) && !works && !asks) return null;
   return program.length > 40 ? `${program.slice(0, 39)}…` : program;
 }

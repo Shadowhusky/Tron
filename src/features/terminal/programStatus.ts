@@ -110,13 +110,6 @@ export function createStatusRecords() {
       records.set(report.id, { ...report, state: report.state });
       if (records.size > MOST_RECORDS) records.delete(records.keys().next().value!);
     },
-    /** The program ended or a prompt came back: what it was doing is over, what it finished stays. */
-    end() {
-      for (const [id, record] of records) if (record.state !== "done" && record.state !== "error") records.delete(id);
-    },
-    reset() {
-      records.clear();
-    },
     list(): StatusRecord[] {
       return [...records.values()];
     },
@@ -133,11 +126,14 @@ export function plainLine(text: string, most: number): string {
   return chars.length > most ? `${chars.slice(0, most - 1).join("")}…` : line;
 }
 
-/** One status for the terminal: someone waiting comes first, then work, then what the program says about itself. */
+/**
+ * One status for the terminal. Someone waiting comes first, then what the program says about itself: an agent that is
+ * done does not work, although a server that it has started goes on.
+ */
 export function summarize(records: StatusRecord[]): ProgramStatus | null {
   const newest = (test: (record: StatusRecord) => unknown) => [...records].reverse().find(test);
   const root = records.find((record) => !record.id);
-  const lead = newest((record) => record.state === "blocked") ?? newest((record) => record.state === "working") ?? root ?? records.at(-1);
+  const lead = newest((record) => record.state === "blocked") ?? root ?? newest((record) => record.state === "working") ?? records.at(-1);
   if (!lead) return null;
   const title = root?.title ?? newest((record) => record.title)?.title;
   const app = root?.app ?? newest((record) => record.app)?.app;

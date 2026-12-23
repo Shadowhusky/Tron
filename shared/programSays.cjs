@@ -1,0 +1,64 @@
+// Which command runs in a terminal, and what its program says about itself, with its title and with reports (OSC 7501).
+// All of that is said once. A page that opens the terminal later gets what still holds with the history.
+
+const SAYS = /\x1b(?:\](0|2|133|1337|7501);([^\x07\x1b]*)(?:\x07|\x1b\\)|c)/g;
+/** An agent's title begins with a sign that tells whether it works, see `titleActivity` in agentStatusDisplay.ts. */
+const SIGN = /^[✳✢✶✻✽·◐◑◒◓⠀-⣿]\s/;
+const LONGEST = 4096;
+const MOST = 64;
+
+class ProgramSays {
+  /** The mark that the shell has printed at its start, and when that was. */
+  #command = null;
+  /** The last one with a sign, and what followed without one. */
+  #titles = [];
+  #reports = new Map();
+
+  /** Gets only what is complete, see `SessionHistory.add`. */
+  hear(text) {
+    if (!text.includes("\x1b]") && !text.includes("\x1bc")) return;
+    for (const [all, kind, words] of text.matchAll(SAYS)) {
+      if (all === "\x1bc") this.#reports.clear();
+      else if (kind === "7501") this.#report(words);
+      else if (kind === "0" || kind === "2") this.#title(words);
+      else if (words.startsWith("TronBlockStart;")) this.#command = { mark: words, at: Date.now() };
+      else if (kind === "133" ? words[0] === "A" : /^Tron(?:Prompt$|BlockEnd;)/.test(words)) this.#forget();
+    }
+  }
+
+  /** For the end of a history. A terminal shows nothing of it. */
+  note() {
+    if (!this.#command && !this.#titles.length && !this.#reports.size) return "";
+    const command = this.#command && { mark: this.#command.mark, ms: Date.now() - this.#command.at };
+    const said = JSON.stringify({ command, titles: this.#titles, reports: [...this.#reports.values()] });
+    return `\x1b]1337;TronSays;${encodeURIComponent(said)}\x07`;
+  }
+
+  /** The prompt is back. */
+  #forget() {
+    this.#command = null;
+    this.#titles = [];
+    this.#reports.clear();
+  }
+
+  #title(title) {
+    if (!title.trim()) this.#titles = [];
+    else if (SIGN.test(title)) this.#titles = [title];
+    else if (this.#titles.length || this.#reports.size) this.#titles = [...this.#titles.slice(0, 1), title];
+  }
+
+  #report(report) {
+    const state = /(?:^|:)state=([a-z]+)/.exec(report)?.[1];
+    if (!state || report.length > LONGEST) return;
+    const id = /(?:^|:)id=([^:]*)/.exec(report)?.[1] ?? "";
+    if (state === "clear") {
+      for (const one of [...this.#reports.keys()]) if (!id || one === id || one.startsWith(`${id}/`)) this.#reports.delete(one);
+      return;
+    }
+    this.#reports.delete(id);
+    this.#reports.set(id, report);
+    if (this.#reports.size > MOST) this.#reports.delete(this.#reports.keys().next().value);
+  }
+}
+
+module.exports = { ProgramSays };

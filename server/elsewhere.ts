@@ -88,6 +88,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   const asked = { id, client };
   if (channel === "terminal.sessionExists") return Promise.resolve(true);
   if (channel === "terminal.getHistory") return askApp("app.history", asked);
+  if (channel === "terminal.getMissed") return askApp("app.missed", { ...asked, at: more?.at });
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
   if (channel === "terminal.foreground") return askApp("app.foreground", asked);

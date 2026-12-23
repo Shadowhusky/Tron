@@ -4,10 +4,10 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import shellIntegration from "../../shared/shellIntegration.cjs";
-import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { lastWords, SessionOutput } from "../../shared/sessionOutput.cjs";
+import { historyToDraw, lastWords, missedSince, SessionOutput } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
 import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
@@ -61,6 +61,7 @@ export function openOutput(
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
     folders.get(sessionId)?.printed(complete);
+    output.says.hear(complete);
     output.push(data);
   });
   return output;
@@ -301,11 +302,9 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
   return shellWords.complete(prefix, cwd || (sessionId && await folders.get(sessionId)?.get()) || os.homedir());
 }
 
-export function getHistory(sessionId: string): string {
-  // The page draws the history first: what is in it must not arrive again afterwards.
-  outputs.get(sessionId)?.flush();
-  return drawableHistory(histories.text(sessionId));
-}
+export const getHistory = (sessionId: string) => historyToDraw(outputs.get(sessionId), histories.text(sessionId));
+
+export const getMissed = ({ sessionId, at }: { sessionId: string; at: number | null }) => missedSince(outputs.get(sessionId), histories, sessionId, at);
 
 export function setHistory(sessionId: string, history: string): void {
   if (sessions.has(sessionId) || sshSessionIds.has(sessionId)) {

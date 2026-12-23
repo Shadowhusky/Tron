@@ -1,17 +1,13 @@
-import { readAgentTitle, readScreenBuffer } from "../../services/terminalBuffer";
-import { detectAgentBrand } from "../../utils/externalAgentStatus";
+import { agentThere } from "../../services/agentActivity";
 import { sendAsPaste } from "../../utils/pasteToTerminal";
 import { useCurrentModel } from "../box/ModelMenu";
 import { composeRequest, labelOf } from "./rows";
 import { addNote, giveBackNotes, hideChanges, mark, takeNotes, useChanges } from "./sheet";
 
-const NAMES = { claude: "Claude Code", codex: "Codex" } as const;
-
 /** Claude Code or Codex, when one of them runs in the terminal of the session now. */
 export function agentInTerminal(sessionId: string): string | null {
-  if (!readAgentTitle(sessionId)) return null;
-  const brand = detectAgentBrand(readScreenBuffer(sessionId, 60) ?? "");
-  return brand === "claude" || brand === "codex" ? NAMES[brand] : null;
+  const agent = agentThere(sessionId);
+  return agent === "Claude Code" || agent === "Codex" ? agent : null;
 }
 
 const sayComments = (n: number) => (n === 1 ? "1 comment" : `${n} comments`);

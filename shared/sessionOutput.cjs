@@ -2,8 +2,9 @@
 //
 // Shells hand their output over 1 KB at a time. The pieces of one screen update follow each other within a
 // millisecond, so they are sent together: the page draws one message much faster than thirty, and never half an update.
-const { endsInsideSentinel, stripSentinels } = require("./execOutput.cjs");
+const { drawableHistory, endsInsideSentinel, stripSentinels } = require("./execOutput.cjs");
 const { OutputBrake } = require("./outputBrake.cjs");
+const { ProgramSays } = require("./programSays.cjs");
 
 /** How long to wait for the next piece, and how long a piece waits at most. */
 const UPDATE = { quiet: 2, latest: 8 };
@@ -19,6 +20,7 @@ class SessionOutput {
   openedAt = Date.now();
   /** When the shell printed last, or 0. */
   printedAt = 0;
+  says = new ProgramSays();
   #send;
   #held = "";
   #heldSince = 0;
@@ -32,6 +34,11 @@ class SessionOutput {
   constructor(shell, send, onGone) {
     this.brake = new OutputBrake(shell, onGone);
     this.#send = send;
+  }
+
+  /** How much the shell has printed. */
+  get total() {
+    return this.#total;
   }
 
   push(data) {
@@ -85,6 +92,23 @@ class SessionOutput {
   }
 }
 
+/** What a page draws when it opens a terminal. What is held goes out first: nothing in it may arrive again afterwards. */
+function historyToDraw(output, text) {
+  output?.flush();
+  return drawableHistory(text) + (output?.says.note() ?? "");
+}
+
+/** What a page has not got since `at` (see `send`), and how far that goes. Null when not all of it was kept. Without `at` only how far. */
+function missedSince(output, histories, id, at) {
+  if (!output) return null;
+  output.flush();
+  if (at === null) return { data: "", at: output.total };
+  if (!Number.isSafeInteger(at) || at < 0) return null;
+  const count = output.total - at;
+  const data = count < 0 ? null : histories.last(id, count);
+  return data === null ? null : { data: stripSentinels(data), at: output.total };
+}
+
 /** What a terminal says at the end of its shell. One that ends right away often could not start where it was told to. */
 function lastWords({ code, startedAt, folder }) {
   if (!code) return "\r\n\x1b[2m[Process exited]\x1b[0m\r\n";
@@ -92,4 +116,4 @@ function lastWords({ code, startedAt, folder }) {
   return `\r\n\x1b[31m[The shell ended right away with code ${code}]\x1b[0m\r\nIt was started in ${folder}\r\n`;
 }
 
-module.exports = { SessionOutput, lastWords };
+module.exports = { SessionOutput, historyToDraw, missedSince, lastWords };

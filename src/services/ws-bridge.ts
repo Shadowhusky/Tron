@@ -4,7 +4,7 @@
  * is installed so all existing React code works unchanged.
  */
 
-import { StreamCursor } from "./streamCursor";
+import { StreamCursor, tellOutputMissing } from "./streamCursor";
 import { setMode, setSshOnly, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
@@ -267,7 +267,7 @@ function connect() {
       setKeepsDevices(!!msg.devices);
       if (door) setDoor(null);
       lastRx = Date.now();
-      stream.start(msg.stream);
+      const isMissing = stream.start(msg.stream);
       connectedSince = Date.now();
       connected = true;
       ping();
@@ -296,6 +296,7 @@ function connect() {
         );
         _onServerReconnect();
       }
+      if (isMissing) tellOutputMissing(null);
       return;
     }
 

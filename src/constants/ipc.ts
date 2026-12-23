@@ -12,6 +12,7 @@ export const IPC = {
   TERMINAL_GET_CWD: "terminal.getCwd",
   TERMINAL_GET_COMPLETIONS: "terminal.getCompletions",
   TERMINAL_GET_HISTORY: "terminal.getHistory",
+  TERMINAL_GET_MISSED: "terminal.getMissed",
   TERMINAL_SCAN_COMMANDS: "terminal.scanCommands",
   TERMINAL_EXEC_IN_TERMINAL: "terminal.execInTerminal",
 

@@ -83,6 +83,38 @@ test("a page that wakes up asks its server at once, and gets what it missed on a
   await expectScreen(screen).toContain("WOKE_42");
   expect((await screen.innerText()).split("WOKE_42").length).toBe(2);
 });
+test("a session gets what it missed, also when another one printed more than its server keeps for a page", async ({ page }) => {
+  const sockets: WebSocketRoute[] = [];
+  let away = false;
+  await page.routeWebSocket(/\/ws\?v=2/, (ws) => {
+    sockets.push(ws);
+    if (away) return void ws.close();
+    ws.connectToServer();
+  });
+  await page.goto(await tron.invite());
+  const screenOf = (id: string) => page.locator(`[data-pane-session="${id}"] .xterm-screen`);
+  await expectScreen(page.locator(".xterm-screen").first()).toMatch(/\S/);
+  const first = (await page.locator("[data-pane-session]").first().getAttribute("data-pane-session"))!;
+  const send = (id: string, data: string) => page.evaluate(([id, data]) => window.electron!.ipcRenderer.send("terminal.write", { id, data }), [id, data]);
+  // An agent that works, and is done while nobody is there to hear it.
+  await send(first, "printf '\\033]7501;state=working\\007'; sleep 4; printf 'missed-%d\\n' 417; printf '\\033]7501;state=done\\007'; sleep 600\r");
+  await expect(page.locator(".session-row").first().locator(".spinner")).toBeVisible();
+  await page.locator(sel.tabCreate).click();
+  await expect(page.locator(sel.session)).toHaveCount(2);
+  const second = await page.evaluate((first) => [...document.querySelectorAll<HTMLElement>("[data-pane-session]")].map((pane) => pane.dataset.paneSession!).find((id) => id !== first)!, first);
+  await expectScreen(screenOf(second)).toMatch(/\S/);
+  await send(second, "sleep 6; head -c 2000000 /dev/zero | tr '\\0' 'x' | fold -w 79; echo flood-over\r");
+  away = true;
+  for (const socket of sockets) await socket.close();
+  await page.waitForTimeout(9000);
+  away = false;
+  await expectScreen(screenOf(second), 20_000).toContain("flood-over");
+  await expect(page.locator(".session-row").first().locator(".spinner")).toHaveCount(0);
+  await page.locator(".session-open").first().click();
+  await expectScreen(screenOf(first)).toContain("missed-417");
+  expect(await countOnScreen(screenOf(first), "missed-417")).toBe(1);
+  expect(await countOnScreen(screenOf(first), "is missing here")).toBe(0);
+});
 test("verify host identity before authenticating and resume a live SSH shell", async ({
   page,
 }) => {

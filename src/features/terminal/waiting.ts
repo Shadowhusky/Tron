@@ -74,10 +74,10 @@ export function programIn(command: string, wait?: Wait | null): string | null {
   return NAMES[name] ?? (/^[\w.+@-]{1,24}$/.test(name) && !name.startsWith("-") ? name : null);
 }
 
+const AGENTS = new Set("claude codex gemini opencode aider amp goose cursor-agent copilot crush droid qwen kimi".split(" "));
 /** Agents, editors and monitors have a place to type of their own, and people stay in them. A pager is left within seconds, and in tmux waits a shell. */
 const STAYS = new Set(
-  ("claude codex gemini opencode aider amp goose cursor-agent copilot crush droid qwen kimi " +
-    "vim nvim vi view emacs nano micro hx helix kak " +
+  ("vim nvim vi view emacs nano micro hx helix kak " +
     "htop top btop btm glances lazygit lazydocker gitui tig k9s ranger yazi nnn lf mc vifm weechat irssi mutt neomutt").split(" "),
 );
 /** Then it only answers something and ends. */
@@ -86,5 +86,11 @@ const AT_ONCE = /^(?:-p|--print|-h|--help|-v|-V|--version|exec|mcp|config|doctor
 /** Whether what runs needs no box next to it. */
 export function hasOwnPlace(command: string): boolean {
   const [name, ...rest] = started(command) ?? [];
-  return !!name && STAYS.has(name) && !rest.some((word) => AT_ONCE.test(word));
+  return !!name && (STAYS.has(name) || AGENTS.has(name)) && !rest.some((word) => AT_ONCE.test(word));
+}
+
+/** The agent that a command starts, by the name of its program. */
+export function agentIn(command: string): string | null {
+  const name = started(command)?.[0] ?? "";
+  return AGENTS.has(name) ? name : null;
 }

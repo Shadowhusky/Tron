@@ -1,6 +1,6 @@
 import { IPC } from "../constants/ipc";
 import { sendAsPaste } from "../utils/pasteToTerminal";
-import { readAgentTitle } from "./terminalBuffer";
+import { readAgentTitle } from "./programSays";
 import { canSendInput } from "./terminalLink";
 
 /** Something that had the keys is gone, so they go back to the session in front. */

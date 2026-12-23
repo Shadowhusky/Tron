@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ElectronApplication } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { asks, oldConsole, onWindows, removeFolder, runsNode } from "../helpers/shell";
+import { asks, oldConsole, onWindows, removeFolder, runsAs, runsNode } from "../helpers/shell";
 import { runsIn } from "../helpers/terminal";
 
 // Programs that speak the Program Status Protocol (OSC 7501) say themselves whether they work or wait for someone.
@@ -143,6 +143,109 @@ test("reports and questions in a history that comes back are not live", async ()
     await page.waitForTimeout(1500);
     await expect(page.locator(".session-row .needs-you")).toHaveCount(0);
     expect(await screenText(screen)).not.toContain("states=");
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
+/** An agent that sets its title and reports as the lines it gets say, and draws its box again whenever its size changes. */
+const AGENT = `
+const draw = () => process.stdout.write("\\x1b[2J\\x1b[Hagent-box> ");
+process.stdin.setRawMode(true).on("data", (data) => {
+  for (const line of String(data).split("\\r")) {
+    if (line.startsWith("state=")) process.stdout.write("\\x1b]7501;" + line + "\\x07");
+    else if (line.startsWith("title=")) process.stdout.write("\\x1b]0;" + line.slice(6) + "\\x07");
+    else if (line) process.stdout.write(line);
+  }
+});
+process.stdout.on("resize", draw);
+draw();`;
+
+/** Types a line that the program in front gets as one piece. */
+const tell = async (page: Page, id: string, line: string) => {
+  await page.evaluate(([id, data]) => window.electron!.ipcRenderer.send("terminal.write", { id, data }), [id, `${line}\r`]);
+};
+
+test("a page that is loaded again knows what runs, what it said last, and when it is done", async () => {
+  const profile = quietProfile();
+  const app = await launchTron(profile);
+  try {
+    const page = await opened(app);
+    const row = page.locator(".session-row").first();
+    const box = page.locator(sel.box).first();
+    await page.locator(sel.boxText).fill(runsAs(profile, "claude", AGENT));
+    await page.locator(sel.boxText).press("Enter");
+    await expectScreen(page.locator(".xterm-screen")).toContain("agent-box>");
+    const id = await firstSession(page);
+    await tell(page, id, "title=✳ Claude Code");
+    await tell(page, id, "state=working:app=claude-code");
+    await tell(page, id, "title=Push to main");
+    await expect(row.locator(".spinner")).toBeVisible();
+    await expect(row).toContainText("Push to main");
+    // So much that the line which started it is gone from the history.
+    await tell(page, id, "x".repeat(130_000));
+
+    await page.reload();
+    await expectScreen(page.locator(".xterm-screen"), 15_000).toContain("agent-box>");
+    await expect(row.locator(".spinner")).toBeVisible();
+    await expect(row).toContainText("Push to main");
+    await expect(box).toBeHidden();
+    await tell(page, id, "state=done:app=claude-code");
+    await expect(row.locator(".spinner")).toHaveCount(0);
+    await expect(row).toContainText("Push to main");
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
+test("an agent that ended with the last run of Tron does not work any more", async () => {
+  const profile = quietProfile();
+  let app = await launchTron(profile);
+  try {
+    let page = await opened(app);
+    // Codex tells with its title whether it works.
+    await page.locator(sel.boxText).fill(program(
+      profile,
+      String.raw`printf "\e]0;⠋ Fix the parser\a• Working (12s • esc to interrupt)\n"; sleep 600`,
+      String.raw`process.stdout.write("\x1b]0;⠋ Fix the parser\x07• Working (12s • esc to interrupt)\n"); setInterval(() => {}, 1000);`,
+    ));
+    await page.locator(sel.boxText).press("Enter");
+    await expect(page.locator(".session-row")).toContainText("Fix the parser", { timeout: 15_000 });
+    await quitTron(app);
+    app = await launchTron(profile);
+    page = await opened(app);
+    await expect.poll(() => screenText(page.locator(".xterm-screen")), { timeout: 15_000 }).toMatch(onWindows ? /^PS [^\n]*>\s*$/ : /Working \(12s/);
+    await page.waitForTimeout(1500);
+    await expect(page.locator(".session-row .spinner")).toHaveCount(0);
+    await expect(page.locator(".session-row")).not.toContainText("Fix the parser");
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
+test("an agent whose title shows no sign any more is done, also while somebody types", async () => {
+  const profile = quietProfile();
+  const app = await launchTron(profile);
+  try {
+    const page = await opened(app);
+    const row = page.locator(".session-row").first();
+    await page.locator(sel.boxText).fill(runsAs(profile, "codex", AGENT));
+    await page.locator(sel.boxText).press("Enter");
+    await expectScreen(page.locator(".xterm-screen")).toContain("agent-box>");
+    const id = await firstSession(page);
+    for (const sign of ["⠋", "⠙", "⠹"]) await tell(page, id, `title=${sign} tron`);
+    await tell(page, id, "• Working (12s • esc to interrupt)");
+    await expect(row.locator(".spinner")).toBeVisible();
+    await tell(page, id, "title=tron");
+    await expect(row.locator(".spinner")).toHaveCount(0);
+    for (const letter of "• Working tree is clean") {
+      await tell(page, id, letter);
+      await page.waitForTimeout(40);
+    }
+    await expect(row.locator(".spinner")).toHaveCount(0);
   } finally {
     await quitTron(app);
     removeFolder(profile);

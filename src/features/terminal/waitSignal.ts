@@ -1,7 +1,8 @@
 import type { Terminal } from "@xterm/xterm";
 import { IPC } from "../../constants/ipc";
 import { forgetRunning } from "../../services/blocks";
-import { readAgentTitle, readWait, recordWait } from "../../services/terminalBuffer";
+import { readAgentTitle } from "../../services/programSays";
+import { readWait, recordWait } from "../../services/terminalBuffer";
 import { LONG_PAUSE, PAUSE, waitsFor } from "./waiting";
 
 /** The arrow keys, the mouse, and pasted text in one piece. */
@@ -97,6 +98,11 @@ export function watchWaiting(term: Terminal, sessionId: string) {
   });
 
   return {
+    /** After the page was loaded again, a command runs that this terminal has not seen begin. */
+    goesOn() {
+      running = true;
+      look(0);
+    },
     dispose() {
       rest();
       for (const handler of handlers) handler.dispose();

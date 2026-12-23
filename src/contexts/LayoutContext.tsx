@@ -15,6 +15,7 @@ import { IPC } from "../constants/ipc";
 import { giveKeysBack } from "../services/keys";
 import { isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
+import { takeSaid } from "../services/programSays";
 import { onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
@@ -1650,7 +1651,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const session = sessionsRef.current.get(sessionId);
       if (session) {
         const { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl } = session;
-        const terminalHistory = (await Promise.resolve(window.electron?.ipcRenderer?.getHistory?.(sessionId)).catch(() => "")) || undefined;
+        const history = (await Promise.resolve(window.electron?.ipcRenderer?.getHistory?.(sessionId)).catch(() => "")) ?? "";
+        const terminalHistory = takeSaid(history).history || undefined;
         kept.sessions[sessionId] = { title, cwd, aiConfig, interactions, contextSummary, contextSummarySourceLength, sshProfileId, remoteUrl, terminalHistory };
       }
       const conversation = agents?.getSessionPersistable(sessionId);

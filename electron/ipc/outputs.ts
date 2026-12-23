@@ -1,6 +1,6 @@
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { SessionOutput } from "../../shared/sessionOutput.cjs";
+import { historyToDraw, missedSince, SessionOutput } from "../../shared/sessionOutput.cjs";
 
 type Shell = Pausable & { onData(listener: (data: string) => void): unknown };
 
@@ -22,7 +22,9 @@ export class Outputs {
     this.outputs.set(sessionId, output);
     shell.onData((data) => {
       if (this.outputs.get(sessionId) !== output) return;
-      this.printed(sessionId, this.histories.add(sessionId, data));
+      const complete = this.histories.add(sessionId, data);
+      this.printed(sessionId, complete);
+      output.says.hear(complete);
       output.push(data);
     });
     return output;
@@ -30,6 +32,14 @@ export class Outputs {
 
   get(sessionId: string) {
     return this.outputs.get(sessionId);
+  }
+
+  history(sessionId: string) {
+    return historyToDraw(this.outputs.get(sessionId), this.histories.text(sessionId));
+  }
+
+  missed(sessionId: string, at: number | null) {
+    return missedSince(this.outputs.get(sessionId), this.histories, sessionId, at);
   }
 
   close(sessionId: string) {

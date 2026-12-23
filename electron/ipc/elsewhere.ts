@@ -81,6 +81,7 @@ const appSessions = {
   "app.attach": attach,
   "app.detach": detach,
   "app.history": (asked: Asked) => (opened(asked), history(asked.id)),
+  "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), host.call("missed", asked.id, asked.at)),
   "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), host.call("readHistory", asked.id, asked.lines)),
   "app.cwd": (asked: Asked) => (opened(asked), host.call("cwd", asked.id)),
   "app.foreground": (asked: Asked) => (opened(asked), host.call("foreground", asked.id)),

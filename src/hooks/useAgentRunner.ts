@@ -208,7 +208,6 @@ export function useAgentRunner(
     const finish = () => {
       setIsAgentRunning(false);
       setIsThinking(false);
-      window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
     };
     const fail = (message: string) => {
       setAgentThread((prev) => [...closeOpenSteps(prev), { step: "error", output: message }]);
@@ -355,7 +354,6 @@ export function useAgentRunner(
     }, { once: true });
 
     setIsAgentRunning(true);
-    window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: true } }));
     if (!readOnly && thinkingEnabled && abilities?.thinks) {
       setIsThinking(true);
     }
@@ -424,7 +422,6 @@ export function useAgentRunner(
         work.end();
         if (!controller.signal.aborted) {
           setIsAgentRunning(false);
-          window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
           setIsThinking(false);
         }
       }
@@ -889,7 +886,6 @@ ${prompt}
 
       // Ensure successful completion clears active state
       setIsAgentRunning(false);
-      window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
 
       // Update Agent Thread with Final Status — atomic: transform streaming in-place + add final step
       const finalStep =
@@ -954,7 +950,6 @@ ${prompt}
           { step: "error", output: `Error: ${error.message}` },
         ]);
         setIsAgentRunning(false);
-        window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
       }
       // For aborts, stopAgent() already set isAgentRunning=false and added the stopped step
     } finally {

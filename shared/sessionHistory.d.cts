@@ -2,12 +2,14 @@ export class SessionHistory {
   constructor(text?: string);
   readonly whole: string;
   readonly text: string;
+  last(count: number): string | null;
   add(data: string): string;
 }
 export class HistoryStore {
   constructor(folder: () => string);
   open(id: string, onDisk?: boolean): SessionHistory;
   add(id: string, data: string): string;
+  last(id: string, count: number): string | null;
   text(id: string): string;
   replace(id: string, text: string): void;
   close(id: string): void;

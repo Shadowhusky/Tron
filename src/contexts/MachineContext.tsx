@@ -3,7 +3,7 @@ import type { LineColour, Tab } from "../types";
 import { getHostName } from "../services/mode";
 import { getRemoteHostName } from "../services/remote-bridge";
 import { useAgentStatuses, type AgentStatus } from "../hooks/useAgentStatuses";
-import { readAgentTitle } from "../services/terminalBuffer";
+import { readAgentTitle } from "../services/programSays";
 import {
   assignColours,
   groupTabs,

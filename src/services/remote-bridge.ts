@@ -10,7 +10,7 @@
  */
 
 import { usualSize } from "./terminalSize";
-import { StreamCursor } from "./streamCursor";
+import { StreamCursor, tellOutputMissing } from "./streamCursor";
 import { dropTronToken, tronToken } from "./savedHosts";
 import { SignInNeeded, type Needs } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
@@ -149,7 +149,7 @@ class RemoteConnection {
       if (msg.type === "mode") {
         if (!modeReceived) {
           clearTimeout(connectTimeout);
-          this.cursor.start(msg.stream);
+          const isMissing = this.cursor.start(msg.stream);
           if (typeof msg.host === "string") this.hostName = msg.host.trim().slice(0, 60);
           modeReceived = true;
           this.connected = true;
@@ -163,6 +163,7 @@ class RemoteConnection {
             console.log("[Remote] Reconnected to", this.url);
             this.notifyState("connected");
           }
+          if (isMissing) tellOutputMissing(this);
         }
         return;
       }
@@ -665,6 +666,7 @@ const SESSION_IN_OBJECT_CHANNELS = new Set([
   "terminal.exec",
   "terminal.execInTerminal",
   "terminal.getCompletions",
+  "terminal.getMissed",
   "terminal.readHistory",
   "terminal.setHistory",
   "rules.read",

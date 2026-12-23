@@ -38,12 +38,16 @@ class SessionHistory {
   /** A sequence that is still arriving. Of a string that got too long only the first two characters. */
   #open = "";
   #skips = false;
+  /** How much was added, and how much of it when something was left out last. */
+  #added = 0;
+  #gapAt = 0;
 
   /** Whatever `text` leaves unfinished will never be finished. */
   constructor(text = "") {
     this.add(text);
     this.#open = "";
     this.#skips = false;
+    this.#gapAt = this.#added;
   }
 
   /** Everything up to the last complete control sequence. */
@@ -56,8 +60,15 @@ class SessionHistory {
     return this.whole + this.#open;
   }
 
+  /** The last `count` characters that were added, or null when some of them were not kept. */
+  last(count) {
+    const text = this.text;
+    return count > text.length || this.#added - count < this.#gapAt ? null : text.slice(text.length - count);
+  }
+
   /** Returns what is complete now. */
   add(data) {
+    this.#added += data.length;
     if (data.length <= PIECE) return this.#take(data);
     return data.match(/[^]{1,8192}/gu).map((part) => this.#take(part)).join("");
   }
@@ -68,10 +79,12 @@ class SessionHistory {
       const rest = text.slice(2).match(text[1] === "]" ? /[\x07\x18\x1a]([^]*)|\x1b[^]*/ : /[\x18\x1a]([^]*)|\x1b[^]*/);
       if (!rest) return "";
       this.#skips = false;
+      this.#gapAt = this.#added;
       text = rest[1] ?? rest[0];
     }
     const end = unfinishedAt(text);
     this.#skips = text.length - end > LONGEST_STRING;
+    if (this.#skips) this.#gapAt = Infinity;
     this.#open = text.slice(end, this.#skips ? end + 2 : undefined);
     if (end > 0) this.#keep(text.slice(0, end));
     return text.slice(0, end);
@@ -115,6 +128,11 @@ class HistoryStore {
     const complete = this.open(id).add(data);
     this.#touch(id);
     return complete;
+  }
+
+  /** See `SessionHistory.last`. */
+  last(id, count) {
+    return this.#sessions.get(id)?.last(count) ?? null;
   }
 
   /** Of a session that is not running: what its last run left on disk. */

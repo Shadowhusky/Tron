@@ -161,6 +161,12 @@ export function getRecentCompletedBlocks(sessionId: string, n: number): Block[] 
   return completed.slice(-n);
 }
 
+/** Shells that say when a command starts and when their prompt is back. */
+const telling = new Set<string>();
+export const shellTells = (sessionId: string) => telling.has(sessionId);
+/** For sure. A shell that does not tell may run anything. */
+export const isAtPrompt = (sessionId: string) => telling.has(sessionId) && !openBlock.has(sessionId);
+
 /** The command that runs in the foreground, as far as the shell says. */
 export function runningCommand(sessionId: string): string | null {
   return openBlock.get(sessionId)?.command ?? null;
@@ -174,6 +180,15 @@ export function forgetRunning(sessionId: string): void {
   block.finishedAt = Date.now();
   openBlock.delete(sessionId);
   notify(sessionId);
+}
+
+/** Goes on with the command that runs according to its shell: the mark from its start, and for how long it has been running. */
+export function goOnWith(sessionId: string, mark: string, ms: number): void {
+  const [, pid, index] = mark.split(";");
+  const id = `${pid}-${index}`;
+  if (openBlock.get(sessionId)?.id !== id) createBlockCapture(sessionId)(`\x1b]1337;${mark}\x07`);
+  const block = openBlock.get(sessionId);
+  if (block?.id === id) block.startedAt = Date.now() - ms;
 }
 
 export function clearBlocks(sessionId: string): void {
@@ -196,7 +211,8 @@ const useRunning = <T,>(sessionId: string, read: (sessionId: string) => T): T =>
   );
 export const useRunningCommand = (sessionId: string) => useRunning(sessionId, runningCommand);
 /** Tells two runs of the same command apart. */
-export const useRunningBlock = (sessionId: string) => useRunning(sessionId, (id) => openBlock.get(id)?.id ?? null);
+export const runningBlock = (sessionId: string) => openBlock.get(sessionId)?.id ?? null;
+export const useRunningBlock = (sessionId: string) => useRunning(sessionId, runningBlock);
 
 /**
  * Parse before xterm batches writes. A command and its output can arrive in
@@ -230,6 +246,7 @@ export function createBlockCapture(sessionId: string) {
       }
       pos = start + prefix.length + end.index + end[0].length;
       const [kind, pid, index, ...fields] = rest.slice(0, end.index).split(";");
+      if (/^(?:Prompt|Block)/.test(kind)) telling.add(sessionId);
       if (kind === "Prompt") forgetRunning(sessionId);
       if (!/^\d+$/.test(pid) || !/^\d+$/.test(index)) continue;
       const id = pid + "-" + index;

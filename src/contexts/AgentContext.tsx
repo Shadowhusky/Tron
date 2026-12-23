@@ -299,7 +299,6 @@ export class AgentStore {
     // Notify external trackers (AgentStatusBar) that the agent stopped.
     // Without this, useTronAgentBridge's agentRunning ref retains the sessionId
     // and reconcile() incorrectly shows the session as an active external agent.
-    window.dispatchEvent(new CustomEvent("tron:agent-activity", { detail: { sessionId, running: false } }));
 
     // Offer the unfinished prompt back to the input box and pause the queue so
     // a manual stop doesn't silently auto-fire the next queued message.

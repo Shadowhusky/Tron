@@ -2,7 +2,8 @@ import { Terminal } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchWaiting } from "../features/terminal/waitSignal";
 import { clearBlocks, createBlockCapture, runningCommand } from "../services/blocks";
-import { recordTerminalTitle, clearAgentTitle, readWait } from "../services/terminalBuffer";
+import { forgetSaid, hearTitle } from "../services/programSays";
+import { readWait } from "../services/terminalBuffer";
 
 const START = (command: string, n = 1) => `\r\n\x1b]1337;TronBlockStart;7;${n};${encodeURIComponent(command)}\x07`;
 const END = (n = 1) => `\r\n\x1b]1337;TronBlockEnd;7;${n};0;%2Fhome\x07`;
@@ -35,7 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearBlocks(id);
-  clearAgentTitle(id);
+  forgetSaid(id);
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -113,7 +114,7 @@ describe("a program that waits", () => {
   it("is an agent as long as its name stands in the title", async () => {
     const { prints, watch } = shell();
     await prints(START("claude"));
-    recordTerminalTitle(id, "✳ Claude Code", false);
+    hearTitle(id, "✳ Claude Code", false);
     await prints("❯ ");
     expect(readWait(id)).toBe("keys");
     watch.dispose();

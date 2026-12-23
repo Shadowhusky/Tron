@@ -7,7 +7,7 @@ import { randomUUID, randomBytes } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh";
 import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
-import { drawableHistory, readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { savePasted } from "../../shared/pasted.cjs";
@@ -272,12 +272,9 @@ export function registerTerminalHandlers(
   // Pages ask the shells' process through their port, where the answer cannot overtake the output.
   ipcMain.handle("terminal.getHistory", async (_event, sessionId: string) => {
     const running = host.sessions.has(sessionId) ? await host.call("history", sessionId).catch(() => null) : null;
-    if (running !== null) return running;
-    // The page draws the history first: what is in it must not arrive again afterwards.
-    outputs.get(sessionId)?.flush();
     // A restored pane whose SSH host is unreachable has no live session yet —
     // show its output from the previous run.
-    return drawableHistory(histories.text(sessionId));
+    return running ?? outputs.history(sessionId);
   });
 
   // Inject saved terminal history into a session (used when loading sync tabs)
