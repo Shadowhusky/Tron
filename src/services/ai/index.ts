@@ -54,7 +54,7 @@ import { makeRoom } from "./agent/room";
 import { claudeOf, claudeRequest, type Block, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
 import { splitThoughts, withoutThoughts } from "./thoughts";
-import { oneLine, withPictures, type Answer, type Asked } from "./messages";
+import { isToolCall, oneLine, withPictures, type Answer, type Asked } from "./messages";
 import { itemsToKeep, readEvent, readItems } from "./responses";
 import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
@@ -1379,7 +1379,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
         [{ role: "system", content: instructions }, { role: "user", content: `Recent terminal output:\n${context.slice(-500)}` }],
         { most: 100, signal: signal ? AbortSignal.any([signal, patience]) : patience },
       );
-      return oneLine(text.replace(/`/g, ""), 80);
+      return isToolCall(text) ? "" : oneLine(text.replace(/`/g, ""), 80);
     } catch {
       return "";
     }
@@ -1390,7 +1390,7 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
     if (!cfg.model) return "";
     try {
       const text = await this.askShort(cfg, [{ role: "system", content: instructions }, { role: "user", content: about }], { most: 60, signal: AbortSignal.timeout(30_000) });
-      const name = oneLine(text.replace(/["'`*]/g, "").replace(/[.\s]+$/, ""), 30);
+      const name = isToolCall(text) ? "" : oneLine(text.replace(/["'`*]/g, "").replace(/[.\s]+$/, ""), 30);
       return name.length >= 2 ? name : "";
     } catch {
       return "";

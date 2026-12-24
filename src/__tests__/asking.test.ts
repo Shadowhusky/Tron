@@ -162,6 +162,14 @@ describe.each(MODELS.map((cfg) => [cfg.model, cfg] as const))("%s", (_, cfg) => 
     expect(await aiService.generatePlaceholder("$ git commit -m x", cfg)).toBe("git push");
   });
 
+  it("shows nobody a call for a tool that it made instead", async () => {
+    for (const call of ['{"tool":"execute_command","command":"npm test"}', '{\n  "command": "npm test"\n}', "<tool_call>\n<function=execute_command>\n<parameter=command>npm test</parameter>\n</function>\n</tool_call>"]) {
+      answer = () => call;
+      expect(await aiService.generatePlaceholder("$ git commit -m x", cfg), call).toBe("");
+      expect(await aiService.generateTabName("$ npm run dev", cfg), call).toBe("");
+    }
+  });
+
   it("makes a long session short", async () => {
     answer = () => "They built it.";
     expect(await aiService.summarizeContext("make\n".repeat(500), cfg)).toBe("They built it.");

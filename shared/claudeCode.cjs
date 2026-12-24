@@ -84,7 +84,8 @@ function fromSystem(started, kind) {
 /**
  * The line that goes on with a conversation, for a shell of this `kind`. It is what somebody has `typed`, with its options
  * and without its request. Where that was an alias or more than one command, it is what the program was `started` with,
- * and `isPlain` is not true: the shell may have gone somewhere else first.
+ * and `isPlain` is not true: the shell may have gone somewhere else first. Leave `started` out for a program that runs
+ * inside another one, like a sandbox. Its own words do not mention that.
  */
 function lineFor({ typed = "", started, id, cwd, isKept }, kind) {
   const words = wordsOf(typed, kind.startsWith("p"));
@@ -116,10 +117,10 @@ async function isKept(folder, { sessionId, cwd = "" }) {
 }
 
 async function firstIn(folder, programs) {
-  for (const { pid, since, started } of programs) {
+  for (const { pid, ...program } of programs) {
     const note = await read(path.join(folder, "sessions", `${pid}.json`));
     if (!ID.test(note?.sessionId) || (note.kind ?? "interactive") !== "interactive") continue;
-    return { pid, since, started, id: note.sessionId, cwd: note.cwd, isKept: await isKept(folder, note) };
+    return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: await isKept(folder, note) };
   }
   return null;
 }

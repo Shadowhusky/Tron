@@ -225,7 +225,8 @@ class Comebacks {
     const front = all ? all.filter(({ isInFront }) => isInFront) : running ? await begunBy(running) : [];
     const conversation = await conversationAmong(front, isLast);
     if (conversation) {
-      const goesOn = lineFor({ ...conversation, typed: running?.command }, session.kind);
+      const isInside = conversation.parent !== shell.pid;
+      const goesOn = lineFor({ ...conversation, typed: running?.command, ...(isInside && { started: undefined }) }, session.kind);
       return goesOn && { ...ownerOf(conversation), line: goesOn.line, folder: goesOn.isPlain && prompt.speaks ? prompt.last : undefined };
     }
     for (const pid of session.reports.keys()) if (!runs(pid)) session.reports.delete(pid);

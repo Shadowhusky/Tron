@@ -42,6 +42,9 @@ describe("how Claude Code goes on after a restart", () => {
     expect(lineFor({ typed: "cd app && claude -c", started: "claude -c", id, isKept: true }, "zsh")).toEqual({ line: `claude --resume ${id}`, isPlain: false });
     expect(lineFor({ typed: "claude -c", started: "claude -c", id, isKept: true }, "zsh")).toEqual({ line: `claude --resume ${id}`, isPlain: true });
     expect(goesOn("fg", "claude --verbose")).toBe("claude --verbose --resume ID");
+    // In a sandbox it stays there.
+    expect(goesOn("sandbox-exec -f my.sb claude --verbose hello")).toBe("sandbox-exec -f my.sb claude --verbose --resume ID");
+    expect(goesOn("safely", undefined)).toBe("safely --resume ID");
     // Where a value could have spaces, nobody knows where it ends. An alias has it anyway.
     expect(goesOn("cc hello", "claude --disallowedTools Bash(rm *) hello")).toBe("cc --resume ID");
     expect(goesOn("A=1 cc")).toBe("A=1 cc --resume ID");

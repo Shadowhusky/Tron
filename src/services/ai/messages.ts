@@ -1,4 +1,6 @@
 import type { AttachedImage } from "../../types";
+import { looksLikeToolCallText } from "../../utils/agentLoop";
+import { holdsNativeCall } from "./agent/nativeCalls";
 import type { Block, Message, Thought } from "./claude";
 import type { Wanted } from "./dialects";
 
@@ -30,6 +32,9 @@ export function withPictures(provider: string, text: string, images: AttachedIma
   );
   return { role: "user", content: isClaude ? [...pictures, words] : [words, ...pictures] };
 }
+
+/** Some models call a tool where a few words were asked for, though they were given none. */
+export const isToolCall = (text: string) => /^\s*(?:```\w*\s*)?[[{<]/.test(text) || looksLikeToolCallText(text) || holdsNativeCall(text);
 
 /** The answer among the lines of a model that also says what it considered. Empty when it is longer than a line can be. */
 export function oneLine(text: string, longest: number): string {
