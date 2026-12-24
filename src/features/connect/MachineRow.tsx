@@ -91,7 +91,7 @@ export function MachineRow({ machine, colour, health, here, active, connect, onP
         <div className="connect-body">
           {attempt && asking ? (
             <HostKey
-              host={active.draft.host}
+              host={name === active.draft.host ? name : `${name} (${active.draft.host})`}
               attempt={attempt}
               onTrust={connect.trust}
               onForget={() => void connect.forget()}
