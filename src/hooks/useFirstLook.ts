@@ -1,0 +1,13 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { STORAGE_KEYS } from "../constants/storage";
+import { appSessions, watchAppSessions } from "../services/appSessions";
+
+/** Whoever comes with a phone for the first time came for what is open on the computer. So the list shows itself once. */
+export function useFirstLook(isHidden: boolean, show: () => void) {
+  const { length } = useSyncExternalStore(watchAppSessions, appSessions);
+  useEffect(() => {
+    if (!isHidden || !length || localStorage.getItem(STORAGE_KEYS.LOOKED_IN_APP)) return;
+    localStorage.setItem(STORAGE_KEYS.LOOKED_IN_APP, "1");
+    show();
+  }, [isHidden, length, show]);
+}

@@ -25,8 +25,8 @@ async function run(page: Page, command: string, shows: string | RegExp) {
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+/** The list shows itself when a phone comes for the first time. */
 async function openOnPhone(phone: Page) {
-  await phone.getByRole("button", { name: "Sessions" }).tap();
   await phone.locator(".session-row[data-elsewhere] .session-open").tap({ timeout: 15_000 });
 }
 
@@ -80,6 +80,12 @@ test("a terminal has the size of the screen where somebody is", async ({ page, b
     await leads(page);
     await shell(phone).tap();
     await leads(phone);
+    // Once is enough for the list to show itself.
+    await phone.reload();
+    await leads(phone);
+    await phone.waitForTimeout(500);
+    await expect(phone.getByRole("button", { name: "Sessions" })).toBeInViewport();
+    await expect(phone.locator(sel.tabBar)).toBeHidden();
     // Nobody is there any more.
     await phone.close();
     await leads(page);
@@ -173,6 +179,8 @@ test("a phone asks the models of the app, and never sees a key", async ({ page, 
       // Tron is set up already, on the computer.
       const box = phone.locator(sel.box).locator("visible=true");
       await expect(box).toContainText("home-model");
+      await expect(phone.locator(".session-row[data-elsewhere]")).toBeInViewport();
+      await phone.keyboard.press("Escape");
       await submit(phone, "Say hello");
       await expect(phone.locator(".answer")).toContainText("Hello from the computer.", { timeout: 20_000 });
       expect(heard).toEqual([`Bearer ${KEY}`]);

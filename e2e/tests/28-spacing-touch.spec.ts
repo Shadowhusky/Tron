@@ -114,7 +114,6 @@ for (const [name, width, height] of PHONES) {
     await servingFromApp(app, async (url, ipc) => {
       const page = await signedInBrowser(browser, url, ipc, { viewport: { width, height }, hasTouch: true, isMobile: true });
       await expect(shown(page, ".xterm-screen")).toBeVisible({ timeout: 15_000 });
-      await sessions(page);
       const row = shown(page, ".session-row[data-elsewhere]");
       await expect(row).toBeVisible();
       await expectTidy(page, "the sessions with a terminal of the app");

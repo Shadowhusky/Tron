@@ -12,6 +12,7 @@ import { UpdateDialog } from "../../features/updates/UpdateDialog";
 import { useAttention } from "../../hooks/useAttention";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
+import { useFirstLook } from "../../hooks/useFirstLook";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useSize } from "../../hooks/useSize";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
@@ -120,6 +121,7 @@ export function AppShell() {
   const docked = useSidebarDocks();
   const [drawer, setDrawer] = useState(false);
   const closeDrawer = useCallback(() => setDrawer(false), []);
+  useFirstLook(isHydrated && isLoaded && !docked, useCallback(() => setDrawer(true), []));
   const drawerOpen = drawer && !docked;
   const hideSidebar = !!config.hideSidebar;
   const toggleSidebar = useCallback(() => {
