@@ -4,7 +4,7 @@
  * Kept free of DOM/React so they're unit-tested; callers pass in measured
  * rectangles / positions / layout nodes.
  */
-import type { LayoutNode } from "../types";
+import type { LayoutNode, SplitDirection } from "../types";
 
 export interface PaneRect {
   sessionId: string;
@@ -12,6 +12,19 @@ export interface PaneRect {
   top: number;
   right: number;
   bottom: number;
+}
+
+const sizesOf = ({ children, sizes }: Extract<LayoutNode, { type: "split" }>) => (sizes?.length === children.length ? sizes : children.map(() => 100 / children.length));
+const areEven = (sizes: number[]) => Math.max(...sizes) - Math.min(...sizes) < 1;
+
+/** The layout with a new pane next to another one. Panes in a row share it evenly, unless somebody has moved a divider: then only this one gives of its room. */
+export function splitBeside(node: LayoutNode, targetId: string, pane: LayoutNode, direction: SplitDirection = "horizontal"): LayoutNode {
+  if (node.type === "leaf") return node.sessionId === targetId ? { type: "split", direction, children: [node, pane], sizes: [50, 50] } : node;
+  const at = node.direction === direction ? node.children.findIndex((child) => child.type === "leaf" && child.sessionId === targetId) : -1;
+  if (at < 0) return { ...node, children: node.children.map((child) => splitBeside(child, targetId, pane, direction)) };
+  const sizes = sizesOf(node);
+  const children = node.children.flatMap((child, i) => (i === at ? [child, pane] : [child]));
+  return { ...node, children, sizes: areEven(sizes) ? children.map(() => 100 / children.length) : sizes.flatMap((size, i) => (i === at ? [size / 2, size / 2] : [size])) };
 }
 
 export type FocusDirection = "left" | "right" | "up" | "down";
@@ -121,9 +134,7 @@ export function removePaneFromTree(node: LayoutNode, sessionId: string): LayoutN
   if (node.type === "leaf") {
     return node.sessionId === sessionId ? null : node;
   }
-  const oldSizes = node.sizes && node.sizes.length === node.children.length
-    ? node.sizes
-    : node.children.map(() => 100 / node.children.length);
+  const oldSizes = sizesOf(node);
 
   const kept: LayoutNode[] = [];
   const orderedSizes: number[] = []; // one entry per original child, in order

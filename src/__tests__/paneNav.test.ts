@@ -6,6 +6,7 @@ import {
   removePaneFromTree,
   subtreeContainsSession,
   countLeaves,
+  splitBeside,
   type PaneRect,
 } from "../utils/paneNav";
 import type { LayoutNode } from "../types";
@@ -138,6 +139,28 @@ describe("removePaneFromTree (preserves sibling sizes)", () => {
       expect(out.sizes![0]).toBeCloseTo(100 / 3, 3);
       expect(out.sizes![1]).toBeCloseTo(200 / 3, 3);
     }
+  });
+});
+
+describe("splitBeside", () => {
+  const leaf = (id: string): LayoutNode => ({ type: "leaf", sessionId: id });
+  const row = (sizes: number[], ...names: string[]): LayoutNode => ({ type: "split", direction: "horizontal", sizes, children: names.map(leaf) });
+  const third = 100 / 3;
+
+  it("shares the room of a row evenly", () => {
+    expect(splitBeside(leaf("a"), "a", leaf("b"))).toEqual(row([50, 50], "a", "b"));
+    expect(splitBeside(row([50, 50], "a", "b"), "a", leaf("c"))).toEqual(row([third, third, third], "a", "c", "b"));
+    expect(splitBeside(row([third, third, third], "a", "b", "c"), "c", leaf("d"))).toEqual(row([25, 25, 25, 25], "a", "b", "c", "d"));
+  });
+
+  it("takes the room from one pane where somebody has moved a divider", () => {
+    expect(splitBeside(row([70, 30], "a", "b"), "a", leaf("c"))).toEqual(row([35, 35, 30], "a", "c", "b"));
+  });
+
+  it("puts a pane below only the one it belongs to", () => {
+    expect(splitBeside(row([50, 50], "a", "b"), "b", leaf("c"), "vertical")).toEqual({
+      ...row([50, 50], "a"), children: [leaf("a"), { type: "split", direction: "vertical", sizes: [50, 50], children: [leaf("b"), leaf("c")] }],
+    });
   });
 });
 

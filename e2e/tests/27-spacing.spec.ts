@@ -332,6 +332,29 @@ test("sessions, menus and dialogs", async ({ page, electronApp }) => {
   }
 });
 
+test("panes as narrow as they can get", async ({ page, electronApp }) => {
+  const model = await startModel(["qwen3-coder"]);
+  await useServer(page, model.address, "qwen3-coder");
+  model.stop();
+  await resize(electronApp, 1280, 720);
+  for (let panes = 2; panes <= 7; panes++) {
+    await page.keyboard.press(keyOf("splitHorizontal"));
+    await expect(page.locator(".workspace-tab[data-active] [data-pane-session]")).toHaveCount(panes);
+    if (panes === 3 || panes === 5) continue;
+    await expectTidy(page, `${panes} panes side by side`);
+    await page.keyboard.type("npm run build -- --watch");
+    await expectTidy(page, `${panes} panes with a command`);
+    if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/narrow-${panes}.png` });
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.press("Backspace");
+    await agent(page, { isAgentRunning: true, ...QUESTIONS["a command"] });
+    await expect(page.locator(sel.approval)).toBeVisible();
+    await expectTidy(page, `${panes} panes and a question`);
+    if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/narrow-${panes}-asks.png` });
+    await agent(page, { isAgentRunning: false, pendingCommand: null });
+  }
+});
+
 test("setup and the tour", async ({ page, electronApp }) => {
   await resize(electronApp, 1280, 720);
   await send(page, "tron:setup");

@@ -267,6 +267,21 @@
   .decision-row .button { min-height: 46px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 15px; }
   .decision-row .button:only-of-type { grid-column: 1 / -1; }
 }
+/* In a pane as narrow as this the key comes before everything else, and answers stand below each other. */
+@container box (max-width: 300px) {
+  .box-row:not(.decision-row) > .box-end > :not(.key) { display: none; }
+  .box-row:not(.decision-row) > .box-end > .key { margin-left: 0; }
+  .key-main { min-width: 0; }
+  .decision-row > .box-end { grid-template-columns: minmax(0, 1fr); }
+}
+@container box (max-width: 220px) {
+  .box-row:not(.decision-row) > .box-machine { display: none; }
+}
+@container box (max-width: 150px) {
+  .box-row:not(.decision-row) > .box-add, .key-more { display: none; }
+  .key-main:not(:last-child) { border-radius: 9px; }
+  .decision-row .button { padding: 6px; white-space: normal; }
+}
 @media (pointer: coarse) {
   .box-row { height: 40px; }
   .box-add { width: 32px; margin-left: calc(-1 * var(--text)); }
