@@ -14,6 +14,10 @@ export interface ShellSpec {
   env: Record<string, string>;
   /** Whether the shell says at its prompt which folder it is in. */
   tells?: boolean;
+  /** The closed session that this one takes the place of. */
+  of?: string;
+  /** Whether the program that ran there comes back. */
+  comesBack: boolean;
 }
 
 /** `screen` names who typed or wants the size, for the size follows the screen that was used last. */
@@ -29,7 +33,7 @@ type Heard = { type: "answer"; n: number; value?: unknown; error?: string } | { 
 /** A host that ends this soon after its start is started again only after a pause. */
 const SHORT_LIFE_MS = 10_000;
 const PAUSE_MS = 5_000;
-const CLOSING_MS = 3_000;
+const CLOSING_MS = 5_000;
 
 /**
  * This computer's shells run in a process of their own. What they print goes from there straight to the pages through

@@ -635,7 +635,7 @@ export const Box = memo(function Box(props: BoxProps) {
             command={!!shown && act === "run" && !talks}
             placeholder={searching ? "Search earlier commands" : placeholder}
             onTake={offer && !searching && (here || touch) ? takeOffer : undefined}
-            offersCommand={offer?.does === "run" && !searching}
+            question={offer?.does === "run" && !searching ? offer.question : undefined}
             list={lines.open ? { id: listId, at: lines.at } : undefined}
             onText={type}
             onKeyDown={onKeyDown}

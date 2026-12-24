@@ -8,6 +8,7 @@ export interface Drawing {
 export class Picture {
   constructor(size: { cols: number; rows: number; windows?: number });
   begin(left: string): void;
+  goesOn(): void;
   left(): string | null;
   write(data: string): void;
   resize(cols: number, rows: number): void;

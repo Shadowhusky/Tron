@@ -5,6 +5,7 @@ export class ShellFolder {
   readonly takesPastes: boolean;
   readonly speaks: boolean;
   readonly tells: boolean;
+  readonly last: string | null;
   typed(data: string): void;
   printed(text: string): void;
   get(): Promise<string | null>;

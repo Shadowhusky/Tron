@@ -164,6 +164,9 @@ Pages come and go: a phone throws them away, a laptop sleeps, the app starts ane
 - **It is the same terminal.** Its text, its colours, the program that has the whole screen, what the mouse and the arrow keys do there, and the commands above that can be jumped to. Also what was printed while nobody was there.
 - **Nobody sees it being put together.** It appears once, finished. The program in it is not asked to draw again, and does not notice.
 - **After a restart** it stands as it was left, in its colours, and the new prompt comes below. A prompt behind which nobody had typed is not left there a second time.
+- **Agents go on.** Claude Code and Codex come back with the conversation they had, and with the options they were started with. That happens when somebody opens the session, so ten of them do not all wake up at once. Until then the session keeps the name that its agent had given it.
+- **What Tron does not start, it offers.** The line of any other program that was running stands in the empty box in grey, with Tab behind it, until something else runs there. That goes for agents as well when somebody has turned the first off, or when Tron ended while one was only just coming back.
+- **What somebody has ended stays ended.**
 - **Another device** gets the terminal as it is now, not everything that ever happened in it.
 
 ## Reading back
@@ -185,6 +188,8 @@ The overview shows each session as a small live sheet, grouped by machine. The s
 ## Closing and bringing back
 
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
+
+An update never costs an agent its work. When "Restart" is pressed while one is working, the notice says "Restarts when the agent is done" and offers "Now". Then it also waits until nobody has touched the computer for half a minute.
 
 Notices stand at the foot of the sidebar, next to the sessions they are about, and cover nothing. Only without a sidebar do they lie in the corner.
 

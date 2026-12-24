@@ -207,6 +207,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const createPTY = async (
     cwd?: string,
     reconnectId?: string,
+    /** The closed session that it takes the place of. */
+    of?: string,
   ): Promise<string> => {
     const MAX_RETRIES = 3;
     const DELAYS = [0, 1000, 2000]; // exponential-ish backoff
@@ -231,6 +233,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           ...usualSize(),
           cwd,
           reconnectId,
+          of,
         });
         return parseResult(result);
       } catch (err) {
@@ -620,9 +623,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }
 
         try {
+          livePtyReconnectsRef.current.delete(sessionId);
           const newId = await createPTY(session.cwd, sessionId);
-          if (newId === sessionId) {
-            console.log(`[Layout] Re-attached session after server restart: ${sessionId.slice(0, 8)}…`);
+          // The server has started anew, and so has this shell.
+          if (newId === sessionId && !livePtyReconnectsRef.current.has(sessionId)) {
+            window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId, isNew: true } }));
           }
         } catch (err) {
           console.warn(`[Layout] Failed to re-attach session ${sessionId.slice(0, 8)}…:`, err);
@@ -1679,7 +1684,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!elsewhere && isSshOnly()) return null;
 
       // A pane on another machine opens at once with its old output, then connects like any pane that lost its machine.
-      const newId = info?.sshProfileId ? `ssh-${uuid()}` : elsewhere ? uuid() : await createPTY(info?.cwd);
+      const newId = info?.sshProfileId ? `ssh-${uuid()}` : elsewhere ? uuid() : await createPTY(info?.cwd, undefined, oldId);
       newIds.set(oldId, newId);
       if (info?.terminalHistory && !elsewhere) await putAbove(newId, info.terminalHistory);
       setSessions((prev) =>

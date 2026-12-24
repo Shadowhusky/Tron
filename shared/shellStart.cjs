@@ -25,4 +25,25 @@ async function atPrompt(output, prompt) {
   return prompt?.speaks ? prompt.atPrompt : null;
 }
 
-module.exports = { whenStarted, atPrompt };
+/** PowerShell draws its prompt before it reads, and loses the Return of what comes in between. */
+const CALM_MS = 150;
+const NOT_CALM_MS = 3_000;
+const calm = (shell) =>
+  new Promise((resolve) => {
+    let quiet;
+    const done = () => {
+      listener.dispose();
+      clearTimeout(quiet);
+      clearTimeout(longest);
+      resolve();
+    };
+    const again = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(done, CALM_MS);
+    };
+    const listener = shell.onData(again);
+    const longest = setTimeout(done, NOT_CALM_MS);
+    again();
+  });
+
+module.exports = { whenStarted, atPrompt, calm };

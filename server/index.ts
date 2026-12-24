@@ -938,8 +938,11 @@ async function handleInvoke(
   if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, data, ssh.sshSessions, sshOnly);
   if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
-    case "terminal.create":
-      return own(terminal.createSession(data || {}, clientId, pushEvent));
+    case "terminal.create": {
+      const settings = await settingsOf(device).read().catch(() => undefined);
+      const { agentsComeBack } = (settings?.aiBehavior ?? {}) as { agentsComeBack?: boolean };
+      return own(terminal.createSession({ ...data, comesBack: agentsComeBack }, clientId, pushEvent));
+    }
     case "terminal.sessionExists":
       return terminal.sessionExists(data);
     case "terminal.atPrompt":
@@ -1236,7 +1239,7 @@ const shutdownHandler = async () => {
   stopTools();
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
-  terminal.cleanupAllServerSessions();
+  await terminal.cleanupAllServerSessions();
   await changes.close();
   process.exit(0);
 };

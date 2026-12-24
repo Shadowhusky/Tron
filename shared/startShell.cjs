@@ -1,5 +1,7 @@
 const os = require("node:os");
 const { version } = require("../package.json");
+const { programsOn, runs } = require("./programsOn.cjs");
+const { TOKEN, withoutToken } = require("./resumeReports.cjs");
 
 const WINDOWS = process.platform === "win32";
 /** Tron uses the console of a current Windows Terminal, which node-pty brings along, unless it is told otherwise. */
@@ -58,10 +60,11 @@ function introduced(shell) {
 
 /**
  * Starts a shell with node-pty. The console built into Windows keeps pictures and answers for programs to itself, so
- * there it is only used when the newer one does not start.
+ * there it is only used when the newer one does not start. With `token` programs can say how they come back.
  */
-function startShell(pty, shell, args, options) {
-  const start = (more) => pty.spawn(shell, args, { name: "xterm-256color", ...options, env: { ...options.env, ...TERMINAL }, ...more });
+function startShell(pty, shell, args, { token, ...options }) {
+  const env = { ...withoutToken(options.env), ...TERMINAL, ...(token && { [TOKEN]: token }) };
+  const start = (more) => pty.spawn(shell, args, { name: "xterm-256color", ...options, env, ...more });
   if (!WINDOWS) return start();
   const open = (useConptyDll) => introduced(guarded(start({ useConptyDll })));
   if (!OWN) return open(false);
@@ -72,7 +75,35 @@ function startShell(pty, shell, args, options) {
   }
 }
 
+/** What a program may take to put its things away, and a shell after it. */
+const GOODBYE_MS = 1_200;
+const SHELL_MS = 300;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function hangUp(shell) {
+  const front = ((await programsOn(shell.ptsName)) ?? []).filter(({ pid, isInFront }) => isInFront && pid !== shell.pid);
+  for (const { pid } of front) if (runs(pid)) process.kill(pid, "SIGHUP");
+  while (front.some(({ pid }) => runs(pid))) await wait(20);
+}
+
+/**
+ * Ends shells and what runs in them. The programs hear of it first, while they still have a terminal: without one they
+ * cannot say their last word, and one that tries can hang there for good.
+ */
+async function endShells(shells) {
+  await Promise.race([Promise.allSettled(shells.map(hangUp)), wait(GOODBYE_MS)]);
+  const ended = shells.map((shell) => new Promise((resolve) => shell.onExit(resolve)));
+  for (const shell of shells) {
+    try {
+      shell.kill();
+    } catch {
+      // It has ended already.
+    }
+  }
+  await Promise.race([Promise.all(ended), wait(SHELL_MS)]);
+}
+
 /** The build of Windows whose console wraps lines like the one in use. Since Windows 11 they wrap anew with the width. */
 const consoleBuild = WINDOWS ? (OWN ? 26100 : Number(os.release().split(".")[2])) : undefined;
 
-module.exports = { startShell, consoleBuild };
+module.exports = { startShell, endShells, consoleBuild };

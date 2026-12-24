@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useConfig } from "../../contexts/ConfigContext";
 import { aiService } from "../../services/ai";
 import { getBlocks, subscribeBlocks, type Block } from "../../services/blocks";
+import { readAwaitedLine, useAgentNames } from "../../services/programSays";
 import type { AIConfig } from "../../types";
 import { isFailure } from "../../utils/commandMarks";
 import { stripAnsi } from "../../utils/contextCleaner";
@@ -23,7 +24,7 @@ const FIXED: Record<Act, string> = {
 };
 
 /** Tab puts the words in the box, puts a command there to run, or asks the model for one. */
-export type Offer = { does: "write" | "run" } | { does: "fix"; failed: Block };
+export type Offer = { does: "write" } | { does: "run"; question: string } | { does: "fix"; failed: Block };
 
 /** The program that has the terminal. */
 export interface Taken {
@@ -77,6 +78,8 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
   if (working && block && block.id !== seen) setSeen(block.id);
   const failed = useMemo(() => (block && block.id !== seen && needsFixing(block) ? block : null), [block, seen]);
   const fix = useFix(sessionId, failed);
+  useAgentNames();
+  const comesBack = readAwaitedLine(sessionId);
   const free = empty && active && !working && !replying && !choice;
 
   useEffect(() => {
@@ -102,7 +105,8 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
   const program = taken && aboutProgram(taken);
   if (program) return { text: program, offer: null };
   if (looking) return NEUTRAL;
-  if (failed && fix) return { text: fix, offer: { does: "run" } };
+  if (comesBack) return { text: comesBack, offer: { does: "run", question: `Go on with ${comesBack}?` } };
+  if (failed && fix) return { text: fix, offer: { does: "run", question: `Did you mean ${fix}?` } };
   if (failed && fix === null && models.length && current.name) return { text: `Have ${label} fix it`, offer: { does: "fix", failed } };
   if (idea && idea.after === block?.id) return { text: idea.text, offer: { does: "write" } };
   return NEUTRAL;

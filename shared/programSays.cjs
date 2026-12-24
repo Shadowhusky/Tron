@@ -65,6 +65,11 @@ class ProgramSays {
     return ended;
   }
 
+  /** What runs, as it was typed, since when, and whether an agent has typed it. Null at the prompt. */
+  get running() {
+    return this.#command && { command: decoded(this.#command.mark.split(";")[3] ?? ""), at: this.#command.at, isAgents: this.#command.isAgents };
+  }
+
   /** What still holds, for a page that comes later (`recallSaid`), or null. */
   get said() {
     if (!this.#command && !this.#titles.length && !this.#reports.size) return null;

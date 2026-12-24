@@ -15,6 +15,16 @@ function shellKind(shell) {
 
 const isPowerShell = (shell) => shellKind(shell).startsWith("p");
 
+/** Text that is one word for a shell of this kind, whatever is in it. Null where nobody knows how that is written. */
+function asWord(text, kind) {
+  if (/^[\w./-][\w./:%+-]*$/.test(text)) return text;
+  // The one that comes with Windows loses these on the way to a program.
+  if (kind === "powershell" && (!text || text.includes('"') || /\s.*\\$/s.test(text))) return null;
+  if (kind.startsWith("p")) return `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
+  if (kind === "fish") return `'${text.replace(/[\\']/g, "\\$&")}'`;
+  return kind ? `'${text.replaceAll("'", "'\\''")}'` : null;
+}
+
 /** As in every terminal on a Mac. An app from the Dock knows nothing that only the files of a login set, like the PATH of Homebrew. */
 const asLogin = (shell) => (/^(?:zsh|bash|fish|pwsh|sh|ksh)$/.test(path.basename(shell)) ? ["-l"] : []);
 
@@ -143,4 +153,4 @@ function integrate(shell, args, env, folder) {
   return { args: started.args, env: { ...started.env, TRON_SHELL_INTEGRATION: "1" }, tells: true };
 }
 
-module.exports = { detectShell, integrate, isPowerShell, pickShell, shellKind };
+module.exports = { asWord, detectShell, integrate, isPowerShell, pickShell, shellKind };

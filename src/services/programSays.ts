@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
+import type { Awaited } from "../../shared/comebacks.cjs";
 import { createStatusRecords, parseStatus, summarize, type ProgramStatus, type StatusReport } from "../features/terminal/programStatus";
 import { agentNameFromTitle, isAgentTitle, titleActivity } from "../utils/agentStatusDisplay";
-import { goOnWith, runningCommand } from "./blocks";
+import { goOnWith, runningCommand, subscribeBlocks } from "./blocks";
 
 /**
  * What the programs in front of the terminals say about themselves, with reports (OSC 7501) and with their titles. It
@@ -24,14 +25,20 @@ const of = (sessionId: string) => {
   return known;
 };
 
+/** Programs that are to come back after a restart, see shared/comebacks.cjs, and since when the one that did is there. */
+type Coming = Awaited & { block?: string };
+const awaited = new Map<string, Coming>();
+
 let named = 0;
 const watchers = new Set<() => void>();
-const nameOf = (sessionId: string) => agentNameFromTitle(said.get(sessionId)?.title ?? "");
+const nameOf = (sessionId: string) => agentNameFromTitle(said.get(sessionId)?.title ?? "") ?? awaited.get(sessionId)?.name;
 /** Tells when a session gets another name by what is done. Titles change more often than that, since a spinner turns in them. */
 function naming(sessionId: string, does: () => void) {
   const before = nameOf(sessionId);
   does();
-  if (nameOf(sessionId) === before) return;
+  if (nameOf(sessionId) !== before) tellAll();
+}
+function tellAll() {
   named++;
   watchers.forEach((tell) => tell());
 }
@@ -87,9 +94,27 @@ export function recallSaid(sessionId: string, note: string | null) {
   }
 }
 
+export function awaitProgram(sessionId: string, program: Coming | null | undefined) {
+  if (program) awaited.set(sessionId, program);
+  else if (!awaited.delete(sessionId)) return;
+  tellAll();
+}
+/** Its line is on offer until something runs there. Its name stays until that ends. */
+subscribeBlocks((sessionId, blocks) => {
+  const it = awaited.get(sessionId);
+  const last = blocks.at(-1);
+  if (!it || !last) return;
+  if (last.open && it.block !== last.id) awaitProgram(sessionId, { name: it.name, block: last.id });
+  else if (!last.open && it.block) awaitProgram(sessionId, null);
+});
+/** The line of a program that only comes back when somebody wants it to. */
+export const readAwaitedLine = (sessionId: string) => awaited.get(sessionId)?.line ?? null;
+
 export const readProgramStatus = (sessionId: string) => said.get(sessionId)?.status ?? null;
 /** The title that an agent has given its terminal. */
 export const readAgentTitle = (sessionId: string) => said.get(sessionId)?.title ?? null;
+/** The name that an agent has given its session, also while it is still to come back there. */
+export const readAgentName = (sessionId: string) => nameOf(sessionId) ?? null;
 
 /** Whether it works, as far as its title tells. One that told before and now shows no sign has nothing to do. */
 export function readTitleActivity(sessionId: string): { does: "working" | "idle" | null; at: number } {

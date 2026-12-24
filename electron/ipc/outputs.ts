@@ -9,11 +9,14 @@ type Shell = Pausable & Resizable & { onData(listener: (data: string) => void): 
 export class Outputs {
   private outputs = new Map<string, SessionOutput>();
   private histories: HistoryStore;
-  private printed: (sessionId: string, text: string) => void;
+  private printed: (sessionId: string, text: string, isNews: boolean) => void;
   private ended: (sessionId: string, command: Ended) => void;
 
-  /** `printed` gets what is complete of the output, see `SessionHistory.add`, and `ended` every long command that is over. */
-  constructor(histories: HistoryStore, printed: (sessionId: string, text: string) => void = () => {}, ended: (sessionId: string, command: Ended) => void = () => {}) {
+  /**
+   * `printed` gets what is complete of the output, see `SessionHistory.add`, and whether the shell or a program has said
+   * something with it, and `ended` every long command that is over.
+   */
+  constructor(histories: HistoryStore, printed: (sessionId: string, text: string, isNews: boolean) => void = () => {}, ended: (sessionId: string, command: Ended) => void = () => {}) {
     this.histories = histories;
     this.printed = printed;
     this.ended = ended;
@@ -29,8 +32,9 @@ export class Outputs {
     shell.onData((data) => {
       if (this.outputs.get(sessionId) !== output) return;
       const complete = this.histories.add(sessionId, data);
-      this.printed(sessionId, complete);
-      const ended = output.says.hear(complete) && output.says.takeEnded();
+      const isNews = output.says.hear(complete);
+      this.printed(sessionId, complete, isNews);
+      const ended = isNews && output.says.takeEnded();
       if (ended) this.ended(sessionId, ended);
       output.push(data);
     });

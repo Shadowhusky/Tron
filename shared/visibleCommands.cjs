@@ -3,7 +3,7 @@
 // At the prompt of a shell that prints Tron's markers it types nothing but the command. Anywhere else, like over SSH,
 // it adds a marker of its own behind it, which the screen does not show.
 const { BlockCapture, ExecCapture, WAITS } = require("./execOutput.cjs");
-const { whenStarted } = require("./shellStart.cjs");
+const { calm, whenStarted } = require("./shellStart.cjs");
 
 /** Without new output for this long the program waits for input, and the agent can answer it. */
 const QUIET_MS = 8_000;
@@ -13,27 +13,6 @@ const INTERRUPT = "\x03";
 const WINDOWS = process.platform === "win32";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** PowerShell draws its prompt before it reads, and loses the Return of what comes in between. */
-const CALM_MS = 150;
-const NOT_CALM_MS = 3_000;
-const calm = (shell) =>
-  new Promise((resolve) => {
-    let quiet;
-    const done = () => {
-      listener.dispose();
-      clearTimeout(quiet);
-      clearTimeout(longest);
-      resolve();
-    };
-    const again = () => {
-      clearTimeout(quiet);
-      quiet = setTimeout(done, CALM_MS);
-    };
-    const listener = shell.onData(again);
-    const longest = setTimeout(done, NOT_CALM_MS);
-    again();
-  });
 
 /** Several lines are one command only as a paste, and a paste cannot hold the sequence that ends it. */
 const pasted = (text) => `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~`;

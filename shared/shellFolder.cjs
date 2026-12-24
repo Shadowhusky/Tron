@@ -66,6 +66,11 @@ class ShellFolder {
     else if (!this.#told) this.#forget();
   }
 
+  /** Where the shell was at its last prompt, or where it was started. */
+  get last() {
+    return this.#last;
+  }
+
   /** Right after an Enter the shell gets a moment to do what it was told. */
   async get() {
     while (this.#known === null && this.#isAnswering()) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));

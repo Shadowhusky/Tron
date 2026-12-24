@@ -9,6 +9,7 @@ export class ProgramSays {
   typed(): void;
   agentTypes(): void;
   takeEnded(): Ended | null;
+  readonly running: { command: string; at: number; isAgents: boolean } | null;
   readonly said: string | null;
   readonly agent: { working: boolean; needsYou: boolean; title: string } | null;
   note(): string;

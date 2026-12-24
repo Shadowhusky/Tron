@@ -3,7 +3,7 @@ import type { LineColour, Tab } from "../types";
 import { getHostName } from "../services/mode";
 import { getRemoteHostName } from "../services/remote-bridge";
 import { useAgentStatuses, type AgentStatus } from "../hooks/useAgentStatuses";
-import { readAgentTitle, useAgentNames } from "../services/programSays";
+import { readAgentName, useAgentNames } from "../services/programSays";
 import {
   assignColours,
   groupTabs,
@@ -71,7 +71,7 @@ const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNo
   const statuses = useAgentStatuses();
   const byId = useMemo(() => new Map(statuses.map((s) => [s.sessionId, s])), [statuses]);
   useAgentNames();
-  const latest = nameSessions(groups, sessions, readAgentTitle);
+  const latest = nameSessions(groups, sessions, readAgentName);
   const [names, setNames] = useState(latest);
   // What was just closed keeps the name it had.
   for (const { sessionId } of closed.flatMap(panesOf)) latest.set(sessionId, names.get(sessionId) ?? "");

@@ -33,6 +33,9 @@ class Picture {
   #hasFailed = false;
   /** Where the cursor stands behind a new prompt. zsh takes pastes from that moment on. */
   #ready = null;
+  /** Where the program was started that ran in the shell before this one, and where that has gone on. */
+  #before = null;
+  #goesOnAt = null;
 
   /** `windows` is the build of the console that a shell of Windows runs in. What pages do about it is in windows.ts. */
   constructor({ cols, rows, windows }) {
@@ -72,6 +75,7 @@ class Picture {
     this.#sequences = new Sequences();
     this.#catchUp();
     const { active } = this.#term.buffer;
+    this.#before = this.#mayGoOn() ? this.#markerAt(this.#lastPrompt().line) : null;
     this.#draw(`\x1b]8;;\x07${active.type === "alternate" ? "\x1b[?1049l" : ""}\x1b[!p`);
     // The new shell brings a prompt of its own, and two of them would look like a line that somebody left empty.
     const row = left.endsWith(`;${EMPTY}\x07`) ? (this.#prompt()?.line ?? -1) - this.#term.buffer.active.baseY : -1;
@@ -81,9 +85,16 @@ class Picture {
     this.#term.resize(cols, rows);
   }
 
-  /** For the disk, and for a session that is brought back: the picture with its size. */
+  /** The program that ran in the shell before this one is back and shows again what it had shown there. */
+  goesOn() {
+    this.#catchUp();
+    const prompt = this.#before && this.#mayGoOn() ? this.#lastPrompt() : null;
+    if (prompt) this.#goesOnAt = this.#markerAt(prompt.line);
+  }
+
+  /** For the disk, and for a session that is brought back: the picture with its size, without what is there a second time. */
   left() {
-    const picture = this.take(ROWS_LEFT);
+    const picture = this.take(ROWS_LEFT, this.#goesOnAt?.line > 0 ? [this.#before.isDisposed ? 0 : this.#before.line, this.#goesOnAt.line] : undefined);
     return picture && `\x1b]1337;TronSize;${picture.cols};${picture.rows}\x07${picture.text}${this.#isUntouched() ? `\x1b]1337;${EMPTY}\x07` : ""}`;
   }
 
@@ -109,8 +120,8 @@ class Picture {
     this.#term?.clear();
   }
 
-  /** Null when it could not be kept. `above` is how many rows are wanted from above the screen. */
-  take(above) {
+  /** Null when it could not be kept. `above` is how many rows are wanted from above the screen, and `without` some that are not. */
+  take(above, without) {
     this.#catchUp();
     if (!this.#term) return null;
     const wanted = Number.isInteger(above) && above >= 0 ? above : ROWS_ABOVE;
@@ -118,7 +129,7 @@ class Picture {
       const { cols, rows } = this.#term;
       const marks = new Map();
       for (const { marker, x, words } of this.#marks) marks.set(marker.line, [...(marks.get(marker.line) ?? []), { x, words }]);
-      return { text: pictureText(this.#term, marks, wanted) + this.#sequences.open, cols, rows };
+      return { text: pictureText(this.#term, marks, wanted, without) + this.#sequences.open, cols, rows };
     } catch (error) {
       this.#failed(error);
       return null;
@@ -168,9 +179,21 @@ class Picture {
 
   /** The mark of the prompt that the shell waits at. */
   #prompt() {
+    return this.#mayGoOn() ? null : this.#lastPrompt();
+  }
+
+  #lastPrompt = () => [...this.#marks].findLast(({ words }) => words === "TronPrompt")?.marker ?? null;
+
+  /** Whether something was started at the last prompt. When it ends, the next prompt comes at once. */
+  #mayGoOn() {
     const all = [...this.#marks];
-    const prompt = all.findLast(({ words }) => words === "TronPrompt");
-    return prompt && !all.slice(all.indexOf(prompt)).some(({ words }) => words.startsWith("TronBlockStart")) ? prompt.marker : null;
+    const prompt = all.findLastIndex(({ words }) => words === "TronPrompt");
+    return prompt >= 0 && all.slice(prompt).some(({ words }) => words.startsWith("TronBlockStart"));
+  }
+
+  #markerAt(line) {
+    const { baseY, cursorY } = this.#term.buffer.normal;
+    return this.#term.registerMarker(line - baseY - cursorY);
   }
 
   #isUntouched() {

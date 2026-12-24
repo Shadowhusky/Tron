@@ -1,14 +1,16 @@
 // This computer's shells, on a thread of their own in the shells' process (see `ptyHost.ts`). Node reads a terminal
 // there without passing every kilobyte through Chromium's event loop, as the process's main thread has to.
 import * as pty from "node-pty";
+import path from "path";
 import { parentPort } from "worker_threads";
+import { Comebacks } from "../shared/comebacks.cjs";
 import { readableHistory } from "../shared/execOutput.cjs";
 import { HistoryStore } from "../shared/sessionHistory.cjs";
-import { isPowerShell } from "../shared/shellIntegration.cjs";
+import { isPowerShell, shellKind } from "../shared/shellIntegration.cjs";
 import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
 import { atPrompt } from "../shared/shellStart.cjs";
-import { consoleBuild, startShell } from "../shared/startShell.cjs";
+import { consoleBuild, endShells, startShell } from "../shared/startShell.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
 import { Sizes } from "./ipc/sizes";
@@ -18,18 +20,30 @@ let folder = "";
 const histories = new HistoryStore(() => folder);
 const sessions = new Map<string, pty.IPty>();
 const folders = new Map<string, ShellFolder>();
-const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text), (id, command) => post({ type: "commandEnded", id, command }));
+const outputs = new Outputs(
+  histories,
+  (id, text, isNews) => {
+    folders.get(id)?.printed(text);
+    comebacks.hear(id, text, isNews);
+  },
+  (id, command) => post({ type: "commandEnded", id, command }),
+);
 const sizes = new Sizes((id, cols, rows) => outputs.resize(id, cols, rows));
-const commands = new VisibleCommands((id) => {
+const sessionOf = (id: string) => {
   const shell = sessions.get(id);
   return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
-});
+};
+const commands = new VisibleCommands(sessionOf);
+const comebacks = new Comebacks(() => path.join(path.dirname(folder), "comebacks.json"), sessionOf);
 
 /** All input goes through here: an Enter can change the folder, and the size follows the screen that types. One that is only looked at sends nothing to type. */
 function typeInto(id: string, data: string, screen?: string) {
   if (screen) sizes.used(id, screen);
-  if (!data) return;
-  if (screen) outputs.get(id)?.says.typed();
+  if (!data) return comebacks.seen(id);
+  if (screen) {
+    outputs.get(id)?.says.typed();
+    comebacks.typed(id, data);
+  }
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }
@@ -39,14 +53,16 @@ function post(message: unknown) {
   parentPort!.postMessage(message);
 }
 
-function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSpec) {
+function create({ sessionId, shell, args, cols, rows, cwd: usual, env, tells, of, comesBack }: ShellSpec) {
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
-  const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env });
+  const { token, folder: left } = comebacks.begin(sessionId, { kind: shellKind(shell), of, isWanted: comesBack });
+  const cwd = left ?? usual;
+  const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env, token });
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells, startedIn: cwd, powershell: isPowerShell(shell) }));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }), consoleBuild);
   const startedAt = Date.now();
-  ptyProcess.onExit(({ exitCode }) => {
+  ptyProcess.onExit(({ exitCode, signal }) => {
     // Ended by Tron, and its place may be taken by a new shell already.
     if (sessions.get(sessionId) !== ptyProcess) return;
     output.push(lastWords({ code: exitCode, startedAt, folder: cwd }));
@@ -56,39 +72,50 @@ function create({ sessionId, shell, args, cols, rows, cwd, env, tells }: ShellSp
     sessions.delete(sessionId);
     sizes.ended(sessionId);
     folders.delete(sessionId);
+    comebacks.ended(sessionId, !exitCode && !signal);
     // Its place in the window stays, and so does what it showed. When the computer shuts down, shells end before Tron.
     histories.close(sessionId);
     outputs.close(sessionId);
   });
   sessions.set(sessionId, ptyProcess);
   sizes.started(sessionId, cols, rows);
-  return { sessionId, reconnected: false };
+  return { sessionId, reconnected: false, cwd };
 }
 
 function close(id: string) {
   const shell = sessions.get(id);
   outputs.close(id);
-  shell?.kill();
   sessions.delete(id);
+  if (shell) void endShells([shell]);
   sizes.ended(id);
   folders.delete(id);
+  comebacks.closed(id);
   histories.remove(id);
 }
 
 /** What a running session printed. */
 const historyOf = (id: string) => (sessions.has(id) ? outputs.history(id) : null);
 /** What it shows. */
-const pictureOf = (id: string, above?: number) => (sessions.has(id) ? outputs.draw(id, above) : null);
+function pictureOf(id: string, above?: number) {
+  const picture = sessions.has(id) ? outputs.draw(id, above) : null;
+  return picture && { ...picture, awaited: comebacks.awaited(id) };
+}
 
-function closeAll() {
+async function endAll() {
+  await comebacks.finish();
   histories.closeAll();
-  for (const [id, shell] of sessions) {
+  const shells = [...sessions.values()];
+  for (const id of sessions.keys()) {
+    comebacks.stopped(id);
     outputs.close(id);
-    shell.kill();
   }
   sessions.clear();
   folders.clear();
+  await endShells(shells);
 }
+let ending: Promise<void> | null = null;
+/** Asked twice when Tron quits. */
+const closeAll = () => (ending ??= endAll().finally(() => (ending = null)));
 
 const calls = {
   create,

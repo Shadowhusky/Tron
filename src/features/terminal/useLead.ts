@@ -17,9 +17,9 @@ const isShared = (sessionId: string) => (isElectronApp() ? !isRemoteSession(sess
 export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { cols: number; rows: number } | null) {
   const lead = useEffectEvent(() => {
     const size = sizeOf();
-    if (!size || document.hidden || !isShared(sessionId)) return;
-    send(IPC.TERMINAL_RESIZE, { id: sessionId, ...size });
-    // Whoever types leads, and this is somebody who only looks.
+    if (!size || document.hidden) return;
+    if (isShared(sessionId)) send(IPC.TERMINAL_RESIZE, { id: sessionId, ...size });
+    // Whoever types leads, and this is somebody who only looks. An agent that is to come back there waits for that.
     send(IPC.TERMINAL_WRITE, { id: sessionId, data: "" });
   });
   const seen = useEffectEvent(() => {
@@ -31,6 +31,7 @@ export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { c
     const stop = new AbortController();
     const { signal } = stop;
     window.addEventListener("focus", () => lead(), { signal });
+    window.addEventListener("tron:terminalReattached", (e) => (e as CustomEvent).detail?.sessionId === sessionId && lead(), { signal });
     window.addEventListener("pointerdown", () => lead(), { signal, capture: true });
     document.addEventListener("visibilitychange", () => seen(), { signal });
     if (isElectronApp()) lead();

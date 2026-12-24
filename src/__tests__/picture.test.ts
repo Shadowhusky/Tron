@@ -232,6 +232,44 @@ describe("the picture of a terminal", () => {
     expect(await again("one\r\n\x1b]1337;TronPrompt\x07\x1b[?2004h$ ")).toEqual(["one", "$", "~ ❯"]);
   });
 
+  it("leaves no run of a program that has gone on since", async () => {
+    const PROMPT = "\x1b]1337;TronPrompt\x07~ ❯ ";
+    /** What a program shows that is started with this command, up to a last line that is still open. */
+    const runs = (command: string, ...lines: string[]) => `${PROMPT}${command}\r\n\x1b]1337;TronBlockStart;1;1;${command}\x07${lines.join("\r\n")}`;
+    /** What is left after each of these runs in turn, where the program comes back every time. */
+    const after = async (rows: number, ...all: string[]) => {
+      let left = "";
+      for (const [i, printed] of all.entries()) {
+        const picture = new Picture({ cols: 25, rows });
+        if (i) picture.begin(left);
+        picture.write(printed);
+        if (i) picture.goesOn();
+        left = picture.left()!;
+      }
+      const term = terminal(25, rows);
+      await write(term, left);
+      const { active } = term.buffer;
+      return { shown: rowsOf(term).filter(Boolean), cursor: active.getLine(active.baseY + active.cursorY)!.translateToString(true).slice(0, active.cursorX) };
+    };
+    const TALK = Array.from({ length: 12 }, (_, i) => `said ${i}`);
+    const first = `one\r\n${runs("claude", ...TALK, "> ")}`;
+    const again = runs("claude -r 1", ...TALK, "> ");
+    for (const rows of [4, 9, 40]) {
+      expect(await after(rows, first, again, again), String(rows)).toEqual({ shown: ["one", "~ ❯ claude -r 1", ...TALK, ">"], cursor: "> " });
+    }
+    // With the whole screen for itself, only its command stands there.
+    const whole = runs("codex", "\x1b[?1049h\x1b[2J\x1b[HCODEX");
+    expect((await after(6, `one\r\n${whole}`, whole)).shown).toEqual(["CODEX"]);
+
+    // Something else has begun there, and nothing went on.
+    const other = new Picture({ cols: 25, rows: 40 });
+    const before = new Picture({ cols: 25, rows: 40 });
+    before.write(first);
+    other.begin(before.left()!);
+    other.write(`${PROMPT}ls\r\n\x1b]1337;TronBlockStart;1;1;ls\x07a b\r\n\x1b]1337;TronBlockEnd;1;1;0;\x07${PROMPT}`);
+    expect(rowsOf(await drawn(other)).filter(Boolean)).toEqual(["one", "~ ❯ claude", ...TALK, ">", "~ ❯ ls", "a b", "~ ❯"]);
+  });
+
   it("keeps on Windows what was there before the console clears its screen", async () => {
     const picture = new Picture({ cols: 25, rows: 4, windows: 26100 });
     picture.begin("old\r\n");

@@ -37,6 +37,13 @@ export function Agent() {
         onChange={(ghostText) => updateAIBehavior({ ghostText })}
       />
       <SwitchRow
+        label="Bring agents back after a restart"
+        note="Claude Code and Codex go on with their conversation when you open their session again. Turned off, the box offers it."
+        on={aiBehavior.agentsComeBack}
+        testId="toggle-agentsComeBack"
+        onChange={(agentsComeBack) => updateAIBehavior({ agentsComeBack })}
+      />
+      <SwitchRow
         label="Name sessions after their task"
         note="Names you give yourself always stay."
         on={aiBehavior.aiTabTitles}

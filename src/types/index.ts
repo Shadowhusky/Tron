@@ -63,6 +63,7 @@ export interface AttachedImage {
 
 export interface AIBehavior {
   ghostText: boolean;      // AI ghost text suggestions (default: true)
+  agentsComeBack: boolean; // Claude Code and Codex go on with their conversation after a restart (default: true)
   autoDetect: boolean;     // Auto-detect input mode (default: true)
   adviceMode: boolean;     // Advice mode available (default: true)
   aiTabTitles: boolean;    // AI-generated tab titles (default: true)

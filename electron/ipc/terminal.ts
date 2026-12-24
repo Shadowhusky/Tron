@@ -16,6 +16,7 @@ import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
+import { readSettings } from "./config";
 import { Outputs } from "./outputs";
 import { pageOwner } from "./pageOwner";
 import { ShellHost } from "./shells";
@@ -56,6 +57,12 @@ export function openOutput(
 }
 
 const forgetScreen = (screen: string) => outputs.forget(screen);
+
+/** Whether agents go on with their conversation after a restart. */
+async function comesBack() {
+  const settings = await Promise.resolve(readSettings()).catch(() => undefined);
+  return (settings?.aiBehavior as { agentsComeBack?: boolean } | undefined)?.agentsComeBack !== false;
+}
 
 /** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
@@ -131,7 +138,7 @@ export function registerTerminalHandlers(
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
-    async (_event, { cols, rows, cwd, reconnectId }) => {
+    async (_event, { cols, rows, cwd, reconnectId, of }) => {
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.
@@ -176,9 +183,11 @@ export function registerTerminalHandlers(
           cwd: safeCwd,
           env: started.env,
           tells: started.tells,
+          of,
+          comesBack: await comesBack(),
         });
         host.sessions.add(sessionId);
-        return { ...created, cwd: safeCwd };
+        return { cwd: safeCwd, ...created };
       } catch (e) {
         console.error("Failed to create PTY session:", e);
         throw e;

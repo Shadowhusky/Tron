@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
+import { Comebacks } from "../../shared/comebacks.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
@@ -12,7 +13,7 @@ import { drawingOf, historyToDraw, lastWords, missedSince, SessionOutput, type R
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
 import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
-import { consoleBuild, startShell } from "../../shared/startShell.cjs";
+import { consoleBuild, endShells, startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // Conditional node-pty import — gateway deployments may not have the native module
@@ -29,6 +30,11 @@ const sessions = new Map<string, IPty>();
 const histories = new HistoryStore(() => path.join(os.homedir(), ".tron", "terminal-history"));
 const outputs = new Map<string, SessionOutput>();
 const folders = new Map<string, ShellFolder>();
+const sessionOf = (id: string) => {
+  const shell = sessions.get(id);
+  return shell && { shell, type: (data: string) => writeToSession(id, data, true), output: outputs.get(id), prompt: folders.get(id) };
+};
+const comebacks = new Comebacks(() => path.join(os.homedir(), ".tron", "comebacks.json"), sessionOf);
 // Track which WS client owns each session
 const sessionOwners = new Map<string, string>();
 // Current pushEvent per session — updated on reconnect so onData uses fresh WS
@@ -65,7 +71,9 @@ export function openOutput(
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
     folders.get(sessionId)?.printed(complete);
-    if (output.says.hear(complete)) {
+    const isNews = output.says.hear(complete);
+    comebacks.hear(sessionId, complete, isNews);
+    if (isNews) {
       const ended = output.says.takeEnded();
       if (ended) news?.ended(sessionId, ended);
       news?.heard(sessionId, output.says.agent);
@@ -137,6 +145,7 @@ export function cleanupClientSessions(clientId: string) {
       if (session) {
         // The file stays, in case the client comes back after all
         histories.close(sessionId);
+        comebacks.stopped(sessionId);
         folders.delete(sessionId);
         session.kill();
         sessions.delete(sessionId);
@@ -150,21 +159,28 @@ export function cleanupClientSessions(clientId: string) {
   }
 }
 
+/** The shells end with the server. For the pages that is a server they wait for, and no shell that has ended. */
+let isEnding = false;
+
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */
-export function cleanupAllServerSessions() {
+export async function cleanupAllServerSessions() {
+  isEnding = true;
+  await comebacks.finish();
   histories.closeAll();
 
   shellWords.stopHidden();
 
-  for (const [id, session] of sessions) {
+  const shells = [...sessions.values()];
+  for (const id of sessions.keys()) {
+    comebacks.stopped(id);
     closeOutput(id);
-    try { session.kill(); } catch { }
   }
   sessions.clear();
   folders.clear();
   sessionOwners.clear();
   sessionPushEvents.clear();
   sessionCreationOrder.length = 0;
+  await endShells(shells);
 }
 
 export function sessionExists(sessionId: string): boolean {
@@ -181,7 +197,7 @@ export const foreground = (sessionId: string): string | null =>
 export const atPrompt = (sessionId: string) => shellStart.atPrompt(outputs.get(sessionId), folders.get(sessionId));
 
 export function createSession(
-  { cols, rows, cwd, reconnectId }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string },
+  { cols, rows, cwd, reconnectId, of, comesBack }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string; of?: string; comesBack?: boolean },
   clientId: string,
   pushEvent: EventPusher
 ): { sessionId: string; reconnected: boolean; cwd?: string } {
@@ -212,6 +228,7 @@ export function createSession(
     const oldPty = sessions.get(oldest);
     if (oldPty) {
       histories.close(oldest);
+      comebacks.stopped(oldest);
       closeOutput(oldest);
       folders.delete(oldest);
       try { oldPty.kill(); } catch { /* already dead */ }
@@ -221,8 +238,9 @@ export function createSession(
     }
   }
 
+  const { token, folder } = comebacks.begin(sessionId, { kind: shellIntegration.shellKind(shell), of, isWanted: comesBack });
   // Validate cwd exists and is accessible — external drives, deleted dirs, permission issues
-  let safeCwd = cwd || os.homedir();
+  let safeCwd = folder ?? (cwd || os.homedir());
   try {
     fs.accessSync(safeCwd, fs.constants.R_OK | fs.constants.X_OK);
   } catch {
@@ -237,7 +255,7 @@ export function createSession(
     ...(os.platform() !== "win32" ? { PROMPT_EOL_MARK: "" } : {}),
   } as Record<string, string>;
   const started = shellIntegration.integrate(shell, shellArgs, baseEnv, path.join(os.homedir(), ".tron", "shell-init"));
-  const ptyProcess = startShell(pty, shell, started.args, { cols: cols || 80, rows: rows || 30, cwd: safeCwd, env: started.env });
+  const ptyProcess = startShell(pty, shell, started.args, { cols: cols || 80, rows: rows || 30, cwd: safeCwd, env: started.env, token });
 
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells: started.tells, startedIn: safeCwd, powershell: shellIntegration.isPowerShell(shell) }));
@@ -249,13 +267,14 @@ export function createSession(
   const output = openOutput(sessionId, ptyProcess, (data, at) => push("terminal.incomingData", { id: sessionId, data, at }), consoleBuild);
 
   const startedAt = Date.now();
-  ptyProcess.onExit(({ exitCode }) => {
+  ptyProcess.onExit(({ exitCode, signal }) => {
     const current = sessions.get(sessionId);
-    if (current && current !== ptyProcess) return; // its client is back and has a new shell
+    if (isEnding || (current && current !== ptyProcess)) return; // its client is back and has a new shell
     if (current) output.push(lastWords({ code: exitCode, startedAt, folder: safeCwd }));
     output.end();
     push("terminal.exit", { id: sessionId, exitCode });
     if (!current) return; // ended by us, and the history file stays
+    comebacks.ended(sessionId, !exitCode && !signal);
     folders.delete(sessionId);
     sessions.delete(sessionId);
     sessionOwners.delete(sessionId);
@@ -274,8 +293,11 @@ export function createSession(
 
 /** All input goes through here: an Enter can change the folder. `byAgent` for a command that an agent runs. */
 export function writeToSession(id: string, data: string, byAgent = false) {
-  if (!data) return;
-  if (!byAgent) outputs.get(id)?.says.typed();
+  if (!data) return comebacks.seen(id);
+  if (!byAgent) {
+    outputs.get(id)?.says.typed();
+    comebacks.typed(id, data);
+  }
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }
@@ -289,9 +311,10 @@ export function closeSession(id: string) {
   // An SSH session that has ended leaves its picture for the next one in its place.
   closeOutput(id);
   if (session) {
-    session.kill();
     sessions.delete(id);
+    void endShells([session]);
     folders.delete(id);
+    comebacks.closed(id);
     sessionOwners.delete(id);
     sessionPushEvents.delete(id);
     const idx = sessionCreationOrder.indexOf(id);
@@ -329,7 +352,10 @@ export async function getCompletions({ prefix, cwd, sessionId }: { prefix: strin
 
 export const getHistory = (sessionId: string) => historyToDraw(outputs.get(sessionId), histories.text(sessionId));
 
-export const getPicture = ({ sessionId, above }: { sessionId: string; above?: number }) => drawingOf(outputs.get(sessionId), histories, sessionId, above);
+export function getPicture({ sessionId, above }: { sessionId: string; above?: number }) {
+  const picture = drawingOf(outputs.get(sessionId), histories, sessionId, above);
+  return picture && { ...picture, awaited: comebacks.awaited(sessionId) };
+}
 
 export const getMissed = ({ sessionId, at }: { sessionId: string; at: number | null }) => missedSince(outputs.get(sessionId), histories, sessionId, at);
 
@@ -368,10 +394,7 @@ export function clearHistory(sessionId: string): void {
   histories.replace(sessionId, "");
 }
 
-const commands = new VisibleCommands((id) => {
-  const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => writeToSession(id, data, true), output: outputs.get(id), prompt: folders.get(id) };
-});
+const commands = new VisibleCommands(sessionOf);
 
 export function execInTerminal(sessionId: string, command: string, _pushEvent: EventPusher) {
   return commands.run(sessionId, command);

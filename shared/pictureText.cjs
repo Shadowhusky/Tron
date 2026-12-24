@@ -36,9 +36,9 @@ function styleCode(fg, bg, line) {
 
 /**
  * `marks` has the sequences that Tron's shells have printed at rows of the normal screen, by the number of the row.
- * `above` is how many rows are wanted from above the screen.
+ * `above` is how many rows are wanted from above the screen, and `without` the first of some that are not, and the one behind them.
  */
-function pictureText(term, marks, above) {
+function pictureText(term, marks, above, without = [0, 0]) {
   const { cols, rows, buffers, coreService, coreMouseService, _oscLinkService, _inputHandler } = term._core;
   const { normal, alt, active } = buffers;
   const cell = term.buffer.active.getNullCell();
@@ -107,12 +107,13 @@ function pictureText(term, marks, above) {
     }
   };
 
-  const drawRows = (buffer, from) => {
+  const drawRows = (buffer, from, [gone, next] = [0, 0]) => {
     const last = buffer.ybase + rows - 1;
-    for (let y = from; y <= last; y++) {
+    for (let y = from, isFirstRow = true; y <= last; y++, isFirstRow = false) {
+      if (y === gone) y = next;
       const line = buffer.lines.get(y);
-      const isWrapped = y > from && line.isWrapped;
-      if (y > from && !isWrapped) {
+      const isWrapped = !isFirstRow && line.isWrapped;
+      if (!isFirstRow && !isWrapped) {
         wear(0, 0);
         text += "\r\n";
       }
@@ -125,7 +126,9 @@ function pictureText(term, marks, above) {
     wear(0, 0);
   };
 
-  const goTo = (y, x) => (text += `\x1b[${y + 1};${x + 1}H`);
+  /** Without some rows everything below them is further up. */
+  let up = 0;
+  const goTo = (y, x) => (text += `\x1b[${y + 1 - up};${x + 1}H`);
   /** The part that scrolls, the cursor that a program has put aside, and the cursor. */
   const place = ({ lines, scrollTop, scrollBottom, savedX, savedY, savedCurAttrData: { fg, bg }, ybase, x, y }, isOrigin) => {
     if (scrollTop !== 0 || scrollBottom !== rows - 1) text += `\x1b[${scrollTop + 1};${scrollBottom + 1}r`;
@@ -147,9 +150,12 @@ function pictureText(term, marks, above) {
 
   let from = Math.max(0, normal.ybase - above);
   while (from < normal.ybase && normal.lines.get(from).isWrapped) from++;
-  drawRows(normal, from);
+  const [gone, next] = [Math.max(from, without[0]), without[1]];
+  drawRows(normal, from, gone < next ? [gone, next] : undefined);
+  up = Math.max(0, next - gone - (normal.ybase - from));
   if (active === alt) {
     place(normal, false);
+    up = 0;
     wear(normal.savedCurAttrData.fg, normal.savedCurAttrData.bg);
     text += "\x1b[?1049h";
     wear(0, 0);

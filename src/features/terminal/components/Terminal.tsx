@@ -17,7 +17,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
 import { agentThere } from "../../../services/agentActivity";
-import { readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
+import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
 import { readScreenBuffer, setAlternateBuffer } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
@@ -97,9 +97,7 @@ interface TerminalProps {
 /** `at` counts everything the shell has printed up to the end of `data`. An older Tron does not send it. */
 type IncomingData = Output & { id: string };
 
-// Sessions that already ran (or skipped) the AI-CLI auto-resume check this
-// app run. Guards against Terminal remounts (split layout changes, StrictMode)
-// re-triggering a resume against an already-running CLI.
+// Sessions left by a Tron before 1.15 whose agent was looked for in this run of the app.
 const attemptedAgentResume = new Set<string>();
 
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
@@ -419,7 +417,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (runningCommand(sessionId) !== null) waiting.goesOn();
     };
     /** Draws the terminal as the computer with its shell has it. */
-    const show = ({ text, cols, rows, said = null }: Pick<SessionDrawing, "text" | "cols" | "rows"> & { said?: string | null }) => {
+    const show = ({ text, cols, rows, said = null, awaited }: Pick<SessionDrawing, "text" | "cols" | "rows"> & Partial<SessionDrawing>) => {
       clearBlocks(sessionId);
       captureBlocks = createBlockCapture(sessionId);
       captureBlocks(text);
@@ -427,6 +425,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (!reconnecting) forgetRunning(sessionId);
       // What runs decides how large the terminal is, so the pane hears of that before anything is drawn.
       recallSaid(sessionId, said);
+      awaitProgram(sessionId, awaited);
       term.write("", () => term.resize(cols, rows));
       writePast(text);
       term.write("", goOn);
@@ -787,10 +786,11 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // A remote pane reconnected under the same id — its new SSH channel /
     // remote PTY starts at 80x30, so push the real size.
     const handleReattached = (e: Event) => {
-      if ((e as CustomEvent).detail?.sessionId !== sessionId) return;
+      const { sessionId: id, isNew } = (e as CustomEvent<{ sessionId: string; isNew?: boolean }>).detail;
+      if (id !== sessionId) return;
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
-      // Another Tron went on meanwhile, and SSH starts a new shell.
-      if (isRemoteSession(sessionId)) void intake.fill();
+      // Another Tron went on meanwhile or has a new shell there, and SSH starts a new shell.
+      if (isNew || isRemoteSession(sessionId)) void intake.fill();
       else void askAgain();
     };
     window.addEventListener("tron:terminalReattached", handleReattached);
@@ -935,12 +935,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // NOTE: No performResize() calls here! We defer until after history +
     // listener are set up (see getHistory .then() below).
 
-    // ---- AI CLI auto-resume (app restart) ----
-    // When the restored history shows Claude Code / Codex was live at quit,
-    // resolve the EXACT session id from the CLI's own session store (main
-    // process fingerprints the transcript against candidate session files),
-    // wait for the fresh shell prompt, then type the resume command. No
-    // confident id match → do nothing.
+    // A Tron before 1.15 did not note which agents ran, see shared/comebacks.cjs. After the update from it, what stood
+    // on the screen is looked for in their own files, and without a clear answer nothing happens.
     let resumeTimer: ReturnType<typeof setInterval> | undefined;
     const cancelAgentResume = () => {
       if (resumeTimer) { clearInterval(resumeTimer); resumeTimer = undefined; }

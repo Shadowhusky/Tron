@@ -1,9 +1,11 @@
 /**
+ * For the first start after an update from a Tron before 1.15, which did not note what ran (see shared/comebacks.cjs).
+ *
  * Resolve the EXACT session id of an AI CLI (Claude Code / Codex) that was
  * running in a terminal pane, by fingerprinting the pane's restored transcript
- * against the CLI's own on-disk session store. Used by auto-resume after an
- * app restart — a resume is only attempted on a confident unique match;
- * anything ambiguous returns null and the caller does nothing.
+ * against the CLI's own on-disk session store. A resume is only attempted on a
+ * confident unique match; anything ambiguous returns null and the caller does
+ * nothing.
  *
  * Store layouts (verified against real installs):
  * - Claude Code: ~/.claude/projects/<cwd with non-alphanumerics → "-">/<uuid>.jsonl
@@ -11,7 +13,7 @@
  * - Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl, first line
  *   {"type":"session_meta","payload":{"id","cwd",…}}
  */
-import { ipcMain } from "electron";
+import { app, ipcMain } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -132,12 +134,13 @@ function findCodexSession(cwd: string, fragments: string[]): string | null {
 }
 
 export function registerAgentSessionHandlers() {
+  const isKnown = fs.existsSync(path.join(app.getPath("userData"), "comebacks.json"));
   ipcMain.handle("agent.findResumeSession", (_event, req: { brand?: string; cwd?: string; fragments?: unknown }) => {
     const { brand, cwd } = req || {};
     const fragments = Array.isArray(req?.fragments)
       ? req.fragments.filter((f): f is string => typeof f === "string" && f.length >= 8).slice(0, 16)
       : [];
-    if (!cwd || fragments.length < 2) return null;
+    if (isKnown || !cwd || fragments.length < 2) return null;
     try {
       const sessionId =
         brand === "claude" ? findClaudeSession(cwd, fragments)

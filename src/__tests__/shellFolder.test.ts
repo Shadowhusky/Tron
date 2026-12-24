@@ -143,7 +143,7 @@ interface Terminals {
   createSession(options: { cwd: string }, clientId: string, push: (channel: string, event: { data: string }) => void): { sessionId: string };
   writeToSession(id: string, data: string): void;
   getCwd(id: string): Promise<string | null>;
-  cleanupAllServerSessions(): void;
+  cleanupAllServerSessions(): Promise<void>;
 }
 
 describe.runIf(process.platform !== "win32")("the folder right after a cd", () => {
@@ -158,7 +158,7 @@ describe.runIf(process.platform !== "win32")("the folder right after a cd", () =
     terminals = await vi.importActual<Terminals>("../../server/handlers/terminal");
   });
   afterAll(async () => {
-    terminals.cleanupAllServerSessions();
+    await terminals.cleanupAllServerSessions();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     // The shells may still write into it.

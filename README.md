@@ -234,12 +234,14 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 
 The signal icon in the header shows the server address and the round trip. **Retry now** requests an immediate reconnect. If a connection drops, type a draft in the command field and review it before sending. Tron never queues disconnected terminal writes for later execution.
 
-Running hosts keep detached sessions for up to 24 hours. A reconnect to a mounted terminal requests only the missed output, up to 256 KiB or 2,048 events per connection. A warning appears when the gap exceeds the available history or the host restarted. A full reload uses terminal history and snapshots. Restarting the server ends the original shell and its running jobs.
+Running hosts keep detached sessions for up to 24 hours. A reconnect to a mounted terminal requests only the missed output, up to 256 KiB or 2,048 events per connection. A warning appears when the gap exceeds the available history or the host restarted. A full reload uses terminal history and snapshots. Restarting the server ends the original shell and its running jobs. Agents go on with their conversation once you open their session.
 
 ### Session Persistence
 - Terminal output survives app restarts — reopen and see your full history
 - Save a session for later and open it whenever you want
-- **AI CLI auto-resume** — quit while Claude Code or Codex is mid-conversation and Tron finds that exact session and resumes it on relaunch
+- **Agents go on where they were** — after an update, a crash or a restart of the computer, Claude Code comes back with its conversation and the options you started it with, as soon as you open its session. So does Codex. Settings → Agent turns that off
+- Any program can come back that tells its terminal how ([OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume)). Those that Tron does not know, and whatever else was running, stand in the box instead, one `Tab` away
+- **Updates wait for your agents** — asked to restart while one is working, Tron does it when they are done
 - Conversations and drafts come back too
 
 ### Providers

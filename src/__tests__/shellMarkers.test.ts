@@ -6,18 +6,16 @@ import path from "node:path";
 import * as pty from "node-pty";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { startShell } from "../../shared/startShell.cjs";
+import { posix, shellsOf, windows, type Kind } from "./fixtures/shells";
 
-// Real shells through node-pty, each with a home of its own. Shells missing here are
-// skipped by name; TRON_TEST_SHELLS (a PATH-style list of shell binaries) adds others.
+// Real shells through node-pty, each with a home of its own. Shells missing here are skipped by name.
 
-type Kind = "zsh" | "bash" | "fish" | "pwsh" | "powershell";
 type Marker =
   | { kind: "start"; id: string; command: string; raw: string }
   | { kind: "end"; id: string; code: number; cwd: string }
   | { kind: "branch"; branch: string }
   | { kind: "prompt" };
 
-const windows = process.platform === "win32";
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron shells ")));
 afterAll(() => {
   try {
@@ -32,24 +30,6 @@ afterAll(() => {
 const encode = (text: string) =>
   [...Buffer.from(text)].map((b) => (/[A-Za-z0-9._~-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : `%${b.toString(16).toUpperCase().padStart(2, "0")}`)).join("");
 
-function onPath(name: string): string[] {
-  const names = windows ? [`${name}.exe`] : [name];
-  return (process.env.PATH ?? "")
-    .split(path.delimiter)
-    .flatMap((dir) => names.map((n) => path.join(dir, n)))
-    .filter((file) => fs.existsSync(file));
-}
-
-function shellsOf(kind: Kind): string[] {
-  const extra = (process.env.TRON_TEST_SHELLS ?? "").split(path.delimiter).filter((s) => s && shellIntegration.shellKind(s) === kind);
-  const found = [...extra, ...(kind === "bash" && !windows ? ["/bin/bash"] : []), ...onPath(kind)].filter((s) => fs.existsSync(s));
-  const seen = new Set<string>();
-  return found.filter((s) => {
-    const real = fs.realpathSync(s);
-    return !seen.has(real) && seen.add(real);
-  });
-}
-
 function readMarkers(out: string): Marker[] {
   // eslint-disable-next-line no-control-regex
   return [...out.matchAll(/\x1b\]1337;([^\x07]*)\x07/g)].map(([, data]): Marker => {
@@ -61,7 +41,6 @@ function readMarkers(out: string): Marker[] {
   });
 }
 
-const posix = (kind: Kind) => kind !== "pwsh" && kind !== "powershell";
 const READY = "tron-ready";
 // On Windows the profile cannot move to the test's home, so the prompt stays PowerShell's.
 const PROMPT = windows ? /PS [^\r\n>]*> /g : new RegExp(READY, "g");
