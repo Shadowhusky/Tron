@@ -67,7 +67,9 @@ test("a terminal has the size of the screen where somebody is", async ({ page, b
     const id = await firstSession(page);
     /** The size that this screen has room for is the one the program was told last. */
     const leads = async (where: Page) => {
-      const cols = await where.evaluate((id) => window.__tronScroll!(id)!.cols, id);
+      const readCols = () => where.evaluate((id) => window.__tronScroll?.(id)?.cols ?? 0, id);
+      await expect.poll(readCols).toBeGreaterThan(0);
+      const cols = await readCols();
       const rows = (await screenText(shell(where))).split("\n").length;
       await expectScreen(shell(page)).toMatch(new RegExp(`size ${cols}x${rows}\\s*$`));
     };
