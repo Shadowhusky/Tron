@@ -55,6 +55,14 @@ box();
 listen(
   (text) => {
     if (text === "/exit") return process.kill(process.pid, "SIGTERM");
+    // What the real one does with its tool for commands: no terminal, only what they print and their code.
+    if (text.startsWith("!")) {
+      return void require("node:child_process").exec(text.slice(1), (error, out, err) => {
+        fs.appendFileSync(path.join(os.homedir(), "used.log"), JSON.stringify({ command: text.slice(1), out: out.trim(), err: err.trim(), code: error?.code ?? 0 }) + "\n");
+        say("⏺ " + (out + err).trimEnd());
+        box();
+      });
+    }
     if (text === "/clear") {
       id = randomUUID();
       note();
@@ -150,6 +158,12 @@ export class Agents {
   get env() {
     const name = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
     return { [name]: `${this.bin}${path.delimiter}${process.platform === "darwin" ? "/usr/bin:/bin:/usr/sbin:/sbin" : process.env[name]}` };
+  }
+
+  /** What Claude Code got back from the commands that it has run itself: a line beginning with "!". */
+  get used(): { command: string; out: string; err: string; code: number }[] {
+    const log = path.join(this.home, "used.log");
+    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
   }
 
   /** Claude Code has put its things away so many times. */

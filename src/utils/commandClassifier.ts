@@ -481,6 +481,8 @@ const UNAMBIGUOUS_COMMANDS = new Set([
   // AI coding agents / CLIs — common single-word commands users launch
   "claude", "codex", "gemini", "aider", "cursor", "cursor-agent",
   "llm", "aichat", "goose", "opencode", "crush", "amp", "qwen",
+  // Tron's own, see shared/tron.cjs
+  "tron",
 
   // ── Interactive TUIs (git / file / monitor) ────────────────────────────
   "lazygit", "lazydocker", "gitui", "tig",

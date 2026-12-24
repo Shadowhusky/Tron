@@ -75,6 +75,8 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 | 640 to 879 px and at least 700 px high | Terminal above, conversation below |
 | smaller | One at a time, with a button in the header and a sideways swipe between them |
 
+Panes in a row share it evenly, and a new one makes all of them a little narrower. Once somebody has moved a divider, only the pane that is split gives of its room. In a narrow pane the name and the key stay, and everything else makes way.
+
 A keyboard on the screen takes its room from everything but the terminal. When less than 360 px are left, the head moves out of the window and the box has one row: the text and the key, or the keys that a phone lacks while a program runs. The terminal does not change its size, it only shows more of itself.
 
 iPhone Duo: open landscape puts the gap between the two sheets on the fold, open portrait stacks them with the gap on the fold. The closed phone's status column is respected through `safe-area-inset-right`.
@@ -123,6 +125,16 @@ Claude Code, vim and htop have a place to type of their own. Two of them, one ab
 - **⌘⇧H, the menu of the key and the settings put it away for good.** Then what is typed goes to the terminal, and ⌘L brings the box for one request.
 - The first two times a notice says why the box went and which keys bring it back.
 - "Make room for other programs" in the settings turns it off. On a touch screen the box always stays.
+
+## An agent that needs more room
+
+Claude Code starts a server and wants to go on. With the `tron` command it opens a terminal of its own, and nobody loses sight of what runs.
+
+- **It is asked for where the agent is.** The question takes the box of that session, in the words of every other question: "Let Claude Code run this in a terminal of its own?" with the command below it. It comes on every screen that shows the session, and the first answer takes it away from all of them.
+- **What does no harm is not asked**: to show a file or a page of this computer, to end a program that the agent has started, to close its terminal. What somebody types at the prompt has been decided by that.
+- **Nobody is taken away.** The new terminal stands below the session it belongs to, one step in, and the keys stay where they are.
+- **It gets a name that says what runs**, the agent's own or that of the command.
+- Agents only know the command after somebody has turned that on, since it means a file in the folder of another program.
 
 ## An agent on a phone
 

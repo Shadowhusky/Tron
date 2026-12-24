@@ -271,6 +271,8 @@ export interface Tab {
   activeSessionId: string | null; // Which session is active in this tab
   /** When set, this pane fills the whole tab; siblings stay mounted but collapsed. */
   maximizedSessionId?: string | null;
+  /** The session whose agent has opened this one. */
+  openedBy?: string;
 }
 
 export interface TerminalState {

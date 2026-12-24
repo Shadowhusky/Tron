@@ -15,6 +15,7 @@
 import { ipcMain, app } from "electron";
 import * as fs from "fs";
 import * as path from "path";
+import { agentSkill, setAgentSkill } from "../../shared/agentSkill.cjs";
 import project from "../../shared/project.cjs";
 import { sshSessions } from "./ssh";
 import { getCwd } from "./terminal";
@@ -157,6 +158,7 @@ function discoverSkills(cwd?: string): DiscoveredSkill[] {
 }
 
 export function registerSkillsHandlers() {
+  ipcMain.handle("skills.forAgents", (_event, on?: boolean) => (on === undefined ? agentSkill() : setAgentSkill(on)));
   ipcMain.handle("skills.discover", async (_event, { cwd }: { cwd?: string }) => {
     try {
       return discoverSkills(cwd);

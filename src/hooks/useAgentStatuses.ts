@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { IPC } from "../constants/ipc";
 import { AgentContext } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
+import { isAsked } from "../features/command/asks";
 import { programIn } from "../features/terminal/waiting";
 import { agentThere, forgetActivity, notePrinted, readActivity } from "../services/agentActivity";
 import { isAtPrompt, runningCommand } from "../services/blocks";
@@ -49,6 +50,9 @@ export function useAgentStatuses(): AgentStatus[] {
       watched.current.delete(id);
       return { sessionId: id, active: true, permission: own.pendingCommand != null };
     }
+
+    // It waits for a yes to something it wants from Tron, whatever it says of itself.
+    if (isAsked(id)) return { sessionId: id, active: true, permission: true };
 
     const { works, asks, said, seconds } = readActivity(id, now);
     let step;

@@ -205,6 +205,24 @@ environment:
 - Repairs malformed tool calls from local models and gives up after a fixed number of tries instead of looping
 - Shows how much of the model's context is used and summarises before it is full. `/log` saves the conversation
 
+### Agents that open terminals
+
+Claude Code, Codex and every other program in a terminal of Tron can open more of them with the `tron` command. A dev server runs beside the agent instead of blocking it, and you see everything it does.
+
+```bash
+tron run --name server --until "ready in" "npm run dev"   # starts it and waits until this text shows
+tron read server                                          # what it shows now
+tron run --wait "npm test"                                # prints the output and ends with its code
+tron run --name docs "claude 'Write the docs'"            # another agent
+tron wait docs                                            # until it has finished its turn
+tron open src/app.ts:42                                   # shows you a file, or a page
+```
+
+- **You are asked first.** The question stands in the box of the agent's session, also on your phone. "Always allow here" holds for that session, and commands that can do harm ask each time. What you type at the prompt yourself just runs
+- **The command reaches only what was opened with it** from the same terminal, never your other sessions
+- Its terminals stand below its session in the sidebar, and it can close them again
+- Settings → Agent → "Let agents open terminals" teaches Claude Code and Codex the command with a small skill in `~/.claude` and `~/.agents`. It is off until you turn it on, and turning it off removes the skill. `tron help` lists everything
+
 ### Changes
 
 - The number at the right end of the header opens everything that changed in the folder. Mark lines, write what should change, and send all comments together, to Tron's agent or to a Claude Code or Codex running in the terminal

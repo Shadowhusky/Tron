@@ -11,6 +11,7 @@ import { lastWords } from "../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs";
 import { atPrompt } from "../shared/shellStart.cjs";
 import { consoleBuild, endShells, startShell } from "../shared/startShell.cjs";
+import { TronCommand } from "../shared/tronCommand.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
 import { Sizes } from "./ipc/sizes";
@@ -35,13 +36,14 @@ const sessionOf = (id: string) => {
 };
 const commands = new VisibleCommands(sessionOf);
 const comebacks = new Comebacks(() => path.join(path.dirname(folder), "comebacks.json"), sessionOf);
+const tronCommand = new TronCommand(sessionOf, (step, ask) => post({ type: "command", step, ask }));
 
 /** All input goes through here: an Enter can change the folder, and the size follows the screen that types. One that is only looked at sends nothing to type. */
 function typeInto(id: string, data: string, screen?: string) {
   if (screen) sizes.used(id, screen);
   if (!data) return comebacks.seen(id);
   if (screen) {
-    outputs.get(id)?.says.typed();
+    outputs.get(id)?.says.typed(data);
     comebacks.typed(id, data);
   }
   folders.get(id)?.typed(data);
@@ -57,7 +59,7 @@ function create({ sessionId, shell, args, cols, rows, cwd: usual, env, tells, of
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
   const { token, folder: left } = comebacks.begin(sessionId, { kind: shellKind(shell), of, isWanted: comesBack });
   const cwd = left ?? usual;
-  const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env, token });
+  const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env: { ...env, ...tronCommand.environment(sessionId) }, token });
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells, startedIn: cwd, powershell: isPowerShell(shell) }));
   const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }), consoleBuild);
@@ -73,6 +75,7 @@ function create({ sessionId, shell, args, cols, rows, cwd: usual, env, tells, of
     sizes.ended(sessionId);
     folders.delete(sessionId);
     comebacks.ended(sessionId, !exitCode && !signal);
+    tronCommand.ended(sessionId);
     // Its place in the window stays, and so does what it showed. When the computer shuts down, shells end before Tron.
     histories.close(sessionId);
     outputs.close(sessionId);
@@ -90,6 +93,7 @@ function close(id: string) {
   sizes.ended(id);
   folders.delete(id);
   comebacks.closed(id);
+  tronCommand.ended(id);
   histories.remove(id);
 }
 
@@ -98,7 +102,7 @@ const historyOf = (id: string) => (sessions.has(id) ? outputs.history(id) : null
 /** What it shows. */
 function pictureOf(id: string, above?: number) {
   const picture = sessions.has(id) ? outputs.draw(id, above) : null;
-  return picture && { ...picture, awaited: comebacks.awaited(id) };
+  return picture && { ...picture, awaited: comebacks.awaited(id), asks: tronCommand.undecided(id) };
 }
 
 async function endAll() {
@@ -111,6 +115,7 @@ async function endAll() {
   }
   sessions.clear();
   folders.clear();
+  tronCommand.close();
   await endShells(shells);
 }
 let ending: Promise<void> | null = null;
@@ -124,7 +129,10 @@ const calls = {
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
   picture: pictureOf,
-  missed: (id: string, at: number | null) => outputs.missed(id, at),
+  missed: (id: string, at: number | null) => {
+    const missed = outputs.missed(id, at);
+    return missed && { ...missed, asks: tronCommand.undecided(id) };
+  },
   setHistory: (id: string, text: string) => {
     if (sessions.has(id)) outputs.startOver(id, text);
   },
@@ -153,6 +161,7 @@ function obey(order: Order) {
     outputs.confirm(order.screen, order.id, null);
     sizes.left(order.screen, order.id);
   } else if (order.type === "close") close(order.id);
+  else if (order.type === "command") tronCommand.hear(order.step, order);
 }
 
 parentPort!.on("message", (data) => {

@@ -49,6 +49,8 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
   const active = tab.id === activeTabId;
   const panes = leaves(tab.root);
   const at = group.tabs.indexOf(tab);
+  /** An agent has opened it, and it stands below the session of that one. */
+  const isBelow = !!tab.openedBy && group.tabs.slice(0, at).some((other) => leaves(other.root).some((pane) => pane.sessionId === tab.openedBy));
 
   useEffect(() => {
     if (active) row.current?.scrollIntoView({ block: "nearest" });
@@ -101,7 +103,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
             className="session-row"
             data-line={page ? group.colour : machineOf(id).colour}
             data-here={here || undefined}
-            data-pane={i > 0 || undefined}
+            data-pane={i > 0 || isBelow || undefined}
             data-lost={lost || undefined}
             onContextMenu={(e) => {
               e.preventDefault();

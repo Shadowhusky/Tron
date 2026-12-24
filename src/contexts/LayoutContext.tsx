@@ -27,7 +27,7 @@ import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
 import { groupTabs, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
 import { dropDraft, unsavedChanges } from "../services/drafts";
-import { removePaneFromTree, subtreeContainsSession, countLeaves } from "../utils/paneNav";
+import { removePaneFromTree, splitBeside, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
 import { AgentContext } from "./AgentContext";
 import { runningProgram } from "../services/running";
@@ -126,7 +126,8 @@ interface LayoutContextType {
   toggleMaximizePane: (sessionId?: string) => void;
   renameTab: (sessionId: string, title: string, opts?: { force?: boolean }) => void;
   /** A new session in a folder on the machine of another, in a tab right after its own. A title is kept for good. */
-  openFolder: (besideId: string, cwd: string, title?: string) => Promise<string>;
+  openFolder: (besideId: string, cwd: string, title?: string, way?: "there" | "below" | "beside") => Promise<string>;
+  showBeside: (besideId: string, what: { file: string } | { url: string }) => void;
   /** Check whether the tab containing sessionId has its title locked (user-renamed or auto-named). */
   isTabTitleLocked: (sessionId: string) => boolean;
   /** Lock the tab title for the tab containing sessionId (prevents future auto-renames). */
@@ -864,36 +865,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const editorSessionId = `editor-${uuid()}`;
     const targetId = tab.activeSessionId;
-    // "beside" = a side-by-side column split — Tron's "horizontal" direction
-    // renders flex-row (see SplitPane isHorizontal).
-    const splitNode = (node: LayoutNode): LayoutNode => {
-      if (node.type === "leaf") {
-        if (node.sessionId === targetId) {
-          return {
-            type: "split",
-            direction: "horizontal",
-            children: [
-              node,
-              {
-                type: "leaf",
-                sessionId: editorSessionId,
-                contentType: "editor",
-                editorPath: filePath,
-                sourceSessionId,
-                machine,
-              },
-            ],
-            sizes: [50, 50],
-          };
-        }
-        return node;
-      }
-      return { ...node, children: node.children.map(splitNode) };
-    };
+    const editor: LayoutNode = { type: "leaf", sessionId: editorSessionId, contentType: "editor", editorPath: filePath, sourceSessionId, machine };
     setTabs((prev) =>
       prev.map((t) =>
         t.id === tab.id
-          ? { ...t, root: splitNode(t.root), activeSessionId: editorSessionId, maximizedSessionId: null }
+          ? { ...t, root: splitBeside(t.root, targetId, editor), activeSessionId: editorSessionId, maximizedSessionId: null }
           : t,
       ),
     );
@@ -1121,27 +1097,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (opts?.kind === "browser") {
       const browserId = `browser-${uuid()}`;
       const targetId = tab.activeSessionId;
-      const splitInBrowser = (node: LayoutNode): LayoutNode => {
-        if (node.type === "leaf") {
-          if (node.sessionId === targetId) {
-            return {
-              type: "split",
-              direction,
-              children: [
-                node,
-                { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "" },
-              ],
-              sizes: [50, 50],
-            };
-          }
-          return node;
-        }
-        return { ...node, children: node.children.map(splitInBrowser) };
-      };
+      const page: LayoutNode = { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "" };
       setTabs((prev) =>
         prev.map((t) =>
           t.id === tab.id
-            ? { ...t, root: splitInBrowser(t.root), activeSessionId: browserId, maximizedSessionId: null }
+            ? { ...t, root: splitBeside(t.root, targetId, page, direction), activeSessionId: browserId, maximizedSessionId: null }
             : t,
         ),
       );
@@ -1235,35 +1195,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }),
     );
 
-    // Recursive function to find and split the active leaf
-    const splitNode = (node: LayoutNode, targetId: string): LayoutNode => {
-      if (node.type === "leaf") {
-        if (node.sessionId === targetId) {
-          return {
-            type: "split",
-            direction,
-            children: [
-              node, // Existing
-              { type: "leaf", sessionId: newSessionId }, // New
-            ],
-            sizes: [50, 50],
-          };
-        }
-        return node;
-      } else {
-        return {
-          ...node,
-          children: node.children.map((child) => splitNode(child, targetId)),
-        };
-      }
-    };
-
     setTabs((prev) =>
       prev.map((t) => {
         if (t.id === activeTabId) {
           return {
             ...t,
-            root: splitNode(t.root, t.activeSessionId!),
+            root: splitBeside(t.root, t.activeSessionId!, { type: "leaf", sessionId: newSessionId }, direction),
             activeSessionId: newSessionId, // focus new split
             maximizedSessionId: null, // new pane must be visible
           };
@@ -1444,20 +1381,41 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setTimeout(() => window.dispatchEvent(new Event("tron:splitDragEnd")), 280);
   };
 
-  const openFolder = async (besideId: string, cwd: string, title?: string) => {
+  /** `way`: whoever opens it goes there, or an agent has it below its own session or in a split beside it, and nobody is taken away. */
+  const openFolder = async (besideId: string, cwd: string, title?: string, way: "there" | "below" | "beside" = "there") => {
     const source = sessions.get(besideId);
     const connection = source?.remoteUrl ? getRemoteConnectionId(besideId) : null;
     if (source?.remoteUrl && !connection) throw new Error("This machine cannot be reached now.");
     const sessionId = connection ? (await createRemotePTY(connection, cwd)).sessionId : await createPTY(cwd);
     const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
     setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...(connection && { remoteUrl: source!.remoteUrl }) }));
-    const tab: Tab = { id: uuid(), ...named, root: { type: "leaf", sessionId }, activeSessionId: sessionId };
+    const root: LayoutNode = { type: "leaf", sessionId };
+    if (way === "beside") {
+      setTabs((prev) => prev.map((t) => (subtreeContainsSession(t.root, besideId) ? { ...t, root: splitBeside(t.root, besideId, root) } : t)));
+      return sessionId;
+    }
+    const tab: Tab = { id: uuid(), ...named, root, activeSessionId: sessionId, ...(way === "below" && { openedBy: besideId }) };
     setTabs((prev) => {
       const at = prev.findIndex((t) => subtreeContainsSession(t.root, besideId));
-      return at < 0 ? [...prev, tab] : [...prev.slice(0, at + 1), tab, ...prev.slice(at + 1)];
+      const next = at < 0 ? prev.length : prev.findIndex((t, i) => i > at && t.openedBy !== besideId);
+      const place = way === "there" ? at + 1 : next < 0 ? prev.length : next;
+      return at < 0 ? [...prev, tab] : [...prev.slice(0, place), tab, ...prev.slice(place)];
     });
-    setActiveTabId(tab.id);
+    if (way === "there") setActiveTabId(tab.id);
     return sessionId;
+  };
+
+  /** Shows a file or a page beside a terminal, in the place of the one that was shown there before. Nobody loses the keys. */
+  const showBeside = (besideId: string, what: { file: string } | { url: string }) => {
+    const pane: LayoutNode = "url" in what
+      ? { type: "leaf", sessionId: `browser-${uuid()}`, contentType: "browser", url: what.url, sourceSessionId: besideId }
+      : { type: "leaf", sessionId: `editor-${uuid()}`, contentType: "editor", editorPath: what.file, sourceSessionId: besideId, machine: machineKey(sessionsRef.current.get(besideId)) };
+    setTabs((prev) => prev.map((tab) => {
+      if (!subtreeContainsSession(tab.root, besideId)) return tab;
+      const before = leaves(tab.root).find((leaf) => leaf.contentType === pane.contentType && leaf.sourceSessionId === besideId);
+      const root = (before && removePaneFromTree(tab.root, before.sessionId)) || tab.root;
+      return { ...tab, root: splitBeside(root, besideId, pane), activeSessionId: tab.activeSessionId === before?.sessionId ? besideId : tab.activeSessionId };
+    }));
   };
 
   /** Update tab title for the tab containing a given session */
@@ -2138,6 +2096,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         toggleMaximizePane,
         renameTab,
         openFolder,
+        showBeside,
         isTabTitleLocked,
         lockTabTitle,
         freeTabTitle,

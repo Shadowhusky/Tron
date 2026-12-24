@@ -17,6 +17,8 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
 import { agentThere } from "../../../services/agentActivity";
+import type { CommandAsk } from "../../../../shared/tronCommand.cjs";
+import { setAsks } from "../../command/asks";
 import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
 import { readScreenBuffer, setAlternateBuffer } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
@@ -417,7 +419,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (runningCommand(sessionId) !== null) waiting.goesOn();
     };
     /** Draws the terminal as the computer with its shell has it. */
-    const show = ({ text, cols, rows, said = null, awaited }: Pick<SessionDrawing, "text" | "cols" | "rows"> & Partial<SessionDrawing>) => {
+    const show = ({ text, cols, rows, said = null, awaited, asks }: Pick<SessionDrawing, "text" | "cols" | "rows"> & Partial<SessionDrawing>) => {
       clearBlocks(sessionId);
       captureBlocks = createBlockCapture(sessionId);
       captureBlocks(text);
@@ -426,6 +428,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       // What runs decides how large the terminal is, so the pane hears of that before anything is drawn.
       recallSaid(sessionId, said);
       awaitProgram(sessionId, awaited);
+      setAsks(sessionId, asks);
       term.write("", () => term.resize(cols, rows));
       writePast(text);
       term.write("", goOn);
@@ -451,7 +454,11 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     };
     const intake = createIntake(
       receive,
-      (at) => askShell(IPC.TERMINAL_GET_MISSED, { sessionId, at }),
+      async (at) => {
+        const missed = await askShell<{ data: string; at: number; asks?: CommandAsk[] } | null>(IPC.TERMINAL_GET_MISSED, { sessionId, at });
+        if (missed) setAsks(sessionId, missed.asks);
+        return missed;
+      },
       async (isSure) => {
         const picture = await askPicture();
         if (!mounted) return null;

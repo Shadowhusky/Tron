@@ -14,6 +14,7 @@ import { createProxyMiddleware } from "http-proxy-middleware";
 import * as terminal from "./handlers/terminal.js";
 import * as ai from "./handlers/ai.js";
 import {OutputJournal} from "./handlers/replay.js";
+import { agentSkill, setAgentSkill } from "../shared/agentSkill.cjs";
 import computer from "../shared/computer.cjs";
 import connections from "../shared/connections.cjs";
 import * as fileTools from "../shared/fileTools.cjs";
@@ -1061,6 +1062,8 @@ async function handleInvoke(
     }
     case "skills.read":
       return readSkill(data?.path || "");
+    case "skills.forAgents":
+      return sshOnly ? null : data === undefined ? agentSkill() : setAgentSkill(!!data);
     case "file.saveTempImage":
       return fileTools.keep(data, ssh.sshSessions, sshOnly);
     case "log.saveSessionLog":
@@ -1180,6 +1183,12 @@ function handleSend(channel: string, data: any, clientId: string) {
       break;
     case "terminal.drawn":
       terminal.confirmOutput(clientId, data.id, data.at);
+      break;
+    case "command.answer":
+      terminal.answerCommand(clientId, "asks", data);
+      break;
+    case "command.done":
+      terminal.answerCommand(clientId, "acts", data);
       break;
     case "terminal.close":
       terminal.closeSession(data);

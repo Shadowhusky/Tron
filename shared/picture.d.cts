@@ -14,6 +14,8 @@ export class Picture {
   resize(cols: number, rows: number): void;
   clear(): void;
   take(above?: number): Drawing | null;
+  read(count: number, onlyOutput?: boolean): string;
+  readonly takesPastes: boolean;
   dispose(): void;
 }
 

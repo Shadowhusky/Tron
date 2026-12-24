@@ -89,6 +89,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "web.fetch",
   "skills.discover",
   "skills.read",
+  "skills.forAgents",
   "rules.read",
   "project.files",
   "agent.findResumeSession",
@@ -125,6 +126,8 @@ const ALLOWED_SEND_CHANNELS = [
   "app.waiting",
   "trouble.note",
   "app.names",
+  "command.answer",
+  "command.done",
 ] as const;
 
 const ALLOWED_RECEIVE_CHANNELS = [
@@ -143,6 +146,9 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "updater.status",
   "cliAgent.event",
   "mcp.changed",
+  "command.asks",
+  "command.acts",
+  "command.gone",
 ] as const;
 
 type InvokeChannel = (typeof ALLOWED_INVOKE_CHANNELS)[number];

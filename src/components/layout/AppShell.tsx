@@ -20,6 +20,7 @@ import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { useWindowColour } from "../../hooks/useWindowColour";
+import { useTronCommand } from "../../features/command/useTronCommand";
 import { useShareSessions } from "../../hooks/useShareSessions";
 import { setAsker } from "../../services/ask";
 import { setSummon } from "../../services/summon";
@@ -156,6 +157,7 @@ export function AppShell() {
   useEffect(() => setDesktopNotificationsEnabled(config.desktopNotifications !== false), [config.desktopNotifications]);
 
   useSize();
+  useTronCommand();
   const settings = useSettingsTab();
   useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);

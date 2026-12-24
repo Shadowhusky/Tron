@@ -114,6 +114,13 @@ export const IPC = {
   /** The system handed Tron folders to open, and the page takes them. */
   APP_OPEN_FOLDERS: "app.openFolders",
   APP_TAKE_FOLDERS: "app.takeFolders",
+  // The tron command, see shared/tronCommand.cjs
+  SKILL_FOR_AGENTS: "skills.forAgents",
+  COMMAND_ASKS: "command.asks",
+  COMMAND_ACTS: "command.acts",
+  COMMAND_GONE: "command.gone",
+  COMMAND_ANSWER: "command.answer",
+  COMMAND_DONE: "command.done",
   /** How many sessions wait for somebody. */
   APP_WAITING: "app.waiting",
   /** The keys that show and hide Tron from any program. */

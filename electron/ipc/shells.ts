@@ -1,6 +1,7 @@
 import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess, type WebContents } from "electron";
 import path from "path";
 import type { Ended } from "../../shared/programSays.cjs";
+import type { CommandAnswer, CommandAsk, CommandGone, Step } from "../../shared/tronCommand.cjs";
 import type { Calls } from "../ptyThread";
 import { pageOwner } from "./pageOwner";
 
@@ -25,10 +26,15 @@ export type Order =
   | { type: "write"; id: string; data: string; screen?: string }
   | { type: "resize"; id: string; cols: number; rows: number; screen?: string }
   | { type: "left"; id: string; screen: string }
-  | { type: "close"; id: string };
+  | { type: "close"; id: string }
+  | ({ type: "command"; step: Step } & CommandAnswer);
 
 type Answer = { resolve(value: unknown): void; reject(error: Error): void };
-type Heard = { type: "answer"; n: number; value?: unknown; error?: string } | { type: "ended"; id: string } | { type: "commandEnded"; id: string; command: Ended };
+type Heard =
+  | { type: "answer"; n: number; value?: unknown; error?: string }
+  | { type: "ended"; id: string }
+  | { type: "commandEnded"; id: string; command: Ended }
+  | { type: "command"; step: Step | "gone"; ask: CommandAsk | CommandGone };
 
 /** A host that ends this soon after its start is started again only after a pause. */
 const SHORT_LIFE_MS = 10_000;
@@ -44,6 +50,8 @@ export class ShellHost {
   readonly sessions = new Set<string>();
   /** A command that took long is over. */
   onCommandEnded: (sessionId: string, command: Ended) => void = () => {};
+  /** Something of the `tron` command for the pages, see shared/tronCommand.cjs. */
+  onCommand: (step: Step | "gone", ask: CommandAsk | CommandGone) => void = () => {};
   private child: UtilityProcess | null = null;
   private startedAt = 0;
   private closing = false;
@@ -171,6 +179,7 @@ export class ShellHost {
   private heard(heard: Heard) {
     if (heard.type === "ended") return void this.sessions.delete(heard.id);
     if (heard.type === "commandEnded") return this.onCommandEnded(heard.id, heard.command);
+    if (heard.type === "command") return this.onCommand(heard.step, heard.ask);
     const answer = this.answers.get(heard.n);
     this.answers.delete(heard.n);
     if (heard.error === undefined) answer?.resolve(heard.value);

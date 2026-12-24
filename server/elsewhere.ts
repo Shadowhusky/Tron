@@ -7,7 +7,7 @@ import type { EventPusher } from "./handlers/terminal.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -51,6 +51,9 @@ export function serveAppSessions(given: Here) {
       screens.delete(id);
     },
     "app.sessionsChanged": hear,
+    "app.command": ({ step, ask }: { step: "asks" | "gone"; ask: { id: string } }) => {
+      for (const push of screens.get(ask.id)?.values() ?? []) push(`command.${step}`, ask);
+    },
     "app.commandEnded": ({ id, command }: { id: string; command: Ended }) => {
       if (visible().some((one) => one.id === id)) here.ended(id, command);
     },
@@ -114,6 +117,7 @@ export function tellAboutApp(channel: string, data: About, client: string) {
   if (channel === "terminal.write") tellApp("app.write", { id, client, data: more?.data });
   else if (channel === "terminal.resize") tellApp("app.resize", { id, client, cols: more?.cols, rows: more?.rows });
   else if (channel === "terminal.drawn") tellApp("app.drawn", { id, client, at: more?.at });
+  else if (channel === "command.answer") tellApp("app.commandAnswer", { id, client, n: more?.n, answer: more?.answer });
   else if (channel === "terminal.close") letGo(id, client);
   return true;
 }

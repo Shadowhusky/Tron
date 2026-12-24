@@ -3,8 +3,9 @@
 import { ipcMain, powerMonitor } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { readSettings } from "./config";
+import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
-import { host } from "./terminal";
+import { host, onDevices } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; answer?: unknown };
@@ -106,6 +107,10 @@ const answers = {
   "app.resize": ({ cols, rows, ...asked }: Asked & { cols: number; rows: number }) => {
     if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
   },
+  /** A yes or no to what an agent there wants, see shared/tronCommand.cjs. */
+  "app.commandAnswer": ({ client, id, n, answer }: Asked & CommandAnswer) => {
+    if (shows({ id, client })) host.tell({ type: "command", step: "asks", id, n, answer });
+  },
   "app.drawn": ({ at, ...asked }: Asked & { at: number | null }) => {
     if (!shows(asked)) return;
     if (at === null) rest(asked.id, screenOf(asked.client));
@@ -129,6 +134,11 @@ function serveDevices(tell: typeof tellServer) {
 export function registerElsewhereHandlers() {
   serveFromApp(answers, serveDevices);
   host.onCommandEnded = (id, command) => tellServer?.("app.commandEnded", { id, command });
+  onDevices.tell = (step, ask) => {
+    if (!tellServer || !watched.has(ask.id)) return false;
+    tellServer("app.command", { step, ask });
+    return true;
+  };
   ipcMain.on("app.names", (_event, names: unknown) => {
     named = (Array.isArray(names) ? names : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")

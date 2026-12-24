@@ -28,7 +28,7 @@ function fromFolder(path: string, cwd = ""): string {
 const KEYS_ONLY = /^(\[[^\]]+\])+$/;
 
 /** Letters that are not seen, or that turn text around, are written out. */
-const visible = (text: string) =>
+export const visible = (text: string) =>
   text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (letter) => (letter === "\n" || letter === "\t" ? letter : `\\u{${letter.codePointAt(0)!.toString(16)}}`));
 
 /** Short values on one line, longer ones spread out so that they can be read. */

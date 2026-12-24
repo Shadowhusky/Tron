@@ -140,12 +140,15 @@ export function nameSessions(
     for (const tab of group.tabs) {
       leaves(tab.root).forEach((pane, i) => {
         const id = pane.sessionId;
-        const locked = i === 0 && tab.titleLocked;
+        const session = sessions.get(id);
+        // Another terminal in the same place can have a name of its own too.
+        const isNamed = i > 0 && !!session?.titleLocked && session.title !== tab.title;
+        const locked = isNamed || (i === 0 && tab.titleLocked);
         let name: string;
         if (pane.contentType === "editor" && pane.editorPath) name = extractFilename(pane.editorPath);
         else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url) || "Web page";
         else {
-          name = sessionName(sessions.get(id), i === 0 ? tab.title : "Terminal", {
+          name = sessionName(session, isNamed ? session!.title : i === 0 ? tab.title : "Terminal", {
             locked,
             agentTitle: agentTitle(id),
             machineName: group.name,

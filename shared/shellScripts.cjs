@@ -55,6 +55,11 @@ if [[ -n "$__TRON_ZDOTDIR" && ( -z "\${HISTFILE-}" || "$HISTFILE" == "$__TRON_ZD
 fi
 unset __TRON_ZDOTDIR
 
+# A startup file can set PATH to a list of its own.
+if [[ -n "\${TRON_BIN-}" && ":$PATH:" != *":$TRON_BIN:"* ]]; then
+  PATH="$PATH:$TRON_BIN"
+fi
+
 # 2) Block markers. We emit OSC 1337 sequences that the Tron renderer
 # parses to bracket each command's output. URL-encode command + cwd so
 # embedded semicolons don't break the wire format.
@@ -147,6 +152,11 @@ if [[ -n "\${TRON_BASH_LOGIN-}" ]]; then
   fi
 elif [[ -r "$HOME/.bashrc" ]]; then
   builtin . "$HOME/.bashrc"
+fi
+
+# A startup file can set PATH to a list of its own.
+if [[ -n "\${TRON_BIN-}" && ":$PATH:" != *":$TRON_BIN:"* ]]; then
+  PATH="$PATH:$TRON_BIN"
 fi
 
 if [[ "\${TRON_SHELL_INTEGRATION-}" == 0 || -n "\${__tron_loaded-}" ]]; then
@@ -386,6 +396,11 @@ __tron_wrap
 
 const fish = `# Tron shell integration for fish. Written by Tron; rewritten when Tron updates.
 
+# A startup file can set PATH to a list of its own.
+if set -q TRON_BIN; and not contains -- $TRON_BIN $PATH
+    set -gx PATH $PATH $TRON_BIN
+end
+
 if status is-interactive; and test "$TRON_SHELL_INTEGRATION" != 0; and not set -q __tron_loaded
     set -g __tron_loaded 1
     set -g __tron_seq 0
@@ -440,6 +455,9 @@ end
 `;
 
 const powershell = `# Tron shell integration for PowerShell. Written by Tron; rewritten when Tron updates.
+
+# A profile can set the path to a list of its own.
+if ($env:TRON_BIN -and ($env:PATH -split [IO.Path]::PathSeparator) -notcontains $env:TRON_BIN) { $env:PATH += [IO.Path]::PathSeparator + $env:TRON_BIN }
 
 if ($env:TRON_SHELL_INTEGRATION -eq '0' -or (Test-Path variable:global:__TronState)) { return }
 

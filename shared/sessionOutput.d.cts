@@ -1,4 +1,5 @@
 import type { Awaited } from "./comebacks.cjs";
+import type { CommandAsk } from "./tronCommand.cjs";
 import type { OutputBrake, Pausable } from "./outputBrake.cjs";
 import type { Drawing, Picture } from "./picture.cjs";
 import type { ProgramSays } from "./programSays.cjs";
@@ -9,8 +10,8 @@ export function lastWords(end: { code: number; startedAt: number; folder: string
 export function historyToDraw(output: SessionOutput | undefined, text: string): string;
 export function missedSince(output: SessionOutput | undefined, histories: HistoryStore, id: string, at: number | null): { data: string; at: number } | null;
 
-/** `at` is up to where of the output it goes, or null when no shell runs, `said` what programs say (see programSays.cjs), and `awaited` the one that is to come back. */
-export type SessionDrawing = Drawing & { at: number | null; said: string | null; awaited?: Awaited | null };
+/** `at` is up to where of the output it goes, or null when no shell runs, `said` what programs say (see programSays.cjs), `awaited` the one that is to come back, and `asks` what somebody has to decide there (see tronCommand.cjs). */
+export type SessionDrawing = Drawing & { at: number | null; said: string | null; awaited?: Awaited | null; asks?: CommandAsk[] };
 export function drawingOf(output: SessionOutput | undefined, histories: HistoryStore, id: string, above?: number): SessionDrawing | null;
 
 export type Resizable = { cols?: number; rows?: number; resize(cols: number, rows: number): void };

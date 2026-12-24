@@ -11,9 +11,12 @@ import { readableHistory, stripOscSequences, stripSentinels } from "../../shared
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { Resizable } from "../../shared/sessionOutput.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
+import { renewAgentSkill } from "../../shared/agentSkill.cjs";
+import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
 import { atPrompt } from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
+import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
 import { readSettings } from "./config";
@@ -57,6 +60,10 @@ export function openOutput(
 }
 
 const forgetScreen = (screen: string) => outputs.forget(screen);
+/** Whether a device shows a session, and so can answer the questions about it. See elsewhere.ts. */
+export const onDevices: { tell: (step: "asks" | "gone", ask: CommandAsk | CommandGone) => boolean } = { tell: () => false };
+/** The `tron` command for the shells. */
+const commandFolder = () => path.join(app.getPath("userData"), "bin");
 
 /** Whether agents go on with their conversation after a restart. */
 async function comesBack() {
@@ -113,6 +120,21 @@ export function registerTerminalHandlers(
   process.on("exit", persistAllHistory);
   void app.whenReady().then(() => powerMonitor.on("suspend", persistAllHistory));
   ipcMain.on("terminal.connect", (event) => host.connect(event.sender));
+  try {
+    writeCommand(commandFolder());
+  } catch (error) {
+    console.error("[Tron] The tron command could not be written:", error);
+  }
+  void renewAgentSkill().catch((error) => console.error("[Tron] The skill for agents could not be renewed:", error));
+  ipcMain.on("command.answer", (_event, answer: CommandAnswer) => host.tell({ ...answer, type: "command", step: "asks" }));
+  ipcMain.on("command.done", (_event, answer: CommandAnswer) => host.tell({ ...answer, type: "command", step: "acts" }));
+  host.onCommand = (step, ask) => {
+    const page = getWindow()?.webContents;
+    const isShown = !!page && !page.isDestroyed();
+    if (isShown) page.send(`command.${step}`, ask);
+    const isOnDevice = step !== "acts" && onDevices.tell(step, ask);
+    if (step !== "gone" && !isShown && !isOnDevice) host.tell({ type: "command", step, id: ask.id, n: ask.n, answer: null });
+  };
   finishBeforeQuit(() => host.running, () => host.quit());
 
   ipcMain.handle("terminal.history.getStats", () => histories.stats());
@@ -173,7 +195,7 @@ export function registerTerminalHandlers(
         }
 
         // Markers around every command (zsh, bash, fish, PowerShell).
-        const started = shellIntegration.integrate(shell, shellArgs, cleanEnv, path.join(app.getPath("userData"), "shell-init"));
+        const started = shellIntegration.integrate(shell, shellArgs, withCommand(cleanEnv, commandFolder()), path.join(app.getPath("userData"), "shell-init"));
         const created = await host.call("create", {
           sessionId,
           shell,

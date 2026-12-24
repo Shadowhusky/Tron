@@ -136,6 +136,33 @@ class Picture {
     }
   }
 
+  /** The last lines as plain text, the way somebody sees them. With `onlyOutput` just what the last command has printed. */
+  read(count, onlyOutput = false) {
+    this.#catchUp();
+    if (!this.#term) return "";
+    const { active } = this.#term.buffer;
+    const marks = onlyOutput && active.type === "normal" ? [...this.#marks] : [];
+    const start = marks.findLastIndex(({ words }) => words.startsWith("TronBlockStart"));
+    const over = start < 0 ? undefined : marks.slice(start).find(({ words }) => words.startsWith("TronBlockEnd"));
+    const from = Math.max(0, marks[start]?.marker.line ?? 0);
+    const lines = [];
+    let end = over ? over.marker.line - (over.x ? 0 : 1) : active.baseY + this.#term.rows - 1;
+    while (end >= from && !active.getLine(end)?.translateToString(true).trim()) end--;
+    for (let y = end, line = ""; y >= from && lines.length < count; y--) {
+      const row = active.getLine(y);
+      line = (row?.translateToString(!line) ?? "") + line;
+      if (row?.isWrapped) continue;
+      lines.unshift(line.trimEnd());
+      line = "";
+    }
+    return lines.join("\n");
+  }
+
+  /** Whether the program in front takes several lines as one piece. */
+  get takesPastes() {
+    return !!this.#term?.modes.bracketedPasteMode;
+  }
+
   dispose() {
     if (this.#next) clearImmediate(this.#next);
     this.#next = null;

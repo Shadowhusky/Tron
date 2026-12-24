@@ -11,7 +11,9 @@ import { describeApproval } from "../../features/box/approval";
 import { ChangeCount } from "../../features/changes/components/ChangeCount";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
+import type { Answer } from "../../features/box/Decision";
 import { rescanPrograms, scanPrograms } from "../../features/box/programs";
+import { answerAsk, useAsk } from "../../features/command/asks";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
@@ -98,10 +100,12 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const away = machine.key === LOCAL_MACHINE ? null : machine.name;
   const single = layout === "single";
 
-  const approval = useMemo(
+  const own = useMemo(
     () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd) : null),
     [pendingCommand, agent.pendingKind, away, session?.cwd],
   );
+  const wanted = useAsk(sessionId);
+  const approval = own ?? wanted?.approval ?? null;
   const place = useBoxPlace(sessionId, { active, speaks: !!approval || working || runner.awaitingAnswer });
   const { hidden, there } = place;
   const rest = short ? REST.short : REST.full;
@@ -246,7 +250,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const onStop = useHandler(() => agent.stopAgent());
   const leaveBox = useHandler(() => place.called && place.dismiss());
   const putAway = useHandler(() => place.keep(false));
-  const onAnswer = useHandler(runner.handlePermission);
+  const onAnswer = useHandler((answer: Answer) => (own ? runner.handlePermission(answer) : answerAsk(sessionId, answer)));
   const onActivity = useHandler(() => markSessionDirty(sessionId));
   const onFirstCommand = useSessionNaming(sessionId);
 

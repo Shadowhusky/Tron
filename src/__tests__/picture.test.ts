@@ -277,6 +277,27 @@ describe("the picture of a terminal", () => {
     expect(rowsOf(await drawn(picture))).toEqual(["old", "PS C:\\>", "", "", ""]);
   });
 
+  it("reads as plain text, whole or only what the last command has printed", () => {
+    const PROMPT = "\x1b]1337;TronPrompt\x07~ ❯ ";
+    const ran = (command: string, printed: string) => `${PROMPT}${command}\r\n\x1b]1337;TronBlockStart;1;1;${command}\x07${printed}`;
+    const END = "\x1b]1337;TronBlockEnd;1;1;0;\x07";
+    const picture = pictureOf(`${ran("ls", "a\r\n")}${END}${ran("make", "\x1b[32mone\x1b[0m two three four five\r\n\r\nlast\r\n")}`, 12, 5);
+    expect(picture.read(3)).toBe("one two three four five\n\nlast");
+    expect(picture.read(99)).toBe("~ ❯ ls\na\n~ ❯ make\none two three four five\n\nlast");
+    expect(picture.read(99, true)).toBe("one two three four five\n\nlast");
+    picture.write(`${END}${PROMPT}`);
+    expect(picture.read(99, true)).toBe("one two three four five\n\nlast");
+    expect(picture.read(1)).toBe("~ ❯");
+    // Nothing at all, and an end without a new line.
+    picture.write(`true\r\n\x1b]1337;TronBlockStart;1;1;true\x07${END}${PROMPT}`);
+    expect(picture.read(99, true)).toBe("");
+    picture.write(`x\r\n\x1b]1337;TronBlockStart;1;1;x\x07no end${END}${PROMPT}`);
+    expect(picture.read(99, true)).toContain("no end");
+    picture.write("vi\r\n\x1b]1337;TronBlockStart;1;1;vi\x07\x1b[?1049h\x1b[2J\x1b[HVIM\x1b[?2004h");
+    expect(picture.read(99, true)).toBe("VIM");
+    expect(picture.takesPastes).toBe(true);
+  });
+
   it("can be emptied like the page", async () => {
     const picture = pictureOf("one\r\ntwo\r\n~ ❯ typed", 20, 3);
     picture.clear();

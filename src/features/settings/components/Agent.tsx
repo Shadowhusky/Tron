@@ -4,6 +4,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { CallsRow } from "../../calls/CallsRow";
 import { useCalls } from "../../calls/useCalls";
 import { useModelConfig } from "../useModelConfig";
+import { AgentSkillRow } from "./AgentSkillRow";
 import { useNotifications } from "../useNotifications";
 
 const MOST_STEPS = 300;
@@ -43,6 +44,7 @@ export function Agent() {
         testId="toggle-agentsComeBack"
         onChange={(agentsComeBack) => updateAIBehavior({ agentsComeBack })}
       />
+      <AgentSkillRow />
       <SwitchRow
         label="Name sessions after their task"
         note="Names you give yourself always stay."

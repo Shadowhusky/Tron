@@ -14,6 +14,9 @@ import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.c
 import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild, endShells, startShell } from "../../shared/startShell.cjs";
+import { renewAgentSkill } from "../../shared/agentSkill.cjs";
+import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
+import { TronCommand, type CommandAnswer, type Step } from "../../shared/tronCommand.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // Conditional node-pty import — gateway deployments may not have the native module
@@ -35,6 +38,26 @@ const sessionOf = (id: string) => {
   return shell && { shell, type: (data: string) => writeToSession(id, data, true), output: outputs.get(id), prompt: folders.get(id) };
 };
 const comebacks = new Comebacks(() => path.join(os.homedir(), ".tron", "comebacks.json"), sessionOf);
+const tronCommand = new TronCommand(sessionOf, (step, ask) => sessionPushEvents.get(ask.id)?.(`command.${step}`, ask));
+/** Only the client that has the session decides about it. */
+export function answerCommand(clientId: string, step: Step, answer: CommandAnswer) {
+  if (sessionOwners.get(answer.id) === clientId) tronCommand.hear(step, answer);
+}
+/** The `tron` command for the shells. */
+const commandFolder = path.join(os.homedir(), ".tron", "bin");
+let isCommandWritten = false;
+function withTronCommand(env: Record<string, string>) {
+  if (!isCommandWritten) {
+    isCommandWritten = true;
+    try {
+      writeCommand(commandFolder);
+    } catch (error) {
+      console.error("[Tron Web] The tron command could not be written:", error);
+    }
+    void renewAgentSkill().catch((error) => console.error("[Tron Web] The skill for agents could not be renewed:", error));
+  }
+  return withCommand(env, commandFolder);
+}
 // Track which WS client owns each session
 const sessionOwners = new Map<string, string>();
 // Current pushEvent per session — updated on reconnect so onData uses fresh WS
@@ -180,6 +203,7 @@ export async function cleanupAllServerSessions() {
   sessionOwners.clear();
   sessionPushEvents.clear();
   sessionCreationOrder.length = 0;
+  tronCommand.close();
   await endShells(shells);
 }
 
@@ -254,8 +278,8 @@ export function createSession(
     ...process.env,
     ...(os.platform() !== "win32" ? { PROMPT_EOL_MARK: "" } : {}),
   } as Record<string, string>;
-  const started = shellIntegration.integrate(shell, shellArgs, baseEnv, path.join(os.homedir(), ".tron", "shell-init"));
-  const ptyProcess = startShell(pty, shell, started.args, { cols: cols || 80, rows: rows || 30, cwd: safeCwd, env: started.env, token });
+  const started = shellIntegration.integrate(shell, shellArgs, withTronCommand(baseEnv), path.join(os.homedir(), ".tron", "shell-init"));
+  const ptyProcess = startShell(pty, shell, started.args, { cols: cols || 80, rows: rows || 30, cwd: safeCwd, env: { ...started.env, ...tronCommand.environment(sessionId) }, token });
 
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells: started.tells, startedIn: safeCwd, powershell: shellIntegration.isPowerShell(shell) }));
@@ -275,6 +299,7 @@ export function createSession(
     push("terminal.exit", { id: sessionId, exitCode });
     if (!current) return; // ended by us, and the history file stays
     comebacks.ended(sessionId, !exitCode && !signal);
+    tronCommand.ended(sessionId);
     folders.delete(sessionId);
     sessions.delete(sessionId);
     sessionOwners.delete(sessionId);
@@ -295,7 +320,7 @@ export function createSession(
 export function writeToSession(id: string, data: string, byAgent = false) {
   if (!data) return comebacks.seen(id);
   if (!byAgent) {
-    outputs.get(id)?.says.typed();
+    outputs.get(id)?.says.typed(data);
     comebacks.typed(id, data);
   }
   folders.get(id)?.typed(data);
@@ -315,6 +340,7 @@ export function closeSession(id: string) {
     void endShells([session]);
     folders.delete(id);
     comebacks.closed(id);
+    tronCommand.ended(id);
     sessionOwners.delete(id);
     sessionPushEvents.delete(id);
     const idx = sessionCreationOrder.indexOf(id);
@@ -354,10 +380,13 @@ export const getHistory = (sessionId: string) => historyToDraw(outputs.get(sessi
 
 export function getPicture({ sessionId, above }: { sessionId: string; above?: number }) {
   const picture = drawingOf(outputs.get(sessionId), histories, sessionId, above);
-  return picture && { ...picture, awaited: comebacks.awaited(sessionId) };
+  return picture && { ...picture, awaited: comebacks.awaited(sessionId), asks: tronCommand.undecided(sessionId) };
 }
 
-export const getMissed = ({ sessionId, at }: { sessionId: string; at: number | null }) => missedSince(outputs.get(sessionId), histories, sessionId, at);
+export function getMissed({ sessionId, at }: { sessionId: string; at: number | null }) {
+  const missed = missedSince(outputs.get(sessionId), histories, sessionId, at);
+  return missed && { ...missed, asks: tronCommand.undecided(sessionId) };
+}
 
 export function setHistory(sessionId: string, history: string): void {
   if (!sessions.has(sessionId) && !sshSessionIds.has(sessionId)) return;
