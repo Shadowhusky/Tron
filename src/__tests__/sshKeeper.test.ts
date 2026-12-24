@@ -71,6 +71,25 @@ describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_0
     await expect.poll(computer.leftThere).toEqual([]);
   });
 
+  it("loses no letter, however often and whenever the connection breaks", async () => {
+    computer = await startComputer({ keeps: true });
+    const { port, fingerprint } = computer;
+    const here = await connect(newName());
+    here.session.write("i=0; while [ $i -lt 20000 ]; do i=$((i+1)); echo \"$i é价🙂\"; done; echo all-$((1+1))\r");
+    for (let cut = 0; cut < 8 && !here.said.includes("all-2"); cut++) {
+      await new Promise((done) => setTimeout(done, 30 + cut * 25));
+      computer.breakNetwork();
+      await expect.poll(() => here.session.connected, { interval: 5 }).toBe(false);
+      computer.mendNetwork();
+      const { goesOn } = await here.session.connect({ host: "127.0.0.1", port, username: "sam", authMethod: "password", password: "x", fingerprint }, 80, 24, { keepAs: computer.leftThere()[0] });
+      expect(goesOn).toBe(true);
+    }
+    await expect.poll(() => here.said.includes("all-2"), { timeout: 30_000 }).toBe(true);
+    const lines = here.text().match(/^\d+ é价🙂\r?$/gm)!.map((line) => Number.parseInt(line));
+    expect(lines).toEqual(Array.from({ length: 20_000 }, (_, i) => i + 1));
+    here.session.kill();
+  });
+
   it("shows another Tron what it showed last, with all that programs have switched on before", async () => {
     computer = await startComputer({ keeps: true });
     const name = newName();

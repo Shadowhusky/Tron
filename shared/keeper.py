@@ -10,6 +10,8 @@ WAITING = 1 << 20
 STUCK = 20
 PIECE = 1 << 16
 VERSION = 1
+# Computers clear away what nobody has touched in /tmp for some days.
+TOUCH = 6 * 3600
 
 # What a program has switched on in the terminal, such as the second screen, the mouse and other arrow keys, and its title.
 STATES = re.compile(rb"\x1b\[\?([\d;]+)([hl])|\x1b([=>])|\x1b\][02];([^\x07\x1b]{0,500})(?:\x07|\x1b\\)|\x1bc|\x1b\[!p")
@@ -159,6 +161,7 @@ class Keeper:
         self.code = None
         self.guest = None
         self.since = time.time()
+        self.touched = time.time()
 
     @property
     def printed(self):
@@ -182,7 +185,7 @@ class Keeper:
             if wake in ready:
                 os.read(wake, PIECE)
             if self.server in ready:
-                self.meet(self.server.accept()[0])
+                self.meet()
             if self.fd in able:
                 self.type()
             if self.fd in ready:
@@ -196,7 +199,11 @@ class Keeper:
                     self.leave(guest)
             self.look()
 
-    def meet(self, at):
+    def meet(self):
+        try:
+            at = self.server.accept()[0]
+        except OSError:
+            return
         if self.guest:
             self.leave(self.guest)
         self.guest = Guest(self, at)
@@ -231,6 +238,9 @@ class Keeper:
             self.typed = self.typed[os.write(self.fd, self.typed[:1024]):]
         except BlockingIOError:
             pass
+        except OSError:
+            # The shell has just ended.
+            self.typed = b""
 
     def look(self):
         if self.code is None:
@@ -246,6 +256,18 @@ class Keeper:
             self.hours = 0
         if self.hours and not self.guest and time.time() - self.since > self.hours * 3600:
             self.hang_up()
+        if time.time() - self.touched > TOUCH:
+            self.touch()
+
+    def touch(self):
+        self.touched = time.time()
+        try:
+            for folder, _, files in os.walk(place()):
+                for file in files:
+                    os.utime(os.path.join(folder, file))
+        except OSError:
+            # Another keeper has just removed one.
+            pass
 
     def hang_up(self):
         self.hours = 0
@@ -296,9 +318,10 @@ class Guest:
             keeper.typed += body
         elif kind == b"k":
             keeper.hang_up()
-        elif kind == b"r" and keeper.code is None:
+        elif kind == b"r":
             keeper.size = body
-            resize(keeper.fd, body)
+            if keeper.code is None:
+                resize(keeper.fd, body)
         elif kind == b"a":
             # Whoever says how much they have seen gets the rest, and everybody else the end and what holds there.
             seen = body["at"]
