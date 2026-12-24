@@ -163,7 +163,7 @@ Pages come and go: a phone throws them away, a laptop sleeps, the app starts ane
 
 - **It is the same terminal.** Its text, its colours, the program that has the whole screen, what the mouse and the arrow keys do there, and the commands above that can be jumped to. Also what was printed while nobody was there.
 - **Nobody sees it being put together.** It appears once, finished. The program in it is not asked to draw again, and does not notice.
-- **After a restart** it stands as it was left, in its colours, and the new prompt comes below.
+- **After a restart** it stands as it was left, in its colours, and the new prompt comes below. A prompt behind which nobody had typed is not left there a second time.
 - **Another device** gets the terminal as it is now, not everything that ever happened in it.
 
 ## Reading back

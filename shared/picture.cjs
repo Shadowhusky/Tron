@@ -15,6 +15,8 @@ const SLICE_MS = 4;
 const MOST_WAITING = 2_000_000;
 /** What Tron's shells say about their commands, see shellIntegration.cjs. */
 const MARKS = /^Tron(?:Prompt$|BlockStart;|BlockEnd;|Branch;)/;
+/** At the end of what a session leaves: it stood at a prompt behind which nobody had typed. */
+const EMPTY = "TronEmpty";
 const SIZE = /^\x1b\]1337;TronSize;(\d{1,4});(\d{1,4})\x07/;
 /** Whatever a page says: every cell takes some room. */
 const LARGEST = { cols: 2_000, rows: 1_000 };
@@ -29,6 +31,8 @@ class Picture {
   #length = 0;
   #next = null;
   #hasFailed = false;
+  /** Where the cursor stands behind a new prompt. zsh takes pastes from that moment on. */
+  #ready = null;
 
   /** `windows` is the build of the console that a shell of Windows runs in. What pages do about it is in windows.ts. */
   constructor({ cols, rows, windows }) {
@@ -43,6 +47,13 @@ class Picture {
     this.#term.loadAddon(new Unicode11Addon());
     this.#term.unicode.activeVersion = "11";
     this.#term.parser.registerOscHandler(1337, (words) => this.#mark(words));
+    this.#term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (modes) => {
+      if (modes.includes(2004) && this.#prompt()) {
+        this.#ready?.marker?.dispose();
+        this.#ready = { x: this.#term.buffer.active.cursorX, marker: this.#term.registerMarker(0) };
+      }
+      return false;
+    });
     this.#term.buffer.onBufferChange(({ type }) => type === "normal" && this.#calm());
   }
 
@@ -62,6 +73,9 @@ class Picture {
     this.#catchUp();
     const { active } = this.#term.buffer;
     this.#draw(`\x1b]8;;\x07${active.type === "alternate" ? "\x1b[?1049l" : ""}\x1b[!p`);
+    // The new shell brings a prompt of its own, and two of them would look like a line that somebody left empty.
+    const row = left.endsWith(`;${EMPTY}\x07`) ? (this.#prompt()?.line ?? -1) - this.#term.buffer.active.baseY : -1;
+    if (row >= 0) this.#draw(`\x1b[${row + 1};1H\x1b[J`);
     if (this.#term.buffer.active.cursorX) this.#draw("\r\n");
     this.#calm();
     this.#term.resize(cols, rows);
@@ -70,7 +84,7 @@ class Picture {
   /** For the disk, and for a session that is brought back: the picture with its size. */
   left() {
     const picture = this.take(ROWS_LEFT);
-    return picture && `\x1b]1337;TronSize;${picture.cols};${picture.rows}\x07${picture.text}`;
+    return picture && `\x1b]1337;TronSize;${picture.cols};${picture.rows}\x07${picture.text}${this.#isUntouched() ? `\x1b]1337;${EMPTY}\x07` : ""}`;
   }
 
   write(data) {
@@ -152,7 +166,22 @@ class Picture {
     this.#hasFailed = true;
   }
 
+  /** The mark of the prompt that the shell waits at. */
+  #prompt() {
+    const all = [...this.#marks];
+    const prompt = all.findLast(({ words }) => words === "TronPrompt");
+    return prompt && !all.slice(all.indexOf(prompt)).some(({ words }) => words.startsWith("TronBlockStart")) ? prompt.marker : null;
+  }
+
+  #isUntouched() {
+    const { active } = this.#term.buffer;
+    const line = active.baseY + active.cursorY;
+    const isBehind = this.#ready?.x === active.cursorX && this.#ready.marker?.line === line;
+    return active.type === "normal" && isBehind && !!this.#prompt() && !active.getLine(line)?.getCell(active.cursorX)?.getChars().trim();
+  }
+
   #mark(words) {
+    if (words === EMPTY) return true;
     if (!MARKS.test(words)) return false;
     const [kind] = words.split(";");
     // Of these only the last one counts.

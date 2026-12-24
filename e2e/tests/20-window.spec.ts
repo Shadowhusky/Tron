@@ -108,6 +108,15 @@ test("after a restart a session shows what it showed, in its colours, and one pr
     expect(text).not.toContain("?1000h");
     await shell(page, "echo works-$((40+2))\r");
     await screen(page).toContain("works-42");
+    if (!process.env.SHELL?.endsWith("zsh")) return;
+    // Nobody has typed behind the last prompt, so there is only the new one.
+    await screen(page).toMatch(/^works-42\n[^\n]*❯\s*$/m);
+    await quitTron(app);
+    app = await launchTron(profile);
+    page = await app.firstWindow();
+    await screen(page).toMatch(/^works-42\n[^\n]*❯\s*$/m);
+    await page.waitForTimeout(500);
+    await screen(page).toMatch(/^works-42\n[^\n]*❯\s*$/m);
   } finally {
     await quitTron(app);
     await removeFolder(profile);

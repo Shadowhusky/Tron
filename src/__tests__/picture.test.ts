@@ -214,6 +214,24 @@ describe("the picture of a terminal", () => {
     expect(rowsOf(await drawn(older))).toEqual(["% ls", "a b", "%", "", "", ""]);
   });
 
+  it("leaves no prompt behind which nobody had typed", async () => {
+    const PROMPT = "\x1b]1337;TronPrompt\x07~ ❯ \x1b[?2004h";
+    const again = async (printed: string) => {
+      const next = new Picture({ cols: 25, rows: 6 });
+      next.begin(pictureOf(printed, 25, 6).left()!);
+      next.write("~ ❯ ");
+      return rowsOf(await drawn(next)).filter(Boolean);
+    };
+    expect(await again(`one\r\n${PROMPT}`)).toEqual(["one", "~ ❯"]);
+    expect(await again(PROMPT)).toEqual(["~ ❯"]);
+    expect(await again(`${"row\r\n".repeat(20)}${PROMPT}`)).toEqual([...Array(20).fill("row"), "~ ❯"]);
+    // What somebody typed stays, also when the cursor stands before it.
+    for (const typed of ["ls", "ls\x1b[2D"]) expect(await again(`one\r\n${PROMPT}${typed}`)).toEqual(["one", "~ ❯ ls", "~ ❯"]);
+    expect(await again(`${PROMPT}vi\r\n\x1b]1337;TronBlockStart;1;1;vi\x07\x1b[?2004hin vi`)).toEqual(["~ ❯ vi", "in vi", "~ ❯"]);
+    // bash takes pastes before it shows its prompt, so there nobody can tell.
+    expect(await again("one\r\n\x1b]1337;TronPrompt\x07\x1b[?2004h$ ")).toEqual(["one", "$", "~ ❯"]);
+  });
+
   it("keeps on Windows what was there before the console clears its screen", async () => {
     const picture = new Picture({ cols: 25, rows: 4, windows: 26100 });
     picture.begin("old\r\n");
