@@ -13,7 +13,7 @@ import { typeInTerminal } from "../helpers/terminal";
 
 const isMac = process.platform === "darwin";
 const FIND = isMac ? "Meta+f" : "Control+Shift+F";
-const SESSIONS = isMac ? "Meta+Shift+P" : "Control+Alt+P";
+const SESSIONS = isMac ? "Meta+Shift+P" : "Control+Shift+G";
 const shown = (page: Page, selector: string) => page.locator(selector).locator("visible=true");
 const screen = (page: Page) => shown(page, ".xterm-screen");
 const bar = (page: Page) => shown(page, '[data-testid="find"]');
