@@ -12,7 +12,9 @@ import { posix, shellsOf, windows, type Kind } from "./fixtures/shells";
 const require = createRequire(import.meta.url);
 const { Comebacks }: typeof import("../../shared/comebacks.cjs") = require("../../shared/comebacks.cjs");
 const { ProgramSays }: typeof import("../../shared/programSays.cjs") = require("../../shared/programSays.cjs");
+const { programsOn }: typeof import("../../shared/programsOn.cjs") = require("../../shared/programsOn.cjs");
 const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
+const { Sequences }: typeof import("../../shared/sequences.cjs") = require("../../shared/sequences.cjs");
 const { typeAtPrompt }: typeof import("../../shared/shellStart.cjs") = require("../../shared/shellStart.cjs");
 
 // Real shells and programs in a terminal, each with a home of its own.
@@ -101,9 +103,11 @@ class Place {
     let said = "";
     const given = ANSWERS.map(() => 0);
     here.session = { shell: term, type: (data: string) => term.write(data), output, prompt };
+    const sequences = new Sequences();
     term.onData((data) => {
-      prompt.printed(data);
-      comebacks.hear("one", data, output.says.hear(data));
+      const complete = sequences.take(data);
+      prompt.printed(complete);
+      comebacks.hear("one", complete, output.says.hear(complete));
       output.push(data);
       // A question can come in two pieces, and a shell without its answer waits for ten seconds.
       said += data;
@@ -145,13 +149,19 @@ for (const kind of KINDS) {
       const agents = (process.env.CLAUDE_CONFIG_DIR = path.join(base, `agents of ${kind}`));
       fs.mkdirSync(agents);
       fs.writeFileSync(path.join(agents, "claude.cjs"), CLAUDE);
-      const both = ["1", "2"].map((n) => ({ place: new Place(`${kind} ${n}`), id: `${n.repeat(8)}-2222-4333-8444-555555555555` }));
-      await Promise.all(both.map(async ({ place, id }) => {
-        const { session } = place.open(shell, kind);
-        expect(await typeAtPrompt(session!, `${posix(kind) ? "" : "& "}"${process.execPath}" "${path.join(agents, "claude.cjs")}" ${id}`)).toBe(true);
+      const both = ["1", "2"].map((n) => {
+        const place = new Place(`${kind} ${n}`);
+        return { place, session: place.open(shell, kind).session!, id: `${n.repeat(8)}-2222-4333-8444-555555555555` };
+      });
+      await Promise.all(both.map(async ({ session, id }) => {
+        expect(await typeAtPrompt(session, `${posix(kind) ? "" : "& "}"${process.execPath}" "${path.join(agents, "claude.cjs")}" ${id}`)).toBe(true);
       }));
       const lineOf = ({ place }: (typeof both)[number]) => (place.kept as { line?: string } | undefined)?.line;
-      for (const one of both) await expect.poll(() => lineOf(one), { timeout: 20_000 }).toMatch(new RegExp(`claude\\.cjs" --resume ${one.id}$`));
+      for (const { place, session, id } of both) {
+        // Everything that leads there, to see where it stops.
+        const seen = async () => ({ line: lineOf({ place, session, id }), running: session.output?.says.running?.command, programs: await programsOn(session.shell), notes: fs.existsSync(path.join(agents, "sessions")) && fs.readdirSync(path.join(agents, "sessions")) });
+        await expect.poll(seen, { timeout: 20_000 }).toMatchObject({ line: expect.stringMatching(new RegExp(`claude\\.cjs" --resume ${id}$`)) });
+      }
       for (const { place } of both) await place.close();
       for (const one of both) expect(lineOf(one)).toMatch(new RegExp(`--resume ${one.id}$`));
       if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;

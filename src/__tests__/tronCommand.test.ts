@@ -9,7 +9,7 @@ import { windows } from "./fixtures/shells";
 
 const require = createRequire(import.meta.url);
 const { TronCommand, keyOf }: typeof import("../../shared/tronCommand.cjs") = require("../../shared/tronCommand.cjs");
-const { writeCommand, withCommand }: typeof import("../../shared/commandFile.cjs") = require("../../shared/commandFile.cjs");
+const { COMMAND, writeCommand, withCommand }: typeof import("../../shared/commandFile.cjs") = require("../../shared/commandFile.cjs");
 const { parse } = require("../../shared/tron.cjs") as { parse: (words: string[]) => Record<string, unknown> };
 const { ProgramSays }: typeof import("../../shared/programSays.cjs") = require("../../shared/programSays.cjs");
 
@@ -63,9 +63,10 @@ beforeEach(() => {
 
 /** Runs the command itself, in the environment of a session. */
 function use(words: string[], { from = "one", env = tron.environment(from) as Record<string, string>, cwd = base } = {}) {
-  const file = path.join(bin, windows ? "tron.cmd" : "tron");
+  // On Windows its file can only be started by a shell, which has rules of its own for quotes. See the last test here.
+  const [file, args] = windows ? [process.execPath, [COMMAND, ...words]] : [path.join(bin, "tron"), words];
   return new Promise<{ out: string; err: string; code: number }>((done) =>
-    execFile(file, words, { env: { ...process.env, ...env }, cwd, shell: windows }, (error, out, err) => done({ out: out.trim(), err: err.trim(), code: Number(error?.code ?? 0) })));
+    execFile(file, args, { env: { ...process.env, ...env }, cwd }, (error, out, err) => done({ out: out.trim(), err: err.trim(), code: Number(error?.code ?? 0) })));
 }
 const asked = () => told.filter(({ step }) => step === "asks").map(({ ask }) => ask.what);
 
@@ -171,6 +172,20 @@ describe("the tron command", () => {
     expect(await use(["list"], { env: { TRON_PANE: "guess", TRON_DOOR: env.TRON_DOOR } })).toMatchObject({ code: 1 });
     expect(await use(["list"], { env: { TRON_PANE: "", TRON_DOOR: "" } })).toMatchObject({ code: 4, err: "This is no terminal of Tron, so there is nothing to open one beside." });
     expect(await use(["list"], { env: { ...env, TRON_DOOR: `${env.TRON_DOOR}x` } })).toMatchObject({ code: 4, err: "Tron does not answer. It may have been restarted: open a new terminal." });
+  });
+});
+
+describe.skipIf(!windows)("on Windows", () => {
+  const all = (line: string, file: string, options: object = {}) =>
+    new Promise<string>((done) => execFile(file, [line], { env: { ...process.env, ...tron.environment("one") }, windowsVerbatimArguments: true, ...options }, (_, out, err) => done(`${out}${err}`.trim())));
+  it("is there for the shells of Windows and for the one of Git", async () => {
+    await use(["run", "--name", "a b", "x"]);
+    expect(await all(`/d /s /c ""${path.join(bin, "tron.cmd")}" read "a b""`, "cmd.exe")).toBe("[nothing runs there]");
+    const git = "C:\\Program Files\\Git\\bin\\bash.exe";
+    if (!fs.existsSync(git)) return;
+    // It would make a path of a word like this one.
+    expect(await all(`-c "PATH=\\"$PATH:$(cygpath -u '${bin.replaceAll("'", "'\\''")}')\\"; tron type 1 /compact; tron read 1"`, git)).toBe("[nothing runs there]");
+    expect(terminals.get("new 2")!.typed).toBe("x\r/compact\r");
   });
 });
 
