@@ -7,8 +7,8 @@ import { hereName } from "../settings/providers";
 import { thisDevice, useCalls } from "./useCalls";
 
 const NOTES: Record<Exclude<CallsState, "never">, () => string> = {
-  on: () => `And when one has finished. Not while you are at ${hereName()} or look at Tron.`,
-  off: () => "And when one has finished. They also come while Tron is closed here.",
+  on: () => `And when it or a long command has finished. Not while you are at ${hereName()} or look at Tron.`,
+  off: () => "And when it or a long command has finished. Also while Tron is closed here.",
   blocked: () => `Notifications from Tron are blocked on ${thisDevice()}. Allow them in its settings, then open Tron again.`,
   home: () => `On ${thisDevice()} only apps on the Home Screen can do that.`,
   https: () => "That works only at an address with HTTPS.",

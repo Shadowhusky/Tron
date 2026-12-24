@@ -31,6 +31,9 @@ function readWanted(about: unknown): Wanted {
 }
 
 const WORDS = { needs: "Needs you", finished: "Has finished" };
+const minutes = (ms: number) => Math.round(ms / 60_000);
+const lasted = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : minutes(ms) < 60 ? `${minutes(ms)} min` : `${Math.floor(minutes(ms) / 60)} h ${minutes(ms) % 60} min`);
+const outcome = ({ what, command }: Event) => (command ? `${command.code ? "Failed" : "Done"} after ${lasted(command.ms)}` : WORDS[what]);
 
 export class Calls {
   #file: stores.KeptFile<Kept>;
@@ -72,9 +75,10 @@ export class Calls {
   }
 
   /** `waiting` is how many agents wait in all, for the number on the icon. */
-  call(device: string, { id, name, what }: Event, { host, waiting }: { host: string; waiting: number }) {
-    const body = `${WORDS[what]}${host ? ` on ${host}` : ""}`;
-    return this.#send(device, id, { title: name.slice(0, LONGEST_NAME), body, address: `#session=${encodeURIComponent(id)}` }, waiting);
+  call(device: string, event: Event, { host, waiting }: { host: string; waiting: number }) {
+    const { id, name } = event;
+    const body = `${outcome(event)}${host ? ` on ${host}` : ""}`;
+    return this.#send(device, id, { title: name.trim().split("\n")[0].slice(0, LONGEST_NAME), body, address: `#session=${encodeURIComponent(id)}` }, waiting);
   }
 
   /** Of messages with the same `tag` a device shows only the last one. */

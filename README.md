@@ -118,7 +118,7 @@ Web sites from the internet cannot connect, even in a browser on the same comput
 
 ### Notifications on a phone
 
-A phone can be told when an agent needs you or has finished, also while Tron is closed there. Browsers allow that only at an address with HTTPS, and Tailscale has one for every computer:
+A phone can be told when an agent needs you, and when it or a long command has finished, also while Tron is closed there. Browsers allow that only at an address with HTTPS, and Tailscale has one for every computer:
 
 1. In the [admin console of Tailscale](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS certificates.
 2. In Tron, open **Settings → Remote access** and turn on **HTTPS over Tailscale**. Like every certificate, this one stands in a public list with the name of the computer.

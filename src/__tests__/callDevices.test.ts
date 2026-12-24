@@ -102,6 +102,49 @@ describe("a device", () => {
     expect((await calls(3)).slice(1).sort()).toEqual(["laptop", "phone"]);
   });
 
+  it("is told about a command that took long, unless an agent has run it", async () => {
+    const phone = service.browser("phone");
+    await caller.channels["calls.want"]({ ...phone.subscription, origin: ORIGIN }, "phone");
+    const read = async (many: number) => (await calls(many), phone.heard().at(-1));
+    caller.ended("a", { command: "npm run build", code: 0, ms: 250_000 });
+    expect(await read(1)).toMatchObject({ title: "npm run build", body: "Done after 4 min on Studio Mac", tag: "a", navigate: `${ORIGIN}/#session=a` });
+    caller.ended("a", { command: "npm test", code: 1, ms: 42_000 });
+    expect(await read(2)).toMatchObject({ title: "npm test", body: "Failed after 42 s on Studio Mac" });
+    caller.ended("a", { command: "./train.sh <<END\n8 epochs\nEND", code: 0, ms: 7_500_000 });
+    expect(await read(3)).toMatchObject({ title: "./train.sh <<END", body: "Done after 2 h 5 min on Studio Mac" });
+    // The agent says itself when it is done.
+    app("working");
+    caller.ended("a", { command: "npm run lint", code: 0, ms: 60_000 });
+    expect(await calls(4)).toHaveLength(3);
+  });
+
+  it("is told about what has ended as soon as it is clear that nobody was there", async () => {
+    await caller.channels["calls.want"](wants("phone"), "phone");
+    const build = { command: "npm run build", code: 0, ms: 60_000 };
+    // They left half a minute before, and the computer cannot know that yet.
+    isAtComputer = true;
+    caller.ended("a", build);
+    await pass(30);
+    isAtComputer = false;
+    await pass(20);
+    expect(await calls(0)).toEqual([]);
+    await pass(15);
+    expect(await calls(1)).toEqual(["phone"]);
+    // Whoever uses it a minute later has seen it.
+    isAtComputer = true;
+    caller.ended("a", build);
+    await pass(70);
+    isAtComputer = false;
+    await pass(200);
+    // And so has whoever had it on the phone.
+    caller.page("phone.main", { visible: true });
+    caller.ended("a", build);
+    await pass(5);
+    caller.page("phone.main", { visible: false });
+    await pass(200);
+    expect(await calls(2)).toHaveLength(1);
+  });
+
   it("is forgotten when it wants no calls any more, or is removed", async () => {
     await caller.channels["calls.want"](wants("phone"), "phone");
     service.status = 410;
@@ -125,6 +168,55 @@ describe("a device", () => {
   ])("has to give a whole address, not %s", async (_, wrong) => {
     const about = wrong && { ...wants("phone"), ...wrong };
     await expect(caller.channels["calls.want"](about, "phone")).rejects.toThrow("no address");
+  });
+});
+
+describe("a command that has ended", () => {
+  const START = (command: string) => `\x1b]1337;TronBlockStart;1;1;${encodeURIComponent(command)}\x07`;
+  const END = (code: number) => `\x1b]1337;TronBlockEnd;1;1;${code};%2Ftmp\x07`;
+
+  it("is told once, with how it ended, when it took long", async () => {
+    const says = new ProgramSays();
+    says.hear(START("npm run build"));
+    await pass(14);
+    says.hear(END(0));
+    expect(says.takeEnded()).toBeNull();
+    says.hear(START("npm run build -- --mode café"));
+    await pass(20);
+    says.hear(`done\r\n${END(2)}$ `);
+    expect(says.takeEnded()).toEqual({ command: "npm run build -- --mode café", code: 2, ms: 20_000 });
+    expect(says.takeEnded()).toBeNull();
+  });
+
+  it("is no news to whoever has ended it with a key", async () => {
+    const says = new ProgramSays();
+    const runs = async (code: number, keyed: number | null) => {
+      says.hear(START("vim notes.txt"));
+      await pass(30);
+      if (keyed !== null) {
+        says.typed();
+        await pass(keyed);
+      }
+      says.hear(END(code));
+      return says.takeEnded() !== null;
+    };
+    expect(await runs(0, 0.2)).toBe(false);
+    expect(await runs(130, 8)).toBe(false);
+    expect(await runs(0, 8)).toBe(true);
+    expect(await runs(0, null)).toBe(true);
+  });
+
+  it("does not count when an agent has typed it", async () => {
+    const says = new ProgramSays();
+    says.agentTypes();
+    says.hear(START("npm test"));
+    await pass(20);
+    says.hear(END(0));
+    expect(says.takeEnded()).toBeNull();
+    says.hear(START("npm test"));
+    await pass(20);
+    says.hear(END(0));
+    expect(says.takeEnded()).toMatchObject({ command: "npm test" });
   });
 });
 

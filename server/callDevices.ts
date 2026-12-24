@@ -1,10 +1,8 @@
 // When to call a device, and which: nobody is called about something they can see, or while they sit at the computer.
-import { Attention, type Session } from "./attention.js";
+import type { Ended } from "../shared/programSays.cjs";
+import { Attention, LEFT, type Session } from "./attention.js";
 import { Calls } from "./calls.js";
 import { partsOf } from "./pages.js";
-
-/** Whoever pressed something this long ago is still there. */
-const HERE = 60_000;
 
 interface House {
   file: ConstructorParameters<typeof Calls>[0];
@@ -27,16 +25,16 @@ export function callDevices({ file, host, ownerOf, isSomebodyHere }: House) {
 
   const attention = new Attention(async (event) => {
     const wanting = (await calls.wanting()).filter((device) => mayKnow(event.id, device));
-    if (!wanting.length) return true;
+    if (!wanting.length) return "told";
     const looking = new Set([...seen.keys()].map((client) => partsOf(client)[0]));
     const devices = wanting.filter((device) => !looking.has(device));
-    const touches = [...seen.values()].some((at) => Date.now() - at < HERE);
-    if (!devices.length || touches || (await isSomebodyHere())) return false;
+    if (!devices.length) return "seen";
+    if ([...seen.values()].some((at) => Date.now() - at < LEFT) || (await isSomebodyHere())) return "here";
     await Promise.all(devices.map((device) => {
       const waiting = attention.waiting().filter((session) => mayKnow(session, device)).length;
       return calls.call(device, event, { host, waiting });
     }));
-    return true;
+    return "told";
   });
 
   return {
@@ -64,6 +62,7 @@ export function callDevices({ file, host, ownerOf, isSomebodyHere }: House) {
       if (agent) attention.hear({ id, name: agent.title || "An agent", working: agent.working, needsYou: agent.needsYou });
       else attention.ended(id);
     },
+    ended: (id: string, command: Ended) => attention.ran(id, command),
     closed: (id: string) => attention.forget(id),
   };
 }

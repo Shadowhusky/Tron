@@ -6,6 +6,7 @@ import { sshSessionIds, sshSessions } from "./ssh.js";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
+import type { Ended } from "../../shared/programSays.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { drawingOf, historyToDraw, lastWords, missedSince, SessionOutput, type Resizable } from "../../shared/sessionOutput.cjs";
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
@@ -64,22 +65,30 @@ export function openOutput(
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
     folders.get(sessionId)?.printed(complete);
-    if (output.says.hear(complete)) heardAgent(sessionId, output.says.agent);
+    if (output.says.hear(complete)) {
+      const ended = output.says.takeEnded();
+      if (ended) news?.ended(sessionId, ended);
+      news?.heard(sessionId, output.says.agent);
+    }
     output.push(data);
   });
   return output;
 }
 
-let heardAgent: (sessionId: string, agent: SessionOutput["says"]["agent"]) => void = () => {};
-let closed: (sessionId: string) => void = () => {};
-/** What the agents in these sessions say they do, null once the prompt is back, and which sessions are closed. */
-export function onAgents(heard: typeof heardAgent, over: typeof closed) {
-  heardAgent = heard;
-  closed = over;
+interface News {
+  /** What the agent in this session says it does, null once the prompt is back. */
+  heard(sessionId: string, agent: SessionOutput["says"]["agent"]): void;
+  /** A long command is over. */
+  ended(sessionId: string, command: Ended): void;
+  closed(sessionId: string): void;
+}
+let news: News | undefined;
+export function onNews(listener: News) {
+  news = listener;
 }
 
 function closeOutput(sessionId: string) {
-  closed(sessionId);
+  news?.closed(sessionId);
   const output = outputs.get(sessionId);
   output?.end();
   output?.picture.dispose();
@@ -263,9 +272,10 @@ export function createSession(
   return { sessionId, reconnected: false, cwd: safeCwd };
 }
 
-/** All input goes through here: an Enter can change the folder. */
-export function writeToSession(id: string, data: string) {
+/** All input goes through here: an Enter can change the folder. `byAgent` for a command that an agent runs. */
+export function writeToSession(id: string, data: string, byAgent = false) {
   if (!data) return;
+  if (!byAgent) outputs.get(id)?.says.typed();
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }
@@ -360,7 +370,7 @@ export function clearHistory(sessionId: string): void {
 
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => writeToSession(id, data), output: outputs.get(id), prompt: folders.get(id) };
+  return shell && { shell, type: (data: string) => writeToSession(id, data, true), output: outputs.get(id), prompt: folders.get(id) };
 });
 
 export function execInTerminal(sessionId: string, command: string, _pushEvent: EventPusher) {

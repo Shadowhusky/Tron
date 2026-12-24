@@ -1,4 +1,5 @@
 import type { Pausable } from "../../shared/outputBrake.cjs";
+import type { Ended } from "../../shared/programSays.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { drawingOf, historyToDraw, missedSince, SessionOutput, type Resizable } from "../../shared/sessionOutput.cjs";
 
@@ -9,11 +10,13 @@ export class Outputs {
   private outputs = new Map<string, SessionOutput>();
   private histories: HistoryStore;
   private printed: (sessionId: string, text: string) => void;
+  private ended: (sessionId: string, command: Ended) => void;
 
-  /** `printed` gets what is complete of the output, see `SessionHistory.add`. */
-  constructor(histories: HistoryStore, printed: (sessionId: string, text: string) => void = () => {}) {
+  /** `printed` gets what is complete of the output, see `SessionHistory.add`, and `ended` every long command that is over. */
+  constructor(histories: HistoryStore, printed: (sessionId: string, text: string) => void = () => {}, ended: (sessionId: string, command: Ended) => void = () => {}) {
     this.histories = histories;
     this.printed = printed;
+    this.ended = ended;
   }
 
   /** Goes on below what the session showed before. `windows` is the build of the console that this shell runs in. */
@@ -27,7 +30,8 @@ export class Outputs {
       if (this.outputs.get(sessionId) !== output) return;
       const complete = this.histories.add(sessionId, data);
       this.printed(sessionId, complete);
-      output.says.hear(complete);
+      const ended = output.says.hear(complete) && output.says.takeEnded();
+      if (ended) this.ended(sessionId, ended);
       output.push(data);
     });
     return output;

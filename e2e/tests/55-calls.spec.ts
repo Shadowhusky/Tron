@@ -10,7 +10,7 @@ import { expectScreen } from "../helpers/screen";
 import { freePort, TestServer } from "../helpers/server";
 import { closeSettings, openSettings } from "../helpers/settings";
 import { sel } from "../helpers/selectors";
-import { runsAs } from "../helpers/shell";
+import { runsAs, runsNode } from "../helpers/shell";
 
 /** A device whose page is closed is called when an agent needs somebody, and the call opens the session. */
 
@@ -179,6 +179,35 @@ test.describe("from the app", () => {
       await again.goto(phone.heard()[1].navigate);
       await expectScreen(shell(again)).toContain("Run the tests?");
       await expect(again.locator(".session-row[data-elsewhere]")).toHaveCount(0);
+    });
+  });
+});
+
+test.describe("from the app, about a command", () => {
+  test.use({ appEnv: { TRON_TEST_AWAY: "1" } });
+
+  test("a phone is told when one that took long has ended, and how", async ({ page, browser }, info) => {
+    const phone = service.browser("phone");
+    await servingFromApp(page, async (url, ipc) => {
+      const context = await browser.newContext(PHONE);
+      await mayBeCalled(context, phone);
+      const { code } = await ipc<{ code: string }>("devices.code");
+      const there = await context.newPage();
+      await there.goto(`${url}/?skip-setup=true#${code}`);
+      await expect(there.locator(".session-row[data-elsewhere]")).toBeInViewport({ timeout: 15_000 });
+      await there.keyboard.press("Escape");
+      const calls = await agentSettings(there);
+      await calls.tap();
+      await expect.poll(phone.heard).toHaveLength(1);
+      await there.close();
+
+      await expectScreen(shell(page)).toMatch(/\S/);
+      const line = runsNode(info.outputPath(), 'setTimeout(() => (console.log("tests " + "over"), process.exit(3)), 16_000)');
+      await box(page).fill(line);
+      await page.keyboard.press("Enter");
+      await expectScreen(shell(page), 30_000).toContain("tests over");
+      await expect.poll(() => phone.heard().slice(1), { timeout: 15_000 }).toMatchObject([{ title: line.slice(0, 120), body: expect.stringMatching(/^Failed after 1[67] s/) }]);
+      expect(phone.heard()[1].navigate).toContain(`${url}/#session=`);
     });
   });
 });

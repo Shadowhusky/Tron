@@ -7,10 +7,27 @@ const SIGN = /^[✳✢✶✻✽·◐◑◒◓⠀-⣿]\s/;
 const WORKS = /^[◐◑◒◓⠀-⣿]\s/;
 const LONGEST = 4096;
 const MOST = 64;
+/** Nobody waits beside a command that takes longer. The app tells about the same ones, see `blocks.ts`. */
+const LONG_MS = 15_000;
+/** A program that ends so soon after a key was ended with it, like `vim` or a shell over SSH. */
+const BY_HAND_MS = 2_000;
+/** Ended with ⌃C, here and on Windows. */
+const STOPPED = new Set([130, -1073741510, 3221225786]);
+
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
 
 class ProgramSays {
   /** The mark that the shell has printed at its start, and when that was. */
   #command = null;
+  #ended = null;
+  #typedAt = 0;
+  #isAgents = false;
   /** The last one with a sign, and what followed without one. */
   #titles = [];
   #reports = new Map();
@@ -24,10 +41,28 @@ class ProgramSays {
       if (all === "\x1bc") this.#reports.clear();
       else if (kind === "7501") this.#report(words);
       else if (kind === "0" || kind === "2") this.#title(words);
-      else if (words.startsWith("TronBlockStart;")) this.#command = { mark: words, at: Date.now() };
-      else if (kind === "133" ? words[0] === "A" : /^Tron(?:Prompt$|BlockEnd;)/.test(words)) this.#forget();
+      else if (words.startsWith("TronBlockStart;")) this.#start(words);
+      else if (words.startsWith("TronBlockEnd;")) this.#end(words);
+      else if (kind === "133" ? words[0] === "A" : words === "TronPrompt") this.#forget();
     }
     return isNews;
+  }
+
+  /** Somebody types, or answers a program. */
+  typed() {
+    this.#typedAt = Date.now();
+  }
+
+  /** The next command is an agent's, which says itself when it is done. */
+  agentTypes() {
+    this.#isAgents = true;
+  }
+
+  /** The long command that has just ended by itself, once, or null. */
+  takeEnded() {
+    const ended = this.#ended;
+    this.#ended = null;
+    return ended;
   }
 
   /** What still holds, for a page that comes later (`recallSaid`), or null. */
@@ -51,6 +86,20 @@ class ProgramSays {
   note() {
     const { said } = this;
     return said ? `\x1b]1337;TronSays;${said}\x07` : "";
+  }
+
+  #start(mark) {
+    this.#command = { mark, at: Date.now(), isAgents: this.#isAgents };
+    this.#isAgents = false;
+  }
+
+  #end(mark) {
+    const { mark: start, at, isAgents } = this.#command ?? { isAgents: true };
+    this.#forget();
+    const ms = Date.now() - at;
+    const code = Number(mark.split(";")[3]);
+    if (isAgents || ms < LONG_MS || STOPPED.has(code) || Date.now() - this.#typedAt < BY_HAND_MS) return;
+    this.#ended = { command: decoded(start.split(";")[3] ?? ""), code, ms };
   }
 
   /** The prompt is back. */

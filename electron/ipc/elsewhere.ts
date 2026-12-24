@@ -128,6 +128,7 @@ function serveDevices(tell: typeof tellServer) {
 
 export function registerElsewhereHandlers() {
   serveFromApp(answers, serveDevices);
+  host.onCommandEnded = (id, command) => tellServer?.("app.commandEnded", { id, command });
   ipcMain.on("app.names", (_event, names: unknown) => {
     named = (Array.isArray(names) ? names : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")

@@ -22,7 +22,7 @@ function fakeSession() {
         },
       },
       type: (data: string) => typed.push(data),
-      output: { hideMarkers: (on: boolean) => void hidden.push(on), openedAt: 0, printedAt: 1 },
+      output: { hideMarkers: (on: boolean) => void hidden.push(on), openedAt: 0, printedAt: 1, says: { agentTypes: () => {} } },
     },
   };
 }

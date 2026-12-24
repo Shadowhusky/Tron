@@ -76,6 +76,7 @@ class VisibleCommands {
     const plain = prompt?.atPrompt && (!lines || prompt.takesPastes);
     const sentinel = `__TRON_DONE_${Math.random().toString(36).slice(2, 8)}__`;
     if (!plain) session.output?.hideMarkers(true);
+    session.output?.says.agentTypes();
 
     // Whatever was typed at the prompt goes first. Twice, because a prompt still being drawn can swallow the first.
     const clear = prompt?.powershell && WINDOWS ? "\x1b" : "\x15";

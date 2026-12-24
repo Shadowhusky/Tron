@@ -589,7 +589,7 @@ const caller = callDevices({
   ownerOf: (session) => terminal.getSessionOwners().get(session),
   isSomebodyHere: () => (inApp ? askApp<boolean>("app.isSomebodyHere").catch(() => false) : Promise.resolve(false)),
 });
-terminal.onAgents(caller.heard, caller.closed);
+terminal.onNews(caller);
 // The page connects again as soon as it can, and gets what it missed from the journal.
 terminal.onSilentClient((clientId) => activeConnections.get(clientId)?.terminate());
 
@@ -828,7 +828,8 @@ serveAppSessions({
   tellAll,
   isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
   isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
-  heard: (sessions) => caller.heardApp(sessions),
+  heard: caller.heardApp,
+  ended: caller.ended,
 });
 answerApp({
   ...deviceChannels,

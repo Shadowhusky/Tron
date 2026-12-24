@@ -1,5 +1,6 @@
 import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess, type WebContents } from "electron";
 import path from "path";
+import type { Ended } from "../../shared/programSays.cjs";
 import type { Calls } from "../ptyThread";
 import { pageOwner } from "./pageOwner";
 
@@ -23,7 +24,7 @@ export type Order =
   | { type: "close"; id: string };
 
 type Answer = { resolve(value: unknown): void; reject(error: Error): void };
-type Heard = { type: "answer"; n: number; value?: unknown; error?: string } | { type: "ended"; id: string };
+type Heard = { type: "answer"; n: number; value?: unknown; error?: string } | { type: "ended"; id: string } | { type: "commandEnded"; id: string; command: Ended };
 
 /** A host that ends this soon after its start is started again only after a pause. */
 const SHORT_LIFE_MS = 10_000;
@@ -37,6 +38,8 @@ const CLOSING_MS = 3_000;
 export class ShellHost {
   /** Sessions that run in the host. */
   readonly sessions = new Set<string>();
+  /** A command that took long is over. */
+  onCommandEnded: (sessionId: string, command: Ended) => void = () => {};
   private child: UtilityProcess | null = null;
   private startedAt = 0;
   private closing = false;
@@ -162,10 +165,8 @@ export class ShellHost {
   }
 
   private heard(heard: Heard) {
-    if (heard.type === "ended") {
-      this.sessions.delete(heard.id);
-      return;
-    }
+    if (heard.type === "ended") return void this.sessions.delete(heard.id);
+    if (heard.type === "commandEnded") return this.onCommandEnded(heard.id, heard.command);
     const answer = this.answers.get(heard.n);
     this.answers.delete(heard.n);
     if (heard.error === undefined) answer?.resolve(heard.value);

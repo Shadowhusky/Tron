@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Attention, type Event } from "../../server/attention";
+import { Attention, type Event, type Told } from "../../server/attention";
 
 let told: string[];
-let isThere: boolean;
+let answer: Told;
 let attention: Attention;
 beforeEach(() => {
   vi.useFakeTimers();
   told = [];
-  isThere = false;
-  attention = new Attention(async ({ name, what }: Event) => (told.push(`${name} ${what}${isThere ? ", seen" : ""}`), !isThere));
+  answer = "told";
+  attention = new Attention(async ({ name, what }: Event) => (told.push(`${name} ${what}${answer === "told" ? "" : `, ${answer}`}`), answer));
 });
 afterEach(() => vi.useRealTimers());
 
@@ -53,34 +53,56 @@ it("does not call for what is over in a moment, or was so before", async () => {
 it("waits while somebody is there, until they answer or leave", async () => {
   is("working");
   await pass(20);
-  isThere = true;
+  answer = "here";
   is("waiting");
+  await pass(4);
+  answer = "seen";
+  await pass(16);
+  answer = "told";
   await pass(20);
-  isThere = false;
-  await pass(20);
-  expect(told).toEqual(["Session a needs, seen", "Session a needs, seen", "Session a needs"]);
+  expect(told).toEqual(["Session a needs, here", "Session a needs, seen", "Session a needs"]);
   await pass(300);
   expect(told).toHaveLength(3);
   is("working");
   await pass(20);
-  isThere = true;
+  answer = "here";
   is("waiting");
   await pass(4);
   is("working");
-  isThere = false;
+  answer = "told";
   await pass(60);
-  expect(told.slice(3)).toEqual(["Session a needs, seen"]);
+  expect(told.slice(3)).toEqual(["Session a needs, here"]);
 });
 
-it("does not come back to something that has finished while somebody was there", async () => {
-  is("working");
-  await pass(60);
-  isThere = true;
-  is("idle");
-  await pass(4);
-  isThere = false;
+it("does not come back to what somebody has seen, and only once to what somebody may have missed", async () => {
+  const finishes = async (while_: Told) => {
+    is("working");
+    await pass(60);
+    answer = while_;
+    is("idle");
+    await pass(4);
+  };
+  await finishes("seen");
+  answer = "told";
   await pass(300);
-  expect(told).toEqual(["Session a finished, seen"]);
+  expect(told.splice(0)).toEqual(["Session a finished, seen"]);
+  await finishes("here");
+  await pass(50);
+  expect(told).toHaveLength(1);
+  await pass(300);
+  expect(told.splice(0)).toEqual(["Session a finished, here", "Session a finished, here"]);
+  await finishes("here");
+  answer = "told";
+  await pass(300);
+  expect(told).toEqual(["Session a finished, here", "Session a finished"]);
+});
+
+it("tells about a long command, but not about one of an agent", async () => {
+  attention.ran("b", { command: "npm test", code: 0, ms: 20_000 });
+  is("working");
+  attention.ran("a", { command: "npm test", code: 0, ms: 20_000 });
+  await pass(1);
+  expect(told).toEqual(["npm test finished"]);
 });
 
 it("knows several sessions, and forgets one that is closed", async () => {

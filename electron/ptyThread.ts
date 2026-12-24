@@ -18,7 +18,7 @@ let folder = "";
 const histories = new HistoryStore(() => folder);
 const sessions = new Map<string, pty.IPty>();
 const folders = new Map<string, ShellFolder>();
-const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text));
+const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text), (id, command) => post({ type: "commandEnded", id, command }));
 const sizes = new Sizes((id, cols, rows) => outputs.resize(id, cols, rows));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
@@ -29,6 +29,7 @@ const commands = new VisibleCommands((id) => {
 function typeInto(id: string, data: string, screen?: string) {
   if (screen) sizes.used(id, screen);
   if (!data) return;
+  if (screen) outputs.get(id)?.says.typed();
   folders.get(id)?.typed(data);
   sessions.get(id)?.write(data);
 }

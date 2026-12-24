@@ -1,5 +1,6 @@
 // The terminals that are open in the app, for devices signed in here. Each device that opens one is one more screen
 // of the same shell in the app, which keeps it: closing it here only lets go of it.
+import type { Ended } from "../shared/programSays.cjs";
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
 import type { EventPusher } from "./handlers/terminal.js";
 
@@ -16,6 +17,8 @@ interface Here {
   isHere(client: string): boolean;
   /** What the agents in the app do now. */
   heard(sessions: Shared[]): void;
+  /** A long command in one of them is over. */
+  ended(id: string, command: Ended): void;
 }
 
 /** Unknown until the app has put back its tabs. */
@@ -48,6 +51,9 @@ export function serveAppSessions(given: Here) {
       screens.delete(id);
     },
     "app.sessionsChanged": hear,
+    "app.commandEnded": ({ id, command }: { id: string; command: Ended }) => {
+      if (visible().some((one) => one.id === id)) here.ended(id, command);
+    },
   });
   askApp<Shared[] | null>("app.sessions").then(hear, () => {});
 }
