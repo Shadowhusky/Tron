@@ -143,6 +143,8 @@ export interface TronConfig {
   hotkeys?: HotkeyMap;
   aiBehavior?: AIBehavior;
   webServer?: WebServerConfig;
+  /** Shells on other computers go on when the connection is gone, unless this is off. */
+  keepRemoteShells?: boolean;
   /** The version that was open last, to say once what a newer one brought. */
   lastVersion?: string;
   /** OS notifications while the window is unfocused (default on). */
@@ -235,6 +237,8 @@ export interface TerminalSession {
   /** Restored SSH/remote pane whose backend couldn't be reached. It keeps its last
    *  output and retries in the background; `manualOnly` (e.g. bad credentials) stops auto-retry. */
   disconnected?: {
+    /** The shell there does not need the connection, and what runs in it goes on. */
+    goesOn?: boolean;
     error?: string;
     connecting?: boolean;
     manualOnly?: boolean;

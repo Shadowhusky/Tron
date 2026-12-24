@@ -93,7 +93,8 @@ async function listFiles(cwd, home = os.homedir()) {
 // A command over SSH starts in the home folder, wherever the shell of the same connection has gone since.
 // That shell is the nearest relative with a terminal.
 const FIND_FOLDER = `
-shell=$( (ps -A -o pid=,ppid=,tty=,comm= 2>/dev/null || ps -o pid,ppid,tty,comm 2>/dev/null) | awk -v me=$$ "
+shell=$TRON_SHELL
+[ -n "$shell" ] || shell=$( (ps -A -o pid=,ppid=,tty=,comm= 2>/dev/null || ps -o pid,ppid,tty,comm 2>/dev/null) | awk -v me=$$ "
   { up[\\$1] = \\$2; tty[\\$1] = \\$3; name[\\$1] = \\$4; all[NR] = \\$1 }
   END {
     for (i = 0; i < 6 && me > 1; i++) {

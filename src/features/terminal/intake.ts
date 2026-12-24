@@ -38,12 +38,13 @@ export function createIntake(
       held = null;
       pass({ data: history.endsWith(came) ? "" : came, at });
     },
-    async fill() {
+    /** `anew`: what was drawn until now does not count any more. */
+    async fill(anew = false) {
       if (held) return;
       held = [];
-      const missed = upTo === null ? null : await ask(upTo).catch(() => null);
+      const missed = upTo === null || anew ? null : await ask(upTo).catch(() => null);
       if (missed) pass(missed);
-      goOn(missed ? missed.at : await onHole(upTo !== null));
+      goOn(missed ? missed.at : await onHole(upTo !== null && !anew));
     },
   };
 }

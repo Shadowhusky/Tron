@@ -23,7 +23,7 @@ import { watchFolders } from "./openFolder";
 import { noteTrouble, watchForTrouble } from "./trouble";
 import { limitWebPages } from "./webPages";
 import { placeForWindow, rememberPlace } from "./windowPlace";
-import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions, getSessionHistory } from "./ipc/terminal";
+import { registerTerminalHandlers, cleanupAllSessions, persistAllHistory, getSessions } from "./ipc/terminal";
 import { registerSystemHandlers } from "./ipc/system";
 import { registerAIHandlers } from "./ipc/ai";
 import { registerConfigHandlers } from "./ipc/config";
@@ -357,7 +357,7 @@ ipcMain.handle("clipboard.readFilePaths", async () => {
 
 // --- Register all IPC handlers ---
 registerTerminalHandlers(() => mainWindow);
-registerSSHHandlers(() => mainWindow, getSessions, getSessionHistory);
+registerSSHHandlers(() => mainWindow, getSessions);
 registerSystemHandlers();
 registerAIHandlers();
 registerConfigHandlers();

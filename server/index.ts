@@ -979,7 +979,8 @@ async function handleInvoke(
       return channel === "connections.reach" ? connections.reach(data) : connections.discover(data.source, data.refresh);
     case "ssh.inspectHost":
       return connections.inspectHost(data);
-    case "ssh.connect":
+    case "ssh.connect": {
+      const settings = await settingsOf(device).read().catch(() => undefined);
       return own(await ssh.createSSHSession(
         data,
         clientId,
@@ -987,7 +988,9 @@ async function handleInvoke(
         terminal.getSessions(),
         terminal.getSessionHistory(),
         terminal.getSessionOwners(),
+        settings?.keepRemoteShells !== false,
       ));
+    }
     case "ssh.testConnection":
       return ssh.testConnection(data);
     case "ssh.disconnect":

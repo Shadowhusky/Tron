@@ -1,4 +1,5 @@
 import { installLocalEcho } from "../localEcho";
+import type { ShellThere } from "../../../services/savedHosts";
 import { noteSize } from "../../../services/terminalSize";
 import { ask } from "../../../services/ask";
 import { giveKeysBack, registerTypist } from "../../../services/keys";
@@ -793,11 +794,12 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // A remote pane reconnected under the same id — its new SSH channel /
     // remote PTY starts at 80x30, so push the real size.
     const handleReattached = (e: Event) => {
-      const { sessionId: id, isNew } = (e as CustomEvent<{ sessionId: string; isNew?: boolean }>).detail;
+      const { sessionId: id, isNew, shell } = (e as CustomEvent<{ sessionId: string; isNew?: boolean; shell?: ShellThere }>).detail;
       if (id !== sessionId) return;
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
-      // Another Tron went on meanwhile or has a new shell there, and SSH starts a new shell.
-      if (isNew || isRemoteSession(sessionId)) void intake.fill();
+      // Another Tron went on meanwhile or has a new shell there. A shell over SSH went on too, unless it is a new one.
+      if (isNew || shell?.goesOn || isRemoteSession(sessionId)) void intake.fill();
+      else if (shell?.isNew === false) void intake.fill(true);
       else void askAgain();
     };
     window.addEventListener("tron:terminalReattached", handleReattached);

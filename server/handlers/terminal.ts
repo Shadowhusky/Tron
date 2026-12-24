@@ -78,6 +78,12 @@ export function onSilentClient(cut: (clientId: string) => void) {
   cutConnection = cut;
 }
 
+/** Nothing that a session has shown counts any more. */
+export function forgetOutput(sessionId: string) {
+  closeOutput(sessionId);
+  histories.remove(sessionId);
+}
+
 /** Everything a shell prints, here or over SSH, is kept for later and sent to the page. */
 export function openOutput(
   sessionId: string,

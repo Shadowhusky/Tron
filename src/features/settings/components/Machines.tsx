@@ -1,5 +1,7 @@
 import { useState } from "react";
 import Modal from "../../../components/ui/Modal";
+import { SwitchRow } from "../../../components/ui/Switch";
+import { useConfig } from "../../../contexts/ConfigContext";
 import { useMachines } from "../../../contexts/MachineContext";
 import { useSavedMachines, type SavedMachine } from "../useSavedMachines";
 import { MachineRow } from "./MachineRow";
@@ -19,6 +21,7 @@ function consequences(machine: SavedMachine, open: boolean) {
 }
 
 export function Machines() {
+  const { config, updateConfig } = useConfig();
   const { groups } = useMachines();
   const { machines, failed, remove } = useSavedMachines();
   const [removing, setRemoving] = useState<SavedMachine | null>(null);
@@ -56,6 +59,13 @@ export function Machines() {
       <button type="button" className="button" data-testid="connect-machine-settings" onClick={connectOne}>
         Connect a machine
       </button>
+      <SwitchRow
+        label="Shells on servers go on without a connection"
+        note="After a break in the network or a restart of Tron you are back in the same shell, for up to a day. The server needs Python 3 for that. Nothing is installed there."
+        on={config.keepRemoteShells !== false}
+        testId="toggle-keepRemoteShells"
+        onChange={(keepRemoteShells) => updateConfig({ keepRemoteShells })}
+      />
       <Modal
         show={!!removing}
         onClose={() => setRemoving(null)}

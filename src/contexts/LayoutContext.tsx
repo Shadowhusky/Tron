@@ -19,7 +19,7 @@ import { leftBy, putAbove } from "../services/sessionPicture";
 import { onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
-import { connectSavedHost } from "../services/savedHosts";
+import { connectSavedHost, type ShellThere } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { showSection } from "../features/settings/currentSection";
 import { resolveSection } from "../features/settings/sections";
@@ -325,8 +325,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const failures = (reconnectFailuresRef.current.get(sessionId)?.failures ?? 0) + 1;
     const nextAt = Date.now() + reconnectDelay(failures);
     reconnectFailuresRef.current.set(sessionId, { failures, nextAt });
-    if (!isPermanentConnectError(error)) return { error, retryAt: nextAt };
-    return { error, manualOnly: true, signIn: overSsh || err instanceof SignInNeeded };
+    const goesOn = sessionsRef.current.get(sessionId)?.disconnected?.goesOn;
+    if (!isPermanentConnectError(error)) return { error, retryAt: nextAt, goesOn };
+    return { error, manualOnly: true, signIn: overSsh || err instanceof SignInNeeded, goesOn };
   };
   // Guard: prevent save effect from running before init has read saved state
   const initDoneRef = useRef(false);
@@ -338,6 +339,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     skipSaveRef.current = true;
     // Clear persisted data
     localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+    // Shells on other computers would go on there, and nobody would know of them.
+    for (const [id, { sshProfileId }] of sessionsRef.current) if (sshProfileId) window.electron?.ipcRenderer?.send(IPC.TERMINAL_CLOSE, id);
     // Write discard flag to sessions file (fs.writeFileSync — guaranteed on disk)
     // On next startup, hydration checks this flag and ignores localStorage
     await window.electron?.ipcRenderer?.writeSessions?.({ _discardLayout: true })?.catch?.(() => { });
@@ -743,8 +746,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     signal?.throwIfAborted();
     signal?.addEventListener("abort", cancel, { once: true });
     try {
-      await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 });
+      const shell = (await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 })) as ShellThere;
       signal?.throwIfAborted();
+      return shell;
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
@@ -1331,12 +1335,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   // One that keeps dropping waits like one that cannot be reached.
   const lostAtRef = useRef(new Map<string, number>());
   useEffect(() => {
-    return window.electron?.ipcRenderer?.on?.(IPC.SSH_STATUS_CHANGE, ({ sessionId, lost }: { sessionId: string; lost?: boolean }) => {
+    return window.electron?.ipcRenderer?.on?.(IPC.SSH_STATUS_CHANGE, ({ sessionId, lost, goesOn }: { sessionId: string; lost?: boolean; goesOn?: boolean }) => {
       const session = sessionsRef.current.get(sessionId);
       if (!lost || !session?.sshProfileId || session.disconnected) return;
       const again = Date.now() - (lostAtRef.current.get(sessionId) ?? 0) < 60_000;
       lostAtRef.current.set(sessionId, Date.now());
-      updateSession(sessionId, { disconnected: again ? recordConnectFailure(sessionId, new Error("The connection dropped again.")) : { connecting: true } });
+      updateSession(sessionId, { disconnected: { ...(again ? recordConnectFailure(sessionId, new Error("The connection dropped again.")) : { connecting: true }), goesOn } });
     });
   }, []);
 
@@ -1755,22 +1759,20 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** Reconnect an SSH pane under its SAME id — the mounted Terminal keeps its buffer. */
-  const connectSSHInPlace = async (sessionId: string): Promise<string> => {
+  const connectSSHInPlace = async (sessionId: string) => {
     const session = sessionsRef.current.get(sessionId);
     if (!session?.sshProfileId) throw new Error("Not an SSH session");
-    const result = await connectSavedHost(session.sshProfileId, sessionId);
-    return result.sessionId;
+    return connectSavedHost(session.sshProfileId, sessionId);
   };
 
   /** Re-create a remote-server pane's PTY, asking the server to keep its id. */
-  const connectRemoteInPlace = async (sessionId: string): Promise<string> => {
+  const connectRemoteInPlace = async (sessionId: string): Promise<{ sessionId: string } & ShellThere> => {
     const url = sessionsRef.current.get(sessionId)?.remoteUrl;
     if (!url) throw new Error("Not a remote session");
     const connId = getRemoteConnectionId(sessionId)
       ?? getActiveRemoteConnections().find((c) => c.url === url)?.id
       ?? await connectRemote(url);
-    const result = await createRemotePTY(connId, sessionsRef.current.get(sessionId)?.cwd, sessionId);
-    return result.sessionId;
+    return createRemotePTY(connId, sessionsRef.current.get(sessionId)?.cwd, sessionId);
   };
 
   /** One reconnect attempt for a disconnected pane. Auto-retries skip manual-only panes. */
@@ -1781,17 +1783,17 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     reconnectInFlightRef.current.add(sessionId);
     updateSession(sessionId, { disconnected: { ...state, connecting: true } });
     try {
-      const liveId = await withTimeout(
+      const { sessionId: liveId, isNew, goesOn } = await withTimeout(
         session.sshProfileId ? connectSSHInPlace(sessionId) : connectRemoteInPlace(sessionId),
         20_000,
         "Reconnect",
       );
       reconnectFailuresRef.current.delete(sessionId);
       reconnectedAtRef.current.set(liveId, Date.now());
-      if (session.pendingHistory) await putAbove(liveId, session.pendingHistory);
+      if (session.pendingHistory && isNew !== false) await putAbove(liveId, session.pendingHistory);
       if (liveId === sessionId) {
         updateSession(sessionId, { disconnected: null, pendingHistory: undefined });
-        window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
+        window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId, shell: session.sshProfileId ? { isNew, goesOn } : undefined } }));
       } else {
         agents?.moveSession(sessionId, liveId);
         swapSessionId(sessionId, liveId, { disconnected: null });
@@ -1831,10 +1833,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const lost = [...sessionsRef.current].flatMap(([id, s]) => (s.disconnected && s.sshProfileId === config.id ? [id] : []));
     if (!lost.length) return createSSHTab(config, signal);
     for (const id of lost) {
-      await openSSH(id, config, signal);
+      const shell = await openSSH(id, config, signal);
       reconnectFailuresRef.current.delete(id);
       updateSession(id, { disconnected: null });
-      window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId: id } }));
+      window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId: id, shell } }));
     }
   };
 
@@ -1876,11 +1878,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (reconnectInFlightRef.current.has(sessionId)) return;
     reconnectInFlightRef.current.add(sessionId);
     try {
-      await connectSSHInPlace(sessionId);
+      const shell = await connectSSHInPlace(sessionId);
       reconnectedAtRef.current.set(sessionId, Date.now());
       // The main process may have said meanwhile that the old connection is gone.
       updateSession(sessionId, { disconnected: null });
-      window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
+      window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId, shell } }));
     } catch (err) {
       updateSession(sessionId, { disconnected: recordConnectFailure(sessionId, err, true) });
     } finally {

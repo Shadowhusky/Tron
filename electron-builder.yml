@@ -7,6 +7,7 @@ directories:
 
 files:
   - shared/*.cjs
+  - shared/*.py
   - dist-electron/**/*
   - dist-react/**/*
   - dist-server/**/*
@@ -14,6 +15,7 @@ files:
 
 asarUnpack:
   - shared/*.cjs
+  - shared/*.py
   - dist-server/**/*
   - dist-react/**/*
   - node_modules/**/*

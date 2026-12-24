@@ -3,11 +3,17 @@ import type { RemoteServerProfile, SSHConnectionConfig } from "../types";
 
 type SavedHost = SSHConnectionConfig & { savedPassword?: string; savedPassphrase?: string };
 
+/** Whether the shell at the other end is a new one, and whether its output goes on where it was. */
+export interface ShellThere {
+  isNew?: boolean;
+  goesOn?: boolean;
+}
+
 /** Opens a shell on a saved SSH host. Pass a session id to reattach that pane. */
 export async function connectSavedHost(
   profileId: string,
   sessionId?: string,
-): Promise<{ sessionId: string; title: string; reconnected?: boolean }> {
+): Promise<{ sessionId: string; title: string; reconnected?: boolean } & ShellThere> {
   const ipc = window.electron?.ipcRenderer;
   const hosts = ((await ipc?.invoke("ssh.profiles.read")) || []) as SavedHost[];
   const host = hosts.find((h) => h.id === profileId);

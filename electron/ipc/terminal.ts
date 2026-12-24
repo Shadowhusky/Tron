@@ -59,6 +59,12 @@ export function openOutput(
   return outputs.open(sessionId, shell, send);
 }
 
+/** Nothing that a session has shown counts any more. */
+export function forgetOutput(sessionId: string) {
+  outputs.close(sessionId);
+  histories.remove(sessionId);
+}
+
 const forgetScreen = (screen: string) => outputs.forget(screen);
 /** Whether a device shows a session, and so can answer the questions about it. See elsewhere.ts. */
 export const onDevices: { tell: (step: "asks" | "gone", ask: CommandAsk | CommandGone) => boolean } = { tell: () => false };
@@ -89,10 +95,6 @@ export async function getCwd(sessionId: string): Promise<string | null> {
 
 export function getSessions() {
   return sessions;
-}
-
-export function getSessionHistory() {
-  return histories;
 }
 
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */

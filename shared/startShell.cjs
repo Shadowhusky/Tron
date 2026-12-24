@@ -107,4 +107,4 @@ async function endShells(shells) {
 /** The build of Windows whose console wraps lines like the one in use. Since Windows 11 they wrap anew with the width. */
 const consoleBuild = WINDOWS ? (OWN ? 26100 : Number(os.release().split(".")[2])) : undefined;
 
-module.exports = { startShell, endShells, consoleBuild };
+module.exports = { TERMINAL, startShell, endShells, consoleBuild };

@@ -5,17 +5,9 @@ import os from "os";
 import path from "path";
 import { Server, utils, type Connection, type ServerChannel } from "ssh2";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { SSHSession } from "../../shared/sshSession.cjs";
 import { sshKey } from "./fixtures/sshKeys";
 
-interface Session {
-  connect(config: Record<string, unknown>, cols: number, rows: number): Promise<void>;
-  onData(listener: (data: string) => void): void;
-  onExit(listener: () => void): void;
-  pause(): void;
-  resume(): void;
-  kill(): void;
-  exec(command: string, timeout?: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
-}
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "tron-ssh-"));
 const hostKey = sshKey();
@@ -64,15 +56,12 @@ afterAll(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-async function connect(): Promise<Session> {
+async function connect() {
   const key = utils.parseKey(hostKey.public);
   if (key instanceof Error) throw key;
-  const { SSHSession } = await vi.importActual<{ SSHSession: new () => Session }>("../../server/handlers/ssh");
   const session = new SSHSession();
   await session.connect(
     {
-      id: "test",
-      name: "test",
       host: "127.0.0.1",
       port: (server.address() as net.AddressInfo).port,
       username: "sam",

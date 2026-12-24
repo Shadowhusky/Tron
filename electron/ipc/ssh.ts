@@ -1,12 +1,9 @@
 import connections from "../../shared/connections.cjs";
-import project from "../../shared/project.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
-import type { Client, ConnectConfig } from "ssh2";
-import { completeOver, existsOver } from "../../shared/shellWords.cjs";
-import { tryToSignIn, waysIn } from "../../shared/sshAuth.cjs";
-import { execOver } from "../../shared/sshExec.cjs";
-import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { openOutput } from "./terminal";
+import { tryToSignIn } from "../../shared/sshAuth.cjs";
+import { SSHSession } from "../../shared/sshSession.cjs";
+import { readSettings } from "./config";
+import { forgetOutput, openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import { power } from "../power";
 import {
@@ -59,275 +56,6 @@ interface SSHProfile {
   forwards?: ForwardSpec[];
 }
 
-interface Disposable {
-  dispose(): void;
-}
-
-// --- PtyLike interface matching node-pty.IPty ---
-
-/** `lost`: the connection went, and nobody ended the shell. */
-type Ending = { exitCode: number; lost: boolean };
-
-export interface PtyLike {
-  onData(cb: (data: string) => void): Disposable;
-  onExit(cb: (info: { exitCode: number }) => void): Disposable;
-  write(data: string): void;
-  resize(cols: number, rows: number): void;
-  pause(): void;
-  resume(): void;
-  kill(): void;
-  pid: number;
-  cols: number;
-  rows: number;
-}
-
-// --- Friendly error messages ---
-
-function friendlySSHError(err: Error, config: SSHConnectionConfig): string {
-  const msg = err.message || "";
-  if (/All configured authentication methods failed/i.test(msg)) {
-    if (config.authMethod === "password") {
-      return `Authentication failed — incorrect password for ${config.username}@${config.host}`;
-    } else if (config.authMethod === "key") {
-      return `Authentication failed — the server rejected the private key for ${config.username}@${config.host}. Check that the key is authorized and the passphrase is correct.`;
-    } else if (config.authMethod === "agent") {
-      return `Authentication failed — SSH agent has no key accepted by ${config.host}. Make sure your agent has the correct key loaded.`;
-    }
-    return `Authentication failed for ${config.username}@${config.host}`;
-  }
-  if (/ECONNREFUSED/i.test(msg)) {
-    return `Connection refused — ${config.host}:${config.port || 22} is not accepting SSH connections`;
-  }
-  if (/ENOTFOUND|getaddrinfo/i.test(msg)) {
-    return `Host not found — could not resolve "${config.host}"`;
-  }
-  if (/ETIMEDOUT|timed? ?out/i.test(msg)) {
-    return `Connection timed out — ${config.host}:${config.port || 22} did not respond`;
-  }
-  if (/EHOSTUNREACH/i.test(msg)) {
-    return `Host unreachable — cannot reach ${config.host}`;
-  }
-  if (/ECONNRESET/i.test(msg)) {
-    return `Connection reset by ${config.host}`;
-  }
-  if (/no such file|ENOENT/i.test(msg) && config.authMethod === "key") {
-    return `Private key file not found: ${config.privateKeyPath}`;
-  }
-  return msg;
-}
-
-// --- SSH Session Class ---
-
-let nextSyntheticPid = -1000;
-
-class SSHSession implements PtyLike {
-  pid: number;
-  cols = 80;
-  rows = 24;
-  private client: Client;
-  private channel: any | null = null;
-  private dataListeners: ((data: string) => void)[] = [];
-  // The first output can arrive with the answer that opens the shell, before anyone listens.
-  private unheard = "";
-  private exitListeners: ((info: Ending) => void)[] = [];
-  private _connected = false;
-  private abandoned = false;
-  private cachedCwd: string | null = null;
-  private cachedSystemInfo: { platform: string; arch: string; shell: string; release: string } | null = null;
-
-  constructor() {
-    this.pid = nextSyntheticPid--;
-    this.client = connections.newClient();
-  }
-
-  get connected() { return this._connected; }
-  get sshClient() { return this.client; }
-  /** Gives up at once, also while the host has not answered yet. */
-  abandon() {
-    this.abandoned = true;
-    this.client.destroy();
-  }
-  /** Asks the host for an answer now. Without one in time the connection is lost. */
-  check(within: number) {
-    if (this._connected) connections.check(this.client, within);
-  }
-
-  async connect(config: SSHConnectionConfig, cols: number, rows: number): Promise<void> {
-    this.cols = cols;
-    this.rows = rows;
-    const trust = connections.verify(config, readProfiles());
-    config.fingerprint = trust.pin;
-    if (config.authMethod === "password" && !config.password)
-      throw new Error("No saved password. Open SSH Connection and enter a password.");
-    const way = await waysIn(config);
-    if (this.abandoned) throw new Error("SSH connection closed before the shell opened.");
-    const connectConfig: ConnectConfig = {
-      ...trust.options,
-      host: config.host,
-      port: config.port || 22,
-      username: config.username,
-      readyTimeout: 10000,
-      keepaliveInterval: 15000,
-      keepaliveCountMax: 3,
-      ...way.options,
-    };
-
-    return new Promise<void>((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error("SSH connection timed out"));
-        this.client.end();
-      }, 15000);
-
-      this.client.on("ready", () => {
-        this.client.shell(
-          { term: "xterm-256color", cols, rows },
-          (err: Error | undefined, stream: any) => {
-            clearTimeout(timeout);
-            if (err) {
-              this.client.end();
-              reject(err);
-              return;
-            }
-            this._connected = true;
-            this.channel = stream;
-
-            // A character can be split between two packets.
-            stream.setEncoding("utf-8");
-            stream.on("data", (data: string) => this.receive(data));
-
-            stream.stderr?.setEncoding("utf-8");
-            stream.stderr?.on("data", (data: string) => this.receive(data));
-
-            let exited = false;
-            stream.on("exit", () => (exited = true));
-            stream.on("close", () => {
-              // The connection went first: nobody ended the shell.
-              const lost = !exited && !this._connected;
-              this.client.end();
-              this._connected = false;
-              for (const listener of this.exitListeners) listener({ exitCode: 0, lost });
-            });
-
-            resolve();
-          },
-        );
-      });
-
-      this.client.on("error", (err: Error) => {
-        const why = way.whyNot(err);
-        if (!why) return;
-        clearTimeout(timeout);
-        this._connected = false;
-        reject(new Error(trust.error() || friendlySSHError(why, config)));
-      });
-
-      this.client.on("close", () => {
-        clearTimeout(timeout);
-        reject(new Error(trust.error() || "SSH connection closed before the shell opened."));
-        this._connected = false;
-        // The shell closes after it, once everything that arrived has been read.
-        this.resume();
-      });
-
-      try { this.client.connect(connectConfig); }
-      catch (error) { clearTimeout(timeout); reject(error); }
-    });
-  }
-
-  private receive(data: string) {
-    if (!this.dataListeners.length) this.unheard += data;
-    else for (const listener of this.dataListeners) listener(data);
-  }
-
-  onData(cb: (data: string) => void): Disposable {
-    this.dataListeners.push(cb);
-    if (this.unheard) {
-      const first = this.unheard;
-      this.unheard = "";
-      cb(first);
-    }
-    return {
-      dispose: () => {
-        const idx = this.dataListeners.indexOf(cb);
-        if (idx >= 0) this.dataListeners.splice(idx, 1);
-      },
-    };
-  }
-
-  onExit(cb: (info: Ending) => void): Disposable {
-    this.exitListeners.push(cb);
-    return {
-      dispose: () => {
-        const idx = this.exitListeners.indexOf(cb);
-        if (idx >= 0) this.exitListeners.splice(idx, 1);
-      },
-    };
-  }
-
-  write(data: string): void {
-    if (this.channel) this.channel.write(data);
-  }
-
-  resize(cols: number, rows: number): void {
-    this.cols = cols;
-    this.rows = rows;
-    if (this.channel) this.channel.setWindow(rows, cols, rows * 16, cols * 8);
-  }
-
-  pause(): void { this.channel?.pause(); }
-  resume(): void { this.channel?.resume(); }
-
-  kill(): void {
-    try { this.channel?.close(); } catch { /* ignore */ }
-    try { this.client.end(); } catch { /* ignore */ }
-    this._connected = false;
-  }
-
-  /** Runs a command where nobody sees it, and hands `input` to it. */
-  exec(command: string, timeout?: number, input?: string | Uint8Array) {
-    return execOver(this.client, command, timeout, input);
-  }
-
-  async getCwd(): Promise<string | null> {
-    try {
-      const ask = async (command: string) => (await this.exec(command, 5000)).stdout.trim().split("\n").pop();
-      const cwd = (await ask(project.folderCommand)) || (await ask("pwd")); // csh can't read the first one
-      if (cwd) { this.cachedCwd = cwd; return cwd; }
-      return this.cachedCwd;
-    } catch { return this.cachedCwd; }
-  }
-
-  async getSystemInfo(): Promise<{ platform: string; arch: string; shell: string; release: string }> {
-    if (this.cachedSystemInfo) return this.cachedSystemInfo;
-    try {
-      const [p, a, s, r] = await Promise.all([
-        this.exec("uname -s", 5000),
-        this.exec("uname -m", 5000),
-        this.exec("echo $SHELL", 5000),
-        this.exec("uname -r", 5000),
-      ]);
-      this.cachedSystemInfo = {
-        platform: p.stdout.trim().toLowerCase() || "linux",
-        arch: a.stdout.trim() || "unknown",
-        shell: path.basename(s.stdout.trim() || "bash"),
-        release: r.stdout.trim() || "unknown",
-      };
-      return this.cachedSystemInfo;
-    } catch {
-      return { platform: "linux", arch: "unknown", shell: "bash", release: "unknown" };
-    }
-  }
-
-  getCompletions(prefix: string): Promise<string[]> {
-    return completeOver((command) => this.exec(command, 5000), prefix).catch(() => []);
-  }
-
-  /** Null when nobody could be asked. */
-  checkCommand(command: string): Promise<boolean | null> {
-    return existsOver((line) => this.exec(line, 8000), command).catch(() => null);
-  }
-}
-
 // --- Tracking ---
 
 export const sshSessionIds = new Set<string>();
@@ -356,7 +84,7 @@ const readProfiles = () => savedProfiles().peek() ?? [];
 function applyRememberedForwards(profileId: string): void {
   const specs = readProfiles().find((p) => p.id === profileId)?.forwards || [];
   if (!specs.length) return;
-  const live = [...sshSessionProfiles].filter(([sid, pid]) => pid === profileId && sshSessions.has(sid)).map(([sid]) => sid);
+  const live = [...sshSessionProfiles].filter(([sid, pid]) => pid === profileId && sshSessions.get(sid)?.connected).map(([sid]) => sid);
   const target = live[live.length - 1];
   if (!target) return;
   const running = live.flatMap((sid) => forwardManager.list(sid));
@@ -372,6 +100,12 @@ function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec
     profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
+/** Whether shells go on when their connection is gone. */
+async function outlives() {
+  const settings = await Promise.resolve(readSettings()).catch(() => undefined);
+  return settings?.keepRemoteShells !== false;
+}
+
 /** Asleep, a connection can die without a word. After waking up, each one is asked at once. */
 function checkSSHSessions() {
   for (const session of sshSessions.values()) session.check(5000);
@@ -382,7 +116,6 @@ function checkSSHSessions() {
 export function registerSSHHandlers(
   getMainWindow: () => BrowserWindow | null,
   getSessions: () => Map<string, any>,
-  getSessionHistory: () => HistoryStore,
 ) {
   emitForwards = (sessionId, forwards) => {
     const win = getMainWindow();
@@ -399,57 +132,60 @@ export function registerSSHHandlers(
     return result.canceled ? null : result.filePaths[0];
   });
   ipcMain.handle("ssh.connect", async (_event, config: SSHConnectionConfig) => {
-    const session = new SSHSession();
     const sessionId = config.sessionId || `ssh-${randomUUID()}`;
+    // Where a lost connection has left a shell behind, this one leads back to it.
+    const known = sshSessions.get(sessionId);
+    const session = known?.isAway ? known : new SSHSession();
 
     connecting.set(sessionId, session);
-    try {
-      await session.connect(config, config.cols || 80, config.rows || 30);
-    } finally {
-      connecting.delete(sessionId);
-    }
+    const { isNew, goesOn } = await session
+      .connect(config, config.cols || 80, config.rows || 30, { profiles: readProfiles(), keepAs: (await outlives()) ? sessionId : undefined })
+      .finally(() => connecting.delete(sessionId));
 
     // Reconnecting a pane in place: retire whatever is still registered under its id
-    const stale = sshSessions.get(sessionId);
-    if (stale) {
+    if (known && known !== session) {
       forwardManager.closeSession(sessionId);
-      stale.kill();
+      known.kill();
     }
-
-    // Register in tracking
-    sshSessionIds.add(sessionId);
-    sshSessions.set(sessionId, session);
-    sshSessionProfiles.set(sessionId, config.id);
-
-    const sessions = getSessions();
-    sessions.set(sessionId, session);
-    // Same-id reconnect keeps the pane's earlier output
-    getSessionHistory().open(sessionId);
 
     const mainWindow = getMainWindow();
 
-    const output = openOutput(sessionId, session, (data, at) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
-      }
-    });
+    if (!goesOn) {
+      sshSessionIds.add(sessionId);
+      sshSessions.set(sessionId, session);
+      sshSessionProfiles.set(sessionId, config.id);
 
-    session.onExit(({ lost }) => {
-      if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
-      output.end();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode: 0 });
-        mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected", lost });
-      }
-      forwardManager.closeSession(sessionId);
-      sessions.delete(sessionId);
-      // History is kept: the pane outlives the drop, an in-place reconnect
-      // continues it, and terminal.close clears it.
-      sshSessionIds.delete(sessionId);
-      sshSessions.delete(sessionId);
-      sshSessionProfiles.delete(sessionId);
-      applyRememberedForwards(config.id);
-    });
+      const sessions = getSessions();
+      sessions.set(sessionId, session);
+      // A new shell goes on below the pane's earlier output. One that was there before says that again.
+      if (!isNew) forgetOutput(sessionId);
+      const output = openOutput(sessionId, session, (data, at) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
+        }
+      });
+
+      session.onExit(({ lost, goesOn }) => {
+        if (sshSessions.get(sessionId) !== session) return; // replaced by an in-place reconnect
+        forwardManager.closeSession(sessionId);
+        if (goesOn) {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected", lost, goesOn });
+          return applyRememberedForwards(config.id);
+        }
+        output.end();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("terminal.exit", { id: sessionId, exitCode: 0 });
+          mainWindow.webContents.send("ssh.statusChange", { sessionId, status: "disconnected", lost });
+        }
+        sessions.delete(sessionId);
+        // History is kept: the pane outlives the drop, an in-place reconnect
+        // continues it, and terminal.close clears it.
+        sshSessionIds.delete(sessionId);
+        sshSessions.delete(sessionId);
+        sshSessionProfiles.delete(sessionId);
+        applyRememberedForwards(config.id);
+      });
+    }
 
     if (config.saveCredentials || config.name) {
       const profile: SSHProfile = {
@@ -478,7 +214,7 @@ export function registerSSHHandlers(
 
     applyRememberedForwards(config.id);
 
-    return { sessionId };
+    return { sessionId, isNew, goesOn };
   });
 
   ipcMain.handle("ssh.forward.add", async (_event, data: { sessionId: string; persist?: boolean } & Record<string, unknown>) => {
@@ -524,11 +260,10 @@ export function registerSSHHandlers(
     savedProfiles().update((existing = []) => preserveProfileForwards(existing, profiles)));
 }
 
+/** Tron ends. Shells that can do without it go on. */
 export function cleanupAllSSHSessions() {
   for (const sessionId of sshSessions.keys()) forwardManager.closeSession(sessionId);
-  for (const [, session] of sshSessions) {
-    try { session.kill(); } catch { /* ignore */ }
-  }
+  for (const session of sshSessions.values()) session.leave();
   sshSessions.clear();
   sshSessionIds.clear();
 }

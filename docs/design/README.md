@@ -179,6 +179,7 @@ Pages come and go: a phone throws them away, a laptop sleeps, the app starts ane
 - **Agents go on.** Claude Code and Codex come back with the conversation they had, and with the options they were started with. That happens when somebody opens the session, so ten of them do not all wake up at once. Until then the session keeps the name that its agent had given it.
 - **What Tron does not start, it offers.** The line of any other program that was running stands in the empty box in grey, with Tab behind it, until something else runs there. That goes for agents as well when somebody has turned the first off, or when Tron ended while one was only just coming back.
 - **What somebody has ended stays ended.**
+- **A server's shell waits.** It goes on there while the connection is gone, and "Offline. What runs there goes on." says so. Then its output continues at the letter where it stopped, also after Tron itself was restarted. Nobody has to know tmux for that.
 - **Another device** gets the terminal as it is now, not everything that ever happened in it.
 
 ## Reading back

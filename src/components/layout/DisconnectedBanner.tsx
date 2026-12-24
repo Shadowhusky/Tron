@@ -22,15 +22,16 @@ const useSecondsTo = (time = 0) =>
 
 /** For a pane that cannot reach its machine. Its height never changes. */
 export function DisconnectedBanner({ state, label, disconnectedCount, onReconnect, onReconnectAll }: DisconnectedBannerProps) {
-  const { connecting, manualOnly, signIn, error } = state;
+  const { connecting, manualOnly, signIn, error, goesOn } = state;
   const seconds = useSecondsTo(connecting ? 0 : state.retryAt);
+  const offline = goesOn ? "Offline. What runs there goes on." : "Offline.";
   const text = connecting
     ? `Reconnecting to ${label}`
     : signIn
-      ? "Offline. Sign in again to go on."
+      ? `${offline} Sign in again to go on.`
       : manualOnly
-        ? `Offline. ${error ?? ""}`
-        : `Offline. ${seconds ? `Trying again in ${seconds} s` : "Trying again"}`;
+        ? `${offline} ${error ?? ""}`
+        : `${offline} ${seconds ? `Trying again in ${seconds} s` : "Trying again"}`;
 
   return (
     <div className="offline-bar" data-soon={(connecting && !error) || undefined} data-testid="disconnected-banner">
