@@ -4,6 +4,8 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { expect, launchTron, quitTron, test } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 import { openSettings } from "../helpers/settings";
+import { runsNode } from "../helpers/shell";
+import { typeInTerminal } from "../helpers/terminal";
 
 // A new version is offered beside the work, and never in its way.
 
@@ -14,8 +16,10 @@ async function pretend(app: ElectronApplication, notes = NOTES) {
   const none = { status: "idle", updateInfo: { version: "9.9.0", releaseNotes: notes }, downloadProgress: null, failed: null, lastError: null };
   await app.evaluate(({ ipcMain }, { notes, none }) => {
     const asked: string[] = [];
-    const now = { asked, told: none };
+    const now = { asked, told: none, isFree: false };
     Object.assign(globalThis, { now });
+    ipcMain.removeHandler("updater.isFree");
+    ipcMain.handle("updater.isFree", () => now.isFree);
     ipcMain.removeHandler("updater.getStatus");
     ipcMain.handle("updater.getStatus", () => now.told);
     for (const name of ["checkForUpdates", "downloadUpdate", "quitAndInstall", "notes"]) {
@@ -28,6 +32,8 @@ async function pretend(app: ElectronApplication, notes = NOTES) {
   }, { notes, none });
   return {
     asked: () => app.evaluate(() => (globalThis as unknown as { now: { asked: string[] } }).now.asked),
+    /** Nobody touches the computer. */
+    leave: () => app.evaluate(() => void ((globalThis as unknown as { now: { isFree: boolean } }).now.isFree = true)),
     tell: (state: object) =>
       app.evaluate(({ BrowserWindow }, told) => {
         Object.assign((globalThis as unknown as { now: object }).now, { told });
@@ -87,6 +93,48 @@ test("a new version is offered, downloaded and installed without getting in the 
   await expect.poll(asked).toEqual(["downloadUpdate", "downloadUpdate", "quitAndInstall"]);
   await tell({ status: "installing" });
   await expect(page.getByRole("dialog")).toContainText("Tron restarts by itself.");
+});
+
+test("the restart waits for an agent that works, unless somebody does not", async ({ page, electronApp }) => {
+  const { asked, tell, leave } = await pretend(electronApp);
+  const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
+  const works = runsNode(home, `const say = (state) => process.stdout.write("\\x1b]7501;state=" + state + "\\x07" + state + " ");
+say("working");
+process.stdin.setRawMode(true).on("data", (key) => say(String(key) === "w" ? "working" : "done"));`);
+  await typeInTerminal(page, works);
+  const spinner = page.locator(".session-row .spinner");
+  await expect(spinner).toBeVisible();
+  await tell({ status: "downloaded" });
+  const press = (name: string) => notice(page).getByRole("button", { name, exact: true }).click();
+  await press("Restart");
+  await expect(notice(page)).toContainText("Restarts when the agent is done");
+  await expect(notice(page).getByRole("button", { name: "Now", exact: true })).toBeVisible();
+  await press("Dismiss");
+  await expect(notice(page)).toHaveCount(0);
+
+  await openSettings(page, "updates");
+  await page.getByTestId("update-step").click();
+  await expect(page.getByTestId("update-status")).toHaveText("Tron 9.9 is ready. Restarts when the agent is done.");
+  await expect(page.getByTestId("update-step")).toHaveAccessibleName("Restart now");
+  await page.keyboard.press("Escape");
+  await expect(notice(page)).toContainText("Restarts when the agent is done");
+  await page.locator(".xterm-screen:visible").first().click();
+  await page.keyboard.press("d");
+  await expect(spinner).toHaveCount(0);
+  await expect(notice(page)).toContainText("Restarts when you pause");
+  await page.waitForTimeout(11_000);
+  expect(await asked()).toEqual([]);
+  await leave();
+  await expect.poll(asked, { timeout: 15_000 }).toEqual(["quitAndInstall"]);
+
+  await page.keyboard.press("w");
+  await expect(spinner).toBeVisible();
+  await openSettings(page, "updates");
+  for (const name of ["Restart to update", "Restart now"]) {
+    await expect(page.getByTestId("update-step")).toHaveAccessibleName(name);
+    await page.getByTestId("update-step").click();
+  }
+  await expect.poll(asked).toEqual(["quitAndInstall", "quitAndInstall"]);
 });
 
 test("nobody hears of a check that failed on its own, and a check that is asked for says how it went", async ({ page, electronApp }) => {

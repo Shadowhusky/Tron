@@ -1,4 +1,4 @@
-import { app, autoUpdater as squirrel, ipcMain, type BrowserWindow } from "electron";
+import { app, autoUpdater as squirrel, ipcMain, powerMonitor, type BrowserWindow } from "electron";
 import type { AppUpdater } from "electron-updater";
 
 interface UpdateState {
@@ -12,6 +12,8 @@ interface UpdateState {
 
 const FIRST_CHECK_MS = 10_000;
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+/** Whoever has not touched the computer for so long is not in the middle of a word. */
+const FREE_S = 30;
 /** Longer than this no installer needs to take over. */
 const QUIT_AT_LATEST_MS = 30_000;
 
@@ -102,6 +104,7 @@ export function registerUpdaterHandlers(getMainWindow: () => BrowserWindow | nul
     (await load()).quitAndInstall(process.platform === "win32", true);
   });
 
+  ipcMain.handle("updater.isFree", () => powerMonitor.getSystemIdleTime() >= FREE_S);
   ipcMain.handle("updater.getStatus", () => state);
   ipcMain.handle("updater.getVersion", () => app.getVersion());
   ipcMain.handle("updater.notes", () => notesOf(app.getVersion()));

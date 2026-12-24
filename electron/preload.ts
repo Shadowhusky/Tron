@@ -82,6 +82,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "updater.getStatus",
   "updater.getVersion",
   "updater.notes",
+  "updater.isFree",
   "clipboard.readImage",
   "clipboard.readFilePaths",
   "web.search",

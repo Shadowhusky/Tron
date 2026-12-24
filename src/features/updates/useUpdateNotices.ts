@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useConfig } from "../../contexts/ConfigContext";
 import type { TronNotice } from "../settings/useTronNotices";
-import { MANUAL_CHECK, useUpdater } from "./useUpdater";
+import { MANUAL_CHECK, restartsWhen, useUpdater, waitForAgents } from "./useUpdater";
 
 /** Opens the dialog with what is new, in the version that is out or in this one. */
 export const SHOW_UPDATE = "tron:showUpdate";
@@ -12,7 +12,7 @@ const line = (version: string) => version.split(".").slice(0, 2).join(".");
 /** What there is to say about versions. A dialog would take the keys from somebody who is typing, so it only opens when asked for. */
 export function useUpdateNotices(): TronNotice[] {
   const { config, isLoaded, updateConfig } = useConfig();
-  const { version, next, status, progress, failed, problem, reason, download, restart } = useUpdater();
+  const { version, next, status, waitsFor, progress, failed, problem, reason, download, restart } = useUpdater();
   const [putOff, setPutOff] = useState("");
   const { configured, lastVersion } = config;
 
@@ -42,7 +42,11 @@ export function useUpdateNotices(): TronNotice[] {
   }
 
   const now = `${status} ${next}`;
-  const own = { id: "update", kind: "update", onDismiss: () => setPutOff(now) };
+  const own = { id: "update", kind: "update", onDismiss: () => (waitForAgents(false), setPutOff(now)) };
+  if (waitsFor !== null) {
+    notices.push({ ...own, name: `Tron ${next} is ready`, text: restartsWhen(waitsFor), onOpen: () => showUpdate("next"), action: { label: "Now", run: restart } });
+    return notices;
+  }
   if (putOff === now) return notices;
   if (status === "available") {
     notices.push({ ...own, name: `Tron ${next} is out`, text: "See what is new", onOpen: () => showUpdate("next"), action: { label: "Download", run: download } });

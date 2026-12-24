@@ -168,6 +168,7 @@ export const IPC = {
   UPDATER_GET_STATUS: "updater.getStatus",
   UPDATER_GET_VERSION: "updater.getVersion",
   UPDATER_NOTES: "updater.notes",
+  UPDATER_IS_FREE: "updater.isFree",
 
   // Updater — main→renderer events
   UPDATER_STATUS: "updater.status",

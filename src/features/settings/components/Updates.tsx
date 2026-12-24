@@ -1,22 +1,25 @@
-import { useUpdater } from "../../updates/useUpdater";
+import { restartsWhen, useUpdater } from "../../updates/useUpdater";
 
-const STEPS = { check: "Check for updates", download: "Download", restart: "Restart to update" };
+const STEPS = { check: "Check for updates", download: "Download", restart: "Restart to update", now: "Restart now" };
 const BUSY = ["checking", "downloading", "installing"];
 
 export function Updates() {
   const updater = useUpdater();
-  const { version, next, status, progress, failed, problem, reason } = updater;
+  const { version, next, status, waitsFor, progress, failed, problem, reason } = updater;
   const busy = BUSY.includes(status);
   const step =
     status === "downloaded" || status === "installing" ? "restart"
     : status === "available" || status === "downloading" || (problem && failed !== "checking") ? "download"
     : "check";
 
+  const label = waitsFor === null ? step : "now";
+
   const text =
     status === "checking" ? "Looking for a new version."
     : status === "available" ? `Tron ${next} is out.`
     : status === "downloading"
       ? `Downloading Tron ${next}${progress ? `, ${Math.round(progress.percent)}% of ${Math.round(progress.total / 1024 ** 2)} MB` : ""}.`
+    : waitsFor !== null ? `Tron ${next} is ready. ${restartsWhen(waitsFor)}.`
     : status === "downloaded" ? `Tron ${next} is ready. Your sessions come back after the restart.`
     : status === "installing" ? `Installing Tron ${next}. It restarts by itself.`
     : status === "not-available" ? "This is the newest version."
@@ -40,7 +43,7 @@ export function Updates() {
         onClick={() => void updater[step]()}
       >
         {(Object.keys(STEPS) as (keyof typeof STEPS)[]).map((id) => (
-          <span key={id} data-shown={(id === step && !busy) || undefined}>
+          <span key={id} data-shown={(id === label && !busy) || undefined}>
             {STEPS[id]}
           </span>
         ))}
