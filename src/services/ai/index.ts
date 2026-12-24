@@ -53,6 +53,7 @@ import { claudeOf, claudeRequest, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
 import { splitThoughts, withoutThoughts } from "./thoughts";
 import { oneLine, withPictures, type Answer, type Asked } from "./messages";
+import { readEvent, readItems } from "./responses";
 import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
 import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
@@ -298,14 +299,18 @@ function sanitizeError(msg: string): string {
     .replace(/\b(sk|ak|key|pat|ghp|gho|glpat|xoxb|xoxp)-[a-zA-Z0-9]{10,}\b/g, "$1-***");
 }
 
-/** What OpenAI says about a model that only answers at /v1/responses, like the Codex ones. */
-const ONLY_RESPONSES = /not a chat model|only supported in v1\/responses/i;
-/** Such models, as far as they have been asked. */
-const responsesModelCache = new Set<string>();
-
-function isResponsesModel(model: string): boolean {
-  return responsesModelCache.has(model.toLowerCase());
-}
+type Way = "chat" | "responses";
+/** What OpenAI says when a model, or the key that somebody uses, is to take the other way. */
+const OTHER_WAY: Record<Way, RegExp> = {
+  chat: /not a chat model|only supported in v1\/responses/i,
+  responses: /api\.responses|not supported with the responses api/i,
+};
+/** The way that a model has turned out to take. */
+const ways = new Map<string, Way>();
+export const forgetWays = () => ways.clear();
+/** Only at /responses does OpenAI tell what its models think. */
+const wayTo = (provider: string, model: string): Way =>
+  ways.get(model.toLowerCase()) ?? (provider === "openai" && canThink(provider, model) ? "responses" : "chat");
 
 const THINKS = /\b(think|reason|r1|qwq)\b/i;
 /** Models that take pictures, by what they are called on servers that do not say. */
@@ -1040,7 +1045,8 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
   private async post(url: string, headers: Record<string, string>, body: Record<string, unknown>, signal?: AbortSignal, patience?: number): Promise<Response> {
     const whom = `${url} ${body.model}`;
     for (let request = adjusted(whom, body); ; ) {
-      const response = await proxyFetch(url, { method: "POST", headers, body: JSON.stringify(request), signal }, patience);
+      // An answer in one piece begins when all of it is there.
+      const response = await proxyFetch(url, { method: "POST", headers, body: JSON.stringify(request), signal }, request.stream ? patience : PAUSE);
       if (response.status !== 400 && response.status !== 422) return response;
       const failure = await ProviderFailure.from(response);
       const next = relent(whom, request, failure.message);
@@ -1164,19 +1170,22 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     wanted: Wanted = {},
     baseUrl?: string,
   ): Promise<Answer> {
-    const again = () => {
-      responsesModelCache.add(model.toLowerCase());
+    const way = wayTo(provider, model);
+    /** Null when there is no other way, or when the model has been sent back from there. */
+    const otherWay = (complaint: string) => {
+      if (ways.has(model.toLowerCase()) || !OTHER_WAY[way].test(complaint)) return null;
+      ways.set(model.toLowerCase(), way === "chat" ? "responses" : "chat");
       return this.streamOpenAIChat(provider, model, apiKey, messages, onToken, signal, wanted, baseUrl);
     };
-    const useResponses = isResponsesModel(model);
-    const url = useResponses ? this.getOpenAIResponsesUrl(provider, baseUrl) : this.getOpenAIChatUrl(provider, baseUrl);
-    const body = chatRequest(provider, model, messages, wanted, useResponses);
+    const url = way === "responses" ? this.getOpenAIResponsesUrl(provider, baseUrl) : this.getOpenAIChatUrl(provider, baseUrl);
+    const body = chatRequest(provider, model, messages, wanted, way === "responses");
     let response: Response;
     try {
       response = await this.post(url, this.jsonHeaders(apiKey || undefined), body, signal, provider === "lmstudio" ? NEAR : patienceFor(url));
       if (!response.ok) throw await ProviderFailure.from(response);
     } catch (error) {
-      if (!useResponses && ONLY_RESPONSES.test((error as Error).message)) return again();
+      const elsewhere = otherWay((error as Error).message);
+      if (elsewhere) return elsewhere;
       throw error;
     }
 
@@ -1184,10 +1193,15 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     // (e.g. Minimax returning balance errors disguised as 200 OK Json)
     const contentType = response.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
+      const whole = (answer: Answer) => {
+        onToken?.(answer.content, answer.thinking);
+        return answer;
+      };
       const errJson = await response.json();
       if (errJson.error) {
         const errMsg = errJson.error.message || String(errJson.error);
-        if (ONLY_RESPONSES.test(errMsg) && !useResponses) return again();
+        const elsewhere = otherWay(errMsg);
+        if (elsewhere) return elsewhere;
         throw new Error(`API Error: ${errMsg}`);
       }
       if (errJson.base_resp && errJson.base_resp.status_code !== 0) {
@@ -1200,18 +1214,13 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         if (["length","content_filter","error"].includes(choice.finish_reason)) throw incomplete();
         const native = new ToolCallAssembler();
         for (const [index,call] of (choice.message?.tool_calls ?? []).entries()) native.push({...call,index});
-        return {
+        return whole({
           content: native.size ? native.complete() : choice.message?.content || choice.text || "",
-          thinking: "",
-        };
+          thinking: choice.message?.reasoning_content ?? choice.message?.reasoning ?? "",
+        });
       }
-      // Responses API non-streaming fallback
       if (errJson.status==="incomplete" || errJson.status==="failed") throw incomplete();
-      if (errJson.output_text || errJson.output) {
-        const said = errJson.output?.find((item: { type?: string }) => item.type === "message");
-        const text = errJson.output_text || said?.content?.map((part: { text?: string }) => part.text ?? "").join("") || "";
-        return { content: text, thinking: "" };
-      }
+      if (Array.isArray(errJson.output)) return whole(readItems(errJson.output));
       throw new Error(
         `Unexpected JSON response: ${JSON.stringify(errJson).slice(0, 200)}`,
       );
@@ -1273,19 +1282,13 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
           );
         }
 
-        // Responses API format — uses event types like "response.output_text.delta"
-        if (currentEventType === "response.output_text.delta" && chunk.delta) {
-          fullText += chunk.delta;
-          if (onToken) onToken(chunk.delta);
+        if (currentEventType === "error" || currentEventType.startsWith("response.")) {
+          const { content = "", thinking = "" } = readEvent(currentEventType, chunk, { content: fullText, thinking: thinkingText }) ?? {};
+          fullText += content;
+          thinkingText += thinking;
+          if (content || thinking) onToken?.(content, thinking);
           continue;
         }
-        // Responses API error events
-        if (currentEventType === "response.failed" || chunk.status === "failed") {
-          const errMsg = chunk.error?.message || chunk.incomplete_details || "Response failed";
-          throw new Error(`API Error: ${typeof errMsg === "string" ? errMsg : JSON.stringify(errMsg)}`);
-        }
-        // Skip non-delta Responses API events (response.created, response.completed, etc.)
-        if (currentEventType.startsWith("response.")) continue;
 
         // Chat completions format
         const delta = chunk.choices?.[0]?.delta;

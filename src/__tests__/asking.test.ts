@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aiService } from "../services/ai";
+import { aiService, forgetWays } from "../services/ai";
 import { claudeOf } from "../services/ai/claude";
 import { forgetRefusals } from "../services/ai/refusals";
 import type { AIConfig } from "../types";
@@ -29,9 +29,40 @@ const openai = (body: Body) => {
   return lines([{ choices: [{ delta: { content: answer(body) } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }]);
 };
 
+/** An organization has to be verified before OpenAI tells it what its models think, and some before it gets answers in pieces. */
+let organization: "verified" | "new" | "not even streams";
+/** Keys can be made that only reach /chat/completions. */
+let isLimited: boolean;
+
 const responses = (body: Body) => {
-  if ("messages" in body || "reasoning_effort" in body) return refuse("Unknown parameter");
-  return lines([{ type: "response.output_item.added", item: { type: "reasoning" } }, { type: "response.output_text.delta", delta: answer(body) }, { type: "response.completed" }]);
+  if (isLimited) return refuse("You have insufficient permissions for this operation. Missing scopes: api.responses.write. Check that you have the correct role in your organization.", 401);
+  if ("messages" in body || "reasoning_effort" in body || "response_format" in body) return refuse("Unknown parameter");
+  if (body.text?.format && !/json/i.test(JSON.stringify(body.input))) return refuse("Response input messages must contain the word 'json' in some form to use 'text.format' of type 'json_object'.");
+  if (body.model.includes("pro") && body.reasoning?.effort && body.reasoning.effort !== "high") return refuse("Unsupported value: 'reasoning.effort' does not support 'low' with this model. Supported values are: 'high'.");
+  if (body.reasoning?.summary && organization !== "verified") return refuse("Your organization must be verified to generate reasoning summaries. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.");
+  if (body.stream && organization === "not even streams") return refuse("Your organization must be verified to stream this model. Please go to: https://platform.openai.com/settings/organization/general and click on Verify Organization.");
+  if (body.max_output_tokens < THOUGHTS) return lines([{ type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } }], "data: ", "");
+  const parts = body.reasoning?.summary ? ["**Reading the request**\n\nThey ask where they are.", "**Choosing a command**\n\npwd says it."] : [];
+  const thought = { id: "rs_1", type: "reasoning", summary: parts.map((text) => ({ type: "summary_text", text })) };
+  const said = { id: "msg_1", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", annotations: [], text: answer(body) }] };
+  if (!body.stream) return json({ id: "resp_1", object: "response", status: "completed", error: null, output: [thought, said] });
+  const events = [
+    { type: "response.created", response: { status: "in_progress", error: null } },
+    { type: "response.output_item.added", output_index: 0, item: { ...thought, summary: [] } },
+    ...parts.flatMap((text, summary_index) => [
+      { type: "response.reasoning_summary_part.added", summary_index, part: { type: "summary_text", text: "" } },
+      { type: "response.reasoning_summary_text.delta", summary_index, delta: text.slice(0, 9) },
+      { type: "response.reasoning_summary_text.delta", summary_index, delta: text.slice(9) },
+      { type: "response.reasoning_summary_text.done", summary_index, text },
+    ]),
+    { type: "response.output_item.done", output_index: 0, item: thought },
+    { type: "response.output_item.added", output_index: 1, item: { ...said, content: [] } },
+    { type: "response.output_text.delta", delta: said.content[0].text },
+    { type: "response.output_text.done", text: said.content[0].text },
+    { type: "response.output_item.done", output_index: 1, item: said },
+    { type: "response.completed", response: { status: "completed", error: null, output: [thought, said] } },
+  ];
+  return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
 const claude = (body: Body) => {
@@ -93,6 +124,9 @@ beforeEach(() => {
   loads.length = 0;
   loaded.clear();
   forgetRefusals();
+  forgetWays();
+  organization = "verified";
+  isLimited = false;
   vi.stubGlobal("window", { dispatchEvent: () => true });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const [, serve] = servers.find(([address]) => url.startsWith(address))!;
@@ -169,7 +203,7 @@ describe("the agent", () => {
     expect(result).toMatchObject({ success: true, message: "It is /srv." });
     expect(ran).toEqual(["pwd"]);
     // Every step sees it, not only the first.
-    for (const { body } of asked) expect(body.messages[1].content.map((part: Body) => part.type)).toEqual(["text", "image_url"]);
+    for (const { body } of asked) expect(body.input[1].content.map((part: Body) => part.type)).toEqual(["input_text", "input_image"]);
   });
 
   const run = (cfg: AIConfig, thinking = true) => {
@@ -189,8 +223,51 @@ describe("the agent", () => {
 
   it("asks a server only once for what it refuses", async () => {
     await run({ provider: "openai", model: "gpt-5.5-pro", apiKey: "k" });
-    const efforts = asked.map(({ body }) => body.reasoning_effort);
-    expect(efforts).toEqual(["medium", undefined, undefined]);
+    expect(asked.map(({ body }) => body.reasoning)).toEqual([{ effort: "medium", summary: "auto" }, { summary: "auto" }, { summary: "auto" }]);
+  });
+
+  describe("with OpenAI", () => {
+    const luna: AIConfig = { provider: "openai", model: "gpt-5.6-luna", apiKey: "k" };
+    const thought = "**Reading the request**\n\nThey ask where they are.\n\n**Choosing a command**\n\npwd says it.";
+    const paths = () => asked.map(({ url }) => new URL(url).pathname);
+
+    it("shows what the model thinks", async () => {
+      const { steps } = await run(luna);
+      expect(steps).toContain(`thinking_complete: ${thought}`);
+      expect(paths()).toEqual(["/v1/responses", "/v1/responses"]);
+      expect(asked[0].body).toMatchObject({ store: false, reasoning: { effort: "medium", summary: "auto" }, text: { format: { type: "json_object" } } });
+    });
+
+    it("works without the thoughts for an organization that is not verified, and asks for them once", async () => {
+      organization = "new";
+      const { result, steps } = await run(luna);
+      expect(result).toMatchObject({ success: true, message: "It is /srv." });
+      expect(steps.filter((step) => step.startsWith("failed"))).toEqual([]);
+      expect(asked.map(({ body }) => body.reasoning)).toEqual([{ effort: "medium", summary: "auto" }, { effort: "medium" }, { effort: "medium" }]);
+    });
+
+    it("takes answers in one piece where OpenAI sends no others", async () => {
+      organization = "not even streams";
+      expect((await run(luna)).result).toMatchObject({ success: true, message: "It is /srv." });
+      expect(asked.map(({ body }) => body.stream)).toEqual([true, true, false, false]);
+      let said = "";
+      answer = () => "A cat.";
+      expect(await aiService.streamAnswer("What is it?", [], (token) => (said += token), "Answer.", luna)).toMatchObject({ content: "A cat." });
+      expect(said).toBe("A cat.");
+    });
+
+    it("goes back to the way that a limited key may take, once", async () => {
+      isLimited = true;
+      expect((await run(luna)).result).toMatchObject({ success: true, message: "It is /srv." });
+      expect(paths()).toEqual(["/v1/responses", "/v1/chat/completions", "/v1/chat/completions"]);
+    });
+
+    it("says why an answer has failed", async () => {
+      vi.stubGlobal("fetch", async () => lines([{ type: "response.created" }, { type: "response.failed", response: { status: "failed", error: { code: "server_error", message: "The model is overloaded." } } }], "data: ", ""));
+      await expect(aiService.streamAnswer("What is it?", [], () => {}, "Answer.", luna)).rejects.toThrow("The model is overloaded.");
+      vi.stubGlobal("fetch", async () => lines([{ type: "error", code: "rate_limit_exceeded", message: "Slow down." }], "data: ", ""));
+      await expect(aiService.streamAnswer("What is it?", [], () => {}, "Answer.", luna)).rejects.toThrow("Slow down.");
+    });
   });
 
   it("shows what Claude thinks, and has it read again from the cache what it knows", async () => {

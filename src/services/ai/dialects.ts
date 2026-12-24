@@ -78,18 +78,18 @@ export function chatRequest(provider: string, model: string, messages: Message[]
   const think: { reasoning_effort?: string } = !thinks ? {} : thought === "little" ? (dialect.little?.(model.toLowerCase()) ?? {}) : thought === "much" ? (dialect.much ?? {}) : {};
   const limit = most ? most + (thinks ? TO_THINK : 0) : dialect === PLAIN ? LONG_NEARBY : LONG;
 
+  const switched = !!json && !!dialect.json?.(model, thought);
+
   if (responses) {
-    const system = messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
+    const reasoning = { ...(think.reasoning_effort && { effort: think.reasoning_effort }), ...(thinks && thought !== "little" && { summary: "auto" }) };
     return {
       model, stream: true, store: false, max_output_tokens: limit,
-      input: messages
-        .filter((message) => message.role !== "system")
-        .map(({ role, content }) => ({ role, content: typeof content === "string" ? content : content.map(partOf(role)) })),
-      ...(system && { instructions: system }),
-      ...(think.reasoning_effort && { reasoning: { effort: think.reasoning_effort } }),
+      // With the system prompt, not in `instructions`: whoever wants JSON has to speak of it in the messages.
+      input: messages.map(({ role, content }) => ({ role, content: typeof content === "string" ? content : content.map(partOf(role)) })),
+      ...(Object.keys(reasoning).length && { reasoning }),
+      ...(switched && { text: { format: { type: "json_object" } } }),
     };
   }
-  const switched = !!json && !!dialect.json?.(model, thought);
   return {
     model, messages, stream: true,
     ...(!(switched && provider === "qwen") && { [dialect.limit]: limit }),

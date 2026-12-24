@@ -6,6 +6,7 @@ type Body = Record<string, unknown>;
 /** Such fields, and how a complaint calls them. */
 const EXTRAS: [field: string, called: RegExp][] = [
   ["response_format", /response_format|json[ _-]?(mode|object|schema|output)/i],
+  ["text", /\btext\.format|json[ _-]?(mode|object|schema|output)/i],
   ["reasoning_effort", /reasoning[ _.]effort/i],
   ["reasoning", /\breasoning\b/i],
   ["output_config", /output_config|\beffort\b/i],
@@ -14,12 +15,24 @@ const EXTRAS: [field: string, called: RegExp][] = [
   ["think", /\bthink/i],
   ["format", /\bformat\b/i],
 ];
+/** Fields that keep the rest when a part of them is refused. */
+const PARTS: [field: string, part: string, called: RegExp][] = [
+  // OpenAI tells what its models think only to organizations that it has verified.
+  ["reasoning", "summary", /reasoning[ _.]summar/i],
+  ["reasoning", "effort", /reasoning[ _.]effort/i],
+];
 const LIMITS = ["max_tokens", "max_completion_tokens", "max_output_tokens"];
 
 type Change = (body: Body) => Body;
 const learned = new Map<string, Change[]>();
 
 const without = (field: string): Change => (body) => Object.fromEntries(Object.entries(body).filter(([name]) => name !== field));
+const withoutPart = (field: string, part: string): Change => (body) => {
+  const rest = without(part)((body[field] ?? {}) as Body);
+  return Object.keys(rest).length ? { ...body, [field]: rest } : without(field)(body);
+};
+/** The whole answer at once, which some organizations have to take. */
+const inOnePiece: Change = (body) => ({ ...body, stream: false });
 const renamed = (from: string, to: string): Change => (body) => (from in body ? { ...without(from)(body), [to]: body[from] } : body);
 const atMost = (field: string, most: number): Change => (body) => (Number(body[field]) > most ? { ...body, [field]: most } : body);
 
@@ -36,6 +49,9 @@ function changeFor(body: Body, complaint: string): Change | null {
     if (smaller.length) return atMost(limit, Math.max(...smaller));
     if (complaint.includes(limit)) return without(limit);
   }
+  if (body.stream && /verified to stream/i.test(complaint)) return inOnePiece;
+  const part = PARTS.find(([field, name, called]) => name in ((body[field] ?? {}) as Body) && called.test(complaint));
+  if (part) return withoutPart(part[0], part[1]);
   if (/cache_control/.test(complaint) && JSON.stringify(body).includes("cache_control")) return unmarked;
   const field = EXTRAS.find(([name, called]) => name in body && called.test(complaint))?.[0];
   return field ? without(field) : null;

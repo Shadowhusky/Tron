@@ -61,7 +61,11 @@ describe("a request in the dialect of its provider", () => {
 
   it("has another form for models that only answer at /responses", () => {
     expect(chatRequest("openai", "gpt-5.3-codex", talk, { thought: "much", json: true }, true)).toEqual({
-      model: "gpt-5.3-codex", stream: true, store: false, max_output_tokens: 32_000, instructions: "Answer in JSON.", input: [talk[1]], reasoning: { effort: "medium" },
+      model: "gpt-5.3-codex", stream: true, store: false, max_output_tokens: 32_000, input: talk, reasoning: { effort: "medium", summary: "auto" }, text: { format: { type: "json_object" } },
+    });
+    // Nobody reads what it thinks about the name of a session.
+    expect(chatRequest("openai", "gpt-5.3-codex", talk, { thought: "little", most: 30 }, true)).toEqual({
+      model: "gpt-5.3-codex", stream: true, store: false, max_output_tokens: 4_030, input: talk, reasoning: { effort: "low" },
     });
   });
 
