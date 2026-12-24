@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { expectScreen } from "./screen";
 import { sel } from "./selectors";
-import { homeAt, quoted, removeFolder } from "./shell";
+import { homeAt, onWindows, quoted, removeFolder } from "./shell";
 
 const CART = `import { priceOf, type Item } from "./price"
 
@@ -32,9 +32,16 @@ export function makeProject(files: Record<string, string> = { "src/cart.ts": CAR
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-project-")));
   const top = path.join(base, "checkout");
   const at = (name: string) => path.join(top, name);
-  const write = (name: string, content: string) => {
+  const write = (name: string, content: string, tries = 10) => {
     fs.mkdirSync(path.dirname(at(name)), { recursive: true });
-    fs.writeFileSync(at(name), content);
+    try {
+      fs.writeFileSync(at(name), content);
+    } catch (error) {
+      // On Windows a virus scanner can hold a file for a moment.
+      if (!onWindows || !tries) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      write(name, content, tries - 1);
+    }
   };
   const env = {
     PATH: process.env.PATH, ...homeAt(base), GIT_CONFIG_NOSYSTEM: "1",
