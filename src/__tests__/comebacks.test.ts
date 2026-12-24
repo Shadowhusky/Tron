@@ -11,7 +11,9 @@ import { posix, shellsOf, windows, type Kind } from "./fixtures/shells";
 
 const require = createRequire(import.meta.url);
 const { Comebacks }: typeof import("../../shared/comebacks.cjs") = require("../../shared/comebacks.cjs");
+const { ProgramSays }: typeof import("../../shared/programSays.cjs") = require("../../shared/programSays.cjs");
 const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
+const { typeAtPrompt }: typeof import("../../shared/shellStart.cjs") = require("../../shared/shellStart.cjs");
 
 // Real shells and programs in a terminal, each with a home of its own.
 
@@ -53,6 +55,9 @@ setTimeout(() => {}, 60_000);
 
 type Session = ReturnType<ConstructorParameters<typeof Comebacks>[1]>;
 
+/** What a page answers by itself: fish waits for the first two, PowerShell for the last. */
+const ANSWERS = [["\x1b[c", "\x1b[?62;22c"], ["\x1b[0c", "\x1b[?62;22c"], ["\x1b[6n", "\x1b[1;1R"]];
+
 class Place {
   readonly home: string;
   readonly program: string;
@@ -93,18 +98,20 @@ class Place {
     const term = startShell(pty, shell, started.args, { cols: 200, rows: 40, cwd: folder, env: started.env, token });
     const prompt = new ShellFolder(term.pid, async () => folder, { tells: true, startedIn: folder, powershell: !posix(kind) });
     const output = new SessionOutput(term, () => {});
+    let said = "";
+    const given = ANSWERS.map(() => 0);
     here.session = { shell: term, type: (data: string) => term.write(data), output, prompt };
     term.onData((data) => {
       prompt.printed(data);
       comebacks.hear("one", data, output.says.hear(data));
       output.push(data);
-      // What a page answers: fish waits for the first, PowerShell for the second.
-      if (data.includes("\x1b[c") || data.includes("\x1b[0c")) term.write("\x1b[?62;22c");
-      if (!posix(kind) && data.includes("\x1b[6n")) term.write("\x1b[1;1R");
+      // A question can come in two pieces, and a shell without its answer waits for ten seconds.
+      said += data;
+      for (const [i, [question, answer]] of ANSWERS.entries()) for (const times = said.split(question).length - 1; given[i] < times; given[i]++) if (i < 2 || !posix(kind)) term.write(answer);
     });
     this.term = term;
     this.comebacks = comebacks;
-    return { comebacks, term, prompt, output };
+    return { comebacks, prompt, session: here.session };
   }
 
   async close() {
@@ -140,9 +147,8 @@ for (const kind of KINDS) {
       fs.writeFileSync(path.join(agents, "claude.cjs"), CLAUDE);
       const both = ["1", "2"].map((n) => ({ place: new Place(`${kind} ${n}`), id: `${n.repeat(8)}-2222-4333-8444-555555555555` }));
       await Promise.all(both.map(async ({ place, id }) => {
-        const { prompt, term } = place.open(shell, kind);
-        await expect.poll(() => prompt.atPrompt, { timeout: 30_000 }).toBe(true);
-        term.write(`${posix(kind) ? "" : "& "}"${process.execPath}" "${path.join(agents, "claude.cjs")}" ${id}\r`);
+        const { session } = place.open(shell, kind);
+        expect(await typeAtPrompt(session!, `${posix(kind) ? "" : "& "}"${process.execPath}" "${path.join(agents, "claude.cjs")}" ${id}`)).toBe(true);
       }));
       const lineOf = ({ place }: (typeof both)[number]) => (place.kept as { line?: string } | undefined)?.line;
       for (const one of both) await expect.poll(() => lineOf(one), { timeout: 20_000 }).toMatch(new RegExp(`claude\\.cjs" --resume ${one.id}$`));
@@ -161,9 +167,8 @@ describe.skipIf(windows)("what is noted", () => {
   /** What stays on the disk when this ran as Tron ended. */
   const after = async (name: string, ...args: string[]) => {
     const place = new Place(name);
-    const { term, prompt } = place.open(shell, kind);
-    await expect.poll(() => prompt.takesPastes || prompt.atPrompt, { timeout: 20_000 }).toBe(true);
-    term.write(`${quoted(process.execPath, place.program, ...args)}\r`);
+    const { session } = place.open(shell, kind);
+    await typeAtPrompt(session!, quoted(process.execPath, place.program, ...args));
     await expect.poll(() => place.starts.length, { timeout: 20_000 }).toBe(/--runs|--both/.test(args[0]) ? 2 : 1);
     await new Promise((done) => setTimeout(done, 500));
     await place.close();
@@ -200,6 +205,40 @@ describe.skipIf(windows)("what is noted", () => {
     expect(comebacks.awaited("one")?.line).toBeDefined();
     await place.close();
     expect(place.kept).toMatchObject({ words: ["nvim", "-S", "a b.vim"] });
+  });
+
+  /** A session without a shell, where commands say when they begin and end. */
+  const told = (place: Place) => {
+    const says = new ProgramSays();
+    const session = { shell: { pid: -1 }, type() {}, output: { says }, prompt: { speaks: true, atPrompt: true, last: place.home } } as unknown as Session;
+    const comebacks = new Comebacks(() => place.file, () => session);
+    comebacks.begin("one", { kind });
+    return { comebacks, hear: (text: string) => comebacks.hear("one", text, says.hear(text)) };
+  };
+  const begins = (command: string) => `\x1b]1337;TronBlockStart;1;1;${command}\x07`;
+  const ends = (code: number) => `\x1b]1337;TronBlockEnd;1;1;${code};\x07\x1b]1337;TronPrompt\x07`;
+
+  it("is settled by another command, even one that is over at once", async () => {
+    const place = new Place("short");
+    place.leave({ line: "claude --resume x" });
+    const { comebacks, hear } = told(place);
+    expect(comebacks.awaited("one")).not.toBeNull();
+    hear(`${begins("ls")}a\r\n${ends(0)}`);
+    expect(comebacks.awaited("one")).toBeNull();
+    await comebacks.finish();
+    expect(place.kept).toBeUndefined();
+  });
+
+  it("is a command that ended along with the computer, and not one that was done", async () => {
+    for (const [code, line] of [[143, "sleep"], [0, undefined]] as const) {
+      const place = new Place(`ended ${code}`);
+      const { comebacks, hear } = told(place);
+      hear(begins("sleep"));
+      await expect.poll(() => place.kept, { timeout: 5_000 }).toMatchObject({ line: "sleep", asks: true });
+      hear(ends(code));
+      await comebacks.finish();
+      expect((place.kept as { line?: string } | undefined)?.line).toBe(line);
+    }
   });
 
   it("goes with its folder", async () => {

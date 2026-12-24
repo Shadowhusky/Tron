@@ -2,4 +2,4 @@
 const { loadNativeModule } = require("node-pty/lib/utils");
 
 const { module: native } = loadNativeModule("conpty_console_list");
-console.log(JSON.stringify(native.getConsoleProcessList(Number(process.argv[2]))));
+console.log(JSON.stringify(native.getConsoleProcessList(Number(process.argv[2])).filter((pid) => pid !== process.pid)));

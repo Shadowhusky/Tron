@@ -6,10 +6,13 @@ export interface Ended {
 }
 export class ProgramSays {
   hear(text: string): boolean;
-  typed(): void;
+  typed(data?: string): void;
   agentTypes(): void;
+  readonly isAgentsTurn: boolean;
   takeEnded(): Ended | null;
   readonly running: { command: string; at: number; isAgents: boolean } | null;
+  readonly started: number;
+  readonly last: Ended | null;
   readonly said: string | null;
   readonly agent: { working: boolean; needsYou: boolean; title: string } | null;
   note(): string;

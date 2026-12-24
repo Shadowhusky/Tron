@@ -18,8 +18,6 @@ const LAST_LOOK_MS = 2_500;
 const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 const MOST_CLOSED = 20;
 const LONGEST_LINE = 1_000;
-/** The next command in a session is the one that Tron types. */
-const COMES = "comes";
 const WINDOWS = process.platform === "win32";
 
 const REPORT = /\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
@@ -76,7 +74,7 @@ class Comebacks {
     const waits = isThere ? { ...record, asks: !isWanted || record.asks } : null;
     this.#keep(id, isThere ? record : null);
     const token = isRoot ? null : newToken();
-    this.#sessions.set(id, { kind, token, reports: new Map(), waits, returns: null, timer: null, lookedAt: 0, looks: 0, restsSince: 0, run: null, says: "", front: null });
+    this.#sessions.set(id, { kind, token, reports: new Map(), waits, returns: null, timer: null, lookedAt: 0, looks: 0, restsSince: 0, commands: 0, own: 0, says: "", front: null });
     return { token, folder: waits?.folder };
   }
 
@@ -175,15 +173,19 @@ class Comebacks {
     const rests = !!prompt?.speaks && !running;
     if (!rests) session.restsSince = 0;
     else session.restsSince ||= Date.now();
-    // Whoever has begun something else there does not wait for what was there before.
-    if (running && session.run !== running.at) {
-      if (session.run !== COMES) this.#keep(id, (session.waits = session.returns = null));
-      session.run = running.at;
+    // Whoever has begun something else there does not wait for what was there before. It can be over already.
+    const { started = 0 } = output?.says ?? {};
+    if (started > session.commands) {
+      if (started !== session.own) this.#keep(id, (session.waits = session.returns = null));
+      session.commands = started;
     }
     // A turn of an agent begins or ends, or it has another conversation. That is not to be lost when Tron crashes a moment later.
     const { title, working } = output?.says.agent ?? {};
     const isAnother = session.says !== (session.says = `${working} ${title}`);
-    if (session.waits || (session.timer && !rests && !isAnother) || (rests && !session.returns && !this.#records.has(id))) return;
+    if (session.waits) return;
+    // What ended well was not ended along with the computer. An agent can do so then, but nobody has to be offered the rest again.
+    if (rests && output.says.last?.code === 0 && this.#records.get(id)?.asks && !this.#records.get(id).pid) this.#keep(id, null);
+    if ((session.timer && !rests && !isAnother) || (rests && !session.returns && !this.#records.has(id))) return;
     clearTimeout(session.timer);
     if (rests || isAnother) session.looks = 0;
     const pause = rests ? JUST_ENDED_MS : Math.max(SOON_MS, session.lookedAt + Math.min(AGAIN_MS, SOON_MS * 2 ** session.looks) - Date.now());
@@ -195,7 +197,7 @@ class Comebacks {
 
   async #look(id, session, isLast = false) {
     const { shell, output, prompt } = this.#find(id) ?? {};
-    if (!shell || session.waits || session.run === COMES) return;
+    if (!shell || session.waits || session.own > output.says.started) return;
     session.lookedAt = Date.now();
     session.looks++;
     const { running, agent } = output.says;
@@ -299,7 +301,8 @@ class Comebacks {
     const line = this.#lineOf(session);
     session.returns = session.waits;
     session.waits = null;
-    session.run = prompt?.speaks ? COMES : null;
+    // The next command is the one that Tron types.
+    session.own = prompt?.speaks ? output.says.started + 1 : 0;
     // When Tron ends before the program has said that it is back, somebody has to say whether to try that again.
     this.#keep(id, { ...session.returns, asks: true });
     if (line) type(`${line}\r`);

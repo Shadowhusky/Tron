@@ -25,9 +25,12 @@ function decoded(text) {
 class ProgramSays {
   /** The mark that the shell has printed at its start, and when that was. */
   #command = null;
+  #started = 0;
   #ended = null;
+  #last = null;
   #typedAt = 0;
   #isAgents = false;
+  #isAgentsTurn = false;
   /** The last one with a sign, and what followed without one. */
   #titles = [];
   #reports = new Map();
@@ -49,13 +52,19 @@ class ProgramSays {
   }
 
   /** Somebody types, or answers a program. */
-  typed() {
+  typed(data = "") {
     this.#typedAt = Date.now();
+    if (data.includes("\r")) this.#isAgentsTurn = false;
   }
 
   /** The next command is an agent's, which says itself when it is done. */
   agentTypes() {
-    this.#isAgents = true;
+    this.#isAgents = this.#isAgentsTurn = true;
+  }
+
+  /** An agent has sent the last command here, and nobody has pressed Return since. No output can change that. */
+  get isAgentsTurn() {
+    return this.#isAgentsTurn;
   }
 
   /** The long command that has just ended by itself, once, or null. */
@@ -68,6 +77,16 @@ class ProgramSays {
   /** What runs, as it was typed, since when, and whether an agent has typed it. Null at the prompt. */
   get running() {
     return this.#command && { command: decoded(this.#command.mark.split(";")[3] ?? ""), at: this.#command.at, isAgents: this.#command.isAgents };
+  }
+
+  /** How many commands have begun. One can be over before anybody has looked. */
+  get started() {
+    return this.#started;
+  }
+
+  /** The command that ended last, how, and after how long. */
+  get last() {
+    return this.#last;
   }
 
   /** What still holds, for a page that comes later (`recallSaid`), or null. */
@@ -94,6 +113,7 @@ class ProgramSays {
   }
 
   #start(mark) {
+    this.#started++;
     this.#command = { mark, at: Date.now(), isAgents: this.#isAgents };
     this.#isAgents = false;
   }
@@ -103,6 +123,7 @@ class ProgramSays {
     this.#forget();
     const ms = Date.now() - at;
     const code = Number(mark.split(";")[3]);
+    if (start) this.#last = { command: decoded(start.split(";")[3] ?? ""), code, ms };
     if (isAgents || ms < LONG_MS || STOPPED.has(code) || Date.now() - this.#typedAt < BY_HAND_MS) return;
     this.#ended = { command: decoded(start.split(";")[3] ?? ""), code, ms };
   }
