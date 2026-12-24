@@ -1,19 +1,20 @@
 import type { AttachedImage } from "../../types";
-import type { Message, Thought } from "./claude";
+import type { Block, Message, Thought } from "./claude";
 import type { Wanted } from "./dialects";
 
 export interface Asked extends Wanted {
   thought?: Thought;
   onToken?: (token: string, thinking?: string) => void;
   signal?: AbortSignal;
-  /** The conversation comes again with the next request, except for its last `passing` messages. */
+  /** The conversation comes again with the next request, and more of it. */
   lasts?: boolean;
-  passing?: number;
 }
 
 export interface Answer {
   content: string;
   thinking: string;
+  /** The answer in the form of its provider, when that has thoughts which can go back there. */
+  kept?: Block[];
 }
 
 /** What a person says, with pictures in the form their provider takes. */

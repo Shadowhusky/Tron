@@ -273,6 +273,15 @@ export function coerceAction(action: any, responseText: string): any {
   return action;
 }
 
+/** Nothing but one call, well written. */
+export function isCall(text: string): boolean {
+  try {
+    return typeof JSON.parse(text)?.tool === "string";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Full pipeline: parse the response, fall back to reasoning text, then coerce.
  * Returns an action (which may carry `_plan` instead of `tool`), or null when

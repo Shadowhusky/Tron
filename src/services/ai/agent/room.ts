@@ -1,4 +1,6 @@
 import type { Message } from "../claude";
+import { forget, tokensKept } from "./kept";
+import { isReminder } from "./reminder";
 
 /** The newest messages, which the next step builds on. */
 const RECENT = 8;
@@ -14,7 +16,7 @@ export function tokensIn(content: Message["content"]): number {
   return Math.ceil(wide + (content.length - wide) / 3.5);
 }
 
-const lengthOf = (history: Message[]) => history.reduce((sum, message) => sum + tokensIn(message.content), 0);
+const lengthOf = (history: Message[]) => history.reduce((sum, message) => sum + tokensIn(message.content) + tokensKept(message), 0);
 
 const shortened = (text: string) =>
   `${text.slice(0, START)}\n[${(text.length - START - END).toLocaleString("en-US")} characters were taken out to make room. Read or run it again if you need them.]\n${text.slice(-END)}`;
@@ -25,16 +27,19 @@ const GONE = /^\[(\d+) messages about the first steps/;
 /**
  * Makes room in a long run before the model's window (in tokens) is full: old results are shortened first, then the
  * oldest steps go, and then newer results are shortened as far as it takes. It happens rarely and then at once, because
- * every change to what was sent before costs what providers and local servers remember of it. The system prompt, the
- * request and the last step stay as they are.
+ * every change to what was sent before costs what providers and local servers remember of it, and the thoughts of the
+ * model with it. The system prompt, the request and the last step stay as they are.
  * `now` does it whatever the estimate is, because a server said that it was too long.
  */
 export function makeRoom(history: Message[], window: number, now = false): boolean {
+  const before = lengthOf(history);
+  const most = Math.min(window * 0.7, now ? before * 0.8 : Infinity);
+  if (before <= most) return false;
+  forget(history);
+  // What they say comes again with the next step.
+  history.splice(0, history.length, ...history.filter((message) => !isReminder(message)));
   let used = lengthOf(history);
-  const most = Math.min(window * 0.7, now ? used * 0.8 : Infinity);
-  if (used <= most) return false;
   const goal = Math.min(window * 0.4, used * 0.6);
-  const before = used;
 
   const shorten = (recent: number, until: number) => {
     for (let i = 2; i < history.length - recent && used > until; i++) {

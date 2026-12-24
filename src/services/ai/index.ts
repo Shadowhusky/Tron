@@ -41,19 +41,21 @@ import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
 import { cliComplete } from "./cliAgent/runner";
 import { deviceToken } from "../page";
 import { withoutKeys } from "./storedKeys";
-import { parseAction } from "./agent/parse";
+import { isCall, parseAction } from "./agent/parse";
 import { createSessionLog, type SessionLog } from "./agent/events";
 import { createRunStateView, hasDoneWork, seedFromContinuation } from "./agent/derive";
 import { endsAsQuestion, namesTrouble, saysNothing, suspicious } from "./agent/answers";
 import { fitRules, readRules, rulesPrompt, rulesStep } from "./agent/rules";
 import { holdsNativeCall } from "./agent/nativeCalls";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
+import { keep, keptBy } from "./agent/kept";
+import { reminder } from "./agent/reminder";
 import { makeRoom } from "./agent/room";
-import { claudeOf, claudeRequest, type Message, type Thought } from "./claude";
+import { claudeOf, claudeRequest, type Block, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
 import { splitThoughts, withoutThoughts } from "./thoughts";
 import { oneLine, withPictures, type Answer, type Asked } from "./messages";
-import { readEvent, readItems } from "./responses";
+import { itemsToKeep, readEvent, readItems } from "./responses";
 import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
 import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
@@ -338,9 +340,6 @@ const holdsPictures = (messages: Message[]) => messages.some(({ content, images 
 const OLLAMA = "http://localhost:11434";
 /** Tokens that a model gets there at least. The agent's instructions take about half of it. */
 const OLLAMA_ROOM = 16_384;
-
-/** What the agent keeps in view, said again at the end of each request and taken out before the next. */
-const REMINDER = "[STATE_REMINDER]";
 
 /** The main process cannot see that a request was given up before its first byte, so it is told. */
 const throughApp = (door: string): typeof fetchModel => (url, init) => {
@@ -1012,9 +1011,9 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
       if (piece.text) wanted.onToken!(piece.text);
     });
     try {
-      const { content, thinking } = await this.send(cfg, messages, { ...wanted, onToken });
+      const { content, thinking, kept } = await this.send(cfg, messages, { ...wanted, onToken });
       const whole = withoutThoughts(content);
-      return { content: whole.text, thinking: thinking || whole.thinking };
+      return { content: whole.text, thinking: thinking || whole.thinking, kept };
     } catch (error) {
       if (!holdsPictures(messages) || !refusesPictures((error as Error).message)) throw error;
       this.markModelAsBlind(cfg.provider, cfg.model);
@@ -1022,7 +1021,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     }
   }
 
-  private async send(cfg: AIConfig, messages: Message[], { onToken, signal, lasts, passing, ...wanted }: Asked): Promise<Answer> {
+  private async send(cfg: AIConfig, messages: Message[], { onToken, signal, lasts, ...wanted }: Asked): Promise<Answer> {
     const { provider, model, apiKey } = cfg;
     const baseUrl = providerUsesBaseUrl(provider) ? cfg.baseUrl : undefined;
     if (provider === "ollama") return this.streamOllamaChat(cfg, messages, onToken, signal, wanted);
@@ -1031,14 +1030,11 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     }
     if (!isAnthropicProtocol(provider)) return this.streamOpenAIChat(provider, model, apiKey || "", messages, onToken, signal, wanted, baseUrl);
 
-    const body = { ...claudeRequest(model, messages, { ...wanted, lasts, passing }), stream: true };
-    const response = await this.post(getAnthropicChatUrl(provider, baseUrl), this.anthropicHeaders(apiKey), body, signal);
-    let thinking = "";
-    const content = await readAnthropic(response, (text) => onToken?.(text), (text) => {
-      thinking += text;
-      onToken?.("", text);
-    });
-    return { content, thinking };
+    const talk = messages.map((message) => ({ ...message, content: keptBy(provider, message) ?? message.content }));
+    const body = { ...claudeRequest(model, talk, { ...wanted, lasts }), stream: true };
+    const answer = await readAnthropic(await this.post(getAnthropicChatUrl(provider, baseUrl), this.anthropicHeaders(apiKey), body, signal), onToken);
+    // Servers that only speak Anthropic's language may not know what to do with the thoughts of a model.
+    return provider === "anthropic" ? answer : { ...answer, kept: undefined };
   }
 
   /** Sends a request, and again without what the server does not want to be sent. */
@@ -1233,8 +1229,9 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
   private async parseOpenAIStream(
     response: Response,
     onToken?: (token: string, thinking?: string) => void,
-  ): Promise<{ content: string; thinking: string }> {
+  ): Promise<Answer> {
     let fullText = "", thinkingText = "";
+    const items: Block[] = [];
     let currentEventType = "";
     const toolCalls = new ToolCallAssembler();
     let nextDegenerationCheck = 800;
@@ -1283,6 +1280,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
         }
 
         if (currentEventType === "error" || currentEventType.startsWith("response.")) {
+          if (currentEventType === "response.output_item.done") items.push(chunk.item);
           const { content = "", thinking = "" } = readEvent(currentEventType, chunk, { content: fullText, thinking: thinkingText }) ?? {};
           fullText += content;
           thinkingText += thinking;
@@ -1317,7 +1315,7 @@ Reply with ONLY a single JSON object on one line, no markdown, no explanation:
     }
     if (!completed) throw incomplete();
     if (toolCalls.size > 0) fullText = toolCalls.complete();
-    return { content: fullText, thinking: thinkingText };
+    return { content: fullText, thinking: thinkingText, kept: itemsToKeep(items) };
   }
 
   async generateCommand(
@@ -2183,133 +2181,9 @@ ${rulesPrompt(rules)}`,
       // Clear any leftover streaming entries from previous iteration (e.g. guard-rejected responses)
       onUpdate("clear_streaming", "");
 
-      // Re-inject the current plan + memory at the top of each iteration so
-      // the model can't drift from its committed checklist or forget what it
-      // already learned. Sentinel lets us drop the previous block before
-      // pushing a fresh one — keeps history bounded.
-      // eslint-disable-next-line no-inner-declarations
-      {
-        // Drop any prior reminder so we can push a fresh one without growth.
-        for (let k = history.length - 1; k >= 0; k--) {
-          const m = history[k];
-          if (
-            m &&
-            m.role === "user" &&
-            typeof m.content === "string" &&
-            m.content.startsWith(REMINDER)
-          ) {
-            history.splice(k, 1);
-            break;
-          }
-        }
-        makeRoom(history, windowTokens());
-
-        // Scan recent history for <tool_use_error> blocks so we can show the
-        // model what's already failed. Walks last 30 messages, dedupes by
-        // (tool, first-80-chars-of-args), keeps most recent 5. The model's
-        // own attention often misses these in long histories — re-injecting
-        // at the top of every turn makes them impossible to ignore.
-        const failures: Array<{ tool: string; args: string; error: string }> = [];
-        const seen = new Set<string>();
-        const ERR_RE = /<tool_use_error>([^:]+?)\s*(?:failed)?:\s*([^<]*)<\/tool_use_error>/i;
-        // Walk newest → oldest; insert at front so final order is oldest → newest
-        // (newest at the bottom = closest to the model's attention).
-        const HISTORY_SCAN = Math.min(30, history.length);
-        const collected: typeof failures = [];
-        for (let k = history.length - 1; k >= history.length - HISTORY_SCAN; k--) {
-          const m = history[k];
-          if (!m || m.role !== "user" || typeof m.content !== "string") continue;
-          const match = m.content.match(ERR_RE);
-          if (!match) continue;
-          const tool = match[1].trim().slice(0, 30);
-          const error = match[2].trim().slice(0, 160);
-          // Pull the action that triggered this from the preceding assistant msg
-          let args = "";
-          for (let j = k - 1; j >= Math.max(0, k - 3); j--) {
-            const am = history[j];
-            if (am?.role === "assistant" && typeof am.content === "string") {
-              try {
-                const obj = JSON.parse(am.content);
-                args = String(
-                  obj?.command ?? obj?.path ?? obj?.url ?? obj?.query ?? "",
-                ).slice(0, 80);
-              } catch { /* ignore parse — args stays "" */ }
-              break;
-            }
-          }
-          const dedup = `${tool}:${args}`;
-          if (seen.has(dedup)) continue;
-          seen.add(dedup);
-          collected.unshift({ tool, args, error });
-          if (collected.length >= 5) break;
-        }
-        failures.push(...collected);
-
-        const hasState =
-          agentTodos.length > 0 ||
-          agentMemory.length > 0 ||
-          failures.length > 0;
-
-        if (hasState) {
-          const lines: string[] = [REMINDER];
-          if (agentTodos.length > 0) {
-            lines.push("[PLAN]");
-            for (let i = 0; i < agentTodos.length; i++) {
-              const t = agentTodos[i];
-              const mark =
-                t.status === "completed"
-                  ? "✓"
-                  : t.status === "in_progress"
-                    ? "→"
-                    : "○";
-              lines.push(`${mark} ${i + 1}. ${t.content}`);
-            }
-            lines.push("");
-          }
-          if (failures.length > 0) {
-            lines.push("[FAILED ATTEMPTS — do not retry these verbatim]");
-            for (const f of failures) {
-              const argPart = f.args ? ` ${f.args}` : "";
-              lines.push(`- ${f.tool}${argPart} → ${f.error}`);
-            }
-            lines.push("");
-          }
-          if (agentMemory.length > 0) {
-            lines.push("[MEMORY]");
-            for (const m of agentMemory) lines.push(`- ${m}`);
-            lines.push("");
-          }
-          // Plan-status freshness nudge: if the model hasn't called
-          // todo_write in 4+ substantive steps AND the plan still has an
-          // in_progress / pending item, the displayed plan is stale.
-          // Direct the model to either mark the current item completed
-          // (and start the next) or split it. Without this hint, weaker
-          // models emit todo_write once and never update statuses.
-          const stepsSincePlan =
-            lastPlanWriteStep >= 0 ? i - lastPlanWriteStep : Number.MAX_SAFE_INTEGER;
-          const hasIncomplete = agentTodos.some(
-            (t) => t.status !== "completed",
-          );
-          if (
-            agentTodos.length > 0 &&
-            hasIncomplete &&
-            stepsSincePlan >= 6
-          ) {
-            const inProg = agentTodos.find((t) => t.status === "in_progress");
-            const target = inProg
-              ? `"${inProg.content.slice(0, 80)}"`
-              : "the current pending item";
-            lines.push(
-              `(The plan still shows ${target} as unfinished, ${stepsSincePlan} steps ago. If you've finished it, mark it completed with todo_write when convenient — but don't spend a turn on a status update if you can do real work instead. This is just a reminder; ignore it if it doesn't apply.)`,
-            );
-          } else {
-            lines.push(
-              "(Stay on the in-progress / pending plan item. If the same kind of action keeps failing, web_search the docs OR ask_question. Use remember() to add new constraints.)",
-            );
-          }
-          history.push({ role: "user", content: lines.join("\n") });
-        }
-      }
+      makeRoom(history, windowTokens());
+      const reminded = reminder(history, { todos: agentTodos, memory: agentMemory, sincePlan: lastPlanWriteStep >= 0 ? i - lastPlanWriteStep : 0 });
+      if (reminded) history.push(reminded);
 
       // Long-run check. A plan is NOT demanded for ordinary work — five tool
       // calls is a normal amount of work, not wandering, and forcing a plan
@@ -2330,6 +2204,7 @@ ${rulesPrompt(rules)}`,
       }
 
       let responseText = "";
+      let kept: Answer["kept"];
 
       // 1. Get LLM Response (streaming for Ollama)
       // True once this attempt has streamed reasoning to the UI — lets the
@@ -2344,7 +2219,6 @@ ${rulesPrompt(rules)}`,
       try {
         let thought = "";
         let said = "";
-        const reminder = history.map((message) => String(message.content).startsWith(REMINDER)).lastIndexOf(true);
         const result = await this.ask(cfg, history, {
           onToken: (token, thinking) => {
             silence.heard();
@@ -2364,10 +2238,10 @@ ${rulesPrompt(rules)}`,
           json: askJson,
           thought: !thinks ? "own" : thinkingEnabled ? "much" : "little",
           lasts: true,
-          passing: reminder < 0 ? 0 : history.length - reminder,
           tools: useNativeTools ? AGENT_TOOLS.filter((t) => offered.length || !OTHER_PROGRAMS_TOOLS.has(t.function.name)) : undefined,
         });
         responseText = result.content;
+        kept = result.kept;
         onUpdate(thought ? "thinking_complete" : "thinking_done", thought);
         // It is loaded now, so its list says with how much room.
         if (i === 0 && provider === "lmstudio") void this.getModels(baseUrl, provider, cfg.apiKey);
@@ -2566,6 +2440,9 @@ ${rulesPrompt(rules)}`,
         };
       }
       parseFailures = 0; // Reset on successful parse
+      // As the model has written it, so that what is remembered of the conversation still fits. Only a call that had to be
+      // pieced together is written down in its right form.
+      const turn = keep({ role: "assistant", content: isCall(responseText) ? responseText : JSON.stringify(action) }, provider, kept);
 
       // ── Multi-tool-call detection ──────────────────────────────────────
       // Some models (especially smaller/local ones) generate multiple tool
@@ -2578,7 +2455,7 @@ ${rulesPrompt(rules)}`,
         if (multiToolWarnings >= 3) {
           // Model is stuck in multi-tool pattern — force final_answer
           consecutiveGuardBlocks++;
-          history.push({ role: "assistant", content: JSON.stringify(action) });
+          history.push(turn);
           history.push({
             role: "user",
             content: "CRITICAL: You keep outputting multiple tool calls in one response. This is NOT supported. You can only use ONE tool per response, then WAIT for the result. Summarize your progress and finish with final_answer.",
@@ -2592,7 +2469,7 @@ ${rulesPrompt(rules)}`,
         multiToolWarnings = 0; // Reset when model responds with single tool call
       }
 
-      history.push({ role: "assistant", content: JSON.stringify(action) });
+      history.push(turn);
 
       // Validate before loop detection. Its action keys assume typed
       // arguments, including for commands nested inside a plan.
@@ -2855,7 +2732,6 @@ ${rulesPrompt(rules)}`,
         }
         if (planSteps.length === 0) planSteps = ["Plan received"];
         onUpdate("plan", "", { steps: planSteps });
-        history.push({ role: "assistant", content: responseText });
         // If model embedded a follow-up tool call, use it
         if (action._action && action._action.tool) {
           action = action._action;

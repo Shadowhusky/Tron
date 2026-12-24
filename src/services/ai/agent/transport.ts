@@ -1,3 +1,7 @@
+import type { Block } from "../claude";
+import type { Answer } from "../messages";
+import { isThought } from "./kept";
+
 /** Nothing came from the model in time, or the connection broke while it answered. */
 export type Silence = "" | "silent" | "broken";
 
@@ -209,26 +213,32 @@ export function incomplete() {
   );
 }
 
-export async function readAnthropic(
-  response: Response,
-  onContent: (text: string) => void,
-  onThinking?: (text: string) => void,
-) {
-  let text = "";
+/** Blocks go back only with their thoughts, and the API takes no empty text. */
+const toKeep = (blocks: Block[]) => (blocks.some(isThought) ? blocks.filter(({ type, text }) => type !== "text" || String(text ?? "").trim()) : undefined);
+
+export async function readAnthropic(response: Response, onToken?: (text: string, thinking?: string) => void): Promise<Answer> {
+  const blocks: Block[] = [];
+  let content = "", thinking = "";
   for await (const line of modelLines(response)) {
     if (!line.startsWith("data:")) continue;
     const event = parseRecord(line.slice(5));
     if (event.error)
       throw new ProviderFailure(event.error.message || "Provider stream error");
-    if (event.type === "message_stop") return text;
+    if (event.type === "message_stop") return { content, thinking, kept: toKeep(blocks.filter(Boolean)) };
     if (event.delta?.stop_reason === "max_tokens") throw incomplete();
     // Asked the same again, it would decline again.
     if (event.delta?.stop_reason === "refusal") throw new ProviderFailure("The model declined to answer this request.", 403);
+    if (event.type === "content_block_start") blocks[event.index] = { ...event.content_block };
     if (event.type !== "content_block_delta") continue;
-    if (event.delta?.thinking) onThinking?.(event.delta.thinking);
+    const block = (blocks[event.index ?? 0] ??= { type: "text" });
+    for (const part of ["thinking", "signature", "text"]) if (event.delta?.[part]) block[part] = `${block[part] ?? ""}${event.delta[part]}`;
+    if (event.delta?.thinking) {
+      thinking += event.delta.thinking;
+      onToken?.("", event.delta.thinking);
+    }
     if (event.delta?.text) {
-      text += event.delta.text;
-      onContent(event.delta.text);
+      content += event.delta.text;
+      onToken?.(event.delta.text);
     }
   }
   throw incomplete();

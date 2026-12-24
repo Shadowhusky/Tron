@@ -97,7 +97,7 @@ describe("Provider stream integrity", () => {
         fragmented(delta + data({ type: "message_stop" })),
         () => {},
       ),
-    ).toBe("Hi");
+    ).toMatchObject({ content: "Hi" });
   });
   it("cancels the reader after an idle deadline", async () => {
     const cancel = vi.fn();

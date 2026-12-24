@@ -1,13 +1,17 @@
 // The answers of OpenAI's /responses. They come in items: what the model thinks, as a summary in parts with a headline
 // each, and what it says.
+import { isThought } from "./agent/kept";
 import { ProviderFailure } from "./agent/transport";
+import type { Block } from "./claude";
 import type { Answer } from "./messages";
 
-interface Item {
-  type?: string;
+interface Item extends Block {
   summary?: { text?: string }[];
   content?: { text?: string; refusal?: string }[];
 }
+
+/** Without a record at OpenAI, only encrypted thoughts can go back. */
+export const itemsToKeep = (items: Block[]) => (items.some((item) => isThought(item) && item.encrypted_content) ? items : undefined);
 
 /** An answer that came in one piece. */
 export function readItems(output: Item[]): Answer {
@@ -17,6 +21,7 @@ export function readItems(output: Item[]): Answer {
   return {
     content: paragraphs(messages.map(({ content = [] }) => content.map(({ text, refusal }) => text ?? refusal ?? "").join(""))),
     thinking: paragraphs(thoughts.flatMap(({ summary, content }) => (summary?.length ? summary : (content ?? [])).map(({ text }) => text))),
+    kept: itemsToKeep(output),
   };
 }
 

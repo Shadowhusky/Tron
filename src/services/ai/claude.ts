@@ -62,16 +62,16 @@ const marked = (content: string | Block[]): Block[] => {
 
 /**
  * A request to /v1/messages. `messages` begin with the system prompt, if there is one. With `lasts` they come again and
- * grow, as in the agent's loop, except for the last `passing` ones.
+ * grow, as in the agent's loop.
  */
-export function claudeRequest(model: string, messages: Message[], { thought = "own", most, lasts, passing = 0 }: { thought?: Thought; most?: number; lasts?: boolean; passing?: number }) {
+export function claudeRequest(model: string, messages: Message[], { thought = "own", most, lasts }: { thought?: Thought; most?: number; lasts?: boolean }) {
   const claude = claudeOf(model);
   const system = messages[0]?.role === "system" ? messages[0].content : "";
   const talk = messages.slice(system ? 1 : 0);
   const think: Thinking = claude ? thinking(claude, thought) : thought === "much" ? { thinking: { type: "enabled", budget_tokens: ELSEWHERE / 2 } } : {};
   const toThink = think.thinking?.budget_tokens ?? (claude && claude.version >= 4.6 ? TO_THINK : 0);
   const room = most ? most + toThink : claude ? LONG : ELSEWHERE;
-  const last = talk.length - 1 - passing;
+  const last = talk.length - 1;
   const cached = !!claude && !!lasts;
   return {
     model,

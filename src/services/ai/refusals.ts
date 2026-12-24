@@ -1,6 +1,9 @@
 // Providers change what their models take. A field that a request can do without, and that a server refuses, is left out
 // and not sent to that model again.
 
+import { isThought } from "./agent/kept";
+import type { Block } from "./claude";
+
 type Body = Record<string, unknown>;
 
 /** Such fields, and how a complaint calls them. */
@@ -31,6 +34,15 @@ const withoutPart = (field: string, part: string): Change => (body) => {
   const rest = without(part)((body[field] ?? {}) as Body);
   return Object.keys(rest).length ? { ...body, [field]: rest } : without(field)(body);
 };
+/** How a complaint names the thoughts of earlier steps that came back to it. */
+const OLD_THOUGHTS = /signature|redacted_thinking|thinking` blocks?|encrypted|type 'reasoning'|\brs_|not persisted/i;
+const parts = (value: unknown) => (Array.isArray(value) ? (value as Block[]) : []);
+const holdsThoughts = ({ input, messages }: Body) => parts(input).some(isThought) || parts(messages).some(({ content }) => parts(content).some(isThought));
+const withoutOldThoughts: Change = ({ input, messages, ...body }) => ({
+  ...body,
+  ...(!!input && { input: parts(input).filter((item) => !isThought(item)) }),
+  ...(!!messages && { messages: parts(messages).map((message) => (Array.isArray(message.content) ? { ...message, content: message.content.filter((block) => !isThought(block)) } : message)) }),
+});
 /** The whole answer at once, which some organizations have to take. */
 const inOnePiece: Change = (body) => ({ ...body, stream: false });
 const renamed = (from: string, to: string): Change => (body) => (from in body ? { ...without(from)(body), [to]: body[from] } : body);
@@ -50,6 +62,7 @@ function changeFor(body: Body, complaint: string): Change | null {
     if (complaint.includes(limit)) return without(limit);
   }
   if (body.stream && /verified to stream/i.test(complaint)) return inOnePiece;
+  if (OLD_THOUGHTS.test(complaint) && holdsThoughts(body)) return withoutOldThoughts;
   const part = PARTS.find(([field, name, called]) => name in ((body[field] ?? {}) as Body) && called.test(complaint));
   if (part) return withoutPart(part[0], part[1]);
   if (/cache_control/.test(complaint) && JSON.stringify(body).includes("cache_control")) return unmarked;

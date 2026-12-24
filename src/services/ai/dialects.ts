@@ -1,4 +1,5 @@
 // The providers all say "OpenAI-compatible", and each means something else by it. This is what their documentation says.
+import { keptBy } from "./agent/kept";
 import type { Block, Message, Thought } from "./claude";
 import type { OpenAITool } from "./toolSchemas";
 
@@ -85,7 +86,10 @@ export function chatRequest(provider: string, model: string, messages: Message[]
     return {
       model, stream: true, store: false, max_output_tokens: limit,
       // With the system prompt, not in `instructions`: whoever wants JSON has to speak of it in the messages.
-      input: messages.map(({ role, content }) => ({ role, content: typeof content === "string" ? content : content.map(partOf(role)) })),
+      input: messages.flatMap((message): object[] => {
+        const { role, content } = message;
+        return keptBy(provider, message) ?? [{ role, content: typeof content === "string" ? content : content.map(partOf(role)) }];
+      }),
       ...(Object.keys(reasoning).length && { reasoning }),
       ...(switched && { text: { format: { type: "json_object" } } }),
     };

@@ -71,15 +71,14 @@ describe("a request to Claude", () => {
   });
 
   it("marks what comes again, so that it is read from the cache", () => {
-    const loop = [...talk, { role: "assistant", content: "{}" }, { role: "user", content: "Output" }, { role: "user", content: "[STATE_REMINDER]" }];
-    const request = claudeRequest("claude-opus-5-5", loop, { lasts: true, passing: 1 });
+    const loop = [...talk, { role: "assistant", content: "{}" }, { role: "user", content: "Output" }];
+    const request = claudeRequest("claude-opus-5-5", loop, { lasts: true });
     const mark = { type: "ephemeral" };
     expect(request.system).toEqual([{ type: "text", text: "Rules", cache_control: mark }]);
     expect(request.messages).toEqual([
       { role: "user", content: "Hi" },
       { role: "assistant", content: "{}" },
       { role: "user", content: [{ type: "text", text: "Output", cache_control: mark }] },
-      { role: "user", content: "[STATE_REMINDER]" },
     ]);
     expect(loop[3]).toEqual({ role: "user", content: "Output" });
   });
