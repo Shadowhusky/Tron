@@ -65,11 +65,17 @@ try {
       return window.electron.ipcRenderer.invoke("terminal.getHistory", tabs[0].activeSessionId);
     });
   await within("shell", async () => (await history())?.length && "it printed a prompt");
-  await page.evaluate(() => {
-    const { tabs } = JSON.parse(localStorage.getItem("tron_layout_v1"));
-    window.electron.ipcRenderer.send("terminal.write", { id: tabs[0].activeSessionId, data: "echo tron-check\r" });
-  });
+  const type = (line) =>
+    page.evaluate((line) => {
+      const { tabs } = JSON.parse(localStorage.getItem("tron_layout_v1"));
+      window.electron.ipcRenderer.send("terminal.write", { id: tabs[0].activeSessionId, data: `${line}\r` });
+    }, line);
+  await type("echo tron-check");
   await within("command", async () => (await history()).split("tron-check").length > 2 && "it ran and answered");
+  // It runs this package as Node, with a file from beside the archive.
+  await type("tron list");
+  await within("tron", async () => /No terminal is open from here/.exec(await history())?.[0]);
+  await within("keeper", () => app.evaluate(({ app }) => process.getBuiltinModule("fs").readFileSync(`${app.getAppPath()}/shared/keeper.py`, "utf8").includes("class Keeper") && "it is inside"));
   // Without it Tron would use the one of the system, where pictures and answers for programs get lost.
   if (process.platform === "win32")
     await within("console", async () => /OpenConsole\.exe/.exec(execFileSync("tasklist", ["/FI", "IMAGENAME eq OpenConsole.exe"], { encoding: "utf8" }))?.[0]);

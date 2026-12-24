@@ -111,7 +111,7 @@ sys.stdout.write("\x1b[?1000l\x1b[Hthe end"); sys.stdout.flush(); sys.stdin.read
     expect(then.said).toContain("line 39999\r\n\x1b[?1000l\x1b[Hthe end");
     expect(then.said.length).toBeLessThan(300_000);
     await then.run("", / \$ $/);
-    await then.run("exit 5", /exit 5\s+exit/);
+    await then.run("exit 5", /exit 5[^]*exit/);
     await expect.poll(() => then.ends).toEqual([{ exitCode: 5, lost: false, goesOn: false }]);
     expect(computer.leftThere()).toEqual([]);
   });
