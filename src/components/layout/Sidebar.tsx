@@ -61,7 +61,8 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
       return;
     }
     const pane = group.tabs.flatMap((t) => leaves(t.root)).find((p) => !p.contentType || p.contentType === "terminal");
-    if (!pane || opening) return;
+    // Connecting takes a while, and an impatient press is not meant for a second connection.
+    if (!pane || (opening && group.kind !== "local")) return;
     setOpening(true);
     await createTabOnMachineOf(pane.sessionId).finally(() => setOpening(false));
     onDone?.();

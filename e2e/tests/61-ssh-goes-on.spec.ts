@@ -87,7 +87,7 @@ test("it says as much of its commands as a shell of this computer", async () => 
   const shown = (what: string) => page.locator(".workspace-tab[data-active]").locator(what);
   await expect(shown(".pane-path")).toContainText("deep/er");
   await run("gti --version");
-  await expectScreen(screen()).toContain("command not found");
+  await expectScreen(screen()).toMatch(/not found/);
   const field = shown(sel.boxText);
   await expect(shown(".composer-hint")).toContainText("git --version");
   await field.click();

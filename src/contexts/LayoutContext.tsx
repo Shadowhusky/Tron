@@ -654,6 +654,17 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTab.id);
   };
 
+  const arrived = useRef("");
+  /** For a session that takes a moment to start: it comes to the front, unless somebody has gone elsewhere meanwhile. */
+  const arrival = () => {
+    const from = activeTabIdRef.current;
+    return (tabId: string) => {
+      if (![from, arrived.current].includes(activeTabIdRef.current)) return;
+      arrived.current = tabId;
+      setActiveTabId(tabId);
+    };
+  };
+
   const createTab = async (cwd?: string) => {
     // In SSH-only mode, create a connect tab instead of a local PTY
     if (isSshOnly()) {
@@ -669,6 +680,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
+    const show = arrival();
     const sessionId = await createPTY(cwd);
     const newTabId = uuid();
 
@@ -691,12 +703,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     };
 
     setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newTabId);
+    show(newTabId);
   };
 
   const createTabOnMachineOf = async (sessionId: string) => {
     const source = sessions.get(sessionId);
     if (!source?.sshProfileId && !source?.remoteUrl) return createTab();
+    const show = arrival();
     try {
       let opened: { sessionId: string; title: string };
       if (source.sshProfileId) {
@@ -720,7 +733,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         ...prev,
         { id, title: opened.title, root: { type: "leaf", sessionId: opened.sessionId }, activeSessionId: opened.sessionId },
       ]);
-      setActiveTabId(id);
+      show(id);
     } catch (e) {
       toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
     }
