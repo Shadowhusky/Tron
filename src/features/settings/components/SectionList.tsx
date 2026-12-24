@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { arrowFocus } from "../../../utils/arrowFocus";
+import { isElectronApp } from "../../../utils/platform";
 import { showSection, useCurrentSection } from "../currentSection";
 import { LOOKS } from "../looks";
 import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
@@ -27,7 +28,7 @@ export function SectionList() {
   const now: Partial<Record<SectionId, string>> = {
     models: inUse ? PROVIDER_NAMES[inUse] : "Not set up",
     appearance: LOOKS.find((look) => look.theme === theme)?.label,
-    "remote-access": config.webServer?.enabled === false ? "Off" : "On",
+    ...(isElectronApp() && { "remote-access": config.webServer?.enabled === false ? "Off" : "On" }),
   };
   return (
     <div ref={list} className="settings-list" onKeyDown={(e) => arrowFocus(e, "button")}>

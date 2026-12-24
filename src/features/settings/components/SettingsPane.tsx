@@ -1,15 +1,14 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ComponentType } from "react";
+import { useEffect, useEffectEvent, useRef, type ComponentType } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft } from "lucide-react";
 import { PaneHead } from "../../../components/layout/PaneHead";
 import { useConfig } from "../../../contexts/ConfigContext";
-import { useLayout } from "../../../contexts/LayoutContext";
 import { useFloating } from "../../../hooks/useFloating";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { useSidebarDocks } from "../../../hooks/useSidebarDocks";
 import { spring } from "../../../utils/motion";
 import { showSection, useCurrentSection } from "../currentSection";
-import { resolveSection, sections, type SectionId } from "../sections";
+import { sections, type SectionId } from "../sections";
 import { useSettingsTab } from "../useSettingsTab";
 import { Agent } from "./Agent";
 import { Appearance } from "./Appearance";
@@ -87,19 +86,11 @@ function Level({ id }: { id: SectionId }) {
 
 export default function SettingsPane() {
   const { config } = useConfig();
-  const { pendingSettingsSection, clearPendingSettingsSection } = useLayout();
   const { active, leave } = useSettingsTab();
   const section = useCurrentSection();
   const docked = useSidebarDocks() && !config.hideSidebar;
   const wide = useMediaQuery("(min-width: 860px)");
   const compact = !docked && !wide;
-
-  const takeRequest = useEffectEvent(() => {
-    if (pendingSettingsSection === null) return;
-    showSection(resolveSection(pendingSettingsSection));
-    clearPendingSettingsSection();
-  });
-  useLayoutEffect(() => takeRequest(), [pendingSettingsSection]);
 
   const [pane, hold] = useFloating();
   const onEscape = useEffectEvent((e: KeyboardEvent) => {

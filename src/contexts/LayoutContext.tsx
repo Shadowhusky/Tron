@@ -21,6 +21,8 @@ import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
 import { connectSavedHost } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
+import { showSection } from "../features/settings/currentSection";
+import { resolveSection } from "../features/settings/sections";
 import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
 import { groupTabs, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
@@ -114,8 +116,6 @@ interface LayoutContextType {
   openEditorSplit: (filePath: string, sourceSessionId?: string) => void;
   createRemoteTab: (url: string, signal?:AbortSignal) => Promise<void>;
   /** Which settings section to show when settings tab opens. */
-  pendingSettingsSection: string | null;
-  clearPendingSettingsSection: () => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
   focusSession: (sessionId: string) => void;
   /** Bring a session on screen: selects its tab, then its pane. */
@@ -772,9 +772,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveTabId(newTabId);
   };
 
-  const [pendingSettingsSection, setPendingSettingsSection] = useState<string | null>(null);
-  const clearPendingSettingsSection = () => setPendingSettingsSection(null);
-
   const pendingSettingsTabIdRef = useRef<string | null>(null);
 
   const openSettingsTab = (section?: string) => {
@@ -784,7 +781,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
     if (existing) {
       // Only navigate to a specific section if explicitly requested
-      if (section) setPendingSettingsSection(section);
+      if (section) showSection(resolveSection(section));
       setActiveTabId(existing.id);
       return;
     }
@@ -792,13 +789,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     // Guard against double-click: ref is set synchronously so the second
     // click sees it even before React re-renders with the updated tabs.
     if (pendingSettingsTabIdRef.current) {
-      if (section) setPendingSettingsSection(section);
+      if (section) showSection(resolveSection(section));
       setActiveTabId(pendingSettingsTabIdRef.current);
       return;
     }
 
     // A new settings tab starts at the beginning unless a section was requested
-    setPendingSettingsSection(section || "start");
+    showSection(resolveSection(section ?? null));
 
     const newTabId = uuid();
     pendingSettingsTabIdRef.current = newTabId;
@@ -2129,8 +2126,6 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         openEditorTab,
         openEditorSplit,
         createRemoteTab,
-        pendingSettingsSection,
-        clearPendingSettingsSection,
         reorderTabs,
         focusSession,
         revealSession,

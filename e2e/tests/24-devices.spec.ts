@@ -148,3 +148,16 @@ test("a signed-in browser lets the next device in, and can remove it", async ({ 
   // Only the new id that servers before 1.13 know a browser by.
   expect(await phone.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("tron")))).toEqual(["tron_client_token"]);
 });
+
+test("over a slow connection, a section that is pressed while the settings still load is the one that opens", async ({ browser }) => {
+  const page = await device(browser);
+  await page.route(/SettingsPane-[\w-]+\.js/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.goto(await server.invite("?skip-setup=true"));
+  await signedIn(page);
+  await page.locator(sel.tabSettings).click();
+  await page.locator(sel.settingsNav("agent")).click();
+  await expect(page.locator(sel.settingsPane).getByRole("heading", { name: "Agent" })).toBeVisible({ timeout: 15_000 });
+});
