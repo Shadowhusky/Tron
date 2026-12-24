@@ -153,4 +153,17 @@ function integrate(shell, args, env, folder) {
   return { args: started.args, env: { ...started.env, TRON_SHELL_INTEGRATION: "1" }, tells: true };
 }
 
-module.exports = { asWord, detectShell, integrate, isPowerShell, pickShell, shellKind };
+/** Stands for the folder of the scripts, which only the other computer knows. */
+const THERE = "@TRON@";
+
+/**
+ * The same for another computer, whose shell nobody knows yet: for each kind what has to be written there, and the
+ * arguments and environment for it. See keeper.py.
+ */
+const forAnyShell = () =>
+  Object.fromEntries(["zsh", "bash", "fish"].map((kind) => {
+    const { args, env } = START[kind](["-l"], kind === "zsh" ? { PROMPT_EOL_MARK: "" } : {}, THERE);
+    return [kind, { files: scripts[kind], args, env: { ...env, TRON_SHELL_INTEGRATION: "1" } }];
+  }));
+
+module.exports = { asWord, detectShell, forAnyShell, integrate, isPowerShell, pickShell, shellKind };

@@ -17,7 +17,7 @@ interface Options {
   hangsUp?: boolean;
 }
 
-const KEEPS = "tron keeps this session";
+const KEEPS = /"tron keeps ([\w-]+)"$/;
 
 /**
  * Another computer, reached over SSH through a network that can break. Its commands really run, in a home folder of its
@@ -56,11 +56,11 @@ export async function startComputer({ password, keeps = false, onShell = () => {
         const channel = ok();
         channel.on("error", () => {});
         if (hangsUp) return void client.end();
-        const isKeeper = command.endsWith(`"${KEEPS}"`);
+        const isKeeper = KEEPS.test(command);
         if (isKeeper && !keeps) return void (channel.exit(127), channel.end());
+        if (isKeeper) kept.add(KEEPS.exec(command)![1]);
         const env = { PATH: process.env.PATH, HOME: home, SHELL: isKeeper ? "/bin/bash" : "/bin/sh", TMPDIR: home, BASH_SILENCE_DEPRECATION_WARNING: "1" };
         const child = spawn("/bin/sh", ["-c", command], { cwd: home, env });
-        if (isKeeper) channel.once("data", (program: Buffer) => kept.add(/"id\\":\\"([\w-]+)/.exec(String(program))![1]));
         child.stdin.on("error", () => {});
         channel.pipe(child.stdin);
         child.stdout.pipe(channel, { end: false });

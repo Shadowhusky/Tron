@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { tryToSignIn } from "../../shared/sshAuth.cjs";
 import { SSHSession } from "../../shared/sshSession.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { EventPusher, forgetOutput, openOutput } from "./terminal.js";
+import { EventPusher, follow, forgetOutput, openOutput } from "./terminal.js";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -202,6 +202,7 @@ export async function createSSHSession(
     sessionMap.set(sessionId, session);
     // A new shell goes on below the earlier output. One that was there before says that again.
     if (!isNew) forgetOutput(sessionId);
+    follow(sessionId, session);
     histories.open(sessionId, false);
     if (ownerMap) ownerMap.set(sessionId, clientId);
 
@@ -220,6 +221,7 @@ export async function createSSHSession(
       push("ssh.statusChange", { sessionId, status: "disconnected", lost });
       sessionMap.delete(sessionId);
       histories.close(sessionId);
+      follow(sessionId, null);
       sshSessionIds.delete(sessionId);
       sshSessions.delete(sessionId);
       sshSessionProfiles.delete(sessionId);

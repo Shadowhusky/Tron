@@ -13,6 +13,7 @@ import { drawingOf, historyToDraw, lastWords, missedSince, SessionOutput, type R
 import { lookUpFolder, programIn, ShellFolder } from "../../shared/shellFolder.cjs";
 import * as shellStart from "../../shared/shellStart.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
+import type { SSHSession } from "../../shared/sshSession.cjs";
 import { consoleBuild, endShells, startShell } from "../../shared/startShell.cjs";
 import { renewAgentSkill } from "../../shared/agentSkill.cjs";
 import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
@@ -76,6 +77,13 @@ let cutConnection: (clientId: string) => void = () => {};
 /** Called with a client that has not drawn anything for so long that its connection must be dead. */
 export function onSilentClient(cut: (clientId: string) => void) {
   cutConnection = cut;
+}
+
+/** Listens to what a shell on another computer says of itself, when it is one that Tron has started there. Null when it has ended. */
+export function follow(sessionId: string, session: SSHSession | null) {
+  const shell = session?.shellThere;
+  if (shell) folders.set(sessionId, new ShellFolder(shell.pid, () => session!.getCwd(), { tells: shell.tells }));
+  else folders.delete(sessionId);
 }
 
 /** Nothing that a session has shown counts any more. */
@@ -369,12 +377,7 @@ export async function execCommand(sessionId: string, command: string) {
 
 export async function getCwd(sessionId: string): Promise<string | null> {
   // SSH session: get remote CWD
-  if (sshSessionIds.has(sessionId)) {
-    const sshSession = sshSessions.get(sessionId);
-    if (sshSession) return sshSession.getCwd();
-    return null;
-  }
-  return folders.get(sessionId)?.get() ?? null;
+  return folders.get(sessionId)?.get() ?? sshSessions.get(sessionId)?.getCwd() ?? null;
 }
 
 export async function getCompletions({ prefix, cwd, sessionId }: { prefix: string; cwd?: string; sessionId?: string }): Promise<string[]> {

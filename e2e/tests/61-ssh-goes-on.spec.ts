@@ -82,6 +82,26 @@ test("a restart of Tron leads back to the same shell, and closing it ends it", a
   await expect.poll(machine.leftThere, { timeout: 30_000 }).toEqual([]);
 });
 
+test("it says as much of its commands as a shell of this computer", async () => {
+  await run("mkdir -p deep/er; cd deep/er");
+  const shown = (what: string) => page.locator(".workspace-tab[data-active]").locator(what);
+  await expect(shown(".pane-path")).toContainText("deep/er");
+  await run("gti --version");
+  await expectScreen(screen()).toContain("command not found");
+  const field = shown(sel.boxText);
+  await expect(shown(".composer-hint")).toContainText("git --version");
+  await field.click();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen()).toContain("git version");
+  // The commands of Tron's agent stand there like anybody's, without a mark of its own behind them.
+  const id = (await page.locator("[data-pane-session]").locator("visible=true").first().getAttribute("data-pane-session"))!;
+  const answer = await page.evaluate((id) => window.electron.ipcRenderer.invoke("terminal.execInTerminal", { sessionId: id, command: "echo from-$((40+2)); (exit 4)" }), id);
+  expect(answer).toMatchObject({ stdout: "from-42", exitCode: 4 });
+  expect(await screenText(screen())).toMatch(/\$ echo from-\$\(\(40\+2\)\); \(exit 4\)\s+from-42/);
+  if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/ssh-commands.png` });
+});
+
 test("whoever does not want that has shells that end with their connection", async () => {
   await openSettings(page, "machines");
   const toggle = page.getByTestId("toggle-keepRemoteShells");

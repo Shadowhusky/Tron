@@ -176,15 +176,16 @@ describe("the tron command", () => {
 });
 
 describe.skipIf(!windows)("on Windows", () => {
-  const all = (line: string, file: string, options: object = {}) =>
-    new Promise<string>((done) => execFile(file, [line], { env: { ...process.env, ...tron.environment("one") }, windowsVerbatimArguments: true, ...options }, (_, out, err) => done(`${out}${err}`.trim())));
+  const all = (file: string, words: string[], options: object = {}) =>
+    new Promise<string>((done) => execFile(file, words, { env: { ...process.env, ...tron.environment("one") }, ...options }, (_, out, err) => done(`${out}${err}`.trim())));
   it("is there for the shells of Windows and for the one of Git", async () => {
     await use(["run", "--name", "a b", "x"]);
-    expect(await all(`/d /s /c ""${path.join(bin, "tron.cmd")}" read "a b""`, "cmd.exe")).toBe("[nothing runs there]");
+    expect(await all("cmd.exe", [`/d /s /c ""${path.join(bin, "tron.cmd")}" read "a b""`], { windowsVerbatimArguments: true })).toBe("[nothing runs there]");
     const git = "C:\\Program Files\\Git\\bin\\bash.exe";
     if (!fs.existsSync(git)) return;
     // It would make a path of a word like this one.
-    expect(await all(`-c "PATH=\\"$PATH:$(cygpath -u '${bin.replaceAll("'", "'\\''")}')\\"; tron type 1 /compact; tron read 1"`, git)).toBe("[nothing runs there]");
+    const script = `PATH="$PATH:$(cygpath -u "$TRON_BIN")"; tron type 1 /compact; tron read 1`;
+    expect(await all(git, ["-c", script], { env: { ...process.env, ...tron.environment("one"), TRON_BIN: bin } })).toBe("[nothing runs there]");
     expect(terminals.get("new 2")!.typed).toBe("x\r/compact\r");
   });
 });

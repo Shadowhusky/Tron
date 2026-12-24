@@ -3,7 +3,7 @@ import { ipcMain, BrowserWindow, app } from "electron";
 import { tryToSignIn } from "../../shared/sshAuth.cjs";
 import { SSHSession } from "../../shared/sshSession.cjs";
 import { readSettings } from "./config";
-import { forgetOutput, openOutput } from "./terminal";
+import { follow, forgetOutput, openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import { power } from "../power";
 import {
@@ -159,6 +159,7 @@ export function registerSSHHandlers(
       sessions.set(sessionId, session);
       // A new shell goes on below the pane's earlier output. One that was there before says that again.
       if (!isNew) forgetOutput(sessionId);
+      follow(sessionId, session);
       const output = openOutput(sessionId, session, (data, at) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("terminal.incomingData", { id: sessionId, data, at });
@@ -180,6 +181,7 @@ export function registerSSHHandlers(
         sessions.delete(sessionId);
         // History is kept: the pane outlives the drop, an in-place reconnect
         // continues it, and terminal.close clears it.
+        follow(sessionId, null);
         sshSessionIds.delete(sessionId);
         sshSessions.delete(sessionId);
         sshSessionProfiles.delete(sessionId);

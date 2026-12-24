@@ -2,6 +2,8 @@
 // Python program, see keeper.py. Everything to and from it is a frame: a letter, the length, and that many bytes.
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
+const { forAnyShell } = require("./shellIntegration.cjs");
 const { TERMINAL } = require("./startShell.cjs");
 
 const KEEPER = fs.readFileSync(path.join(__dirname, "keeper.py"), "utf8");
@@ -13,8 +15,8 @@ const REPLAY_MS = 2_000;
 const HOURS = 24;
 const HEAD = 5;
 
-/** Reads as many bytes as its first word says, and runs them. */
-const LOADER = `import os,sys;r=lambda n:b"" if n<1 else(lambda d:d+r(n-len(d))if d else os._exit(9))(os.read(0,n));exec(compile(r(int(sys.argv[1])),"tron","exec"))`;
+/** Reads as many bytes as its first word says, unpacks and runs them. */
+const LOADER = `import os,sys,zlib;r=lambda n:b"" if n<1 else(lambda d:d+r(n-len(d))if d else os._exit(9))(os.read(0,n));exec(compile(zlib.decompress(r(int(sys.argv[1]))),"tron","exec"))`;
 /** Without its developer tools a Mac has a python3 that only opens a window to install them. Red Hat hides its own. */
 const START = [
   "for p in python3 /usr/libexec/platform-python /opt/homebrew/bin/python3 /usr/local/bin/python3",
@@ -55,6 +57,8 @@ function reader(hear) {
 }
 
 /**
+ * `pid` is the number of the shell there, and `tells` whether it prints Tron's marks around its commands.
+ *
  * Opens the shell that goes by the name `id` there, or starts it. `seen` is how many bytes of its output are known here.
  * Settles with null where no shell can be kept, for example without Python. Otherwise with the shell: `isNew`, and
  * `goesOn` when it continues right behind `seen`. Without that its last output comes, from the byte `from` on, for a
@@ -64,9 +68,9 @@ function openKept(client, { id, seen = null, cols, rows }, patience = PATIENCE_M
   // It becomes the name of a file there.
   if (!/^[\w-]{1,64}$/.test(id)) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const wanted = JSON.stringify({ id, at: seen, cols, rows, hours: HOURS, env: { TERM: "xterm-256color", ...TERMINAL } });
-    const program = `import json\nWANTED = json.loads(${JSON.stringify(wanted)})\n${KEEPER}`;
-    const command = `sh -c '${START}' '${LOADER}' ${Buffer.byteLength(program)} "tron keeps this session"`;
+    const wanted = JSON.stringify({ id, at: seen, cols, rows, hours: HOURS, env: { TERM: "xterm-256color", ...TERMINAL }, shells: forAnyShell() });
+    const program = zlib.deflateSync(`import json\nWANTED = json.loads(${JSON.stringify(wanted)})\n${KEEPER}`);
+    const command = `sh -c '${START}' '${LOADER}' ${program.length} "tron keeps ${id}"`;
     let channel = null;
     let shell = null;
     /** What comes before anybody listens. */
@@ -99,6 +103,7 @@ function openKept(client, { id, seen = null, cols, rows }, patience = PATIENCE_M
           client.off("close", fail);
           shell = {
             pid: body.pid,
+            tells: body.tells,
             isNew,
             goesOn: body.goesOn && !isNew,
             from: body.from,

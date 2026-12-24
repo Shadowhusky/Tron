@@ -27,6 +27,7 @@ export class SSHSession {
   rows: number;
   readonly connected: boolean;
   readonly isAway: boolean;
+  readonly shellThere: { pid: number; tells: boolean } | null;
   readonly sshClient: Client;
   connect(
     config: SSHConfig,

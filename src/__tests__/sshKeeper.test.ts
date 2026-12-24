@@ -12,6 +12,9 @@ afterEach(async () => {
   fs.rmSync(computer.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+// eslint-disable-next-line no-control-regex
+const MARKS = /\x1b\]1337;[^\x07]*\x07/g;
+
 let count = 0;
 const newName = () => `ssh-test-${process.pid}-${++count}`;
 /** Opens the shell with this name there, and listens like the app. */
@@ -24,11 +27,14 @@ function listenTo(session: SSHSession) {
   const here = { session, said: "", ends: [] as Ending[] };
   session.onData((text) => (here.said += text));
   session.onExit((ending) => here.ends.push(ending));
+  /** Without the marks of the shell. */
+  const text = () => here.said.replace(MARKS, "");
   return Object.assign(here, {
+    text,
     /** Types a line and waits for something that it prints. */
     async run(line: string, shows: string | RegExp) {
       session.write(`${line}\r`);
-      await expect.poll(() => here.said, { timeout: 15_000 }).toMatch(shows);
+      await expect.poll(text, { timeout: 15_000 }).toMatch(shows);
     },
   });
 }
@@ -54,9 +60,12 @@ describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_0
     const again = await here.session.connect({ host: "127.0.0.1", port, username: "sam", authMethod: "password", password: "x", fingerprint }, 80, 24, { keepAs: computer.leftThere()[0] });
     expect(again).toEqual({ isNew: false, goesOn: true });
     await expect.poll(() => here.said, { timeout: 15_000 }).toMatch(/价 é 6/);
-    expect(here.said.match(/^价 é \d/gm)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `价 é ${n}`));
+    expect(here.text().match(/^价 é \d/gm)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `价 é ${n}`));
+    expect(here.said.match(/TronBlockStart/g)).toHaveLength(2);
     expect(here.said).not.toContain("important");
     await here.run("stty size", /^30 100\s+\S*my work \$ $/m);
+    expect(here.session.shellThere).toEqual({ pid: expect.any(Number), tells: true });
+    expect(decodeURIComponent(here.said)).toContain(`TronBlockEnd;${here.session.shellThere!.pid};3;0;${path.join(computer.home, "my work")}\x07`);
     expect(await here.session.getCwd()).toBe(path.join(computer.home, "my work"));
     here.session.kill();
     await expect.poll(computer.leftThere).toEqual([]);
@@ -83,7 +92,7 @@ sys.stdout.write("\x1b[?1000l\x1b[Hthe end"); sys.stdout.flush(); sys.stdin.read
     expect(then.said).toContain("line 39999\r\n\x1b[?1000l\x1b[Hthe end");
     expect(then.said.length).toBeLessThan(300_000);
     await then.run("", / \$ $/);
-    await then.run("exit 5", "logout");
+    await then.run("exit 5", /exit 5\s+exit/);
     await expect.poll(() => then.ends).toEqual([{ exitCode: 5, lost: false, goesOn: false }]);
     expect(computer.leftThere()).toEqual([]);
   });
@@ -99,7 +108,16 @@ sys.stdout.write("\x1b[?1000l\x1b[Hthe end"); sys.stdout.flush(); sys.stdin.read
     const then = await connect(name);
     expect(then.said).toContain("exit 3");
     await expect.poll(() => then.ends).toMatchObject([{ exitCode: 3, lost: false }]);
-    expect((await connect(name)).isNew).toBe(true);
+
+    // Whoever listens later hears of it too.
+    const session = new SSHSession();
+    const { port, fingerprint } = computer;
+    await session.connect({ host: "127.0.0.1", port, username: "sam", authMethod: "password", password: "x", fingerprint }, 80, 24, { keepAs: name });
+    session.write("exit 4\r");
+    await expect.poll(() => session.connected, { timeout: 15_000 }).toBe(false);
+    const late = listenTo(session);
+    expect(late.said).toContain("exit 4");
+    await expect.poll(() => late.ends).toMatchObject([{ exitCode: 4, lost: false }]);
   });
 
   it("is a usual one where that is not possible, or nobody wants it", async () => {

@@ -52,20 +52,44 @@ def place():
     raise OSError("no place for a socket")
 
 
+def dressed(path, wanted):
+    """How a login shell begins, and what for. One that Tron knows gets a script that says when a command begins and ends."""
+    name = os.path.basename(path)
+    known = wanted["shells"].get(name)
+    try:
+        if known:
+            folder = os.path.join(place(), "shell-" + name)
+            if not os.path.isdir(folder):
+                os.mkdir(folder, 0o700)
+            for file, text in known["files"].items():
+                # Another shell may be reading it.
+                new = os.path.join(folder, "%s.%d" % (file, os.getpid()))
+                with open(new, "w") as out:
+                    out.write(text)
+                os.rename(new, os.path.join(folder, file))
+            env = dict((key, value.replace("@TRON@", folder)) for key, value in known["env"].items())
+            if name == "zsh" and os.environ.get("ZDOTDIR"):
+                env["TRON_USER_ZDOTDIR"] = os.environ["ZDOTDIR"]
+            return [path] + [word.replace("@TRON@", folder) for word in known["args"]], env
+    except OSError:
+        pass
+    return ["-" + name], {}
+
+
 def shell(wanted):
     me = pwd.getpwuid(os.getuid())
     path = os.environ.get("SHELL") or me.pw_shell or "/bin/sh"
+    words, more = dressed(path, wanted)
     pid, fd = pty.fork()
     if pid:
         resize(fd, wanted)
-        return pid, fd
+        return pid, fd, bool(more)
     try:
-        # As a login shell of sshd begins.
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
         os.chdir(os.path.expanduser("~"))
         greet()
-        env = dict(os.environ, SHELL=path, SSH_TTY=os.ttyname(0), **wanted["env"])
-        os.execve(path, ["-" + os.path.basename(path)], env)
+        env = dict(os.environ, SHELL=path, SSH_TTY=os.ttyname(0), **dict(wanted["env"], **more))
+        os.execve(path, words, env)
     finally:
         os._exit(127)
 
@@ -126,7 +150,7 @@ class Keeper:
         self.server = server
         self.hours = wanted["hours"]
         self.size = wanted
-        self.pid, self.fd = shell(wanted)
+        self.pid, self.fd, self.tells = shell(wanted)
         self.kept = bytearray()
         # How much of the output is not there any more, and what that has switched on.
         self.gone = 0
@@ -281,7 +305,7 @@ class Guest:
             goes_on = seen is not None and keeper.gone <= seen <= keeper.printed
             start = seen - keeper.gone if goes_on else line_after(keeper.kept, max(0, len(keeper.kept) - SHOWN)) if len(keeper.kept) > SHOWN else 0
             self.known = True
-            about = {"v": VERSION, "pid": keeper.pid, "goesOn": goes_on, "from": keeper.gone + start, "to": keeper.printed}
+            about = {"v": VERSION, "pid": keeper.pid, "tells": keeper.tells, "goesOn": goes_on, "from": keeper.gone + start, "to": keeper.printed}
             self.say(told(b"h", dict(about, cols=keeper.size["cols"], rows=keeper.size["rows"])))
             if not goes_on:
                 self.say(frame(b"s", keeper.state.copy().after(bytes(keeper.kept[:start])).said()))

@@ -13,7 +13,9 @@ import type { Resizable } from "../../shared/sessionOutput.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
 import { renewAgentSkill } from "../../shared/agentSkill.cjs";
 import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
+import { ShellFolder } from "../../shared/shellFolder.cjs";
 import { atPrompt } from "../../shared/shellStart.cjs";
+import type { SSHSession } from "../../shared/sshSession.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
@@ -28,10 +30,12 @@ import { ShellHost } from "./shells";
 const sessions = new Map<string, IPty>();
 const historyFolder = () => path.join(app.getPath("userData"), "terminal-history");
 const histories = new HistoryStore(historyFolder);
-const outputs = new Outputs(histories);
+/** What shells on other computers say of their prompt and their folder. */
+const folders = new Map<string, ShellFolder>();
+const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
-  return shell && { shell, type: (data: string) => shell.write(data), output: outputs.get(id) };
+  return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
 });
 let getWindow: () => BrowserWindow | null = () => null;
 
@@ -59,6 +63,13 @@ export function openOutput(
   return outputs.open(sessionId, shell, send);
 }
 
+/** Listens to what a shell on another computer says of itself, when it is one that Tron has started there. Null when it has ended. */
+export function follow(sessionId: string, session: SSHSession | null) {
+  const shell = session?.shellThere;
+  if (shell) folders.set(sessionId, new ShellFolder(shell.pid, () => session!.getCwd(), { tells: shell.tells }));
+  else folders.delete(sessionId);
+}
+
 /** Nothing that a session has shown counts any more. */
 export function forgetOutput(sessionId: string) {
   outputs.close(sessionId);
@@ -79,17 +90,16 @@ async function comesBack() {
 
 /** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
-  if (host.sessions.has(sessionId)) host.tell({ type: "write", id: sessionId, data, screen });
-  else if (data) sessions.get(sessionId)?.write(data);
+  if (host.sessions.has(sessionId)) return host.tell({ type: "write", id: sessionId, data, screen });
+  if (!data) return;
+  if (screen) outputs.get(sessionId)?.says.typed(data);
+  folders.get(sessionId)?.typed(data);
+  sessions.get(sessionId)?.write(data);
 }
 
 export async function getCwd(sessionId: string): Promise<string | null> {
   // SSH session: get remote CWD
-  if (sshSessionIds.has(sessionId)) {
-    const sshSession = sshSessions.get(sessionId);
-    if (sshSession) return sshSession.getCwd();
-    return null;
-  }
+  if (sshSessionIds.has(sessionId)) return folders.get(sessionId)?.get() ?? sshSessions.get(sessionId)?.getCwd() ?? null;
   return host.sessions.has(sessionId) ? host.call("cwd", sessionId).catch(() => null) : null;
 }
 
@@ -157,7 +167,7 @@ export function registerTerminalHandlers(
     host.sessions.has(sessionId) ? host.call("foreground", sessionId).catch(() => null) : null);
 
   ipcMain.handle("terminal.atPrompt", (_event, sessionId: string) =>
-    host.sessions.has(sessionId) ? host.call("atPrompt", sessionId).catch(() => null) : atPrompt(outputs.get(sessionId)));
+    host.sessions.has(sessionId) ? host.call("atPrompt", sessionId).catch(() => null) : atPrompt(outputs.get(sessionId), folders.get(sessionId)));
 
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
@@ -241,6 +251,7 @@ export function registerTerminalHandlers(
     }
     const session = sessions.get(id);
     outputs.close(id);
+    folders.delete(id);
     if (session) {
       session.kill();
       sessions.delete(id);

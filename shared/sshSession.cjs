@@ -91,8 +91,10 @@ class SSHSession {
   #seen = 0;
   #decoder = new StringDecoder("utf8");
   #outlives = false;
-  /** The first output can arrive before anyone listens. */
+  #there = null;
+  /** The first output can arrive before anyone listens, and so can the end of a shell that ended while nobody was there. */
   #early = "";
+  #ending = null;
   #dataListeners = [];
   #exitListeners = [];
   #cwd = null;
@@ -103,6 +105,10 @@ class SSHSession {
   }
   get sshClient() {
     return this.#client;
+  }
+  /** The number of the shell at the other end, and whether it prints Tron's marks around its commands. Null when nobody knows it. */
+  get shellThere() {
+    return this.#there;
   }
   /** The connection is gone and the shell is not. */
   get isAway() {
@@ -205,6 +211,8 @@ class SSHSession {
     }
     this.#outlives = keeps;
     this.#shell = shell;
+    this.#ending = null;
+    this.#there = shell.pid ? { pid: shell.pid, tells: shell.tells } : null;
     if (!shell.isNew && !shell.goesOn && shell.from) {
       shell.resize(this.cols - 1, this.rows);
       setTimeout(() => this.#shell === shell && shell.resize(this.cols, this.rows), REDRAW_MS);
@@ -221,7 +229,9 @@ class SSHSession {
       if (this.#shell === shell) this.#shell = null;
       client.end();
       if (!lost) this.#outlives = false;
-      for (const listener of this.#exitListeners) listener({ exitCode: about ?? 0, lost, goesOn: this.#outlives });
+      const ending = { exitCode: about ?? 0, lost, goesOn: this.#outlives };
+      if (!this.#exitListeners.length) this.#ending = ending;
+      for (const listener of this.#exitListeners) listener(ending);
     });
   }
 
@@ -242,6 +252,9 @@ class SSHSession {
   /** `lost`: the connection went, and nobody ended the shell. `goesOn`: it goes on there. */
   onExit(listener) {
     this.#exitListeners.push(listener);
+    const ending = this.#ending;
+    this.#ending = null;
+    if (ending) queueMicrotask(() => listener(ending));
     return { dispose: () => void (this.#exitListeners = this.#exitListeners.filter((one) => one !== listener)) };
   }
 
@@ -285,9 +298,8 @@ class SSHSession {
 
   /** Runs a command where nobody sees it, and hands `input` to it. */
   exec(command, timeout, input) {
-    const { pid } = this.#shell ?? {};
     // Scripts that look for the shell of this connection would not find one that outlives it.
-    const told = pid && command.startsWith("sh -c ") ? `env TRON_SHELL=${pid} ${command}` : command;
+    const told = this.#there && command.startsWith("sh -c ") ? `env TRON_SHELL=${this.#there.pid} ${command}` : command;
     return execOver(this.#client, told, timeout, input);
   }
 
