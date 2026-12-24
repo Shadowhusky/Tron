@@ -127,6 +127,11 @@ test("somebody who types it is not asked, and sees a file beside the terminal", 
   await type("tron open nothing.txt");
   await expectScreen(screen()).toContain("There is no file nothing.txt in ");
   await type("tron run --beside echo beside-$((40+2))");
+  // Windows does not tell who has typed it.
+  if (onWindows) {
+    await expect(question()).toContainText("Run this in a terminal of its own?");
+    await answer("allow");
+  }
   await expect(names()).toHaveCount(3);
   await expect(page.locator(".xterm-screen:visible")).toHaveCount(2);
   await expect.poll(async () => (await Promise.all((await page.locator(".xterm-screen:visible").all()).map(screenText))).join("\n")).toContain("beside-42");

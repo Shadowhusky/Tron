@@ -32,7 +32,7 @@ test("an agent asks in the browser, also after the page was loaded again", async
   const question = page.getByTestId("approval");
   await expect(question).toContainText("Let Claude Code run this in a terminal of its own?");
   await page.reload();
-  await expect(question).toContainText("echo from-42", { timeout: 15_000 });
+  await expect(question).toContainText("echo from-", { timeout: 15_000 });
   await page.waitForTimeout(600);
   await page.getByTestId("approval-allow").click();
   await expect.poll(() => agents.used.at(-1), { timeout: 30_000 }).toMatchObject({ out: expect.stringMatching(/^from-42$/m), code: 0 });

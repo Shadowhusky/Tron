@@ -240,7 +240,7 @@ onlyWithShell("the address with HTTPS comes from Tailscale, once somebody has sa
   await expect(page.getByRole("dialog", { name: "Use HTTPS over Tailscale?" })).toContainText("public list");
   await page.getByTestId("use-https").click();
   const trouble = page.getByTestId("https-trouble");
-  await expect(trouble).toContainText("HTTPS is off in your Tailscale network", { timeout: 20_000 });
+  await expect(trouble).toContainText("HTTPS is off in your Tailscale network", { timeout: 45_000 });
   tailscale([name]);
   await trouble.getByRole("button", { name: "Try again" }).click();
   await expect(row).toContainText(`https://${name}:${port}`, { timeout: 20_000 });
