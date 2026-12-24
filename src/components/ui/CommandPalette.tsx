@@ -6,12 +6,12 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
-import { readScreenBuffer } from "../../services/terminalBuffer";
+import { readAllLines } from "../../services/terminalBuffer";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
 import { overlay, slideDown } from "../../utils/motion";
 import { isTouchDevice } from "../../utils/platform";
-import { extractContextSnippet, getTabContext } from "../../utils/tabSwitcher";
+import { extractContextSnippet, lastLineWith, searchable, type Searchable } from "../../utils/tabSwitcher";
 
 /** For finding a session, and for everything. */
 const HINT = {
@@ -48,7 +48,37 @@ interface CommandPaletteProps {
 }
 
 const MIN_CONTENT_QUERY = 3;
-const CONTENT_LINES = 400;
+
+interface Place {
+  id: string;
+  name: string;
+  machine: string;
+  colour: LineColour;
+  /** The requests of its conversation, and the answers. */
+  said: string[];
+}
+
+/** What each session shows and what was said there. It is read one session at a time, so that typing stays quick. */
+function useTexts(places: Place[], isWanted: boolean) {
+  const [texts, setTexts] = useState<Map<string, { printed: Searchable; said: Searchable }> | null>(null);
+  useEffect(() => {
+    if (!isWanted) return;
+    let isOver = false;
+    void (async () => {
+      const read = new Map<string, { printed: Searchable; said: Searchable }>();
+      for (const { id, said } of places) {
+        await new Promise((resolve) => setTimeout(resolve));
+        if (isOver) return;
+        read.set(id, { printed: searchable(readAllLines(id)), said: searchable(said) });
+      }
+      setTexts(read);
+    })();
+    return () => {
+      isOver = true;
+    };
+  }, [places, isWanted]);
+  return texts;
+}
 
 function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
   const { sessions, activeSessionId, revealSession } = useLayout();
@@ -71,7 +101,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
     return () => returnFocus(before);
   }, [present]);
 
-  const places = useMemo(
+  const places = useMemo<Place[]>(
     () =>
       groups.flatMap((g) =>
         g.tabs.flatMap((tab) =>
@@ -80,15 +110,16 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
             name: names.get(pane.sessionId) ?? tab.title,
             machine: g.name,
             colour: g.colour,
-            text: getTabContext({ ...tab, root: pane }, sessions, (id, lines) => readScreenBuffer(id, lines ?? CONTENT_LINES)),
+            said: (sessions.get(pane.sessionId)?.interactions ?? []).flatMap(({ content }) => content.split("\n")),
           })),
         ),
       ),
-    // What sessions printed is read once, when the palette opens.
+    // Nothing may move under the hand while the palette is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
+  const texts = useTexts(places, !!search);
   const rows = useMemo<Row[]>(() => {
     const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
       id: p.id,
@@ -107,18 +138,27 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
         found.push({ ...a });
       }
     }
-    if (search.length >= MIN_CONTENT_QUERY) {
-      for (const p of others) {
-        if (named.includes(p)) continue;
-        const hit = extractContextSnippet(p.text, search, { window: 84 });
-        if (hit) found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section: "Printed in" });
-      }
+    if (search.length >= MIN_CONTENT_QUERY && texts) {
+      const inside = (section: string, kind: "printed" | "said", place: "terminal" | "thread") => {
+        for (const p of others) {
+          const line = lastLineWith(texts.get(p.id)![kind], search);
+          const hit = line && extractContextSnippet(line, search, { window: 84 });
+          if (!hit) continue;
+          const run = () => {
+            revealSession(p.id);
+            window.dispatchEvent(new CustomEvent("tron:find", { detail: { sessionId: p.id, place, query: search } }));
+          };
+          found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section, run });
+        }
+      };
+      inside("Printed in", "printed", "terminal");
+      inside("Said in", "said", "thread");
     }
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
       found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(search) });
     }
     return found;
-  }, [places, search, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
+  }, [places, texts, search, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
@@ -172,7 +212,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
         }}
       />
       <div ref={list} id="palette-rows" role="listbox" className="palette-rows" data-testid="tab-search-results">
-        {rows.length === 0 && <p className="palette-none">Nothing matches “{search}”.</p>}
+        {rows.length === 0 && (texts || search.length < MIN_CONTENT_QUERY) && <p className="palette-none">Nothing matches “{search}”.</p>}
         {rows.map((row, i) => (
           <div key={`${row.section}-${row.id}`} role="presentation">
             {row.section !== rows[i - 1]?.section && <h4>{row.section}</h4>}

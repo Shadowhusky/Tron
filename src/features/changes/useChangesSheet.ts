@@ -36,5 +36,5 @@ export function useChangesSheet(sessionId: string, open: boolean, setOpen: (open
   });
   useEffect(leave, [open, leave]);
 
-  return { face, shown, toggle: () => (shown ? hideChanges : showChanges)(sessionId), close: () => hideChanges(sessionId) };
+  return { face, shown, toggle: () => (shown ? hideChanges : showChanges)(sessionId), close: () => hideChanges(sessionId), toThread: () => hideChanges(sessionId, true) };
 }

@@ -37,3 +37,14 @@ export function drawSelectionsOnly(term: Terminal) {
     if (was || selected) draw.call(drawing, start, end, columns);
   };
 }
+
+/** Where on the page the selected text is. */
+export function placeOfSelection(term: Terminal): DOMRect | null {
+  const selected = term.getSelectionPosition();
+  const screen = term.element?.querySelector(".xterm-screen")?.getBoundingClientRect();
+  if (!selected || !screen) return null;
+  const { start, end } = selected;
+  const [width, height] = [screen.width / term.cols, screen.height / term.rows];
+  const [from, to] = start.y === end.y ? [start.x, end.x] : [0, term.cols];
+  return new DOMRect(screen.left + from * width, screen.top + (start.y - term.buffer.active.viewportY) * height, (to - from) * width, (end.y - start.y + 1) * height);
+}

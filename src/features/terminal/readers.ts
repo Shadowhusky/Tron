@@ -1,10 +1,12 @@
 import type { Terminal } from "@xterm/xterm";
 import {
+  registerLineReader,
   registerRowReader,
   registerScreenBufferReader,
   registerScrollReader,
   registerSelectionReader,
   registerViewportTextReader,
+  unregisterLineReader,
   unregisterRowReader,
   unregisterScreenBufferReader,
   unregisterScrollReader,
@@ -13,6 +15,7 @@ import {
 } from "../../services/terminalBuffer";
 import { smartUnwrapSelection } from "../../utils/textUnwrap";
 import { readRows } from "./miniScreen";
+import { wholeLines } from "./wholeLines";
 
 /** The last `count` lines with text. Empty rows below the prompt of a tall new terminal do not count. */
 function lastLines(term: Terminal, count: number) {
@@ -34,6 +37,7 @@ function rowsOnScreen(term: Terminal) {
 
 /** What the rest of Tron reads of a terminal. It asks the terminal, never the page: drawn with WebGL, there is no text in it. */
 export function registerReaders(sessionId: string, term: Terminal) {
+  registerLineReader(sessionId, () => wholeLines(term.buffer.active));
   registerRowReader(sessionId, (count) => readRows(term, count));
   registerScreenBufferReader(sessionId, (count) => lastLines(term, count));
   // Text that a program wrapped at the width of the screen is copied as the lines it was.
@@ -41,6 +45,7 @@ export function registerReaders(sessionId: string, term: Terminal) {
   registerViewportTextReader(sessionId, () => rowsOnScreen(term));
   registerScrollReader(sessionId, () => ({ top: term.buffer.active.viewportY, bottom: term.buffer.active.baseY, cols: term.cols }));
   return () => {
+    unregisterLineReader(sessionId);
     unregisterRowReader(sessionId);
     unregisterScreenBufferReader(sessionId);
     unregisterSelectionReader(sessionId);

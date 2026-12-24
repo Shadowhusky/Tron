@@ -35,6 +35,21 @@ export function readScreenBuffer(
   return reader(lines);
 }
 
+// --- Everything a terminal still has, for looking something up ---
+
+const lineReaders = new Map<string, () => string[]>();
+
+export function registerLineReader(sessionId: string, reader: () => string[]) {
+  lineReaders.set(sessionId, reader);
+}
+
+export function unregisterLineReader(sessionId: string) {
+  lineReaders.delete(sessionId);
+}
+
+/** Every line in one piece, however wide the terminal is. */
+export const readAllLines = (sessionId: string): string[] => lineReaders.get(sessionId)?.() ?? [];
+
 // --- Viewport text reader (returns only the currently visible lines) ---
 
 export type ViewportTextReader = () => string;

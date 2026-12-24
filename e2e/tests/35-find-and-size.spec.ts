@@ -18,7 +18,7 @@ test("a word is found in the terminal from anywhere, with how often it is there"
   await expectScreen(screen(page)).toContain("300");
   await page.locator(sel.boxText).focus();
   await page.keyboard.press(FIND);
-  const find = page.locator('[data-testid="terminal-find"]');
+  const find = page.locator('[data-testid="find"]');
   const field = find.getByRole("textbox");
   await expect(field).toBeFocused();
   await page.keyboard.type("29");
@@ -49,7 +49,7 @@ test("whoever types on after the shortcut loses no letter, and the menu and the 
   await typeInTerminal(page, "echo 'hello world'");
   await expectScreen(screen(page)).toMatch(/^hello world$/m);
   await page.locator(sel.boxText).focus();
-  const find = page.locator('[data-testid="terminal-find"]');
+  const find = page.locator('[data-testid="find"]');
   const field = find.getByRole("textbox");
   // On a slow computer the letters come while the page is still working.
   await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 8 });
@@ -85,7 +85,7 @@ test("Ctrl+F belongs to the program in the terminal", async ({ page }) => {
   await screen(page).click();
   await page.keyboard.press("Control+f");
   await expect.poll(async () => Number((await screenText(screen(page))).trim().split("\n")[0])).toBeGreaterThan(5);
-  await expect(page.locator('[data-testid="terminal-find"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="find"]')).toHaveCount(0);
   await page.keyboard.press("q");
 });
 

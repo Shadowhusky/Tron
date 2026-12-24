@@ -48,11 +48,16 @@
   border-radius: 11px;
   background: var(--raised);
   box-shadow: var(--lift);
+  transition: translate var(--settle-time) var(--settle);
 }
 .find input { width: 168px; background: none; font-size: 13.5px; }
 .find input::placeholder { color: var(--ink-3); }
 .find-count { min-width: 72px; padding-right: 6px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 @media (pointer: coarse) { .find input { width: 96px; font-size: 16px; } }
+/* Below what was asked, which stays at the top of the conversation. */
+.thread > .find { top: calc(var(--head-h) - 4px); }
+::highlight(found) { background-color: var(--found); }
+::highlight(found-now) { background-color: var(--found-now); }
 
 /* What was typed over a slow connection, shown before the shell sends it back. */
 .pending-echo { position: absolute; z-index: 8; display: flex; letter-spacing: var(--letter-spacing); line-height: var(--letter-line); overflow: hidden; background: var(--bg); color: var(--ink); font-variant-ligatures: none; white-space: pre; pointer-events: none; }

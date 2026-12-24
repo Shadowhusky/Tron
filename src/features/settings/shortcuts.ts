@@ -45,7 +45,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
   {
     name: "Terminal",
     shortcuts: [
-      { id: "find", label: "Find in the terminal" },
+      { id: "find", label: "Find in this session" },
       { id: "clearTerminal", label: "Clear the terminal" },
       { id: "jumpPrevCommand", label: "Go to the previous command" },
       { id: "jumpNextCommand", label: "Go to the next command" },

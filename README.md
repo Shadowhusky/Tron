@@ -181,7 +181,8 @@ environment:
 
 ### Terminal
 - Sessions grouped by machine, with splits in both directions. A split can hold this computer, another machine or a web page
-- **Command palette** (`⌘P`) for every action, and **Find a session** (`⌘⇧P`)
+- **Command palette** (`⌘P`) for every action, and **Find a session** (`⌘⇧P`) by its name, by what it printed or by what was said in it. A press leads to that line
+- **Find** (`⌘F`) in the terminal or in the conversation, whichever you used last
 - **Tab wheel**: hold `⌃Tab` and flick the mouse towards a session
 - Works with zsh, bash, fish and PowerShell, on top of your own setup. `TRON_SHELL_INTEGRATION=0` turns off what Tron adds to them
 - However much a program prints, the window keeps up and `⌃C` works at once

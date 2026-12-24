@@ -48,7 +48,7 @@ export function PaneMenu({ sessionId, asked, onClose, onSelectText }: PaneMenuPr
     <Menu label="Terminal" point={asked?.at ?? null} onOpenChange={(open) => !open && onClose()}>
       <MenuItem icon={Copy} disabled={!selection.trim()} hint={formatHotkey(hasCommandKey ? "meta+c" : "ctrl+shift+c")} onSelect={() => writeClipboardText(selection)}>Copy</MenuItem>
       <MenuItem icon={ClipboardPaste} hint={formatHotkey(hasCommandKey ? "meta+v" : "ctrl+v")} onSelect={() => void readClipboard(atShell(sessionId, machineOf(sessionId))).then((text) => text && pasteInto(sessionId, text))}>Paste</MenuItem>
-      <MenuItem icon={Search} hint={formatHotkey(hotkeys.find)} onSelect={() => send("tron:terminalSearch")}>Find</MenuItem>
+      <MenuItem icon={Search} hint={formatHotkey(hotkeys.find)} onSelect={() => send("tron:find")}>Find</MenuItem>
       {isTouchDevice() && (
         <>
           <MenuItem icon={Copy} onSelect={() => writeClipboardText(readScreenBuffer(sessionId, COPIED_LINES) ?? "")}>Copy what is on screen</MenuItem>

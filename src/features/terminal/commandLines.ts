@@ -2,6 +2,7 @@ import type { IMarker, Terminal } from "@xterm/xterm";
 import { getBlocks, type Block } from "../../services/blocks";
 import { isFailure, nextCommandLine } from "../../utils/commandMarks";
 import { FAILURE_TICK } from "./theme";
+import { wholeLines } from "./wholeLines";
 
 interface Stretch {
   /** The row with the command itself. */
@@ -73,15 +74,7 @@ export function keepCommandLines(term: Terminal, sessionId: string) {
       const stretch = stretches.get(id);
       if (!stretch) return "";
       const end = stretch.end?.line ?? buffer().baseY + buffer().cursorY + 1;
-      const lines: string[] = [];
-      for (let row = stretch.start.line + 1; row < end; row++) {
-        const line = buffer().getLine(row);
-        if (!line) break;
-        const text = line.translateToString(!buffer().getLine(row + 1)?.isWrapped);
-        if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
-        else lines.push(text);
-      }
-      return lines.join("\n").trimEnd();
+      return wholeLines(buffer(), stretch.start.line + 1, end).join("\n").trimEnd();
     },
   };
   keepers.set(sessionId, keeper);

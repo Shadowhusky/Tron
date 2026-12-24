@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { ArrowDown, SquarePen, X } from "lucide-react";
+import { FindBar, type Finding } from "../../../components/ui/FindBar";
 import { STORAGE_KEYS } from "../../../constants/storage";
 import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
+import { giveKeysBack } from "../../../services/keys";
 import { whenIdle } from "../../../utils/whenIdle";
 import type { AgentStep } from "../../../types";
 import type { AssistantMode, Attachment } from "../assistant";
 import { ThreadContext, type ThreadActions } from "../threadContext";
 import { countSections, readThread, type Along, type Now, type Section } from "../threadModel";
+import { useFindText } from "../useFindText";
 import { useFollow } from "../useFollow";
 import { ThreadEmpty } from "./ThreadEmpty";
 import { ThreadSection } from "./ThreadSection";
@@ -95,6 +99,32 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
     from,
   });
 
+  const { matches, find, stop } = useFindText({ scroller, content, hold });
+  const [finding, setFinding] = useState<Finding | null>(null);
+  const lastQuery = useRef("");
+  useEffect(() => {
+    const onSearch = (e: Event) => {
+      const { sessionId: id, query } = (e as CustomEvent).detail;
+      if (id !== sessionId) return;
+      const selection = window.getSelection();
+      const selected = content.current?.contains(selection?.anchorNode ?? null) ? String(selection).split("\n")[0] : "";
+      // At once, or the first letter that follows would go to the box.
+      flushSync(() => setFinding((was) => ({ query: query || selected || lastQuery.current, isGiven: !!query, round: (was?.round ?? 0) + 1 })));
+    };
+    window.addEventListener("tron:threadSearch", onSearch);
+    return () => window.removeEventListener("tron:threadSearch", onSearch);
+  }, [sessionId, content]);
+  const onFind = (query: string, back?: boolean) => {
+    lastQuery.current = query;
+    return find(query, back);
+  };
+  const closeFind = () => {
+    setFinding(null);
+    stop();
+    (document.activeElement as HTMLElement | null)?.blur();
+    giveKeysBack();
+  };
+
   // Sizes have to be known before anything off screen may be skipped, or a restored position would be off.
   const [measured, setMeasured] = useState(false);
   useEffect(() => {
@@ -169,6 +199,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
             </button>
           )}
         </div>
+        {finding && <FindBar key={finding.round} finding={finding} place="the conversation" matches={matches} onFind={onFind} onClose={closeFind} />}
         {away && (
           <button type="button" className="jump" aria-label="Go to the newest line" title="Go to the newest line" onClick={follow}>
             <ArrowDown />

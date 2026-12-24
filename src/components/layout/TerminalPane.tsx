@@ -259,12 +259,22 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   useHotkey("togglePanelChrome", () => active && place.keep(hidden), [active, hidden]);
   useHotkey("toggleOverlay", () => active && show(!open), [active, open]);
   useHotkey("clearTerminal", () => active && clearScreen(), [active, sessionId]);
-  useHotkey("find", () => {
-    if (!active) return;
-    // The conversation may lie over the terminal.
-    if (single) setOpen(false);
-    window.dispatchEvent(new CustomEvent("tron:terminalSearch", { detail: { sessionId } }));
-  }, [active, single, sessionId]);
+  /** Which of the two sheets somebody used last. */
+  const used = useRef("terminal");
+  const noteUse = (e: { target: EventTarget }) => {
+    used.current = (e.target as Element).closest<HTMLElement>("[data-sheet]")?.dataset.sheet ?? used.current;
+  };
+  /** Finds where somebody reads, or in the sheet that is asked for. On a phone one of them lies over the other. */
+  const find = useHandler((place?: "terminal" | "thread", query?: string) => {
+    const reads = open && !changes.shown && (single || used.current === "thread") ? "thread" : "terminal";
+    const wanted = place ?? reads;
+    if (wanted === "thread") {
+      if (changes.shown) changes.toThread();
+      setOpen(true);
+    } else if (single) setOpen(false);
+    window.dispatchEvent(new CustomEvent(wanted === "thread" ? "tron:threadSearch" : "tron:terminalSearch", { detail: { sessionId, query } }));
+  });
+  useHotkey("find", () => active && find(), [active, find]);
   useHotkey("clearAgent", () => active && forget(), [active, sessionId]);
   useHotkey("stopAgent", () => {
     if (active && working && !document.activeElement?.closest(".xterm")) agent.stopAgent();
@@ -297,6 +307,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (e.type === "tron:ask") return active && detail.prompt && onAskAgain(detail.prompt);
     if (e.type === "tron:toggleAgent") return active && show(!open);
     if (detail.sessionId !== sessionId) return;
+    if (e.type === "tron:find") find(detail.place, detail.query);
     if (e.type === "tron:addToInput") onUse(detail.text);
     if (e.type === "tron:assist") onAssist(detail.action, detail.selection, detail.command);
     if (e.type === "tron:agentManuallyStopped") box.current?.giveBack(detail.prompt, detail.images);
@@ -305,7 +316,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     const stop = new AbortController();
     const { signal } = stop;
     window.addEventListener("keydown", onKey, { signal });
-    for (const event of ["tron:ask", "tron:toggleAgent", "tron:addToInput", "tron:assist", "tron:agentManuallyStopped"]) window.addEventListener(event, onEvent, { signal });
+    for (const event of ["tron:ask", "tron:toggleAgent", "tron:find", "tron:addToInput", "tron:assist", "tron:agentManuallyStopped"]) window.addEventListener(event, onEvent, { signal });
     return () => stop.abort();
   }, [onEvent, onKey]);
 
@@ -365,7 +376,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       onPointerDownCapture={focusPane}
       onFocusCapture={() => setFocusedSession(sessionId)}
     >
-      <motion.div className="sheets" style={{ y }} onPointerDown={swipe} onContextMenu={onContextMenu}>
+      <motion.div className="sheets" style={{ y }} onPointerDown={swipe} onPointerDownCapture={noteUse} onWheelCapture={noteUse} onFocusCapture={noteUse} onContextMenu={onContextMenu}>
         <PaneHead
           sessionId={sessionId}
           away={tight}

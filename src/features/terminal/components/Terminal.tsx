@@ -11,6 +11,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { SerializeAddon } from "@xterm/addon-serialize";
+import { FindBar, type Finding, type Matches } from "../../../components/ui/FindBar";
 import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
@@ -47,7 +48,7 @@ import { watchProgramStatus } from "../statusSignal";
 import { createTypedLine } from "../typedLine";
 import { watchCalls } from "../callSignal";
 import { watchWaiting } from "../waitSignal";
-import { drawNow, drawSelectionsOnly } from "../drawing";
+import { drawNow, drawSelectionsOnly, placeOfSelection } from "../drawing";
 import { keyboardComposes, macKey, readKeyboard } from "../macKeys";
 import { asPaste } from "../../../utils/pasteToTerminal";
 import { findColours, terminalColours } from "../theme";
@@ -56,7 +57,6 @@ import { makeSturdy } from "../sturdy";
 import { scrollByTouch } from "../touchScroll";
 import { useLead } from "../useLead";
 import { suitWindows } from "../windows";
-import { TerminalFind, type Matches } from "./TerminalFind";
 import "@xterm/xterm/css/xterm.css";
 
 /** Shortcuts the window leaves alone while the terminal has the focus. */
@@ -123,7 +123,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const [isThere, setIsThere] = useState(false);
   useLead(sessionId, !!isActive && isThere, () => xtermRef.current && { cols: xtermRef.current.cols, rows: xtermRef.current.rows });
 
-  const [finding, setFinding] = useState<{ query: string; round: number } | null>(null);
+  const [finding, setFinding] = useState<Finding | null>(null);
   const isFinding = finding !== null;
   const [matches, setMatches] = useState<Matches | null>(null);
   /** What was looked for last, and what had the focus before. */
@@ -1257,16 +1257,18 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   }, [sessionId]);
 
   useEffect(() => {
-    const on = (name: string, run: () => void) => {
-      const listener = (e: Event) => (e as CustomEvent).detail?.sessionId === sessionId && run();
+    const on = (name: string, run: (detail: { query?: string }) => void) => {
+      const listener = (e: Event) => (e as CustomEvent).detail?.sessionId === sessionId && run((e as CustomEvent).detail);
       window.addEventListener(name, listener);
       return () => window.removeEventListener(name, listener);
     };
     const stops = [
-      on("tron:terminalSearch", () => {
+      on("tron:terminalSearch", ({ query }) => {
         const [selected] = (xtermRef.current?.getSelection() ?? "").split("\n");
+        // The last match is counted from the end, not from what is selected.
+        if (query) xtermRef.current?.clearSelection();
         // At once, or the first letter that follows would go to the box.
-        flushSync(() => setFinding((was) => ({ query: selected || lastQuery.current, round: (was?.round ?? 0) + 1 })));
+        flushSync(() => setFinding((was) => ({ query: query || selected || lastQuery.current, isGiven: !!query, round: (was?.round ?? 0) + 1 })));
       }),
       on("tron:terminalSearchClose", () => {
         setFinding(null);
@@ -1336,10 +1338,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const find = (query: string, back = false) => {
     const search = searchAddonRef.current;
     lastQuery.current = query;
-    if (!query) return search?.clearDecorations();
+    if (!query) {
+      search?.clearDecorations();
+      return null;
+    }
     const options = { regex: false, caseSensitive: false, incremental: !back, decorations: findColours(resolvedTheme) };
-    if (back) search?.findPrevious(query, options);
-    else search?.findNext(query, options);
+    const isFound = back ? search?.findPrevious(query, options) : search?.findNext(query, options);
+    return isFound ? placeOfSelection(xtermRef.current!) : null;
   };
   const closeFind = () => {
     setFinding(null);
@@ -1352,7 +1357,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     <div className="shell" data-testid="terminal">
       <div ref={terminalRef} className="shell-screen" data-waiting={loading || undefined} />
       {loading && <i className="spinner" aria-label="Loading" />}
-      {finding && <TerminalFind key={finding.round} initial={finding.query} matches={matches} onFind={find} onClose={closeFind} />}
+      {finding && <FindBar key={finding.round} finding={finding} place="the terminal" matches={matches} onFind={find} onClose={closeFind} />}
     </div>
   );
 };

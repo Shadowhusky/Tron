@@ -176,6 +176,12 @@ Pages come and go: a phone throws them away, a laptop sleeps, the app starts ane
 
 The overview shows each session as a small live sheet, grouped by machine. The session on screen shrinks into its card and the picked card grows back into the window, so it is always clear where things are. A session that waits for an answer is outlined in its machine's colour. Arrow keys move, Enter opens, typing searches.
 
+## Finding
+
+- ⌘F looks where somebody reads: in the terminal or in the conversation, whichever was used last. Both have the same bar with the same keys, and mark what they find in the same two tones.
+- The bar steps down when it would lie over what it has found. The first rows cannot be scrolled out from under it.
+- The palette finds a session by its name, by what it printed and by what was said in it, the newest line first. A press opens the session at that line, with the bar, so Enter goes on to the next one. On a phone no keyboard comes up over it.
+
 ## Closing and bringing back
 
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.

@@ -88,6 +88,10 @@
   --code-value: #d9b45b;
   --code-name: #6cc7cb;
 
+  /* What somebody looks for, and the one of it they are at. The same as in the terminal, see theme.ts. */
+  --found: #3e454f;
+  --found-now: #3762a1;
+
   --line: var(--green);
   --fill: var(--line);
   --on-fill: #0b1013;
@@ -142,6 +146,9 @@
   --code-string: #16794a;
   --code-value: #8a6100;
   --code-name: #0f7480;
+
+  --found: #d9dfe7;
+  --found-now: #94befc;
 
   --on-fill: #ffffff;
 }
