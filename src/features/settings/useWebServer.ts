@@ -43,7 +43,7 @@ export function useWebServer() {
       }
       updateConfig({ webServer: { ...next, signInTold: true } });
       if (now.running) await ipc.stopWebServer();
-      if (next.enabled) await ipc.startWebServer(next.port, next.expose);
+      if (next.enabled) await ipc.startWebServer(next.port, next.expose, next.https);
     } finally {
       await look();
       setBusy(false);

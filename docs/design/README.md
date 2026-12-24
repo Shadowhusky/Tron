@@ -249,6 +249,13 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A device that came in is ready. It uses the models that are set up on the computer, without seeing a key, and follows when somebody chooses another one there. What is chosen on the device itself stays its own.
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
 
+## Calling somebody back
+
+- A device whose page is closed is told when an agent needs somebody, and when one that has worked for a while has finished. The title is the name of the session, the text says what is up and on which computer, and a press opens that session.
+- **Nobody is called about what they can see**: not while they sit at the computer, look at the page or have just touched one. As long as an agent waits, this is looked at again, so a call comes when they have left.
+- A phone is asked once, while an agent works or when Tron has just come onto the home screen. After that the switch is in the settings. The first notification comes at once and says how they look.
+- Where something is missing, the switch says what in one line, and a press shows the way: an address with HTTPS, or the home screen of an iPhone. There the icon takes a code along, so the app is signed in when it opens.
+
 ## Machines
 
 A machine is this computer, an SSH host, or another computer running Tron. Each gets a colour that stays the same for as long as the machine is known, and that people can change. This computer is green. Anything named like production is red. The rest take the next free colour from blue, pink, orange, teal, sky and slate.

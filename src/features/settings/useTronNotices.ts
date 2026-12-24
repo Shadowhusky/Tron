@@ -5,6 +5,7 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useKeychain } from "../../hooks/useKeychain";
 import { isElectronApp } from "../../utils/platform";
+import { useCallsOffer } from "../calls/useCallsOffer";
 import { useUpdateNotices } from "../updates/useUpdateNotices";
 import { isWatchingJoins, onDevicesChanged, type Joined } from "./useDevices";
 import { webServerOf } from "./useWebServer";
@@ -40,6 +41,7 @@ export function useTronNotices(): TronNotice[] {
 
   useEffect(() => onDevicesChanged((device) => device && !isWatchingJoins() && setJoined((now) => [...now, device])), []);
 
+  const offer = useCallsOffer();
   const app = isElectronApp();
   const server = webServerOf(config);
   const hide = (id: string) => setGone((now) => [...now, id]);
@@ -57,6 +59,7 @@ export function useTronNotices(): TronNotice[] {
       onDismiss: told,
     });
   }
+  if (offer) notices.push(offer);
   for (const device of joined) {
     const forget = () => setJoined((now) => now.filter((one) => one !== device));
     notices.push({

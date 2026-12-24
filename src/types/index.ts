@@ -126,6 +126,8 @@ export interface WebServerConfig {
   enabled: boolean;  // default: false on a new install
   port: number;      // default: 3888
   expose: boolean;   // default: true — bind 0.0.0.0 (network) vs 127.0.0.1 (localhost only)
+  /** With the certificate that Tailscale has for this computer. */
+  https?: boolean;
   /** Knows that every device has to sign in since 1.13. */
   signInTold?: boolean;
 }

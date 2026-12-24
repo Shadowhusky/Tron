@@ -4,6 +4,7 @@
 const SAYS = /\x1b(?:\](0|2|133|1337|7501);([^\x07\x1b]*)(?:\x07|\x1b\\)|c)/g;
 /** An agent's title begins with a sign that tells whether it works, see `titleActivity` in agentStatusDisplay.ts. */
 const SIGN = /^[✳✢✶✻✽·◐◑◒◓⠀-⣿]\s/;
+const WORKS = /^[◐◑◒◓⠀-⣿]\s/;
 const LONGEST = 4096;
 const MOST = 64;
 
@@ -14,16 +15,19 @@ class ProgramSays {
   #titles = [];
   #reports = new Map();
 
-  /** Gets only what is complete, see `SessionHistory.add`. */
+  /** Gets only what is complete, see `SessionHistory.add`. Tells whether something was said. */
   hear(text) {
-    if (!text.includes("\x1b]") && !text.includes("\x1bc")) return;
+    if (!text.includes("\x1b]") && !text.includes("\x1bc")) return false;
+    let isNews = false;
     for (const [all, kind, words] of text.matchAll(SAYS)) {
+      isNews = true;
       if (all === "\x1bc") this.#reports.clear();
       else if (kind === "7501") this.#report(words);
       else if (kind === "0" || kind === "2") this.#title(words);
       else if (words.startsWith("TronBlockStart;")) this.#command = { mark: words, at: Date.now() };
       else if (kind === "133" ? words[0] === "A" : /^Tron(?:Prompt$|BlockEnd;)/.test(words)) this.#forget();
     }
+    return isNews;
   }
 
   /** What still holds, for a page that comes later (`recallSaid`), or null. */
@@ -31,6 +35,16 @@ class ProgramSays {
     if (!this.#command && !this.#titles.length && !this.#reports.size) return null;
     const command = this.#command && { mark: this.#command.mark, ms: Date.now() - this.#command.at };
     return encodeURIComponent(JSON.stringify({ command, titles: this.#titles, reports: [...this.#reports.values()] }));
+  }
+
+  /** What an agent does and is called, for whoever is not looking. Null where none has said anything. */
+  get agent() {
+    const states = [...this.#reports.values()].map((report) => /(?:^|:)state=([a-z]+)/.exec(report)[1]);
+    if (!states.length && !this.#titles.length) return null;
+    const needsYou = states.includes("blocked");
+    const own = /(?:^|:)state=([a-z]+)/.exec(this.#reports.get("") ?? "")?.[1];
+    const working = !needsYou && (states.length ? (own ? own === "working" : states.includes("working")) : WORKS.test(this.#titles.at(-1)));
+    return { working, needsYou, title: (this.#titles.at(-1) ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim() };
   }
 
   /** The same for the end of a history. A terminal shows nothing of it. */

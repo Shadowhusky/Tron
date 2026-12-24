@@ -3,7 +3,7 @@
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
 import type { EventPusher } from "./handlers/terminal.js";
 
-type Shared = { id: string; name: string; working: boolean; needsYou: boolean };
+export type Shared = { id: string; name: string; working: boolean; needsYou: boolean };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
   id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string;
@@ -14,6 +14,8 @@ interface Here {
   isOwn(id: string): boolean;
   /** Whether a client may still use this computer. */
   isHere(client: string): boolean;
+  /** What the agents in the app do now. */
+  heard(sessions: Shared[]): void;
 }
 
 /** Unknown until the app has put back its tabs. */
@@ -31,6 +33,7 @@ function hear(list: Shared[] | null) {
   shared = list;
   for (const done of waiting.splice(0)) done();
   here.tellAll("app.sessionsChanged", visible());
+  here.heard(visible());
 }
 
 export function serveAppSessions(given: Here) {

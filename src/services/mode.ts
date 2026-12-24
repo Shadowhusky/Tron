@@ -16,6 +16,7 @@ export type TronMode = "local" | "gateway";
 let _mode: TronMode = "local";
 let _sshOnly = false;
 let _hostName = "";
+let _fromApp = false;
 let _keepsDevices = false;
 
 export function getMode(): TronMode {
@@ -46,6 +47,10 @@ export function isSshOnly() {
 export function setHostName(name?: string) {
   _hostName = name ?? "";
 }
+
+/** Whether the app serves this page, with settings of its own, and not a server without a screen. */
+export const isFromApp = () => _fromApp;
+export const setFromApp = (v: boolean) => void (_fromApp = v);
 
 /** The computer behind this page in web mode, or "" inside the desktop app. */
 export function getHostName() {

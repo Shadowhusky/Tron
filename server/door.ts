@@ -34,7 +34,7 @@ type Message = Record<string, unknown>;
 interface House {
   gateway: boolean;
   /** Said to everybody who connects. */
-  greeting: { mode: string; sshOnly: boolean; host?: string };
+  greeting: { mode: string; sshOnly: boolean; host?: string; app: boolean };
   /** A device was let in, or a known one has used a code. */
   onJoin: (device: Device) => void;
 }

@@ -23,6 +23,7 @@ export const STORAGE_KEYS = {
   BOX_AWAY: "tron_box_away",
   /** This device has been shown what is open in the app. */
   LOOKED_IN_APP: "tron_looked_in_app",
+  CALLS_OFFERED: "tron_calls_offered",
   SCANNED_COMMANDS: "tron.scannedCommands",
   SCANNED_COMMANDS_AT: "tron.scannedCommandsTs",
 } as const;

@@ -10,12 +10,15 @@ import { isElectronApp } from "../../../utils/platform";
 import { qrPath } from "../../../utils/qr";
 import { askDevices, onDevicesChanged, watchJoins, type Invitation, type Joined } from "../useDevices";
 
-const TAILSCALE = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+/** The names and the numbers that computers have in Tailscale. */
+const TAILSCALE = /\.ts\.net$|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
-const whereOf = (address: string) => {
-  const { hostname } = new URL(address);
-  return TAILSCALE.test(hostname) ? "Over Tailscale" : LOOPBACK.test(hostname) ? "On this computer" : "On your network";
+const isInTailscale = (address: string) => TAILSCALE.test(new URL(address).hostname);
+const whereOf = (address: string, all: string[]) => {
+  const { hostname, protocol } = new URL(address);
+  if (isInTailscale(address)) return protocol === "http:" && all.some((one) => one.startsWith("https:") && isInTailscale(one)) ? "Over Tailscale, by its number" : "Over Tailscale";
+  return LOOPBACK.test(hostname) ? "On this computer" : protocol === "https:" ? "At its own address" : "On your network";
 };
 
 /** Behind a proxy only the browser knows the address it used, so that one comes first. */
@@ -63,7 +66,7 @@ export function AddDevice({ round, onAgain, onClose }: AddDeviceProps) {
   const over = !!invitation && left === 0;
   const code = invitation ? showCode(invitation.code) : "";
 
-  const where = addresses.map((one, i) => ({ value: String(i), label: whereOf(one), note: new URL(one).host }));
+  const where = addresses.map((one, i) => ({ value: String(i), label: whereOf(one, addresses), note: new URL(one).host }));
   const note = came ? undefined : over ? <small>The code has run out</small> : invitation && <small>Works once, for another {clock(left)}</small>;
   const buttons = [
     ...(came ? [{ label: "Add another", type: "ghost" as const, onClick: onAgain }] : []),
@@ -106,7 +109,7 @@ export function AddDevice({ round, onAgain, onClose }: AddDeviceProps) {
               {where.length > 1 && (
                 <Select label="Where the device is" testId="add-device-where" value={String(at)} options={where} onChange={(i) => setAt(Number(i))} />
               )}
-              <p>Scan this with the camera of a phone or tablet. Tron opens and is signed in.</p>
+              <p>Scan this with the camera of a phone or tablet{address && isInTailscale(address) ? " that has Tailscale too" : ""}. Tron opens and is signed in.</p>
               <div>
                 <p>On a computer, open this address</p>
                 <div className="pair-value">

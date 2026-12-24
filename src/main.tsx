@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { initWebSocketBridge, modeReady, theDoor, watchDoor } from './services/ws-bridge'
 import { installRemoteRouting } from './services/remote-bridge'
+import { offerInstall, tellPresence } from './services/calls'
 import { loadAgain } from './services/page'
 import './index.css'
 import App from './App.tsx'
@@ -65,6 +66,8 @@ async function boot() {
     root.render(<StrictMode><SignInPage /></StrictMode>)
     await modeReady
   }
+  tellPresence()
+  offerInstall()
   // A device that was removed, or a server that asks for signing in only now.
   void atTheDoor().then(loadAgain)
   root.render(

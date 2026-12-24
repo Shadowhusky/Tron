@@ -116,6 +116,19 @@ Everybody who signs in can use the terminal as you do. Keep the port off the pub
 
 Web sites from the internet cannot connect, even in a browser on the same computer. If a proxy changes the name Tron is opened with, list that address in `TRON_ORIGINS`, for example `TRON_ORIGINS=https://tron.example.com`.
 
+### Notifications on a phone
+
+A phone can be told when an agent needs you or has finished, also while Tron is closed there. Browsers allow that only at an address with HTTPS, and Tailscale has one for every computer:
+
+1. In the [admin console of Tailscale](https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS certificates.
+2. In Tron, open **Settings → Remote access** and turn on **HTTPS over Tailscale**. Like every certificate, this one stands in a public list with the name of the computer.
+3. Press **Add a device** and scan the code with the phone.
+4. On an iPhone or iPad, Tron has to be on the Home Screen first. **Settings → Agent → Notify this iPhone when an agent needs you** shows how, and turns the notifications on once Tron is opened from there.
+
+The messages go through the push service of the browser's maker, encrypted so that only the phone can read them. Nobody is notified who sits at the computer or looks at Tron.
+
+A server without the app gets the same address with `TRON_HTTPS=tailscale`, or uses a certificate of yours with `TRON_HTTPS_CERT` and `TRON_HTTPS_KEY`. A proxy with HTTPS in front of it works as well.
+
 ### Docker
 
 Review the Compose file first. The default service is privileged, can write to the host filesystem and has access to the Docker socket. Use a trusted host and restrict network access before starting it.

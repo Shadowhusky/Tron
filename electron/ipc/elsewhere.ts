@@ -1,6 +1,6 @@
 // Sessions of this computer, elsewhere: devices signed in to the web server open the app's terminals. The same shell,
 // not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
-import { ipcMain } from "electron";
+import { ipcMain, powerMonitor } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { readSettings } from "./config";
 import { ELSEWHERE } from "./sizes";
@@ -81,7 +81,12 @@ function opened(asked: Asked) {
   if (!shows(asked)) throw new Error("Open that terminal first.");
 }
 
+/** After so many seconds without a key or the mouse somebody has left the computer. */
+const LEFT = 60;
+
 const answers = {
+  /** Then a notice there is enough, and no phone has to ring. */
+  "app.isSomebodyHere": () => !process.env.TRON_TEST_AWAY && powerMonitor.getSystemIdleState(LEFT) === "active",
   "app.models": async () => lentModels(await readSettings()),
   /** Only the web server asks this, and it says where the request goes. */
   "app.key": async ({ provider, origin }: { provider: string; origin: string }) => keyFor(await readSettings(), provider, origin),

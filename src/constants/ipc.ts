@@ -144,6 +144,13 @@ export const IPC = {
   DEVICES_OPEN: "devices.open",
   DEVICES_SELF: "devices.self",
   DEVICES_CHANGED: "devices.changed",
+  CALLS_KEY: "calls.key",
+  CALLS_WANT: "calls.want",
+  CALLS_WANTED: "calls.wanted",
+  CALLS_FORGET: "calls.forget",
+  PAGE_HERE: "page.here",
+  DEVICES_HTTPS: "devices.https",
+  DEVICES_HTTPS_AGAIN: "devices.httpsAgain",
 
   // This computer is back from sleep — event
   POWER_WAKE: "power.wake",

@@ -6,7 +6,7 @@ import path from "node:path";
 import { OutputJournal } from "../../server/handlers/replay";
 import { StreamCursor } from "../services/streamCursor";
 import { isPermanentConnectError } from "../utils/reconnect";
-const { devices, discover, aliases, verify, fingerprint, check } = createRequire(
+const { certificate, devices, discover, aliases, verify, fingerprint, check } = createRequire(
   import.meta.url,
 )("../../shared/connections.cjs");
 describe("host discovery", () => {
@@ -53,6 +53,26 @@ describe("host discovery", () => {
       expect(await discover("tailscale")).toEqual({ machines: [{ name: "B", host: "100.64.1.1", dns: "", online: false }] });
       fs.rmSync(command);
       expect(await discover("tailscale", true)).toEqual({ machines: [], trouble: "missing" });
+    });
+
+    describe("for a certificate", () => {
+      const running = (domains: string[], cert: string) =>
+        answers(`if [ "$1" = status ]; then echo '{"BackendState":"Running","CertDomains":${JSON.stringify(domains)}}'; exit; fi\n[ "$*" = "cert --cert-file=- --key-file=- studio.tail1234.ts.net" ] || exit 9\n${cert}`);
+      const pem = (kind: string, text: string) => `-----BEGIN ${kind}-----\n${text}\n-----END ${kind}-----`;
+
+      it("gets the whole chain and the key", async () => {
+        const [own, issuer, key] = [pem("CERTIFICATE", "T1dO"), pem("CERTIFICATE", "SVNTVUVS"), pem("EC PRIVATE KEY", "S0VZ")];
+        await running(["studio.tail1234.ts.net"], `cat <<'END'\n${own}\n${issuer}\n${key}\nEND`);
+        expect(await certificate()).toEqual({ name: "studio.tail1234.ts.net", cert: `${own}\n${issuer}`, key });
+      });
+      it("says what is missing for it", async () => {
+        await running([], "exit 8");
+        expect(await certificate()).toEqual({ trouble: "no-https" });
+        await running(["studio.tail1234.ts.net"], "echo 'Access denied: cert access denied' >&2; echo >&2; echo \"Use 'sudo tailscale cert'.\" >&2; exit 1");
+        expect(await certificate()).toEqual({ trouble: "no-certificate", detail: "Access denied: cert access denied" });
+        await answers(`echo '{"BackendState":"Stopped"}'`);
+        expect(await certificate()).toMatchObject({ trouble: "stopped" });
+      });
     });
   });
   it("extracts direct aliases, excluding wildcard, Match and proxy instructions", () => {

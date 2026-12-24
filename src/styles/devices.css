@@ -1,4 +1,4 @@
-/* The devices that may use this computer, and the dialog that lets the next one in. */
+/* The devices that may use this computer, the dialog that lets the next one in, and the way to a phone's home screen. */
 .device { display: flex; align-items: center; gap: 14px; min-height: 54px; }
 .device > svg { flex-shrink: 0; width: 19px; height: 19px; color: var(--ink-2); stroke-width: 1.6; }
 .device > .button { margin-right: -14px; }
@@ -13,6 +13,13 @@
 .pair-value > code { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; user-select: text; }
 .pair-value > code[data-code] { font-size: 21px; letter-spacing: .06em; }
 .pair-value > code[data-over] { color: var(--ink-3); text-decoration: line-through; }
+.home-steps { display: grid; gap: 16px; padding: 12px 22px 4px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.home-steps > li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 14px; align-items: start; }
+.home-steps svg { width: 22px; height: 22px; color: var(--ink); stroke-width: 1.6; }
+.home-steps li:last-child svg { stroke-width: 58; }
+.home-steps b { color: var(--ink); font-weight: 500; }
+.home-code { padding: 14px 22px 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.home-code > code { color: var(--ink); letter-spacing: .06em; user-select: text; white-space: nowrap; }
 .dialog-foot > small { margin-right: auto; align-self: center; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 @media (pointer: coarse) {

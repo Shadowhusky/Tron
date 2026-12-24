@@ -48,11 +48,12 @@ let restartAttempts = 0;
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
 let lastStartPort = 3888;
 let lastStartExpose = true;
+let lastStartHttps = false;
 
 const CONFIG_FILE = "tron.config.json";
 
 /** Off on a new install. Settings without the key are from before 1.12.1, when it started on, so it stays on. */
-export function readWebServerConfig(): { enabled: boolean; port: number; expose: boolean } {
+export function readWebServerConfig(): { enabled: boolean; port: number; expose: boolean; https: boolean } {
   try {
     const configPath = path.join(app.getPath("userData"), CONFIG_FILE);
     if (fs.existsSync(configPath)) {
@@ -61,10 +62,11 @@ export function readWebServerConfig(): { enabled: boolean; port: number; expose:
         enabled: raw?.webServer?.enabled !== false,
         port: raw?.webServer?.port || 3888,
         expose: raw?.webServer?.expose !== false,
+        https: raw?.webServer?.https === true,
       };
     }
   } catch { /* use defaults */ }
-  return { enabled: false, port: 3888, expose: true };
+  return { enabled: false, port: 3888, expose: true, https: false };
 }
 
 /** Resolve path to the server entry point (dev vs production). */
@@ -160,7 +162,7 @@ function scheduleRestart() {
   console.log(`[Tron] Scheduling web server restart in ${backoff}ms (attempt ${restartAttempts}/${MAX_RESTART_ATTEMPTS})...`);
   restartTimer = setTimeout(async () => {
     restartTimer = null;
-    const result = await startWebServer(lastStartPort, lastStartExpose);
+    const result = await startWebServer(lastStartPort, lastStartExpose, lastStartHttps);
     if (!result.success) scheduleRestart();
   }, backoff);
 }
@@ -172,7 +174,7 @@ function cancelRestart() {
 }
 
 /** Start the web server as a forked child process. */
-export async function startWebServer(port: number, expose = true): Promise<{ success: boolean; port?: number; error?: string }> {
+export async function startWebServer(port: number, expose = true, https = false): Promise<{ success: boolean; port?: number; error?: string }> {
   if (serverProcess || claiming) return { success: false, error: "Server is already running" };
 
   const fail = (error: string) => {
@@ -181,6 +183,7 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
     return { success: false, error };
   };
   lastStartExpose = expose;
+  lastStartHttps = https;
   lastError = null;
 
   const serverPath = getServerPath();
@@ -204,6 +207,7 @@ export async function startWebServer(port: number, expose = true): Promise<{ suc
         TRON_HOST: host,
         TRON_DEV: isDev ? "true" : "false",
         TRON_DESKTOP: "1",
+        TRON_HTTPS: https ? "tailscale" : "",
       },
       stdio: ["pipe", "pipe", "pipe", "ipc"],
     });
@@ -306,12 +310,11 @@ function getLocalIPs(): string[] {
  * Start the web server with automatic restart on crash.
  * Use this instead of `startWebServer` for the initial app startup.
  */
-export async function startWebServerManaged(port: number, expose = true) {
+export async function startWebServerManaged(port: number, expose = true, https = false) {
   intentionalStop = false;
   restartAttempts = 0;
   lastStartPort = port;
-  lastStartExpose = expose;
-  const result = await startWebServer(port, expose);
+  const result = await startWebServer(port, expose, https);
   if (!result.success) scheduleRestart();
   return result;
 }
@@ -333,12 +336,12 @@ export function getWebServerStatus(): { running: boolean; port: number | null; e
 export function registerWebServerHandlers() {
   // Its connections slept too.
   for (const event of ["sleep", "wake"]) power.on(event, () => askTheServer(`power.${event}`).catch(() => {}));
-  ipcMain.handle("webServer.start", async (_event, port: number, expose?: boolean) => {
+  ipcMain.handle("webServer.start", async (_event, port: number, expose?: boolean, https?: boolean) => {
     // Manual start from Settings should reset the restart counter so a stuck
     // server (max attempts hit) can be unwedged without restarting the app.
     intentionalStop = false;
     cancelRestart();
-    return startWebServer(port || 3888, expose ?? true);
+    return startWebServer(port || 3888, expose ?? true, https === true);
   });
 
   ipcMain.handle("webServer.stop", async () => {
@@ -351,6 +354,8 @@ export function registerWebServerHandlers() {
   ipcMain.handle("devices.list", () => askTheServer("devices.list"));
   ipcMain.handle("devices.code", () => askTheServer("devices.code"));
   ipcMain.handle("devices.remove", (_event, id: string) => askTheServer("devices.remove", String(id)));
+  ipcMain.handle("devices.https", () => askTheServer("devices.https"));
+  ipcMain.handle("devices.httpsAgain", () => askTheServer("devices.httpsAgain"));
   ipcMain.handle("devices.self", () => computer.introduction());
   // The browser here comes in like any other device, so it is in the list and can be removed.
   ipcMain.handle("devices.open", async () => {

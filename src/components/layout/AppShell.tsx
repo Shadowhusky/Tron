@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -12,6 +12,7 @@ import { UpdateDialog } from "../../features/updates/UpdateDialog";
 import { useAttention } from "../../hooks/useAttention";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
+import { useCalled } from "../../features/calls/useCalled";
 import { useFirstLook } from "../../hooks/useFirstLook";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useSize } from "../../hooks/useSize";
@@ -43,6 +44,7 @@ import { Workspace } from "./Workspace";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
+const HomeScreen = lazy(() => import("../../features/calls/HomeScreen").then((m) => ({ default: m.HomeScreen })));
 
 /** Longer than the sidebar's transition, so terminals resize once, after it. */
 const SIDEBAR_MS = 280;
@@ -99,6 +101,7 @@ export function AppShell() {
 
   const [settingUp, setSettingUp] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [connect, setConnect] = useState<Wanted | null>(null);
   const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false, times: 0 });
   const openPalette = useCallback((query: string, sessionsOnly = false) => setPalette(({ times }) => ({ open: true, query, sessionsOnly, times: times + 1 })), []);
@@ -122,6 +125,7 @@ export function AppShell() {
   const [drawer, setDrawer] = useState(false);
   const closeDrawer = useCallback(() => setDrawer(false), []);
   useFirstLook(isHydrated && isLoaded && !docked, useCallback(() => setDrawer(true), []));
+  useCalled(isHydrated, closeDrawer);
   const drawerOpen = drawer && !docked;
   const hideSidebar = !!config.hideSidebar;
   const toggleSidebar = useCallback(() => {
@@ -143,6 +147,7 @@ export function AppShell() {
       on<{ sessionId: string }>("tron:focusSession", ({ sessionId }) => revealSession(sessionId)),
       on<{ query?: string }>("tron:openCommandPalette", ({ query = "" }) => openPalette(query)),
       on("tron:toggleSidebar", toggleSidebar),
+      on("tron:homeScreen", () => setAdding(true)),
     ];
     return () => stops.forEach((stop) => stop());
   }, [openPalette, revealSession, toggleSidebar]);
@@ -309,6 +314,9 @@ export function AppShell() {
 
       <Once when={saved}>
         <SavedTabsModal show={saved} onLoad={loadSaved} onClose={() => setSaved(false)} />
+      </Once>
+      <Once when={adding}>
+        <HomeScreen show={adding} onClose={() => setAdding(false)} />
       </Once>
       <Onboarding open={settingUp} onOpenChange={setSettingUp} />
       <UpdateDialog />

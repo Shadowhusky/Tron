@@ -24,13 +24,15 @@ import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { createChanges } from "./handlers/changes.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { addressesOf, invitation } from "./addresses.js";
+import { callDevices } from "./callDevices.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
 import { openDoor } from "./door.js";
 import { settingsWith, settingsWithout, withItsKey, withKey } from "./lent.js";
+import { certificateSource, keepCertificate, openFront } from "./secure.js";
 import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
-import { convert, dropOld, forget, pageFor, pageOf, putAway, settingsOf, touch } from "./pages.js";
+import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf, touch } from "./pages.js";
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
@@ -75,7 +77,7 @@ const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
 const changes = createChanges(dataDir);
 
-const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName() };
+const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName(), app: inApp };
 const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
 /** What one device opened is no other's: where they sign in, and in a gateway, which several people use. */
 const keepsApart = !!door.gate.needs || serverMode === "gateway";
@@ -98,6 +100,10 @@ app.use(compression({
 }));
 
 const server = http.createServer(app);
+const findCertificate = certificateSource(process.env);
+const front = findCertificate && openFront(server);
+/** What listens at the port. */
+const listener = front?.front ?? server;
 
 const refused = new Set<string>();
 /** Any web site can send requests here with the browser of somebody who visits it. */
@@ -577,11 +583,16 @@ const activeConnections = new Map<string, WebSocket>();
 const visits = new WeakMap<WebSocket, string | undefined>();
 /** Devices that are in, but wait to hear which page is theirs. */
 const arriving = new Map<WebSocket, string>();
+const caller = callDevices({
+  file: keptFile("calls.json"),
+  host: greeting.host ?? "",
+  ownerOf: (session) => terminal.getSessionOwners().get(session),
+  isSomebodyHere: () => (inApp ? askApp<boolean>("app.isSomebodyHere").catch(() => false) : Promise.resolve(false)),
+});
+terminal.onAgents(caller.heard, caller.closed);
 // The page connects again as soon as it can, and gets what it missed from the journal.
 terminal.onSilentClient((clientId) => activeConnections.get(clientId)?.terminate());
 
-/** A client is one tab of one device. */
-const partsOf = (clientId: string) => clientId.split(".") as [device: string, page: string];
 const pagesIn = (clients: Iterable<string>, device: string) =>
   new Set([...clients].map(partsOf).filter(([its]) => its === device).map(([, page]) => page));
 
@@ -715,6 +726,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
     if (door.gate.needs) void door.devices.seen(device).then(() => tellDevices());
     terminal.forgetClient(clientId);
     awayFromApp(clientId);
+    caller.away(clientId);
     // A page refresh loses the renderer's run state, so its CLI runs can't be
     // picked up again — stop them instead of letting them work unattended.
     cliAgents.stopAll(clientId);
@@ -773,9 +785,23 @@ async function putOut(device: string) {
     pendingCleanups.delete(clientId);
   }
   for (const clientId of [...journals.keys()]) if (partsOf(clientId)[0] === device) journals.delete(clientId);
-  await forget(device);
+  await Promise.all([forget(device), caller.forget(device)]);
   tellDevices();
   return true;
+}
+
+const certificate = findCertificate && front
+  ? keepCertificate(findCertificate, front.install, ({ state, name, trouble, detail }) => {
+      if (state === "on") console.log(`[Tron Web] With HTTPS at https://${name}:${PORT}`);
+      if (state === "failed") console.log(`[Tron Web] No certificate for HTTPS (${trouble}). ${detail ?? ""}`);
+      tellDevices();
+    })
+  : null;
+
+/** Where a browser finds this server. With HTTPS it can do more, so that one comes first. */
+function addresses() {
+  const { state, name } = certificate?.now ?? {};
+  return [...(state === "on" && name ? [`https://${name}:${PORT}`] : []), ...addressesOf(HOST, PORT)];
 }
 
 /** For the settings, in the app and on every device that is signed in. */
@@ -793,13 +819,16 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
       sessions: sessions.filter((device) => device === id).length,
     }));
   },
-  "devices.code": () => ({ ...door.code.make(), addresses: addressesOf(HOST, PORT) }),
+  "devices.code": () => ({ ...door.code.make(), addresses: addresses() }),
   "devices.remove": (id) => putOut(String(id)),
+  "devices.https": () => certificate?.now ?? { state: "off" },
+  "devices.httpsAgain": () => certificate?.again(),
 };
 serveAppSessions({
   tellAll,
   isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
   isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
+  heard: (sessions) => caller.heardApp(sessions),
 });
 answerApp({
   ...deviceChannels,
@@ -1049,8 +1078,17 @@ async function handleInvoke(
     case "devices.list":
     case "devices.code":
     case "devices.remove":
+    case "devices.https":
+    case "devices.httpsAgain":
       if (!door.gate.codes) throw new Error("This server does not keep a list of devices.");
       return deviceChannels[channel](data, device);
+    case "calls.key":
+    case "calls.want":
+    case "calls.wanted":
+    case "calls.forget":
+      // Without signing in nobody knows one device from the other.
+      if (!door.gate.needs) throw new Error("Only devices that sign in can be called.");
+      return caller.channels[channel](data, device);
     case "config.getSystemPaths": {
       const home = process.env.HOME || os.homedir();
       return {
@@ -1120,6 +1158,7 @@ async function handleInvoke(
 }
 
 function handleSend(channel: string, data: any, clientId: string) {
+  if (channel === "page.here") return caller.page(clientId, data);
   if (keepsApart && !mayReach(partsOf(clientId)[0], data)) return;
   // SSH-only mode: only allow send channels for SSH sessions
   if (sshOnly) {
@@ -1149,7 +1188,7 @@ function handleSend(channel: string, data: any, clientId: string) {
 // server.on("error") handler below and the uncaughtException safety net
 // to decide whether to terminate or stay alive.
 let serverStarted = false;
-server.on("listening", () => { serverStarted = true; });
+listener.on("listening", () => { serverStarted = true; });
 
 // Explicit error listener — without this, EADDRINUSE surfaces as an
 // uncaughtException with the generic "fatal startup error" message and the
@@ -1158,7 +1197,7 @@ server.on("listening", () => { serverStarted = true; });
 // so the parent can react. Post-startup errors are logged but don't exit —
 // matches the historical uncaughtException semantics so transient network
 // errors don't take down the server.
-server.on("error", (err: any) => {
+listener.on("error", (err: any) => {
   const code = err?.code || "EUNKNOWN";
   const msg = `${code}: ${err?.message || String(err)}`;
   if (serverStarted) {
@@ -1176,7 +1215,7 @@ server.on("error", (err: any) => {
 // Keys of older versions are plain text until a file has been read once.
 void Promise.allSettled([savedTabs.read(), remoteProfiles.read(), ssh.readClientProfiles()]);
 
-server.listen(PORT, HOST, async () => {
+listener.listen(PORT, HOST, async () => {
   // Made before anybody knows that the server runs, or it would replace one that `npm run pair` has just made.
   const isNew = !inApp && door.gate.needs === "code" && !(await door.devices.list()).length;
   const firstCode = isNew ? door.code.make().code : null;

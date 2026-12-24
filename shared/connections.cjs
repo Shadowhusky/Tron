@@ -53,39 +53,68 @@ const COMMANDS = {
 const APPS = { darwin: ["/Applications/Tailscale.app"], win32: [path.join(WINDOWS_FOLDER, "tailscale-ipn.exe")] };
 const TROUBLES = { NeedsLogin: "signed-out", NeedsMachineAuth: "waiting" };
 
+const runTailscale = (command, words, timeout) =>
+  run(command, words, {
+    timeout,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+    // Without a terminal around it, the one file on a Mac takes itself for the app and refuses.
+    env: { ...env, TAILSCALE_BE_CLI: "1" },
+  });
+
 /** Null when there is no such command. */
 async function askTailscale(command) {
   try {
-    const { stdout } = await run(command, ["status", "--json"], {
-      // A busy computer takes a few seconds to start it.
-      timeout: 10_000,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-      // Without a terminal around it, the one file on a Mac takes itself for the app and refuses.
-      env: { ...env, TAILSCALE_BE_CLI: "1" },
-    });
-    const status = JSON.parse(stdout);
-    if (status.BackendState === "Running") return { machines: devices(status) };
-    return { machines: [], trouble: TROUBLES[status.BackendState] ?? "stopped" };
+    // A busy computer takes a few seconds to start it.
+    const status = JSON.parse((await runTailscale(command, ["status", "--json"], 10_000)).stdout);
+    return status.BackendState === "Running" ? { command, status } : { trouble: TROUBLES[status.BackendState] ?? "stopped" };
   } catch (error) {
     if (error.code === "ENOENT") return null;
-    return { machines: [], trouble: error.killed ? "silent" : "stopped" };
+    return { trouble: error.killed ? "silent" : "stopped" };
   }
 }
 
-/** The machines, or why there are none and what to open about it. */
-async function tailscale() {
+/** What it says while it is connected, or why it is not and what to open about it. */
+async function connectedTailscale() {
   // Tests name another program, so that they never see the machines of whoever runs them.
   const commands = env.TRON_TEST_TAILSCALE ? [env.TRON_TEST_TAILSCALE] : (COMMANDS[platform] ?? []);
   let found = null;
   for (const command of commands) {
     const answer = await askTailscale(command);
-    if (answer && !answer.trouble) return answer;
+    if (answer?.status) return answer;
     found ??= answer;
   }
-  if (!found) return { machines: [], trouble: "missing" };
+  if (!found) return { trouble: "missing" };
   const app = (APPS[platform] ?? []).find((file) => existsSync(file));
   return { ...found, ...(app && { app }) };
+}
+
+/** The machines, or why there are none. */
+async function tailscale() {
+  const { status, trouble, app } = await connectedTailscale();
+  return status ? { machines: devices(status) } : { machines: [], trouble, ...(app && { app }) };
+}
+
+const PEM = (kind) => new RegExp(`-----BEGIN ${kind}-----[^-]+-----END ${kind}-----`, "g");
+/** The first time it is made while Tailscale waits, which takes half a minute. */
+const MAKES_CERTIFICATE = 180_000;
+
+/**
+ * A certificate for the name that this computer has in Tailscale, which every browser there trusts. Tailscale renews it
+ * by itself when it is asked in time. Whoever asks gets the key, so it goes nowhere else.
+ */
+async function certificate() {
+  const { command, status, ...trouble } = await connectedTailscale();
+  if (!status) return trouble;
+  const [name] = status.CertDomains ?? [];
+  if (!name) return { trouble: "no-https" };
+  try {
+    const { stdout } = await runTailscale(command, ["cert", "--cert-file=-", "--key-file=-", name], MAKES_CERTIFICATE);
+    const [cert, key] = [stdout.match(PEM("CERTIFICATE"))?.join("\n"), stdout.match(PEM("(?:EC |RSA )?PRIVATE KEY"))?.[0]];
+    return cert && key ? { name, cert, key } : { trouble: "no-certificate" };
+  } catch (error) {
+    return { trouble: "no-certificate", detail: clean(String(error.stderr ?? "").trim().split("\n")[0]) };
+  }
 }
 
 // Static, direct aliases only. Never evaluate Match exec, Include, ProxyCommand
@@ -297,6 +326,7 @@ function check(client, within) {
   }
 }
 module.exports = {
+  certificate,
   newClient,
   devices,
   aliases,

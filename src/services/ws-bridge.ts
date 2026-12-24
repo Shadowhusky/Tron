@@ -5,7 +5,7 @@
  */
 
 import { StreamCursor, tellOutputMissing } from "./streamCursor";
-import { setMode, setSshOnly, setHostName, setKeepsDevices } from "./mode";
+import { setMode, setSshOnly, setFromApp, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
@@ -279,6 +279,7 @@ function connect() {
       setMode(mode);
       setSshOnly(!!msg.sshOnly);
       setHostName(msg.host);
+      setFromApp(!!msg.app);
       if (!modeResolved && _modeResolve) {
         modeResolved = true;
         _modeResolve(mode);

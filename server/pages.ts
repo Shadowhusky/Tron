@@ -12,6 +12,9 @@ const LONG_AGO = 90 * 86_400_000;
 /** The page of a browser that does not tell its tabs apart. */
 export const ONLY_PAGE = "main";
 
+/** A client is one tab of one device. */
+export const partsOf = (client: string) => client.split(".") as [device: string, page: string];
+
 /** Where a client that did not sign in keeps its things. Only that client knows its id, so the disk does not show it. */
 export const folderOf = (client: string) => createHash("sha256").update(client).digest("hex").slice(0, 32);
 

@@ -74,6 +74,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   "devices.remove",
   "devices.open",
   "devices.self",
+  "devices.https",
+  "devices.httpsAgain",
   "updater.checkForUpdates",
   "updater.downloadUpdate",
   "updater.quitAndInstall",
@@ -327,8 +329,8 @@ const electronAPI = {
     clearAllPersistedHistory: () =>
       ipcRenderer.invoke("terminal.history.clearAll") as Promise<{ deletedCount: number }>,
     // Web Server
-    startWebServer: (port: number, expose?: boolean) =>
-      ipcRenderer.invoke("webServer.start", port, expose) as Promise<{ success: boolean; port?: number; error?: string }>,
+    startWebServer: (port: number, expose?: boolean, https?: boolean) =>
+      ipcRenderer.invoke("webServer.start", port, expose, https) as Promise<{ success: boolean; port?: number; error?: string }>,
     stopWebServer: () =>
       ipcRenderer.invoke("webServer.stop") as Promise<{ success: boolean }>,
     getWebServerStatus: () =>

@@ -6,6 +6,7 @@ import { isElectronApp } from "../../../utils/platform";
 import { hereName } from "../providers";
 import { useWebServer } from "../useWebServer";
 import { Devices } from "./Devices";
+import { Https } from "./Https";
 import { PortField } from "./PortField";
 
 const REACH = [
@@ -48,6 +49,7 @@ function OnThisComputer() {
           onChange={(reach) => void apply({ ...wanted, expose: reach === "network" })}
         />
       </div>
+      {expose && <Https on={!!wanted.https} port={running ? at : null} onChange={(https) => void apply({ ...wanted, https })} />}
       <PortField port={port} own={running ? at : null} onSave={(next) => void apply({ ...wanted, port: next })} />
 
       {enabled && running && !slow ? (

@@ -1,6 +1,8 @@
 import { SliderRow } from "../../../components/ui/SliderRow";
 import { SwitchRow } from "../../../components/ui/Switch";
 import { useConfig } from "../../../contexts/ConfigContext";
+import { CallsRow } from "../../calls/CallsRow";
+import { useCalls } from "../../calls/useCalls";
 import { useModelConfig } from "../useModelConfig";
 import { useNotifications } from "../useNotifications";
 
@@ -10,6 +12,7 @@ export function Agent() {
   const { aiBehavior, updateAIBehavior } = useConfig();
   const { ai, limit } = useModelConfig();
   const notifications = useNotifications();
+  const { state } = useCalls();
   return (
     <>
       <SwitchRow
@@ -40,18 +43,22 @@ export function Agent() {
         testId="toggle-aiTabTitles"
         onChange={(aiTabTitles) => updateAIBehavior({ aiTabTitles })}
       />
-      <SwitchRow
-        label="Notify me when something finishes"
-        note={
-          notifications.missing ? "This browser cannot show notifications from Tron."
-          : notifications.blocked ? "This browser blocks them. Allow notifications for this page in its settings, then reload."
-          : "Or when it needs a yes from you. Only while you are in another window."
-        }
-        on={notifications.on}
-        disabled={notifications.missing || notifications.blocked}
-        testId="toggle-desktopNotifications"
-        onChange={(on) => void notifications.turn(on)}
-      />
+      {state && state !== "never" ? (
+        <CallsRow />
+      ) : (
+        <SwitchRow
+          label="Notify me when something finishes"
+          note={
+            notifications.missing ? "This browser cannot show notifications from Tron."
+            : notifications.blocked ? "This browser blocks them. Allow notifications for this page in its settings, then reload."
+            : "Or when it needs a yes from you. Only while you are in another window."
+          }
+          on={notifications.on}
+          disabled={notifications.missing || notifications.blocked}
+          testId="toggle-desktopNotifications"
+          onChange={(on) => void notifications.turn(on)}
+        />
+      )}
       <SliderRow
         label="Steps for one request"
         note="A request that gets this far ends there. Claude Code and Codex set their own limit."

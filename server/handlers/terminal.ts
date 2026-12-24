@@ -64,13 +64,22 @@ export function openOutput(
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
     folders.get(sessionId)?.printed(complete);
-    output.says.hear(complete);
+    if (output.says.hear(complete)) heardAgent(sessionId, output.says.agent);
     output.push(data);
   });
   return output;
 }
 
+let heardAgent: (sessionId: string, agent: SessionOutput["says"]["agent"]) => void = () => {};
+let closed: (sessionId: string) => void = () => {};
+/** What the agents in these sessions say they do, null once the prompt is back, and which sessions are closed. */
+export function onAgents(heard: typeof heardAgent, over: typeof closed) {
+  heardAgent = heard;
+  closed = over;
+}
+
 function closeOutput(sessionId: string) {
+  closed(sessionId);
   const output = outputs.get(sessionId);
   output?.end();
   output?.picture.dispose();
