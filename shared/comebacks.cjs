@@ -2,12 +2,12 @@
 // itself how that is done (see resumeReports.cjs), and Claude Code notes its conversation on the disk (see claudeCode.cjs).
 const fs = require("node:fs");
 const path = require("node:path");
-const { begunBy, conversationAmong, lineFor } = require("./claudeCode.cjs");
+const { conversationAmong, lineFor } = require("./claudeCode.cjs");
 const { readJson, Writer } = require("./files.cjs");
 const { end, programsOn, runs } = require("./programsOn.cjs");
 const { newToken, readReport } = require("./resumeReports.cjs");
 const { asWord } = require("./shellIntegration.cjs");
-const { calm, whenStarted } = require("./shellStart.cjs");
+const { whenReady } = require("./shellStart.cjs");
 
 /** A program has said its name before it has noted its conversation. While it works, it says something all the time, so the pause grows. */
 const SOON_MS = 1_000;
@@ -18,10 +18,9 @@ const LAST_LOOK_MS = 2_500;
 const KEPT_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 const MOST_CLOSED = 20;
 const LONGEST_LINE = 1_000;
-/** Until it takes pastes, a shell still draws its prompt. Not every one says so. */
-const DRAWS_MS = 500;
 /** The next command in a session is the one that Tron types. */
 const COMES = "comes";
+const WINDOWS = process.platform === "win32";
 
 const REPORT = /\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 /** What terminals answer by themselves, to a shell that asks. Everything else was typed. */
@@ -77,7 +76,7 @@ class Comebacks {
     const waits = isThere ? { ...record, asks: !isWanted || record.asks } : null;
     this.#keep(id, isThere ? record : null);
     const token = isRoot ? null : newToken();
-    this.#sessions.set(id, { kind, token, reports: new Map(), waits, returns: null, timer: null, lookedAt: 0, looks: 0, restsSince: 0, run: null });
+    this.#sessions.set(id, { kind, token, reports: new Map(), waits, returns: null, timer: null, lookedAt: 0, looks: 0, restsSince: 0, run: null, says: "", front: null });
     return { token, folder: waits?.folder };
   }
 
@@ -181,9 +180,12 @@ class Comebacks {
       if (session.run !== COMES) this.#keep(id, (session.waits = session.returns = null));
       session.run = running.at;
     }
-    if (session.waits || (session.timer && !rests) || (rests && !session.returns && !this.#records.has(id))) return;
+    // A turn of an agent begins or ends, or it has another conversation. That is not to be lost when Tron crashes a moment later.
+    const { title, working } = output?.says.agent ?? {};
+    const isAnother = session.says !== (session.says = `${working} ${title}`);
+    if (session.waits || (session.timer && !rests && !isAnother) || (rests && !session.returns && !this.#records.has(id))) return;
     clearTimeout(session.timer);
-    if (rests) session.looks = 0;
+    if (rests || isAnother) session.looks = 0;
     const pause = rests ? JUST_ENDED_MS : Math.max(SOON_MS, session.lookedAt + Math.min(AGAIN_MS, SOON_MS * 2 ** session.looks) - Date.now());
     session.timer = setTimeout(() => {
       session.timer = null;
@@ -206,6 +208,8 @@ class Comebacks {
     const mayComeBack = isLast || agent || session.reports.size || /claude/i.test(running?.command ?? "");
     const found = mayComeBack ? await this.#whatRuns(session, shell, prompt, running, isLast) : null;
     if (this.#sessions.get(id) !== session) return;
+    // The system could not be asked. What was found before holds until it can.
+    if (found === undefined && this.#records.has(id)) return;
     if (!found) return session.returns ? undefined : this.#keep(id, this.#offerOf(running, prompt));
     if (session.returns) output.picture.goesOn();
     session.returns = null;
@@ -221,8 +225,17 @@ class Comebacks {
 
   /** The line or the words for what is in front of the terminal, or null when it cannot come back. */
   async #whatRuns(session, shell, prompt, running, isLast) {
-    const all = await programsOn(shell.ptsName);
-    const front = all ? all.filter(({ isInFront }) => isInFront) : running ? await begunBy(running) : [];
+    // That stays the same while the program runs that was found there, and nobody has to ask again.
+    const { front: before } = session;
+    const isSame = !!before?.pid && before.run === running?.at && runs(before.pid);
+    const programs = isSame ? before.programs : (await programsOn(shell))?.filter(({ isInFront }) => isInFront);
+    if (!programs) return undefined;
+    const found = await this.#comesBackWith(session, shell, prompt, running, programs, isLast);
+    session.front = { programs, run: running?.at, pid: found?.pid };
+    return found;
+  }
+
+  async #comesBackWith(session, shell, prompt, running, front, isLast) {
     const conversation = await conversationAmong(front, isLast);
     if (conversation) {
       const isInside = conversation.parent !== shell.pid;
@@ -230,7 +243,7 @@ class Comebacks {
       return goesOn && { ...ownerOf(conversation), line: goesOn.line, folder: goesOn.isPlain && prompt.speaks ? prompt.last : undefined };
     }
     for (const pid of session.reports.keys()) if (!runs(pid)) session.reports.delete(pid);
-    return all ? this.#reported(session, front, shell.pid, running) : this.#reportedLast(session, running);
+    return WINDOWS ? this.#reportedLast(session, front, running) : this.#reported(session, front, shell.pid, running);
   }
 
   /** What a program in front has said of itself. One that runs inside another one comes back with that. */
@@ -249,8 +262,8 @@ class Comebacks {
   }
 
   /** The same where nobody knows which program runs in which. */
-  #reportedLast(session, running) {
-    const last = [...session.reports.values()].filter(({ words }) => words).at(-1);
+  #reportedLast(session, front, running) {
+    const last = [...session.reports.values()].filter(({ pid, words }) => words && front.some((program) => program.pid === pid)).at(-1);
     return last ? this.#recordOf(last, "", running) : null;
   }
 
@@ -279,11 +292,9 @@ class Comebacks {
     if (!shell || session.isComing) return;
     session.isComing = true;
     await endLeftover(session.waits);
-    await whenStarted(output, prompt);
-    if (prompt?.powershell) await calm(shell);
-    else for (const until = Date.now() + DRAWS_MS; !prompt?.takesPastes && Date.now() < until; ) await wait(10);
+    await whenReady({ shell, output, prompt });
     session.isComing = false;
-    const isFree = prompt?.speaks ? prompt.atPrompt : (await programsOn(shell.ptsName))?.every(({ isInFront, pid }) => !isInFront || pid === shell.pid);
+    const isFree = prompt?.speaks ? prompt.atPrompt : (await programsOn(shell))?.every(({ isInFront, pid }) => !isInFront || pid === shell.pid);
     if (!isFree || this.#sessions.get(id) !== session || !session.waits || session.waits.asks) return;
     const line = this.#lineOf(session);
     session.returns = session.waits;

@@ -114,10 +114,12 @@ test("it waits until somebody opens its session, which has its name all the time
 
 test("a crash changes nothing about that", async () => {
   await talk("claude", "fix the login");
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(2500);
   const program = app.process();
   program.kill("SIGKILL");
   await once(program, "exit");
+  // Windows clears away after a program that has crashed, and until then another copy takes it for a running one.
+  if (onWindows) await new Promise((done) => setTimeout(done, 2000));
   await open();
   await expect.poll(args).toHaveLength(2);
   expect(args()[1]).toEqual(["claude", "--resume", ID]);

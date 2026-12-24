@@ -1,5 +1,7 @@
 const { execFile } = require("node:child_process");
+const path = require("node:path");
 const { promisify } = require("node:util");
+const { outside } = require("./files.cjs");
 
 const LONGEST_MS = 3_000;
 const PATIENCE_MS = 1_000;
@@ -11,14 +13,21 @@ async function ask(...options) {
   return (await promisify(execFile)("ps", ["-ww", ...options], { env, timeout: LONGEST_MS })).stdout;
 }
 
+/** Windows tells this only to a program in the same console. A program has one console at a time, so another one goes there and asks. */
+async function numbersInConsole(shell) {
+  const options = { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, timeout: LONGEST_MS, windowsHide: true };
+  return JSON.parse((await promisify(execFile)(process.execPath, [outside(path.join(__dirname, "consoleList.cjs")), String(shell)], options)).stdout);
+}
+
 /**
- * The programs that run in a terminal like /dev/ttys012, each with the one that started it. `isInFront` is true for
- * those that somebody sees and types to. Null where the system cannot be asked, as on Windows.
+ * The programs that run in the terminal of a shell, each with the one that started it. `isInFront` is true for those that
+ * somebody sees and types to. Windows tells no more than their numbers. Null where the system cannot be asked.
  */
-async function programsOn(terminal) {
-  if (process.platform === "win32" || !terminal) return null;
+async function programsOn({ ptsName, pid: shell }) {
   try {
-    const all = await ask("-t", terminal.replace("/dev/", ""), "-o", "pid=,ppid=,uid=,stat=,lstart=,args=");
+    if (process.platform === "win32") return (await numbersInConsole(shell)).map((pid) => ({ pid, isInFront: pid !== shell }));
+    if (!ptsName) return null;
+    const all = await ask("-t", ptsName.replace("/dev/", ""), "-o", "pid=,ppid=,uid=,stat=,lstart=,args=");
     return all.split("\n").flatMap((line) => {
       const [, pid, parent, user, state, since, started] = LINE.exec(line) ?? [];
       return pid ? [{ pid: Number(pid), parent: Number(parent), user: Number(user), isInFront: state.includes("+"), since, started }] : [];

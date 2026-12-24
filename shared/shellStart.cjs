@@ -46,4 +46,24 @@ const calm = (shell) =>
     again();
   });
 
-module.exports = { whenStarted, atPrompt, calm };
+/** Until it takes pastes, a shell still draws its prompt. Not every one says so. */
+const DRAWS_MS = 500;
+
+/** Settles once a shell reads what is typed at its first prompt. */
+async function whenReady({ shell, output, prompt }) {
+  await whenStarted(output, prompt);
+  if (prompt?.powershell) await calm(shell);
+  else for (const until = Date.now() + DRAWS_MS; !prompt?.takesPastes && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+}
+
+/** Types a command into a new shell. Answers false when that has something else to do. */
+async function typeAtPrompt(session, command) {
+  await whenReady(session);
+  const { prompt, type } = session;
+  if (prompt?.speaks && !prompt.atPrompt) return false;
+  const text = command.replace(/[\r\n]+$/, "");
+  type(`${text.includes("\n") ? `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~` : text}\r`);
+  return true;
+}
+
+module.exports = { whenStarted, whenReady, typeAtPrompt, atPrompt, calm };

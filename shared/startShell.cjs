@@ -81,7 +81,8 @@ const SHELL_MS = 300;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function hangUp(shell) {
-  const front = ((await programsOn(shell.ptsName)) ?? []).filter(({ pid, isInFront }) => isInFront && pid !== shell.pid);
+  // Windows tells them itself when their console closes.
+  const front = WINDOWS ? [] : ((await programsOn(shell)) ?? []).filter(({ pid, isInFront }) => isInFront && pid !== shell.pid);
   for (const { pid } of front) if (runs(pid)) process.kill(pid, "SIGHUP");
   while (front.some(({ pid }) => runs(pid))) await wait(20);
 }

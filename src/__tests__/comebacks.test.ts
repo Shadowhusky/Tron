@@ -40,6 +40,17 @@ if (/--runs|--both/.test(args[0])) require("node:child_process").spawn(process.e
 setTimeout(() => {}, 60_000);
 `;
 
+/** Notes on the disk which conversation it has, as Claude Code does. */
+const CLAUDE = `
+const fs = require("node:fs");
+const path = require("node:path");
+const [, own, id] = process.argv;
+const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text));
+write(path.join(path.dirname(own), "projects", "work", id + ".jsonl"), "{}");
+write(path.join(path.dirname(own), "sessions", process.pid + ".json"), JSON.stringify({ sessionId: id, cwd: process.cwd(), kind: "interactive" }));
+setTimeout(() => {}, 60_000);
+`;
+
 type Session = ReturnType<ConstructorParameters<typeof Comebacks>[1]>;
 
 class Place {
@@ -120,6 +131,25 @@ for (const kind of KINDS) {
       await expect.poll(() => place.starts, { timeout: 20_000 }).toEqual([{ args: HARD, cwd: path.join(place.home, "my work") }]);
       expect(fs.readdirSync(path.join(place.home, "my work"))).toEqual([]);
       await place.close();
+    });
+
+    it("knows whose conversation is whose when two agents begin at once", { timeout: 60_000 }, async () => {
+      const before = process.env.CLAUDE_CONFIG_DIR;
+      const agents = (process.env.CLAUDE_CONFIG_DIR = path.join(base, `agents of ${kind}`));
+      fs.mkdirSync(agents);
+      fs.writeFileSync(path.join(agents, "claude.cjs"), CLAUDE);
+      const both = ["1", "2"].map((n) => ({ place: new Place(`${kind} ${n}`), id: `${n.repeat(8)}-2222-4333-8444-555555555555` }));
+      await Promise.all(both.map(async ({ place, id }) => {
+        const { prompt, term } = place.open(shell, kind);
+        await expect.poll(() => prompt.atPrompt, { timeout: 30_000 }).toBe(true);
+        term.write(`${posix(kind) ? "" : "& "}"${process.execPath}" "${path.join(agents, "claude.cjs")}" ${id}\r`);
+      }));
+      const lineOf = ({ place }: (typeof both)[number]) => (place.kept as { line?: string } | undefined)?.line;
+      for (const one of both) await expect.poll(() => lineOf(one), { timeout: 20_000 }).toMatch(new RegExp(`claude\\.cjs" --resume ${one.id}$`));
+      for (const { place } of both) await place.close();
+      for (const one of both) expect(lineOf(one)).toMatch(new RegExp(`--resume ${one.id}$`));
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
     });
   });
 }

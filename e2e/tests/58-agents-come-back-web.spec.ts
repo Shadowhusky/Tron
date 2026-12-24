@@ -3,6 +3,7 @@ import { Agents } from "../helpers/agents";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
+import { onWindows } from "../helpers/shell";
 
 /** The same for the sessions of a browser, which end with the server. */
 
@@ -42,6 +43,8 @@ for (const [when, back] of [
     await expectScreen(screen(page)).not.toContain("Claude Code");
     await talk(page, "write the docs");
 
+    // Windows ends the server without a word to it, like a crash.
+    if (onWindows) await page.waitForTimeout(2500);
     await server.stop();
     await server.start(agents.env);
     await back(page);

@@ -3,13 +3,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { loginVariables } = require("./loginShell.cjs");
-const { runs } = require("./programsOn.cjs");
 const { asWord } = require("./shellIntegration.cjs");
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-/** How long after the command a process may have begun, and how much earlier, since the news of the command takes a while. */
-const LATER_MS = 30_000;
-const EARLIER_MS = 2_000;
 
 const list = (words) => words.split(" ");
 /** The options that hold for a whole conversation, by the words that belong to each. Which conversation it was, a first request and what only `--print` takes are not among them. */
@@ -136,14 +132,4 @@ async function conversationAmong(programs, isHurried = false) {
   return moved ? firstIn(moved, programs) : null;
 }
 
-/** The one that began with a command, where the system does not tell which programs a terminal has. None when it could be one of two. */
-async function begunBy({ command, at }) {
-  const folder = path.join(home(), "sessions");
-  const notes = await Promise.all((await namesIn(folder)).filter((name) => /^\d+\.json$/.test(name)).map((name) => read(path.join(folder, name))));
-  const fitting = notes.filter((note) => note?.startedAt > at - EARLIER_MS && note.startedAt < at + LATER_MS && runs(note.pid));
-  const asked = fitting.filter((note) => command.includes(note.sessionId));
-  const [found, other] = asked.length ? asked : fitting;
-  return found && !other ? [{ pid: found.pid }] : [];
-}
-
-module.exports = { begunBy, conversationAmong, lineFor };
+module.exports = { conversationAmong, lineFor };

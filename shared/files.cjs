@@ -193,4 +193,7 @@ class Writer {
   }
 }
 
-module.exports = { writeFile, writeFileLater, readJson, sweep, Writer, flushAll, finishWriting };
+/** The app is one archive, and next to it are the files that other programs start. */
+const outside = (file) => file.replace(/([\\/]app\.asar)(?=[\\/])/, "$1.unpacked");
+
+module.exports = { outside, writeFile, writeFileLater, readJson, sweep, Writer, flushAll, finishWriting };
