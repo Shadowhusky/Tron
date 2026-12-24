@@ -53,9 +53,15 @@
   background: var(--bg) padding-box;
 }
 
+/* iOS blurs the top of an app on the home screen, with whatever stands there, unless the page ends in something fixed.
+   Then its bars take over the colour of that. */
+@media (pointer: coarse) {
+  .app { position: fixed; inset: 0 0 auto; height: var(--app-height, 100dvh); }
+}
+
 /* A phone has no desk to show: one sheet fills the screen. */
 @media (max-width: 599px) {
-  .app { background: var(--bg); }
+  :root, .app { background: var(--bg); }
   .app[data-sidebar="drawer"] > .workspace { margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
   .sheet { border: 0; border-radius: 0; }
 }

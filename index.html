@@ -5,6 +5,9 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Tron" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Tron</title>
     <link rel="preload" href="/src/assets/fonts/tron-sans.woff2" as="font" type="font/woff2" crossorigin />
@@ -18,53 +21,13 @@
         if (sessionStorage.getItem("tron_box_away")) document.documentElement.classList.add("box-away");
       } catch {}
     </script>
-    <meta name="description" content="Open-source AI-powered terminal with an embedded autonomous agent for coding, debugging, DevOps, and remote server management via SSH." />
-
-    <!-- Open Graph -->
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://tronai.dev/" />
-    <meta property="og:title" content="Tron | Open-Source AI-Powered Terminal" />
-    <meta property="og:description" content="Open-source AI-powered terminal with an embedded autonomous agent for coding, debugging, DevOps, and remote server management via SSH." />
-    <meta property="og:image" content="https://tronai.dev/og-image.png" />
-    <meta property="og:site_name" content="Tron" />
-
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Tron | Open-Source AI-Powered Terminal" />
-    <meta name="twitter:description" content="Open-source AI-powered terminal with an embedded autonomous agent for coding, debugging, DevOps, and remote server management via SSH." />
-    <meta name="twitter:image" content="https://tronai.dev/og-image.png" />
-
-    <!-- Additional SEO -->
-    <meta name="keywords" content="AI terminal, AI-powered terminal, autonomous agent, SSH terminal, DevOps automation, open-source terminal, coding assistant, debugging tool" />
-    <meta name="author" content="Tron" />
-    <link rel="canonical" href="https://tronai.dev/" />
-
-    <!-- Structured Data -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "Tron",
-      "description": "Open-source AI-powered terminal with an embedded autonomous agent for coding, debugging, DevOps, and remote server management via SSH.",
-      "url": "https://tronai.dev/",
-      "applicationCategory": "DeveloperApplication",
-      "operatingSystem": "macOS, Linux, Windows",
-      "license": "https://opensource.org/licenses/MIT",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      },
-      "featureList": [
-        "Embedded autonomous AI agent",
-        "SSH remote server management",
-        "Multiple AI provider support",
-        "Customizable themes",
-        "Local and gateway deployment modes",
-        "DevOps automation"
-      ]
-    }
-    </script>
+    <!-- Until the stylesheet is here a page is white, also in a dark room. -->
+    <style>
+      :root { color-scheme: dark; background: #101113; }
+      :root.light { color-scheme: light; background: #eceef1; }
+      :root.modern { background: #0f482d; }
+      @media (max-width: 599px) { :root { background: #17181b; } :root.light { background: #fff; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
@@ -85,19 +48,7 @@
       .box-away > body > #tron-loader > i:last-of-type { display: none; }
       #tron-loader.fade-out { opacity: 0; pointer-events: none; transition: opacity .14s ease-out; }
     </style>
-    <noscript>
-      <h1>Tron — Open-Source AI-Powered Terminal</h1>
-      <p>A free, open-source desktop terminal with an embedded autonomous AI agent. Code, debug, manage remote servers via SSH, and automate DevOps workflows — all from one terminal.</p>
-      <ul>
-        <li>Embedded autonomous AI agent for coding and debugging</li>
-        <li>SSH remote server management</li>
-        <li>Multiple AI provider support (Anthropic, OpenAI, Gemini, local models)</li>
-        <li>Customizable themes (dark, light, modern)</li>
-        <li>Cross-platform: macOS, Linux, Windows</li>
-        <li>MIT licensed, completely free</li>
-      </ul>
-      <p><a href="https://github.com/Shadowhusky/Tron">View on GitHub</a></p>
-    </noscript>
+    <noscript>Tron needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
