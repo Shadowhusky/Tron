@@ -9,6 +9,8 @@ const { LONGEST, cut, short, textIn } = require("./saidShort.cjs");
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isOfUse = (beginning) => beginning.includes('"type":"event_msg"');
+/** See claudeSays.cjs. */
+const isSpoken = (head) => /"type":"(?:AgentMessage|UserMessage|agent_message|user_message)"/.test(head);
 
 const OF_USE = /"type":"(?:item_completed|task_complete|turn_aborted|thread_rolled_back|user_message|agent_message)"/;
 /** What Codex says to itself in the name of the person. */
@@ -142,4 +144,4 @@ async function conversationAmong(reports) {
   return { id, file, home };
 }
 
-module.exports = { conversationAmong, isOfUse, picturesIn, readLine };
+module.exports = { conversationAmong, isOfUse, isSpoken, picturesIn, readLine };

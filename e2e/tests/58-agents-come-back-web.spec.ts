@@ -4,6 +4,7 @@ import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
 import { onWindows } from "../helpers/shell";
+import { expectTidy } from "../helpers/tidy";
 
 /** The same for the sessions of a browser, which end with the server. */
 
@@ -59,3 +60,24 @@ for (const [when, back] of [
     await expectScreen(screen(page)).toMatch(/--resume [\s\S]*I looked into this: fix the login/);
   });
 }
+
+test("an old conversation is found by what was said in it, and read with its pictures", async ({ page }) => {
+  const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const asked = [{ type: "text", text: "What is wrong on this page?" }, { type: "image", source: { type: "base64", media_type: "image/png", data: picture } }];
+  agents.keeps(server.home, [["Fix the header", "It has the right height now."], [asked, "The kumquat stands in front of the price."]]);
+  await page.addInitScript(() => localStorage.setItem("tron_theme", "light"));
+  await page.goto(await server.invite("?skip-setup=true"));
+  await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("tab-create-dropdown").click();
+  await page.getByTestId("open-past").click();
+  await page.getByTestId("conversations-input").fill("kumquat price");
+  await page.getByRole("option").filter({ hasText: "The kumquat stands in front of the price." }).click();
+  const read = page.getByTestId("past-thread");
+  await expect(read.locator("h3").last()).toHaveText("What is wrong on this page?");
+  await expect(read.locator(".pictures img")).toHaveJSProperty("naturalWidth", 1);
+  await page.waitForTimeout(400);
+  if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/past-reading-light.png` });
+  await expectTidy(page, "an old conversation in a browser");
+  expect(agents.starts).toHaveLength(0);
+});
+

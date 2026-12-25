@@ -59,8 +59,35 @@
 .palette-rows small b { color: var(--ink); font-weight: 600; }
 .palette-rows :is(kbd, time) { flex-shrink: 0; color: var(--ink-3); font: 400 12.5px/1 var(--font-sans); }
 .palette-none { padding: 22px 12px; color: var(--ink-2); font-size: 14px; }
+.palette-more { padding: 12px 12px 8px; color: var(--ink-3); font-size: 12.5px; animation: arrive .2s .2s both; }
+
+/* One that is read takes the place of the list. The panel only grows downwards. */
+.palette[data-reads] { height: min(760px, 100% - 36px); max-height: none; }
+.past {
+  --bg: var(--raised);
+  --inset: 20px;
+  --head-h: 44px;
+  --tools: 20px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  animation: arrive .2s ease-out;
+}
+.past > header { display: flex; flex-shrink: 0; align-items: center; gap: 8px; height: 56px; margin: 0 20px; border-bottom: 1px solid var(--hair); }
+/* Its arrow stands where the text begins. */
+.past > header > .icon-button { margin-left: -10px; }
+.past > header > h2 { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.past > header > time, .past > footer > span { color: var(--ink-3); font-size: 13px; }
+/* Nothing is seen before its place has been found. */
+.past > .thread { flex: 1; opacity: 0; transition: opacity .16s ease-out; }
+.past > .thread[data-there] { opacity: 1; }
+.past .thread-scroll { outline: none; mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.past > footer { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px 20px; }
+.past > footer > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) {
   .palette-scrim { padding-top: max(12px, env(safe-area-inset-top)); }
   .palette > input { font-size: 18px; }
   .palette-rows button { min-height: 48px; font-size: 16px; }
+  .palette[data-reads] { height: calc(100% - env(safe-area-inset-bottom)); }
+  .past > header > .icon-button { margin-left: -14px; }
 }

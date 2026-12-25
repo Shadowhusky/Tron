@@ -15,4 +15,18 @@ const short = (value, depth = 0) =>
   : Array.isArray(value) ? value.slice(0, 50).map((one) => short(one, depth + 1))
   : Object.fromEntries(Object.entries(value).slice(0, 30).map(([name, one]) => [name, short(one, depth + 1)]));
 
-module.exports = { LONGEST, cut, short, textIn, withoutPlaces };
+/** Without the signs of Markdown, for a row that shows only some words of a text. */
+const withoutMarks = (text) =>
+  text.replace(/^\s*```.*$/gm, "").replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/\*\*|`/g, "");
+
+/** So much stands around the words that were looked for. */
+const AROUND = 120;
+/** The part of a text that has these words. */
+function cutAround(text, words) {
+  const plain = text.replace(/\s+/g, " ").trim();
+  const at = Math.max(0, plain.toLowerCase().indexOf(words[0]));
+  const from = at > AROUND ? plain.indexOf(" ", at - AROUND) + 1 : 0;
+  return `${from ? "…" : ""}${plain.slice(from, at + 2 * AROUND)}${plain.length > at + 2 * AROUND ? "…" : ""}`;
+}
+
+module.exports = { LONGEST, cut, cutAround, short, textIn, withoutMarks, withoutPlaces };

@@ -4,8 +4,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const claudeSays = require("./claudeSays.cjs");
+const codexSays = require("./codexSays.cjs");
 const { loginVariables } = require("./loginShell.cjs");
-const { withoutPlaces } = require("./saidShort.cjs");
+const { SaidSearch } = require("./saidSearch.cjs");
+const { cutAround, withoutPlaces } = require("./saidShort.cjs");
+const { partsOf, pictureIn, readPart } = require("./transcript.cjs");
 
 const ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const CLAUDE_FILE = new RegExp(`^(${ID})\\.jsonl$`, "i");
@@ -14,13 +17,15 @@ const CODEX_FILE = new RegExp(`-(${ID})\\.jsonl$`, "i");
 const END = 64 * 1024;
 const AT_ONCE = 16;
 const MOST = 40;
-/** So much of a request stands around the words that were looked for. */
-const AROUND = 120;
+/** In bytes. Two letters stand everywhere, but one Chinese character is a word. */
+const SHORTEST = 3;
 const LONGEST_TITLE = 200;
 
 /** Begun by somebody in a terminal or an editor. What programs begin is their own, and what the app of Claude has begun need not go on in a terminal. */
 const BY_HAND = /"entrypoint":"(?:cli|claude-vscode|remote-control)"/;
 const CODEX_BY_HAND = ["cli", "vscode"];
+
+const LANGUAGES = { "Claude Code": claudeSays, Codex: codexSays };
 
 const list = (folder) => fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
 const isFolder = (at) => fs.promises.stat(at).then((stat) => stat.isDirectory(), () => false);
@@ -100,12 +105,17 @@ const nameFrom = (text = "") => withoutPlaces(text).trim().split("\n")[0].trim()
 /** Commands of the agents themselves, like /model, say nothing about a conversation. */
 const isRequest = (text) => !!text.trim() && !/^\/[\w:-]+\s*$/.test(text);
 
-/** The part of a request that has these words. */
-function cutAround(text, words) {
-  const plain = text.replace(/\s+/g, " ").trim();
-  const at = Math.max(0, plain.toLowerCase().indexOf(words[0]));
-  const from = at > AROUND ? plain.indexOf(" ", at - AROUND) + 1 : 0;
-  return `${from ? "…" : ""}${plain.slice(from, at + 2 * AROUND)}${plain.length > at + 2 * AROUND ? "…" : ""}`;
+const wordsIn = (text) => String(text).toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Whether a conversation has all these words in what is known without reading it, which ones are `missing` in its name, and the request that has those. */
+function asKnown({ title, folder, agent, asked }, wanted) {
+  const name = `${title} ${path.basename(folder)} ${agent}`.toLowerCase();
+  const missing = wanted.filter((word) => !name.includes(word));
+  if (!missing.length) return { missing, isFound: true };
+  const texts = asked.map(({ text }) => text.toLowerCase());
+  if (!missing.every((word) => texts.some((text) => text.includes(word)))) return { missing, isFound: false };
+  const { text } = asked.findLast((_, i) => missing.every((word) => texts[i].includes(word))) ?? asked.findLast((_, i) => texts[i].includes(missing[0]));
+  return { missing, isFound: true, said: cutAround(text, missing) };
 }
 
 const runs = (pid) => {
@@ -120,6 +130,11 @@ class PastConversations {
   /** By file: what was found there when it had this size and time. */
   #about = new Map();
   #lists = new Map();
+  /** Everybody who asks has a search of their own, and all of them share what they learn about the files. */
+  #searches = new Map();
+  #places = new Map();
+  /** By conversation, see `#whereIs`. */
+  #kept = new Map();
 
   async #folders() {
     const { CLAUDE_CONFIG_DIR, CODEX_HOME } = { ...(await loginVariables()), ...process.env };
@@ -197,32 +212,84 @@ class PastConversations {
   /** All of them, the newest first. */
   async #all({ claude, codex }) {
     return (await Promise.all([this.#claude(claude), this.#codex(codex)])).flat()
-      .map(({ agent, id, title, folder, mtimeMs, asked }) => ({ agent, id, title: nameFrom(title || asked[0]?.text), folder, at: asked.at(-1)?.at ?? mtimeMs, asked }))
+      .map(({ agent, id, title, folder, file, mtimeMs, asked }) => ({ agent, id, title: nameFrom(title || asked[0]?.text), folder, file, at: asked.at(-1)?.at ?? mtimeMs, asked }))
       .filter(({ title }) => title)
       .sort((a, b) => b.at - a.at);
   }
 
+  /** Where one of them is kept, in which language, and where it was about. Null for one that nobody had. */
+  async #whereIs(id) {
+    const all = this.#kept.get(id) ? null : await this.#all(await this.#folders());
+    if (all) this.#kept = new Map(all.map((one) => [one.id, { key: one.id, file: one.file, cwd: one.folder, language: LANGUAGES[one.agent] }]));
+    return this.#kept.get(id) ?? null;
+  }
+
+  /** What was said in one of them, piece by piece, see `readPart`. Nothing is opened for that. */
+  async read({ id, ...part }) {
+    const where = await this.#whereIs(id);
+    return where && readPart(where, part);
+  }
+
+  /** A picture that was shown there. */
+  async picture(address) {
+    const parts = partsOf(address);
+    const where = parts && (await this.#whereIs(parts.key));
+    return where ? pictureIn(where, parts) : null;
+  }
+
+  /** What a page gets to know of them. `openIn` has the sessions of Tron where one is open already. */
+  async #tell(found, folders, openIn) {
+    const open = found.length ? await this.#open(folders.claude) : null;
+    return Promise.all(found.map(async ({ agent, id, title, folder, at, said, place }) => {
+      const session = openIn.get(id);
+      // Claude Code finds a conversation from any folder, and its own may be gone.
+      const about = { agent, id, title: title.slice(0, LONGEST_TITLE), folder: (await isFolder(folder)) ? folder : os.homedir(), at };
+      return { ...about, ...(said && { said }), ...(place !== undefined && { place }), ...(session ? { openIn: session } : open.has(id) && { isElsewhere: true }) };
+    }));
+  }
+
   /**
    * The newest ones that have all these words: in their name, in the name of their folder, or in what somebody has asked
-   * there. `openIn` has the sessions of Tron where one is open already.
+   * there.
    */
   async find(words = "", openIn = new Map(), most = MOST) {
     const folders = await this.#folders();
-    const [all, open] = await Promise.all([this.#all(folders), this.#open(folders.claude)]);
-    const wanted = String(words).toLowerCase().split(/\s+/).filter(Boolean);
+    const wanted = wordsIn(words);
     const found = [];
-    for (const { asked, ...one } of all) {
-      const name = `${one.title} ${path.basename(one.folder)} ${one.agent}`.toLowerCase();
-      const missing = wanted.filter((word) => !name.includes(word));
-      const texts = missing.length ? asked.map(({ text }) => text.toLowerCase()) : [];
-      if (!missing.every((word) => texts.some((text) => text.includes(word)))) continue;
-      const said = missing.length ? (asked.findLast((_, i) => missing.every((word) => texts[i].includes(word))) ?? asked.findLast((_, i) => texts[i].includes(missing[0]))) : undefined;
-      const session = openIn.get(one.id);
-      found.push({ ...one, title: one.title.slice(0, LONGEST_TITLE), ...(said && { said: cutAround(said.text, missing) }), ...(session ? { openIn: session } : open.has(one.id) && { isElsewhere: true }) });
+    for (const one of await this.#all(folders)) {
+      const known = asKnown(one, wanted);
+      if (known.isFound) found.push({ ...one, said: known.said });
       if (found.length === most) break;
     }
-    // Claude Code finds a conversation from any folder, and its own may be gone.
-    return Promise.all(found.map(async (one) => ({ ...one, folder: (await isFolder(one.folder)) ? one.folder : os.homedir() })));
+    return this.#tell(found, folders, openIn);
+  }
+
+  /**
+   * Those that `find` does not know, because an agent has said the words, or somebody in a request that no list has. All
+   * of a conversation is read for that. So it is told piece by piece: what was found beyond the first `have` of them, and
+   * whether that is all. Without words it stops, and so does the last question of the same one who asks.
+   */
+  async findSaid(words = "", have = 0, openIn = new Map(), who = "") {
+    const asks = this.#searches.get(who) ?? { search: new SaidSearch(this.#places) };
+    this.#searches.set(who, asks);
+    const question = (asks.last = {});
+    const wanted = wordsIn(words);
+    if (!wanted.length) {
+      asks.search.stop();
+      this.#searches.delete(who);
+      return { found: [], isAll: true };
+    }
+    const folders = await this.#folders();
+    if (asks.search.wanted !== wanted.join(" ")) {
+      const all = wanted.some((word) => Buffer.byteLength(word) >= SHORTEST) ? await this.#all(folders) : [];
+      if (question !== asks.last) return { found: [], isAll: true };
+      asks.search.start(wanted.join(" "), all.flatMap((about) => {
+        const { isFound, missing } = asKnown(about, wanted);
+        return isFound ? [] : [{ words: missing, file: about.file, agent: about.agent, about }];
+      }), MOST);
+    }
+    const { found, isAll } = await asks.search.more(have);
+    return { found: await this.#tell(found, folders, openIn), isAll };
   }
 }
 
@@ -234,4 +301,7 @@ function lineOf(reference) {
   return agent === "codex" ? `codex resume ${id}` : `claude --resume ${id}${copy ? " --fork-session" : ""}`;
 }
 
-module.exports = { PastConversations, lineOf };
+/** Stands for a session where only a past conversation is read. */
+const PAST = "past";
+
+module.exports = { PAST, PastConversations, lineOf };

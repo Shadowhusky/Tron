@@ -5,6 +5,8 @@ const { LONGEST, cut, short, textIn } = require("./saidShort.cjs");
 /** Many lines are only for Claude Code, and some of them are large. They begin with their kind, and need not be read. */
 const OWN_LINE = /^\{"type":"(?!user"|assistant"|system"|attachment"|last-prompt")/;
 const isOfUse = (beginning) => !OWN_LINE.test(beginning);
+/** Whether somebody may say something in a line, as far as its beginning tells. Each has one part of a message, and most of them bring what a tool has done. */
+const isSpoken = (head) => head.includes('"type":"text"') || !/"type":"(?:tool_result|tool_use|thinking|redacted_thinking)"/.test(head);
 
 const TAG = /^\s*<([a-z][\w-]*)>/;
 const COMMAND = /<command-name>\s*([^<]+?)\s*<\/command-name>(?:[^]*?<command-args>([^]*?)<\/command-args>)?/;
@@ -102,4 +104,4 @@ function picturesIn(line) {
   return blocks.filter(isPicture).map(({ source }) => (source?.data ? { mediaType: source.media_type, base64: source.data } : null));
 }
 
-module.exports = { isOfUse, picturesIn, readLine };
+module.exports = { isOfUse, isSpoken, picturesIn, readLine };

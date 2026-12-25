@@ -6,17 +6,16 @@ import { STORAGE_KEYS } from "../../../constants/storage";
 import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
-import { useHandler } from "../../../hooks/useHandler";
 import { giveKeysBack } from "../../../services/keys";
 import { isOverSsh } from "../../../utils/machines";
 import { whenIdle } from "../../../utils/whenIdle";
-import type { AgentStep } from "../../../types";
 import type { AssistantMode, Attachment } from "../assistant";
 import { ThreadContext, type ThreadActions } from "../threadContext";
-import { countSections, readThread, type Along, type Now, type Section } from "../threadModel";
+import { countSections, keepReading, type Along, type Now, type Section } from "../threadModel";
 import { useFindText } from "../useFindText";
 import { useFollow } from "../useFollow";
 import type { Theirs } from "../useTheirThread";
+import { Earlier } from "./Earlier";
 import { ThreadEmpty } from "./ThreadEmpty";
 import { ThreadSection } from "./ThreadSection";
 
@@ -43,11 +42,6 @@ const MORE = 5;
 const RESTS = 30;
 /** A queued request starts this soon after the one before it. */
 const QUEUED = 1500;
-
-function keepReading() {
-  let before: Section[] = [];
-  return (steps: AgentStep[], now: Now, from: number) => (before = readThread(steps, now, before, from));
-}
 
 /**
  * The first request that is drawn. A long conversation shows its end at once and the rest a moment later. The same goes
@@ -83,45 +77,6 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
   if (at < 0) return;
   e.preventDefault();
   rows[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
-}
-
-/** So far above the sheet the next piece is asked for already. */
-const AHEAD = "1200px 0px 0px";
-
-interface EarlierProps {
-  /** What came last is there, and nothing of it out of sight. */
-  isDrawn: boolean;
-  hides: boolean;
-  onNear?: () => Promise<void>;
-}
-
-/** Above the first request that has been read of a long conversation. What was said before comes by itself on the way up. */
-function Earlier({ isDrawn, hides, onNear }: EarlierProps) {
-  const line = useRef<HTMLParagraphElement>(null);
-  const near = useHandler(() => onNear?.());
-  const [had, setHad] = useState(false);
-  if (onNear && !had) setHad(true);
-  const isWaiting = !isDrawn || hides;
-  useEffect(() => {
-    if (!had || isWaiting) return;
-    let isAsking = false;
-    let isNear = false;
-    const ask = async () => {
-      if (isAsking || !isNear) return;
-      isAsking = true;
-      await near();
-      isAsking = false;
-      // What came may have been short, and then this is still near.
-      requestAnimationFrame(() => requestAnimationFrame(ask));
-    };
-    const watch = new IntersectionObserver(([entry]) => {
-      isNear = entry.isIntersecting;
-      void ask();
-    }, { root: line.current!.closest(".thread-scroll"), rootMargin: AHEAD });
-    watch.observe(line.current!);
-    return () => watch.disconnect();
-  }, [had, isWaiting, near]);
-  return had && <p ref={line} className="thread-earlier">{hides ? "\u00a0" : onNear || !isDrawn ? "Reading what was said before…" : "The conversation begins here."}</p>;
 }
 
 /** What the agent did in this session, one section for each request. */

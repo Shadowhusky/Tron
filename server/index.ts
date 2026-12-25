@@ -541,7 +541,7 @@ app
   .get(async (req, res) => {
     const { sessionId = "", at = "" } = req.query as Record<string, string | undefined>;
     const { device } = res.locals;
-    const isHere = isSaid(at) && (!keepsApart || (device && mayReach(device, { sessionId })));
+    const isHere = isSaid(at) && (sessionId === terminal.PAST || !keepsApart || (device && mayReach(device, { sessionId })));
     const picture = (await pictureInApp(sessionId, isFrom(res), at).catch(() => null)) ?? (isHere ? await terminal.saidPicture(sessionId, at) : null);
     if (!picture || !PICTURE.test(picture.mediaType)) return void res.status(404).json({ error: "That picture is gone." });
     res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
@@ -897,6 +897,7 @@ answerApp({
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
   "terminal.conversations",
+  "terminal.pastSaid",
   "ports.open",
   // Fetches arbitrary URLs from the gateway host — would reach its internal network.
   "browser.probe",
@@ -1084,7 +1085,9 @@ async function handleInvoke(
     case "terminal.history.clearAll":
       return terminal.clearAllPersistedHistory(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.conversations":
-      return terminal.findConversations(data?.words);
+      return terminal.findConversations({ words: String(data?.words ?? ""), ...(Number.isInteger(data?.have) && { have: data.have }) }, clientId);
+    case "terminal.pastSaid":
+      return terminal.pastSaid(data ?? {});
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.saidPicture":

@@ -21,20 +21,21 @@ const NEW_LINE = 10;
 /** So much of a line tells whether it is worth reading. */
 const BEGINNING = 160;
 const hasPictures = ({ asks, adds = asks, got = [] }) => adds?.pictures.length > 0 || got.some(({ pictures }) => pictures);
-/** What the lines in these bytes say, in the language of an agent. The bytes begin at `start` in its file. */
-function saidIn(bytes, { isOfUse, readLine }, start) {
-  const said = [];
+/** What each line in these bytes says, in the language of an agent, and its place. The bytes begin at `start` in its file. */
+function linesIn(bytes, { isOfUse, readLine }, start) {
+  const lines = [];
   for (let from = 0, to; (to = bytes.indexOf(NEW_LINE, from)) >= 0; from = to + 1) {
     if (!isOfUse(bytes.toString("latin1", from, Math.min(to, from + BEGINNING)))) continue;
     try {
       const place = start + from;
-      said.push(...readLine(bytes.toString("utf8", from, to)).map((one) => (hasPictures(one) ? { ...one, place } : one)));
+      lines.push({ place, said: readLine(bytes.toString("utf8", from, to)).map((one) => (hasPictures(one) ? { ...one, place } : one)) });
     } catch {
       // Half a line, or a new version writes something in another way. Everything else can still be read.
     }
   }
-  return said;
+  return lines;
 }
+const saidIn = (bytes, language, start) => linesIn(bytes, language, start).flatMap(({ said }) => said);
 
 async function readBetween(file, from, to) {
   const handle = await fs.promises.open(file, "r");
@@ -78,6 +79,23 @@ async function readAfter(file, from, language) {
   return { to: from + stop, said: saidIn(bytes.subarray(0, stop), language, from) };
 }
 
+/** The next requests from there on with everything that follows them, where the one after them begins, and whether that is the end. */
+async function readOn(file, from, language) {
+  const { size } = await fs.promises.stat(file);
+  let bytes = Buffer.alloc(0);
+  for (let piece = PIECE; ; piece *= 2) {
+    const have = from + bytes.length;
+    bytes = Buffer.concat([bytes, await readBetween(file, have, Math.min(size, have + piece))]);
+    const lines = linesIn(bytes, language, from);
+    const next = lines.filter(({ said }) => said.some(({ asks }) => asks))[REQUESTS];
+    if (next) return { to: next.place, said: lines.filter(({ place }) => place < next.place).flatMap(({ said }) => said) };
+    const said = lines.flatMap((line) => line.said);
+    const isEnd = have + piece >= size;
+    // Nothing whole in all of that is a line with a picture. The next look goes on inside of it.
+    if (isEnd || said.length >= LINES || bytes.length >= MOST) return { to: from + (bytes.lastIndexOf(NEW_LINE) + 1 || bytes.length), said, ...(isEnd && { isEnd }) };
+  }
+}
+
 /** No line is longer than that, with all of its pictures. */
 const LONGEST_LINE = 64 * 1024 * 1024;
 async function lineAt(file, from) {
@@ -88,7 +106,31 @@ async function lineAt(file, from) {
     pieces.push(end < 0 ? bytes : bytes.subarray(0, end));
     if (end >= 0 || bytes.length < piece) break;
   }
-  return Buffer.concat(pieces).toString("utf8");
+  return Buffer.concat(pieces);
+}
+
+const PICTURE = /^said\/([\w-]+)\/(\d{1,15})\/(\d{1,3})$/;
+/** Whose picture it is, and where: `said/<conversation>/<place of its line>/<which one of that line>`. */
+function partsOf(address) {
+  const [, key, place, n] = PICTURE.exec(address) ?? [];
+  return key ? { key, place: Number(place), n: Number(n) } : null;
+}
+/** The picture itself, `{ mediaType, base64 }`, or null when it is gone. */
+async function pictureIn({ file, cwd = "", language }, { place, n }) {
+  const picture = language.picturesIn((await lineAt(file, place)).toString("utf8"))[n];
+  return picture?.path ? fromFile(path.resolve(cwd, picture.path)) : (picture ?? null);
+}
+
+/**
+ * What was said in a conversation that need not be open: the last requests up to the line at `place`, or up to the end.
+ * With `have` comes what stands behind that, or before it when `earlier`. `isEnd` says that nothing stands behind it.
+ */
+async function readPart({ key, file, cwd, language }, { place, have, earlier }) {
+  const { size } = await fs.promises.stat(file);
+  if (have && earlier) return { key, cwd, to: have.to, ...pick(await readBefore(file, have.from, language)) };
+  if (have) return { key, cwd, from: have.from, ...(await readOn(file, have.to, language)) };
+  const end = place === undefined ? size : Math.min(size, place + (await lineAt(file, place)).length + 1);
+  return { key, cwd, ...(await readBefore(file, end, language)), ...(end === size && { isEnd: true }) };
 }
 
 /** So long nothing is asked again where no conversation was found. The system needs a moment to list the programs of a terminal. */
@@ -167,15 +209,13 @@ class Transcripts {
     return { key, cwd, from: have.from, ...(await readAfter(file, have.to, language)) };
   }
 
-  /** One picture, `{ mediaType, base64 }`, or null when it is gone. `at` is `said/<conversation>/<place of its line>/<which one of that line>`. */
-  async picture(id, at) {
-    const [, key, place, n] = /^said\/([\w-]+)\/(\d{1,15})\/(\d{1,3})$/.exec(at) ?? [];
-    const { file, cwd = "", language } = this.#shown.get(id)?.get(key) ?? {};
-    if (!file) return null;
-    const picture = language.picturesIn(await lineAt(file, Number(place)))[n];
-    return picture?.path ? fromFile(path.resolve(cwd, picture.path)) : (picture ?? null);
+  /** One picture of what a session has shown, or null when it is gone. */
+  async picture(id, address) {
+    const parts = partsOf(address);
+    const where = this.#shown.get(id)?.get(parts?.key);
+    return where ? pictureIn(where, parts) : null;
   }
 }
 const pick = ({ from, said }) => ({ from, said });
 
-module.exports = { Transcripts, readAfter, readBefore };
+module.exports = { Transcripts, partsOf, pictureIn, readAfter, readBefore, readPart };

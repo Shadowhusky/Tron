@@ -132,7 +132,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "app.sessions") return Promise.resolve(inApp && !shared ? null : visible());
   if (!inApp) return undefined;
   const more = typeof data === "object" ? data : null;
-  if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words });
+  if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words, have: more?.have, client });
   const id = idOf(data);
   const isOpen = visible().some((one) => one.id === id);
   const closed = () => Promise.reject(new Error("That terminal is closed in the app."));

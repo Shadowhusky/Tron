@@ -23,19 +23,21 @@ interface FollowOptions {
   from: number;
   /** So many times something came in above what had been read, also to the first request itself. */
   pieces: number;
+  /** Nothing is on its way. Somebody reads in the middle, and what comes in below is not followed. */
+  stays?: boolean;
 }
 
 /** Where a request ends, seen from the beginning of the first one. */
 const endIn = (content: Element, part: Element | null) => (part ? part.getBoundingClientRect().bottom - content.getBoundingClientRect().top : 0);
 
 /** Keeps the end in view for as long as the person is at the end. */
-export function useFollow({ saved, onSave, onSettled, from, pieces }: FollowOptions) {
+export function useFollow({ saved, onSave, onSettled, from, pieces, stays = false }: FollowOptions) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   const still = useReducedMotion();
   const position = useMotionValue(0);
-  const following = useRef(true);
+  const following = useRef(!stays);
   const moving = useRef<AnimationPlaybackControls | null>(null);
   const settle = useRef(onSettled);
   const save = useRef(onSave);
@@ -48,13 +50,14 @@ export function useFollow({ saved, onSave, onSettled, from, pieces }: FollowOpti
   });
 
   const setFollowing = useCallback((on: boolean) => {
+    if (on && stays) return;
     following.current = on;
     setAway(!on);
     if (!on) {
       moving.current?.stop();
       moving.current = null;
     }
-  }, []);
+  }, [stays]);
 
   const toEnd = useCallback((smooth: boolean) => {
     const el = scroller.current;
@@ -95,7 +98,7 @@ export function useFollow({ saved, onSave, onSettled, from, pieces }: FollowOpti
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || restored.current) return;
+    if (!el || restored.current || stays) return;
     restored.current = true;
     if (typeof saved === "number" && saved < endOf(el) - NEAR) {
       el.scrollTop = saved;
@@ -103,7 +106,7 @@ export function useFollow({ saved, onSave, onSettled, from, pieces }: FollowOpti
     } else {
       el.scrollTop = endOf(el);
     }
-  }, [saved]);
+  }, [saved, stays]);
 
   // What is added above may not move what is being read. Not every browser takes care of that itself.
   const above = useRef({ from, pieces });

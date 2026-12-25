@@ -27,6 +27,7 @@ export const IPC = {
   TERMINAL_SAID_PICTURE: "terminal.saidPicture",
   TERMINAL_AGENT_WORDS: "terminal.agentWords",
   TERMINAL_CONVERSATIONS: "terminal.conversations",
+  TERMINAL_PAST_SAID: "terminal.pastSaid",
   TERMINAL_CLEAR_HISTORY: "terminal.clearHistory",
   TERMINAL_GET_SYSTEM_INFO: "terminal.getSystemInfo",
 

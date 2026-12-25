@@ -5,10 +5,12 @@ import type { LineColour } from "../../types";
 import { AgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { PastThread } from "../../features/agent/components/PastThread";
 import { saidIn } from "../../features/agent/threadModel";
 import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
-import { findConversations, type Past } from "../../services/pastConversations";
+import { isSshOnly } from "../../services/mode";
+import { findConversations, lookInside, type Past } from "../../services/pastConversations";
 import { readAllLines } from "../../services/terminalBuffer";
 import { ago } from "../../utils/ago";
 import { fuzzyFilter } from "../../utils/fuzzy";
@@ -22,7 +24,7 @@ export type Looking = "all" | "sessions" | "conversations";
 const HINT: Record<Looking, { whole: string; short: string; testId: string }> = {
   all: { whole: "Find a session or a command, or ask something", short: "Find something, or ask", testId: "command-palette" },
   sessions: { whole: "Find a session by name or by what it printed", short: "Find a session", testId: "tab-search" },
-  conversations: { whole: "Find a conversation by its name or by what you asked", short: "Find a conversation", testId: "conversations" },
+  conversations: { whole: "Find a conversation by its name or by what was said", short: "Find a conversation", testId: "conversations" },
 };
 
 export interface PaletteAction {
@@ -44,6 +46,8 @@ interface Row {
   /** The detail is what somebody said, and nothing that a program printed. */
   isSaid?: boolean;
   line?: LineColour;
+  /** It leads to something else in here. */
+  isInside?: boolean;
   run: () => void;
 }
 
@@ -59,8 +63,9 @@ interface CommandPaletteProps {
 const MIN_CONTENT_QUERY = 3;
 /** So many past conversations stand among everything else. */
 const FEW = 5;
-/** For whoever types on. */
+/** For whoever types on, and before the files of all conversations are read. */
 const PAUSE = 120;
+const LONG_PAUSE = 300;
 
 interface Place {
   id: string;
@@ -111,7 +116,36 @@ function usePast(search: string, isWanted: boolean) {
   return past;
 }
 
-function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
+interface Inside {
+  search: string;
+  found: Past[];
+  isAll: boolean;
+  now: number;
+}
+/** Conversations in which these words were said, as far as they have been read until now. */
+function useInside(search: string, isWanted: boolean) {
+  const [inside, setInside] = useState<Inside | null>(null);
+  useEffect(() => {
+    if (!isWanted) return;
+    let stop: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      stop = lookInside(search, (found, isAll) => setInside({ search, found, isAll, now: Date.now() }));
+    }, LONG_PAUSE);
+    return () => {
+      clearTimeout(timer);
+      stop?.();
+    };
+  }, [search, isWanted]);
+  return isWanted ? inside : null;
+}
+
+const includes = (text: string | undefined, words: string) => !!text?.toLowerCase().includes(words.toLowerCase());
+/** The words as they stand in a text: together, or each for itself. */
+const wordsIn = (text: string | undefined, search: string) => (includes(text, search) ? [search] : search.split(/\s+/));
+
+function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
+  const [looking, setLooking] = useState(opened);
+  const [reading, setReading] = useState<{ past: Past; when: string; words: string[]; over: string | null } | null>(null);
   const sessionsOnly = looking === "sessions";
   const { sessions, activeSessionId, revealSession, goOnWith } = useLayout();
   const agents = useContext(AgentContext);
@@ -133,6 +167,13 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
     input.current?.select();
     return () => returnFocus(before);
   }, [present]);
+  useEffect(() => {
+    if (!reading) input.current?.focus();
+  }, [reading]);
+  // A file that is named there can be opened. Then this is in the way.
+  useEffect(() => {
+    if (reading && reading.over !== activeSessionId) onClose();
+  }, [reading, activeSessionId, onClose]);
 
   const places = useMemo<Place[]>(
     () =>
@@ -155,6 +196,7 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
   const isPast = looking === "conversations";
   const texts = useTexts(places, !!search && !isPast);
   const past = usePast(search, isPast || (looking === "all" && search.length >= MIN_CONTENT_QUERY));
+  const inside = useInside(search, isPast && !!search);
   const rows = useMemo<Row[]>(() => {
     const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
       id: p.id,
@@ -166,21 +208,23 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
       run: () => revealSession(p.id),
     });
     const conversation = (one: Past, now: number): Row => {
-      const has = (words: string) => !!one.said?.toLowerCase().includes(words.toLowerCase());
-      const hit = one.said && extractContextSnippet(one.said, has(search) ? search : (search.split(/\s+/).find(has) ?? search), { window: 84 });
+      const hit = one.said && extractContextSnippet(one.said, wordsIn(one.said, search).find((word) => includes(one.said, word)) ?? search, { window: 84 });
+      const when = one.openIn ? "Open now" : ago(one.at, now);
       return {
         id: `${one.agent} ${one.id}`,
         section: "Past conversations",
         label: one.title,
-        when: one.openIn ? "Open now" : ago(one.at, now),
+        when,
         isSaid: true,
         detail: hit ? <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</> : `${one.agent} in ${extractFilename(one.folder) || one.folder}${one.isElsewhere ? ", open in another program. This makes a copy" : ""}`,
         run: () => void goOnWith(one),
+        // Whoever looks for something that was said wants to read it first.
+        ...(one.place !== undefined && { section: "In what was said", isInside: true, run: () => setReading({ past: one, when, words: wordsIn(one.said, search), over: activeSessionId }) }),
       };
     };
     // What was found for the words before stays until there is something for the new ones.
     const talks = past ? past.found.map((one) => conversation(one, past.now)) : [];
-    if (isPast) return talks;
+    if (isPast) return [...talks, ...(inside?.found.map((one) => conversation(one, inside.now)) ?? [])];
     const others = places.filter((p) => search || sessionsOnly || p.id !== activeSessionId);
     const named = fuzzyFilter(search, others, (p) => `${p.name} ${p.machine}`);
     const found: Row[] = named.map((p) => session(p));
@@ -209,31 +253,42 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
       found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(search) });
     }
+    if (!sessionsOnly && !isSshOnly() && search.length >= MIN_CONTENT_QUERY) {
+      found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, run: () => (setLooking("conversations"), setAt(0)) });
+    }
     return found;
-  }, [places, texts, past, search, sessionsOnly, isPast, activeSessionId, actions, revealSession, goOnWith, onAsk]);
+  }, [places, texts, past, inside, search, sessionsOnly, isPast, activeSessionId, actions, revealSession, goOnWith, onAsk]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
     list.current?.querySelector(`[data-at="${current}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  }, [current, reading]);
 
   const run = (row: Row | undefined) => {
     if (!row) return;
+    if (row.isInside) return row.run();
     // Closing hands the focus back at once, and an action that moves it wins. What is typed next belongs to that.
     flushSync(onClose);
     row.run();
   };
 
+  const dialog = { variants: slideDown, className: "palette", role: "dialog", inert: !present, "aria-modal": true, "aria-label": reading?.past.title ?? "Search", "data-testid": sessionsOnly ? "tab-search-palette" : HINT[looking].testId };
+  if (reading) {
+    const { past, when, words } = reading;
+    const goOn = () => {
+      flushSync(onClose);
+      void goOnWith(past);
+    };
+    return (
+      <motion.div {...dialog} data-reads>
+        <PastThread past={past} when={when} words={words} onBack={() => setReading(null)} onGoOn={goOn} />
+      </motion.div>
+    );
+  }
+  // More may come, but only below what is there already.
+  const isLooking = isPast && !!search && !(inside?.search === search && inside.isAll);
   return (
-    <motion.div
-      variants={slideDown}
-      className="palette"
-      role="dialog"
-      inert={!present}
-      aria-modal
-      aria-label="Search"
-      data-testid={sessionsOnly ? "tab-search-palette" : HINT[looking].testId}
-    >
+    <motion.div {...dialog}>
       <input
         ref={input}
         value={query}
@@ -264,7 +319,7 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
         }}
       />
       <div ref={list} id="palette-rows" role="listbox" className="palette-rows" data-testid="tab-search-results">
-        {rows.length === 0 && (isPast ? past?.search === search : texts || search.length < MIN_CONTENT_QUERY) && (
+        {rows.length === 0 && !isLooking && (isPast ? past?.search === search : texts || search.length < MIN_CONTENT_QUERY) && (
           <p className="palette-none">{search ? `Nothing matches “${search}”.` : "What you talk about with Claude Code or Codex in a terminal can be found here again, and gone on with."}</p>
         )}
         {rows.map((row, i) => (
@@ -291,6 +346,7 @@ function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<Com
             </button>
           </div>
         ))}
+        {isLooking && past?.search === search && <p className="palette-more" role="status">{rows.length ? "Still looking through older ones" : "Looking through what was said"}</p>}
       </div>
     </motion.div>
   );

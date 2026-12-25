@@ -470,3 +470,9 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
     };
   });
 }
+
+/** Reads a conversation each time it has changed. What stays as it was keeps its object, and is not drawn again. */
+export function keepReading() {
+  let before: Section[] = [];
+  return (steps: AgentStep[], now: Now, from = 0) => (before = readThread(steps, now, before, from));
+}

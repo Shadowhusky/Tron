@@ -4,7 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { Comebacks } from "../../shared/comebacks.cjs";
-import { PastConversations } from "../../shared/pastConversations.cjs";
+import { PAST, PastConversations, type PartOf, type Wanted } from "../../shared/pastConversations.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
@@ -439,13 +439,17 @@ const transcripts = new Transcripts((id) => {
   return pid ? { pid, ptsName, reports: comebacks.reports(id) } : null;
 }, (id) => folders.get(id)?.get());
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
-export const saidPicture = (id: string, at: string) => transcripts.picture(id, at).catch(() => null);
+export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */
-export const findConversations = async (words?: string) =>
-  past.find(words, await transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0)));
+export const findConversations = async ({ words, have }: Wanted = {}, who: string) => {
+  const openIn = await transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0));
+  return have === undefined ? past.find(words, openIn) : past.findSaid(words, have, openIn, who);
+};
+export { PAST };
+export const pastSaid = (about: PartOf) => past.read(about).catch(() => null);
 
 export function clearHistory(sessionId: string): void {
   outputs.get(sessionId)?.picture.clear();

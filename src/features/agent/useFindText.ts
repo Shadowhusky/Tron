@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Matches } from "../../components/ui/FindBar";
 import { findText } from "./findText";
 
@@ -21,6 +21,60 @@ interface Options {
   content: RefObject<HTMLElement | null>;
   /** Keeps the view where it is while more is written. */
   hold: () => void;
+}
+
+/** One thing that somebody has said, or the heading above. */
+const SAID = ".answer, .thread-message, .step-said, .thread-head";
+/** Every place with one of these words, from the top down. */
+const placesOf = (root: HTMLElement, words: string[]) => words.flatMap((word) => findText(root, word)).sort((one, other) => one.compareBoundaryPoints(Range.START_TO_START, other));
+
+interface Where {
+  /** The conversation is there up to what was found, which stands last. */
+  isThere: boolean;
+  /** And also something that comes after it. */
+  isAround: boolean;
+}
+/** Marks every place with one of these words, and brings what was found into the upper part of the view. */
+export function useMarked({ scroller, content }: Pick<Options, "scroller" | "content">, words: string[], { isThere, isAround }: Where) {
+  const wanted = words.join("\n");
+  /** Which one of the things said it was, from the top. That stays, for the rest comes in below at first. */
+  const nth = useRef(0);
+  useLayoutEffect(() => {
+    if (!isThere) return;
+    const said = [...content.current!.querySelectorAll(SAID)];
+    const last = placesOf(content.current!, wanted.split("\n")).at(-1)?.startContainer.parentElement!.closest(SAID);
+    // Words in the address of a link cannot be seen, but it is still the last thing said.
+    nth.current = last ? said.indexOf(last) : said.length - 1;
+  }, [content, wanted, isThere]);
+  useLayoutEffect(() => {
+    const [view, inside] = [scroller.current, content.current];
+    if (!isAround || !view || !inside) return;
+    let ranges: Range[] = [];
+    const clear = () => ranges.forEach((range) => marks?.all.delete(range));
+    const mark = () => {
+      clear();
+      ranges = placesOf(inside, wanted.split("\n"));
+      for (const range of ranges) marks?.all.add(range);
+    };
+    mark();
+    const said = inside.querySelectorAll(SAID)[nth.current];
+    const found = ranges.find((range) => said?.contains(range.startContainer)) ?? said;
+    if (found) view.scrollTop += found.getBoundingClientRect().top - view.getBoundingClientRect().top - view.clientHeight / 3;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch = new MutationObserver(() => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        mark();
+      }, AGAIN);
+    });
+    watch.observe(inside, { childList: true, characterData: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      clearTimeout(timer);
+      clear();
+    };
+  }, [scroller, content, wanted, isAround]);
 }
 
 /** Finds words in what the conversation shows. */

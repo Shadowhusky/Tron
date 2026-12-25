@@ -20,7 +20,7 @@ import project from "../../shared/project.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
-import { PastConversations } from "../../shared/pastConversations.cjs";
+import { PAST, PastConversations, type PartOf, type Wanted } from "../../shared/pastConversations.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import { HandOver, TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -119,13 +119,16 @@ export const host = new ShellHost(historyFolder, (ended) => {
 /** What an agent in a terminal of this computer and somebody have said. */
 const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null), (id) => host.call("cwd", id));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
-export const saidPicture = (id: string, at: string) => transcripts.picture(id, at).catch(() => null);
+export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 /** What somebody can write to that agent: its commands, or the files where it works that are called like `wanted`. */
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */
-export const findConversations = async (words?: string) => past.find(words, await transcripts.openIn(host.running ? await host.call("agents") : []));
+export const findConversations = async ({ words, have }: Wanted = {}, who = "app") => {
+  const openIn = await transcripts.openIn(host.running ? await host.call("agents") : []);
+  return have === undefined ? past.find(words, openIn) : past.findSaid(words, have, openIn, who);
+};
 
 /** Called when closing may be cut short. */
 export function persistAllHistory() {
@@ -431,7 +434,8 @@ export function registerTerminalHandlers(
   ipcMain.handle("terminal.agentWords", (_event, { sessionId, wanted }: { sessionId: string; wanted?: string }) => agentWords(sessionId, wanted));
   ipcMain.handle("terminal.saidPicture", (_event, { sessionId, at }: { sessionId: string; at: string }) => saidPicture(sessionId, at));
 
-  ipcMain.handle("terminal.conversations", (_event, about?: { words?: string }) => findConversations(about?.words));
+  ipcMain.handle("terminal.conversations", (_event, about?: Wanted) => findConversations(about));
+  ipcMain.handle("terminal.pastSaid", (_event, about: PartOf) => past.read(about).catch(() => null));
 
   ipcMain.handle("terminal.clearHistory", (_event, sessionId: string) => {
     if (host.sessions.has(sessionId)) return host.call("clearHistory", sessionId);

@@ -5,6 +5,7 @@ import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { deviceLooks, goesOn } from "../awake";
 import { answerChanges } from "./changes";
 import { readSettings } from "./config";
+import type { Wanted } from "../../shared/pastConversations.cjs";
 import type { Have } from "../../shared/transcript.cjs";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
@@ -146,7 +147,7 @@ const answers = {
   /** Only the web server asks this, and it says where the request goes. */
   "app.key": async ({ provider, origin }: { provider: string; origin: string }) => keyFor(await readSettings(), provider, origin),
   "app.sessions": open,
-  "app.conversations": ({ words }: { words?: string }) => findConversations(words),
+  "app.conversations": ({ client, ...wanted }: Wanted & { client: string }) => findConversations(wanted, client),
   "app.attach": attach,
   "app.detach": detach,
   "app.history": (asked: Asked) => (opened(asked), ask("terminal.getHistory", asked.id)),
