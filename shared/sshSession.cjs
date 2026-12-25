@@ -12,6 +12,8 @@ const { openKept } = require("./sshKeeper.cjs");
 const READY_MS = 10_000;
 const OPEN_MS = 15_000;
 const ASK_MS = 5_000;
+/** So long the end of a shell may take. */
+const HEARD_MS = 2_000;
 /** A program draws everything again when its size changes. One that is busy has to see both sizes. */
 const REDRAW_MS = 100;
 
@@ -281,19 +283,17 @@ class SSHSession {
   /** Ends the shell. */
   kill() {
     this.#outlives = false;
-    this.#leave((shell) => shell.end());
+    this.leave();
   }
 
   /** Ends the connection. A shell that can do without one goes on. */
   leave() {
-    this.#leave((shell) => this.#outlives || shell.end());
-  }
-
-  #leave(say) {
-    const shell = this.#shell;
+    const [shell, client] = [this.#shell, this.#client];
     this.#shell = null;
-    if (shell) say(shell);
-    this.#client.end();
+    if (!shell || this.#outlives) return client.end();
+    // Its end ends the connection. The other way round it might never hear that it is over.
+    shell.end();
+    setTimeout(() => client.end(), HEARD_MS).unref();
   }
 
   /** Runs a command where nobody sees it, and hands `input` to it. */

@@ -77,8 +77,12 @@ test("a restart of Tron leads back to the same shell, and closing it ends it", a
   const row = page.locator(".session").last();
   await row.hover();
   await row.locator('[data-testid^="tab-close-"]').click();
+  // Tron asks the server first whether something runs there, and then whoever closes it.
   const sure = page.getByRole("dialog").getByRole("button", { name: "Close", exact: true });
-  if (await sure.isVisible().catch(() => false)) await sure.click();
+  await expect(async () => {
+    if (await sure.isVisible()) await sure.click();
+    await expect(page.locator(".machine")).toHaveCount(1, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
   await expect.poll(machine.leftThere, { timeout: 30_000 }).toEqual([]);
 });
 

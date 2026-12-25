@@ -40,6 +40,14 @@ function listenTo(session: SSHSession) {
 }
 
 describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_000 }, () => {
+  it("ends with its session, also when many are closed at once", async () => {
+    computer = await startComputer({ keeps: true });
+    const all = await Promise.all(Array.from({ length: 12 }, () => connect(newName())));
+    expect(computer.leftThere()).toHaveLength(12);
+    for (const { session } of all) session.kill();
+    await expect.poll(computer.leftThere, { timeout: 10_000 }).toEqual([]);
+  });
+
   it("begins in the folder that it is told, or at home where that is not there", async () => {
     computer = await startComputer({ keeps: true });
     const first = await connect(newName());
