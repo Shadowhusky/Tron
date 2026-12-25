@@ -6,7 +6,7 @@ import { openProvider, openSettings } from "../helpers/settings";
 const SECTIONS = ["models", "agent", "tools", "appearance", "machines", "remote-access", "shortcuts", "updates", "storage"];
 const SCREENS: Screens = {
   ...Object.fromEntries(SECTIONS.map((id) => [id, (page) => openSettings(page, id)])),
-  "a server": async (page) => (await openSettings(page), await openProvider(page, "openai-compat")),
+  "a model on this computer": async (page) => (await openSettings(page), await openProvider(page, "ollama")),
   "a cloud": async (page) => (await openSettings(page), await openProvider(page, "anthropic")),
   "a new tool": async (page) => (await openSettings(page, "tools"), await page.getByTestId("add-tool").click()),
 };

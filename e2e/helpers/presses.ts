@@ -51,6 +51,7 @@ interface Robot {
 export async function pressEverything(page: Page, screens: Screens, { again, did = async () => [], touch }: Robot) {
   const silent: string[] = [];
   let pressed = 0;
+  const note = (what: string) => (silent.push(what), console.log(`SILENT ${what}`));
   for (const [screen, open] of Object.entries(screens)) {
     const fresh = async () => {
       await again();
@@ -59,13 +60,18 @@ export async function pressEverything(page: Page, screens: Screens, { again, did
       await open(page);
       await page.waitForTimeout(600);
     };
-    await fresh();
+    try {
+      await fresh();
+    } catch (error) {
+      note(`${screen} does not open: ${String(error).split("\n")[0]}`);
+      continue;
+    }
     const names = (await buttons(page)).filter(({ seen }) => seen).map(({ name }) => name);
     let isUsed = false;
     for (const name of names) {
       // These would end the test, or the program under it.
       if (/^window-|Quit|Restart now/.test(name)) continue;
-      if (isUsed) await fresh();
+      if (isUsed) await fresh().catch(() => fresh());
       isUsed = false;
       const at = (await buttons(page)).find((one) => one.name === name);
       if (!at) {
@@ -73,7 +79,7 @@ export async function pressEverything(page: Page, screens: Screens, { again, did
         continue;
       }
       if (!at.own) {
-        silent.push(`${screen}: ${name}, something lies over it`);
+        note(`${screen}: ${name}, something lies over it`);
         continue;
       }
       await did();
@@ -87,7 +93,7 @@ export async function pressEverything(page: Page, screens: Screens, { again, did
       await page.waitForTimeout(300);
       if ((await after()) === before) await page.waitForTimeout(900);
       if ((await after()) !== before) isUsed = true;
-      else if (!(await did()).length) silent.push(`${screen}: ${name}`);
+      else if (!(await did()).length) note(`${screen}: ${name}`);
     }
     console.log(`${screen}: ${names.length} buttons`);
   }

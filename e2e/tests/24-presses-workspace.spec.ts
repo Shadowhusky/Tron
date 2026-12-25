@@ -19,7 +19,7 @@ const SCREENS: Screens = {
     await page.locator(sel.tabLoadSaved).click();
   },
   "the menu of a session": rowMenu,
-  "the menu of a pane": (page) => page.locator(".pane-menu").first().click(),
+  "the menu of a pane": (page) => page.locator(".xterm-screen").first().click({ button: "right" }),
   "the menu of the key": (page) => page.locator(sel.keyMenu).click(),
   "what goes along": (page) => page.getByTestId("box-add").click(),
   "the models": (page) => page.locator(sel.modelSelector).click(),

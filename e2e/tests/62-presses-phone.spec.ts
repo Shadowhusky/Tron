@@ -50,7 +50,9 @@ test("every press on a phone leads somewhere", async ({ browser }) => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void did.push(`copies ${text}`), readText: async () => "" } });
   });
   const page = await context.newPage();
+  /** As a device that comes for the first time. One that is known is back where it was. */
   const again = async () => {
+    if (page.url().startsWith("http")) await page.evaluate(() => (localStorage.clear(), sessionStorage.clear()));
     await page.goto("about:blank");
     await page.goto(await server.invite("?skip-setup=true"));
     await shown(page, ".xterm-screen").waitFor({ timeout: 20_000 });
