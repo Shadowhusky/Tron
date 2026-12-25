@@ -83,18 +83,22 @@ async function* candidates() {
   } else yield "/usr/bin/git";
 }
 
-let found = null;
-let lookedAt = 0;
-
 /** Always the whole path: Windows would otherwise start a git.exe out of the folder it is asked about. */
-async function findGit() {
-  if (found || Date.now() - lookedAt < 30_000) return found;
-  lookedAt = Date.now();
+async function lookForGit() {
   for await (const file of candidates()) {
     const [, major, minor] = /(\d+)\.(\d+)/.exec((fs.existsSync(file) && (await answer(file, ["--version"]))) || "") ?? [];
-    if (+major > 2 || (+major === 2 && +minor >= 25)) return (found = file);
+    if (+major > 2 || (+major === 2 && +minor >= 25)) return file;
   }
   return null;
+}
+
+let looking = null;
+let lookedAt = 0;
+/** Whoever asks while it is looked for waits for the same answer. Where there was none it can be there a while later. */
+async function findGit() {
+  if (looking && ((await looking) || Date.now() - lookedAt < 30_000)) return looking;
+  lookedAt = Date.now();
+  return (looking = lookForGit());
 }
 
 /** Runs git and gives back what it wrote. `entries` ends a listing that gets too long. */

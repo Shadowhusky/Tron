@@ -117,6 +117,17 @@ describe("the files of a project", () => {
     expect((await new ProjectFiles().find(repo, "")).slice(0, 2)).toEqual(["src/pages/checkout.tsx", "src/new.ts"]);
   });
 
+  it("are found where Git does not look, and by everybody who asks first at the same time", async () => {
+    fs.mkdirSync(path.join(repo, "out/shop"), { recursive: true });
+    write("repo/out/shop/total.ts", "x");
+    expect(await new ProjectFiles().find(path.join(repo, "out/shop"), "tot")).toEqual(["total.ts"]);
+    const file = load.resolve("../../shared/git.cjs");
+    delete load.cache[file];
+    const fresh: { git(args: string[], options: { cwd: string }): Promise<{ out: Buffer }> } = load(file);
+    const all = await Promise.all(Array.from({ length: 5 }, () => fresh.git(["ls-files", "README.md"], { cwd: repo }).then(({ out }) => out.toString().trim(), String)));
+    expect(all).toEqual(Array(5).fill("README.md"));
+  });
+
   it("are found without Git too", async () => {
     write("loose/a/deep/note.md", "x");
     write("loose/node_modules/b/note.md", "x");

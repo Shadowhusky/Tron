@@ -30,10 +30,11 @@ async function walk(folder) {
   return found.slice(0, MOST_WALKED);
 }
 
-/** Those of Git with the folders that they are in. */
+/** Those of Git with the folders that they are in. It says nothing of a folder that it ignores. */
 async function listed(folder) {
   const { out } = await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], { cwd: folder, entries: MOST_FILES });
   const files = out.toString("utf8").split("\0").filter(Boolean);
+  if (!files.length) return walk(folder);
   const folders = new Set();
   for (const file of files) for (let at = file.lastIndexOf("/"); at > 0 && !folders.has(file.slice(0, at + 1)); at = file.lastIndexOf("/", at - 1)) folders.add(file.slice(0, at + 1));
   return [...files, ...folders];
