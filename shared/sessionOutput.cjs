@@ -78,6 +78,12 @@ class SessionOutput {
     return picture && { ...picture, at: this.#sent, said: this.says.said };
   }
 
+  /** For the disk, see `Picture`: all that was printed until now, also what waits to be sent. */
+  left() {
+    this.flush();
+    return this.picture.left();
+  }
+
   push(data) {
     const now = Date.now();
     this.printedAt = now;

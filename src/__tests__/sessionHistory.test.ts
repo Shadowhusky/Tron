@@ -141,6 +141,20 @@ describe("HistoryStore", () => {
     }
   });
 
+  it("saves what has been printed a moment ago, and has yet to reach the screens", () => {
+    const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = createRequire(import.meta.url)("../../shared/sessionOutput.cjs");
+    const output = new SessionOutput({ pid: 0, cols: 40, rows: 5, pause() {}, resume() {}, resize() {} }, () => {});
+    store.open("a");
+    store.keepPicture("a", () => output.left());
+    for (const data of ["$ echo kept\r\n", "kept\r\n"]) {
+      store.add("a", data);
+      output.push(data);
+    }
+    store.saveAll();
+    expect(read("a")).toContain("kept\r\nkept");
+    output.end();
+  });
+
   it("saves everything at once, and a slow write from before does not undo it", async () => {
     const goOn = slowDisk();
     store.add("a", "old");

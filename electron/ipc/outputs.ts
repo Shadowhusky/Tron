@@ -24,11 +24,11 @@ export class Outputs {
 
   /** Goes on below what the session showed before. `windows` is the build of the console that this shell runs in. */
   open(sessionId: string, shell: Shell, send: (data: string, at: number) => void, windows?: number): SessionOutput {
-    const left = this.outputs.get(sessionId)?.picture.left() ?? this.histories.saved(sessionId);
+    const left = this.outputs.get(sessionId)?.left() ?? this.histories.saved(sessionId);
     this.close(sessionId);
     const output = new SessionOutput(shell, send, { left, windows });
     this.outputs.set(sessionId, output);
-    this.histories.keepPicture(sessionId, () => output.picture.left());
+    this.histories.keepPicture(sessionId, () => output.left());
     shell.onData((data) => {
       if (this.outputs.get(sessionId) !== output) return;
       const complete = this.histories.add(sessionId, data);

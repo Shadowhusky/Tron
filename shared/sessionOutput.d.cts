@@ -32,6 +32,7 @@ export class SessionOutput {
   resize(cols: number, rows: number): void;
   startOver(left?: string, printed?: string): void;
   draw(above?: number): SessionDrawing | null;
+  left(): string | null;
   push(data: string): void;
   flush(): void;
   hideMarkers(on: boolean): void;

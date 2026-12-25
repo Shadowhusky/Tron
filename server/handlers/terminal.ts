@@ -102,11 +102,11 @@ export function openOutput(
   send: (data: string, at: number) => void,
   windows?: number,
 ): SessionOutput {
-  const left = outputs.get(sessionId)?.picture.left() ?? histories.saved(sessionId);
+  const left = outputs.get(sessionId)?.left() ?? histories.saved(sessionId);
   closeOutput(sessionId);
   const output = new SessionOutput(shell, send, { onGone: (clientId) => cutConnection(clientId), left, windows });
   outputs.set(sessionId, output);
-  histories.keepPicture(sessionId, () => output.picture.left());
+  histories.keepPicture(sessionId, () => output.left());
   shell.onData((data) => {
     if (outputs.get(sessionId) !== output) return;
     const complete = histories.add(sessionId, data);
