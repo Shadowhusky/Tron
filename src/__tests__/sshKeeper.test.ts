@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { SSHSession, type Ending } from "../../shared/sshSession.cjs";
@@ -9,7 +9,8 @@ type Computer = Awaited<ReturnType<typeof startComputer>>;
 let computer: Computer;
 afterEach(async () => {
   await computer.stop();
-  fs.rmSync(computer.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  // A shell writes its history there when it ends.
+  await vi.waitFor(() => fs.rmSync(computer.home, { recursive: true, force: true }), 5000);
 });
 
 // eslint-disable-next-line no-control-regex
