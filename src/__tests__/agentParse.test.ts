@@ -24,8 +24,24 @@ describe("fixJsonEscapes", () => {
     expect(JSON.parse(fixJsonEscapes(String.raw`{"c":"a\x41b"}`)).c).toBe("aAb");
   });
 
-  it("leaves text with no \\x escapes untouched", () => {
-    expect(fixJsonEscapes('{"a":1}')).toBe('{"a":1}');
+  it("leaves valid JSON untouched, also a Windows path with x64 in it", () => {
+    for (const valid of ['{"a":1}', JSON.stringify({ c: String.raw`"C:\tools\x64\node.exe" C:\x86\new "a\b" \\server\share`, d: "é\n\t\u0001 / \\" })]) expect(fixJsonEscapes(valid)).toBe(valid);
+  });
+
+  it("does what a model wrote, on Windows too", () => {
+    const call = (text: string) => tryParseJson(text);
+    expect(call(String.raw`{"tool":"execute_command","command":"& \"C:\\node\\x64\\node.exe\" -v"}`).command).toBe(String.raw`& "C:\node\x64\node.exe" -v`);
+    expect(call(String.raw`{"tool":"execute_command","command":"dir C:\Users\new"}`).command).toBe(String.raw`dir C:\Users\new`);
+    expect(call(String.raw`{"tool":"read_file","path":"C:\new\table.txt"}`).path).toBe(String.raw`C:\new\table.txt`);
+    expect(call(String.raw`{"tool":"write_file","path":"a.md","content":"Plan B:\n- go\tnow"}`).content).toBe("Plan B:\n- go\tnow");
+  });
+
+  it("takes a backslash that escapes nothing for one, and a path with single ones for a path", () => {
+    const said = (text: string) => JSON.parse(fixJsonEscapes(String.raw`{"c":"${text}"}`)).c;
+    expect(said(String.raw`grep "\.ts$" \w+`.replaceAll('"', "'"))).toBe(String.raw`grep '\.ts$' \w+`);
+    expect(said(String.raw`cd C:\Users\sam\new\table && dir`)).toBe(String.raw`cd C:\Users\sam\new\table && dir`);
+    expect(said(String.raw`C:\new\x64\bin`)).toBe(String.raw`C:\new\x64\bin`);
+    expect(said(String.raw`echo \'hi\'\nls`)).toBe("echo 'hi'\nls");
   });
 });
 

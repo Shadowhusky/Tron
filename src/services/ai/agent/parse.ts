@@ -31,9 +31,30 @@ const ANSWER_KEYS = ["answer", "response", "text", "message", "result", "reply",
 
 const QUESTION_RE = /^(please clarify|what|how|can you|could you|would you)\b/i;
 
-/** Convert `\xHH` escapes (invalid JSON) to `\u00HH` (valid JSON). */
+/** `C:\new\bin`, written with single backslashes. In a path they never mean a new line. */
+const BARE_PATH = /\b([A-Za-z]:)(\\(?![\\"])[^\s"']*)/g;
+/** A backslash with what it escapes: `C:\\x64` holds no `\x64`. */
+const PAIR = /\\(?:x([0-9a-fA-F]{2})|(u[0-9a-fA-F]{4}|["\\/bfnrt])|'|)/g;
+
+/** Makes valid JSON of the escapes that models come up with: `\xHH` is a letter, and one that means nothing is a backslash. Only for text that is none yet. */
 export function fixJsonEscapes(raw: string): string {
-  return raw.replace(/\\x([0-9a-fA-F]{2})/g, "\\u00$1");
+  return raw
+    .replace(BARE_PATH, (_, drive: string, path: string) => drive + path.replace(/\\+/g, "\\\\"))
+    .replace(PAIR, (pair: string, hex?: string, valid?: string) => (hex ? `\\u00${hex}` : valid ? pair : pair === "\\'" ? "'" : "\\\\"));
+}
+
+const LETTERS: Record<string, string> = { "\b": "b", "\t": "t", "\n": "n", "\f": "f", "\r": "r" };
+/** `{"path":"C:\new"}` is valid and says something else. No path has a new line in it. */
+const mendPath = (key: string, value: unknown) =>
+  typeof value === "string" && /^(?:path|filePath|dirPath|cwd)$/.test(key) && /^[A-Za-z]:/.test(value) ? value.replace(/[\b\t\n\f\r]/g, (letter) => `\\${LETTERS[letter]}`) : value;
+
+/** What a model wrote, as it stands or else repaired. Throws when it is no JSON either way. */
+function readJson(text: string): unknown {
+  try {
+    return JSON.parse(text, mendPath);
+  } catch {
+    return JSON.parse(fixJsonEscapes(text), mendPath);
+  }
 }
 
 /** Escape bare newlines/tabs inside JSON string values, not structural whitespace. */
@@ -149,17 +170,17 @@ export function tryParseJson(text: string): any {
   if (!text.trim()) return null;
 
   try {
-    return normalizeToolKey(JSON.parse(fixJsonEscapes(text)));
+    return normalizeToolKey(readJson(text));
   } catch { /* fall through */ }
 
   try {
-    return normalizeToolKey(JSON.parse(escapeNewlinesInStrings(fixJsonEscapes(text))));
+    return normalizeToolKey(readJson(escapeNewlinesInStrings(text)));
   } catch { /* fall through */ }
 
   const mdMatch = text.match(/```\w*\s*([\s\S]*?)```/);
   if (mdMatch) {
     try {
-      return normalizeToolKey(JSON.parse(fixJsonEscapes(mdMatch[1].trim())));
+      return normalizeToolKey(readJson(mdMatch[1].trim()));
     } catch { /* fall through */ }
   }
 
@@ -170,25 +191,24 @@ export function tryParseJson(text: string): any {
       const afterLastToken = text.slice(closingIdx + 2).trim();
       if (afterLastToken.startsWith("{")) {
         try {
-          return normalizeToolKey(JSON.parse(fixJsonEscapes(afterLastToken)));
+          return normalizeToolKey(readJson(afterLastToken));
         } catch { /* fall through */ }
       }
     }
   }
 
-  for (const raw of balancedObjects(text)) {
-    const candidate = fixJsonEscapes(raw);
+  for (const candidate of balancedObjects(text)) {
     try {
-      const obj = normalizeToolKey(JSON.parse(candidate));
+      const obj = normalizeToolKey(readJson(candidate));
       if (obj.tool || obj.content) return obj;
     } catch {
       try {
-        const obj = normalizeToolKey(JSON.parse(escapeNewlinesInStrings(candidate)));
+        const obj = normalizeToolKey(readJson(escapeNewlinesInStrings(candidate)));
         if (obj.tool || obj.content) return obj;
       } catch { /* fall through */ }
       const fixed = candidate.replace(/,\s*}/g, "}").replace(/,\s*]/g, "]");
       try {
-        const obj = normalizeToolKey(JSON.parse(fixed));
+        const obj = normalizeToolKey(readJson(fixed));
         if (obj.tool || obj.content) return obj;
       } catch { /* fall through */ }
     }
