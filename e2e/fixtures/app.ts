@@ -132,7 +132,10 @@ export const test = base.extend<AppFixture>({
     }
 
     await use(page);
-    if (testInfo.status !== testInfo.expectedStatus) console.log(await terminalsOf(page).catch(String));
+    if (testInfo.status !== testInfo.expectedStatus) {
+      console.log(await terminalsOf(page).catch(String));
+      console.log(`The page says:\n${await page.locator("body").ariaSnapshot({ timeout: 5_000 }).catch(String)}`);
+    }
   },
 });
 

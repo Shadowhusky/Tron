@@ -1,16 +1,27 @@
 name: Tests
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: One test, many times, to find out why it fails now and then. Part of its file or its name
+        type: string
+      os:
+        type: choice
+        options: [windows-latest, ubuntu-22.04, macos-latest]
+      times:
+        type: number
+        default: 100
   push:
     branches: ["next/**"]
     paths-ignore: ["**.md", ".github/workflows/update.yml", "scripts/check-update.mjs"]
 permissions:
   contents: read
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 jobs:
   units:
+    if: ${{ !inputs.only }}
     strategy:
       fail-fast: false
       matrix:
@@ -40,13 +51,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.only && format('["{0}"]', inputs.os) || '["ubuntu-22.04", "windows-latest", "macos-latest"]') }}
         part: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       # Linux gives a hidden window one frame a second. A Mac draws hidden ones as fast as others.
       SHOW_UI: ${{ matrix.os != 'macos-latest' }}
+      ONLY: ${{ inputs.only }}
+      TIMES: ${{ inputs.times }}
     steps:
       - uses: actions/checkout@v4
         with:
