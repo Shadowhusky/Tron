@@ -105,18 +105,21 @@ const namesIn = (folder) => fs.promises.readdir(folder).catch(() => []);
 const exists = (file) => fs.promises.access(file).then(() => true, () => false);
 const home = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 
-/** Before its first request a conversation is nowhere on the disk, and there is nothing to go on with. */
-async function isKept(folder, { sessionId, cwd = "" }) {
-  const at = (project) => exists(path.join(folder, "projects", project, `${sessionId}.jsonl`));
-  if (await at(cwd.replace(/[^a-zA-Z0-9]/g, "-"))) return true;
-  return (await Promise.all((await namesIn(path.join(folder, "projects"))).map(at))).includes(true);
+/** Where a conversation is kept. Before its first request that is nowhere, and there is nothing to go on with. */
+async function fileOf(folder, { sessionId, cwd = "" }) {
+  const at = async (project) => {
+    const file = path.join(folder, "projects", project, `${sessionId}.jsonl`);
+    return (await exists(file)) ? file : null;
+  };
+  return (await at(cwd.replace(/[^a-zA-Z0-9]/g, "-"))) ?? (await Promise.all((await namesIn(path.join(folder, "projects"))).map(at))).find(Boolean) ?? null;
 }
 
 async function firstIn(folder, programs) {
   for (const { pid, ...program } of programs) {
     const note = await read(path.join(folder, "sessions", `${pid}.json`));
     if (!ID.test(note?.sessionId) || (note.kind ?? "interactive") !== "interactive") continue;
-    return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: await isKept(folder, note) };
+    const file = await fileOf(folder, note);
+    return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: !!file, file };
   }
   return null;
 }

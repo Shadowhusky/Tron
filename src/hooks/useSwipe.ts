@@ -1,4 +1,4 @@
-import { useEffect, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, type PointerEvent } from "react";
 import { animate, type MotionValue } from "framer-motion";
 import { spring } from "../utils/motion";
 
@@ -12,9 +12,10 @@ const scrollsSideways = (el: Element | null, until: Element): boolean =>
   !!el && el !== until && ((el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) || scrollsSideways(el.parentElement, until));
 
 /** Two sheets in one place: `at` goes from 0 to 1, follows a finger and settles on the side it was thrown to. */
-export function useSwipe(at: MotionValue<number>, open: boolean, enabled: boolean, onOpen: (open: boolean) => void) {
+export function useSwipe(at: MotionValue<number>, open: boolean, enabled: boolean, onOpen: (open: boolean) => void, atOnce: () => boolean) {
+  const isUnseen = useEffectEvent(atOnce);
   useEffect(() => {
-    if (!enabled) return at.jump(open ? 1 : 0);
+    if (!enabled || isUnseen()) return at.jump(open ? 1 : 0);
     const moving = animate(at, open ? 1 : 0, spring);
     return () => moving.stop();
   }, [at, enabled, open]);

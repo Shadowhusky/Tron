@@ -89,6 +89,7 @@ function Line({ item }: { item: TextItem }) {
           <Mark state={item.state} />
           <span className="step-said">{item.text}</span>
           {item.kind === "added" && <span className="step-result">Added</span>}
+          {item.kind === "answered" && <span className="step-result">Your answer</span>}
         </div>
       </div>
     </div>

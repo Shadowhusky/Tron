@@ -25,6 +25,8 @@ export interface Deed {
   subject: string;
   /** The folder a search looked in. */
   where?: string;
+  /** What a command is for, in the agent's words. */
+  about?: string;
   result?: string;
   /** failed needs a look. skipped: the agent was turned away and went on. declined: the person said no. */
   outcome?: "failed" | "skipped" | "declined";
@@ -168,7 +170,7 @@ export function readStep({ output, payload }: AgentStep): Deed {
     if (deed.kind === "use" && /^User denied/.test(rest)) return { ...deed, outcome: "declined" };
     return deed;
   }
-  if (!payload?.tool || payload.tool === "execute_command") return readCommand(head, rest);
+  if (!payload?.tool || payload.tool === "execute_command") return { ...readCommand(head, rest), about: payload?.input?.description };
   if (payload.tool === "run_in_terminal") {
     const deed = readCommand(head, rest);
     return deed.kind === "run" ? { ...deed, kind: "start" } : deed;
@@ -204,6 +206,12 @@ function shortCommand(command: string, cwd = ""): string {
   return (cwd ? line.replaceAll(`${cwd}/`, "") : line) + (own.includes("\n") ? " …" : "");
 }
 
+/** So much of a command can be taken in at a glance. */
+const GLANCE = 40;
+/** What it is for says more than a long command, which stands below once the row is opened. Before a yes only the command counts. */
+const purposeOf = ({ kind, subject, about }: Deed, tense: Tense, cwd?: string) =>
+  kind === "run" && about && tense !== "ask" && tense !== "stopped" && shortCommand(subject, cwd).length > GLANCE ? about.split("\n")[0] : "";
+
 function subjectOf({ kind, subject, where }: Deed, cwd?: string): Omit<StepText, "verb"> {
   const plain = (name: string) => ({ folder: "", name, full: name === subject ? "" : subject });
   switch (kind) {
@@ -231,6 +239,8 @@ function subjectOf({ kind, subject, where }: Deed, cwd?: string): Omit<StepText,
 }
 
 export function sayDeed(deed: Deed, tense: Tense, cwd?: string): StepText {
+  const purpose = purposeOf(deed, tense, cwd);
+  if (purpose) return { verb: "", folder: "", name: purpose, full: deed.subject };
   const [now, done, ask] = WORDS[deed.kind];
   const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
   const verb =

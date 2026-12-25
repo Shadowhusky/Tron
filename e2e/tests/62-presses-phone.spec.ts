@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { Agents } from "../helpers/agents";
 import { mayPress, pressEverything, TAKES_MS, type Screens } from "../helpers/presses";
-import { firstSession } from "../helpers/screen";
+import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
 
@@ -28,6 +29,19 @@ const THREAD = [
   { step: "done", output: "It is **clean**, see [the docs](https://example.org).\n\n```sh\ngit push\n```" },
 ];
 
+const talk = async (page: Page) => {
+  const screen = shown(page, ".xterm-screen");
+  await screen.tap();
+  await page.keyboard.type("claude");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen).toMatch(/^❯ ?$/m);
+  await page.keyboard.type("What is in this folder?");
+  await page.keyboard.press("Enter");
+  await expectScreen(screen).toContain("I looked into this");
+  await shown(page, sel.toggleConversation).tap();
+  await expect(shown(page, ".answer")).toContainText("I looked into this");
+};
+
 const SCREENS: Screens = {
   "a terminal": async () => {},
   "the sessions": sessions,
@@ -38,6 +52,7 @@ const SCREENS: Screens = {
   "what goes along": (page) => page.getByTestId("box-add").tap(),
   "a conversation": (page) => agent(page, { agentThread: THREAD, isOverlayVisible: true }),
   "a question": async (page) => (await agent(page, { agentThread: THREAD, isOverlayVisible: true, isAgentRunning: true, pendingCommand: "git push", pendingKind: "command" }), await page.waitForTimeout(600)),
+  "the words of Claude Code": talk,
   "the search": (page) => page.evaluate(() => void window.dispatchEvent(new Event("tron:openCommandPalette"))),
 };
 
@@ -45,6 +60,9 @@ test("every press on a phone leads somewhere", async ({ browser }) => {
   test.skip(!mayPress);
   test.setTimeout(TAKES_MS);
   const server = await TestServer.start();
+  const agents = new Agents(server.home);
+  await server.stop();
+  await server.start(agents.env);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Nothing opens beside the page, and what is copied is only noted.
   await context.addInitScript(() => {

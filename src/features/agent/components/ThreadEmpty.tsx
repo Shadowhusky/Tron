@@ -17,7 +17,7 @@ function onScreen(sessionId: string) {
 
 /** What to start with. Nothing is sent that the person has not seen in the box first, except the review. */
 export function ThreadEmpty() {
-  const { sessionId, put, ask } = useThread();
+  const { sessionId, agent, put, ask } = useThread();
   const block = useSyncExternalStore(
     (changed) => subscribeBlocks((id) => id === sessionId && changed()),
     () => getRecentCompletedBlocks(sessionId, 1)[0],
@@ -30,6 +30,14 @@ export function ThreadEmpty() {
   const command = failed?.command.trim().split("\n")[0] ?? "";
   const name = command.length > MAX_COMMAND ? `${command.slice(0, MAX_COMMAND)}…` : command;
 
+  if (agent) {
+    return (
+      <article className="thread-part" data-last>
+        <header className="thread-head"><h3>A new conversation</h3></header>
+        <div className="thread-body"><p className="thread-message">What you and {agent} say to each other can be read here.</p></div>
+      </article>
+    );
+  }
   return (
     <article className="thread-part" data-last>
       <header className="thread-head"><h3>Ask about this terminal</h3></header>

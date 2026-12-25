@@ -43,6 +43,7 @@ function describeStart(name: string, input: Input): string {
     case "WebSearch": return `Searching web: ${str(input.query)}`;
     case "WebFetch": return `Fetching: ${str(input.url)}`;
     case "Task": case "Agent": return `Sub-agent: ${str(input.description)}`;
+    case "Skill": return `Loaded skill: ${str(input.skill)}`;
     default: {
       const args = JSON.stringify(input);
       return `${name}${args && args !== "{}" ? ` ${args.length > 80 ? args.slice(0, 80) + "…" : args}` : ""}`;

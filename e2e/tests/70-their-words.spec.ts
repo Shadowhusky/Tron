@@ -1,0 +1,259 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
+import { Agents, type Turn } from "../helpers/agents";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
+import { startModel } from "../helpers/model";
+import { expectScreen } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
+import { TestServer } from "../helpers/server";
+import { removeFolder } from "../helpers/shell";
+import { expectTidy } from "../helpers/tidy";
+
+/** What Claude Code and somebody say to each other in a terminal can be read as text, on the computer and on a phone. */
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
+
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
+
+const TURNS: Record<string, Turn[]> = {
+  "Fix the total in the cart": [
+    { says: "I look at the cart and its tests first." },
+    { uses: ["Read", { file_path: "/srv/shop/src/cart.ts" }], got: "1\texport const total = 1" },
+    { uses: ["Bash", { command: "npm test -- --reporter=dot --run src/cart.test.ts 2>&1 | tail -40", description: "Run the tests of the cart" }], got: "2 failed", failed: true, takes: 1500 },
+    { uses: ["AskUserQuestion", { questions: [{ question: "Round each item, or the sum?" }] }], got: 'Your questions have been answered: "Round each item, or the sum?"="The sum". You can now continue with these answers in mind.' },
+    { uses: ["Bash", { command: "npm test", description: "Run the tests" }], got: "14 passed", asks: true },
+    { ends: "The **discount** was taken twice.\n\n| Case | After |\n|---|---|\n| One item | 10.00 |\n\nIt is in `src/cart.ts`." },
+  ],
+  "Take your time": [{ uses: ["Bash", { command: "sleep 60" }], got: "", takes: 60_000 }],
+};
+
+const terminal = (page: Page) => page.locator(".workspace-tab[data-active] .xterm-screen:visible").first();
+const talk = (page: Page) => page.locator(sel.conversation).locator("visible=true");
+const heading = (page: Page) => talk(page).locator(".thread-head h3").last();
+const steps = (page: Page) => talk(page).locator(".thread-part").last().locator(".step-line");
+const who = (page: Page) => talk(page).getByTestId("thread-who");
+const toggle = (page: Page) => page.locator(sel.toggleConversation).locator("visible=true");
+const box = (page: Page) => page.locator(sel.boxText).locator("visible=true");
+const key = (page: Page) => page.locator(sel.key).locator("visible=true");
+async function run(page: Page, line: string) {
+  await terminal(page).click();
+  await page.keyboard.type(line);
+  await page.keyboard.press("Enter");
+}
+async function start(page: Page, line = "claude") {
+  await expectScreen(terminal(page), 15_000).toMatch(/\S/);
+  await run(page, line);
+  await expectScreen(terminal(page), 15_000).toMatch(/^❯ ?$/m);
+}
+
+test.describe("in the app", () => {
+  let profile: string;
+  let agents: Agents;
+  let app: ElectronApplication;
+  let page: Page;
+  test.beforeEach(async () => {
+    profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
+    agents = new Agents(path.join(profile, "home"));
+    agents.turns(TURNS);
+  });
+  test.afterEach(async () => {
+    await quitTron(app);
+    removeFolder(profile);
+  });
+  async function open(more = {}) {
+    fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal", ...more }));
+    app = await launchTron(profile, agents.env);
+    page = await app.firstWindow();
+    page.on("console", (msg) => console.log(`[Browser Console]: ${msg.text()}`));
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
+  }
+
+  test("it stands beside the terminal, step by step, with what is asked and answered", async () => {
+    await open();
+    await start(page);
+    await toggle(page).click();
+    await expect(heading(page)).toHaveText("A new conversation");
+    await run(page, "Fix the total in the cart");
+    await expect(heading(page)).toHaveText("Fix the total in the cart");
+    await expect(steps(page).last()).toHaveText(/^Run the tests of the cart/);
+    // Sent while it works.
+    await run(page, "Leave the discount as it is");
+    await expectScreen(terminal(page)).toContain("Do you want to proceed?");
+    await expect(steps(page)).toHaveText(["Read src/cart.ts", /^Run the tests of the cart2 failed$/, "Leave the discount as it isAdded", "The sumYour answer", "Run npm testWaiting for you"]);
+    await expect(page.locator(".session-row")).toContainText("Needs you");
+    await expectTidy(page, "a question in the conversation of Claude Code");
+    await look(page, "their-words-asks");
+    await terminal(page).click();
+    await page.keyboard.press("Enter");
+    await expect(talk(page).locator(".answer table td").last()).toHaveText("10.00");
+    await expect(steps(page).last()).toHaveText("Ran npm test14 passed");
+    await expect(talk(page).locator(".spinner")).toHaveCount(0);
+    // What a long command was for stands there, and the command below it.
+    await steps(page).nth(1).click();
+    await expect(talk(page).locator(".step-body")).toContainText("--reporter=dot");
+    await expectTidy(page, "the conversation of Claude Code");
+    await look(page, "their-words");
+
+    await run(page, "/clear");
+    await expect(heading(page)).toHaveText("A new conversation");
+    await run(page, "And the checkout?");
+    await expect(heading(page)).toHaveText("And the checkout?");
+    // It has ended, and what it said can still be read until the sheet is closed.
+    await page.keyboard.press("Control+c");
+    await expectScreen(terminal(page)).toContain("Resume this session with");
+    await page.waitForTimeout(5_000);
+    await expect(heading(page)).toHaveText("And the checkout?");
+    await toggle(page).or(page.getByTestId("agent-minimize")).first().click();
+    await toggle(page).click();
+    await expect(heading(page)).toHaveText("Ask about this terminal");
+    await expect(who(page)).toHaveCount(0);
+  });
+
+  test("a long one is read from its end, and what was said before comes in above without a jump", async () => {
+    await open();
+    const cwd = fs.realpathSync.native(agents.home);
+    const id = agents.keeps(cwd, Array.from({ length: 700 }, (_, i) => [`Request ${i}`, `Answer ${i}. ${"It goes on for a while. ".repeat(20)}`]));
+    await start(page, `claude --resume ${id}`);
+    await toggle(page).click();
+    await expect(heading(page)).toHaveText("Request 699");
+    const scroller = talk(page).locator(".thread-scroll");
+    const count = () => talk(page).locator(".thread-part").count();
+    const before = await count();
+    expect(before).toBeLessThan(400);
+    /** Where the first heading on the screen stands, and which one it is. */
+    const first = () =>
+      scroller.evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        const answer = [...el.querySelectorAll(".answer")].find((one) => one.getBoundingClientRect().top > top + 60 && one.getBoundingClientRect().top < bottom)!;
+        return { text: answer.textContent!.slice(0, 12), y: answer.getBoundingClientRect().top };
+      });
+    const begins = talk(page).getByText("The conversation begins here.");
+    await scroller.hover();
+    for (let i = 0; i < 300 && !((await begins.count()) && (await scroller.evaluate((el) => !el.scrollTop))); i++) {
+      await page.mouse.wheel(0, -4_000);
+      await page.waitForTimeout(60);
+      const was = await first();
+      await page.waitForTimeout(200);
+      expect(await first()).toEqual({ text: was.text, y: expect.closeTo(was.y, 0) });
+    }
+    await expect(begins).toBeInViewport();
+    expect(await count()).toBe(700);
+    await expect(talk(page).locator(".thread-head h3").first()).toHaveText("Request 0");
+    await look(page, "their-words-begins");
+    // Whoever asks something else wants to see what becomes of it.
+    await run(page, "And now?");
+    await expect(heading(page)).toHaveText("And now?");
+    await expect(heading(page)).toBeInViewport();
+  });
+
+  test("somebody writes to it from a phone below its own words, and stops it there", async ({ browser }) => {
+    await open();
+    await start(page);
+    await run(page, "What is in this folder?");
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      const thread = phone.locator('[data-sheet="thread"]').locator("visible=true");
+      // It opens with the words, and with the terminal once somebody has preferred that.
+      await expect(thread).not.toHaveAttribute("inert", { timeout: 15_000 });
+      await expect(heading(phone)).toHaveText("What is in this folder?");
+      await expect(phone.locator(".terminal-keys")).toHaveCount(0);
+      await toggle(phone).tap();
+      await expect(phone.locator(".terminal-keys")).toBeVisible();
+      await expectScreen(terminal(phone)).toContain("I looked into this");
+      await phone.reload();
+      await expect(phone.locator(".terminal-keys")).toBeVisible({ timeout: 15_000 });
+      await phone.waitForTimeout(1500);
+      await expect(thread).toHaveAttribute("inert");
+      await toggle(phone).tap();
+      await expect(heading(phone)).toHaveText("What is in this folder?");
+      await box(phone).fill("Fix the total in the cart");
+      await key(phone).tap();
+      await expect(heading(phone)).toHaveText("Fix the total in the cart");
+      await expect(phone.getByTestId("agent-choices")).toContainText("Do you want to proceed?", { timeout: 15_000 });
+      await expect(steps(phone).last()).toHaveText("Run npm testWaiting for you");
+      await expectTidy(phone, "a question below the conversation on a phone");
+      await look(phone, "their-words-phone-asks");
+      const yes = phone.getByTestId("agent-choices").getByRole("button").first();
+      await expect(yes).toHaveAttribute("data-counts");
+      await yes.tap();
+      await expect(talk(phone).locator(".answer table td").last()).toHaveText("10.00");
+      await expectTidy(phone, "the conversation on a phone");
+      await look(phone, "their-words-phone");
+
+      await box(phone).fill("Take your time");
+      await key(phone).tap();
+      await expect(steps(phone).last()).toHaveText(/^Running\ssleep 60/);
+      await expect(key(phone)).toHaveText("Stop");
+      await key(phone).tap();
+      await expect(talk(phone).getByText("Stopped running")).toBeVisible();
+      await expect(key(phone)).not.toHaveText("Stop");
+      await expectScreen(terminal(page)).toContain("Interrupted");
+      await talk(phone).getByRole("button", { name: "Continue" }).tap();
+      await expect(heading(phone)).toHaveText("Continue from where you stopped.");
+    });
+  });
+
+  test("what Codex says can be read as well", async () => {
+    await open();
+    await start(page, "codex");
+    await run(page, "What is in this folder?");
+    await toggle(page).click();
+    await expect(who(page)).toHaveText("Codex");
+    await expect(heading(page)).toHaveText("What is in this folder?");
+    await expect(steps(page)).toHaveText([/^Ran\sls/]);
+    await run(page, "And in the one above?");
+    await expect(heading(page)).toHaveText("And in the one above?");
+    await expect(talk(page).locator(".answer").last()).toContainText("I looked into this: And in the one above?");
+  });
+
+  test("the sheet shows whoever was asked last, and the other one is a press away", async () => {
+    const model = await startModel(["some-model"], () => JSON.stringify({ tool: "final_answer", content: "It lists the folder." }));
+    try {
+      await open({ ai: { provider: "openai-compat", model: "some-model", baseUrl: model.address }, providerConfigs: { "openai-compat": { model: "some-model", baseUrl: model.address } } });
+      await start(page);
+      await run(page, "What is in this folder?");
+      await toggle(page).click();
+      await expect(who(page)).toHaveText("Claude Code");
+      await expect(heading(page)).toHaveText("What is in this folder?");
+      await page.getByTestId("call-box").click();
+      await page.locator(sel.keyMenu).locator("visible=true").click();
+      await page.locator(sel.keyOption("agent")).click();
+      await box(page).fill("What does ls do?");
+      await box(page).press("Enter");
+      await expect(who(page)).toHaveText("Tron");
+      await expect(talk(page).locator(".answer")).toHaveText(/It lists the folder/);
+      await who(page).click();
+      await page.getByRole("menuitemradio", { name: "Claude Code" }).or(page.getByRole("menuitemcheckbox", { name: "Claude Code" })).or(page.getByRole("menuitem", { name: "Claude Code" })).first().click();
+      await expect(heading(page)).toHaveText("What is in this folder?");
+      await run(page, "And in the one above?");
+      await expect(who(page)).toHaveText("Claude Code");
+      await expect(heading(page)).toHaveText("And in the one above?");
+    } finally {
+      model.stop();
+    }
+  });
+});
+
+test("a server of its own reads it as well", async ({ browser }) => {
+  const server = await TestServer.start();
+  try {
+    const agents = new Agents(server.home);
+    agents.turns(TURNS);
+    await server.stop();
+    await server.start(agents.env);
+    const page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
+    await page.goto(await server.invite("?skip-setup=true"));
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
+    await start(page);
+    await run(page, "Fix the total in the cart");
+    await toggle(page).click();
+    await expect(heading(page)).toHaveText("Fix the total in the cart");
+    await expect(steps(page).last()).toHaveText("Run npm testWaiting for you", { timeout: 15_000 });
+    await page.context().close();
+  } finally {
+    await server.end();
+  }
+});

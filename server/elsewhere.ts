@@ -12,7 +12,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -149,6 +149,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.getHistory") return askApp("app.history", asked);
   if (channel === "terminal.getPicture") return askApp("app.picture", { ...asked, above: more?.above });
   if (channel === "terminal.getMissed") return askApp("app.missed", { ...asked, at: more?.at });
+  if (channel === "terminal.said") return askApp("app.said", { ...asked, have: more?.have, earlier: more?.earlier });
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
   if (channel === "terminal.foreground") return askApp("app.foreground", asked);

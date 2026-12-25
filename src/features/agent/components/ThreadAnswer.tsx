@@ -59,8 +59,9 @@ export const AnswerBlock = memo(
 );
 
 function AnswerTools({ text, plan }: { text: string; plan: boolean }) {
-  const { put } = useThread();
-  const command = shellSnippet(text);
+  const { put, agent } = useThread();
+  // An agent in the terminal would take a command for a message.
+  const command = !agent && shellSnippet(text);
   return (
     <div className="answer-tools" data-plan={plan || undefined}>
       {plan && (

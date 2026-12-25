@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { Comebacks } from "../../shared/comebacks.cjs";
+import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
@@ -429,6 +430,13 @@ export async function getSystemInfo(sessionId?: string): Promise<{ platform: str
 export function readHistory(sessionId: string, lines: number = 100): string {
   return readableHistory(histories.text(sessionId), lines);
 }
+
+/** What an agent in a terminal and somebody have said. */
+const transcripts = new Transcripts((id) => {
+  const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
+  return pid ? { pid, ptsName, reports: comebacks.reports(id) } : null;
+});
+export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 
 export function clearHistory(sessionId: string): void {
   outputs.get(sessionId)?.picture.clear();

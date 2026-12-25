@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { onWindows } from "./shell";
@@ -11,13 +12,24 @@ fs.appendFileSync(path.join(os.homedir(), "starts.log"), JSON.stringify({ name: 
 const say = (text) => process.stdout.write(text.replaceAll("\n", "\r\n"));
 const LINE = "────────────────────────────────";
 const box = () => say("\n" + LINE + "\n❯ \n" + LINE + "\n  ? for shortcuts\x1b[2A\r❯ ");
-/** Hands over every line that is typed, and ends with ^C. */
-function listen(enter, end) {
+/** Gets the next keys instead of the line, for a question with answers to choose from. */
+let choosing = null;
+/** Hands over every line that is typed, and ends with ^C. Esc stops what is done now. */
+function listen(enter, end, stop = () => {}) {
   let typed = "";
   process.on("SIGHUP", () => end(false)).on("SIGTERM", () => end(false));
   process.stdin.setRawMode(true).on("data", (data) => {
-    for (const key of String(data)) {
+    for (const [key] of String(data).matchAll(/\x1b\[[AB]|\x1b\[20[01]~|[^]/g)) {
       if (key === "\x03") return end(true);
+      if (key.startsWith("\x1b[20")) continue;
+      if (key === "\x1b") {
+        stop();
+        continue;
+      }
+      if (choosing) {
+        choosing(key);
+        continue;
+      }
       if (key === "\r") say("\x1b[2B\n"), enter(typed.trim()), (typed = "");
       else (typed += key), say(key);
     }
@@ -28,7 +40,8 @@ const answer = (text) => "I looked into this: " + text + "\nThe page now keeps t
 
 /**
  * Claude Code as far as a terminal is concerned: what it leaves in its folder while it runs, its title, a conversation
- * that is on the disk after the first message, and `/clear`, which begins another one.
+ * that is on the disk after the first message, and `/clear`, which begins another one. It answers at once, or in the
+ * steps that a test has written down for a request with `Agents.turns`.
  */
 const CLAUDE = String.raw`${SHARED}
 const home = path.join(os.homedir(), ".claude");
@@ -45,8 +58,81 @@ fs.mkdirSync(project, { recursive: true });
 fs.mkdirSync(path.dirname(own), { recursive: true });
 const startedAt = Date.now();
 const note = () => fs.writeFileSync(own, JSON.stringify({ pid: process.pid, sessionId: id, cwd: process.cwd(), startedAt, kind: "interactive", entrypoint: "cli" }));
-const messages = () => (fs.existsSync(kept()) ? fs.readFileSync(kept(), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
-const title = () => say("\x1b]0;✳ " + (messages()[0]?.text ?? "Claude Code") + "\x07");
+const lines = () => (fs.existsSync(kept()) ? fs.readFileSync(kept(), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+let last = lines().at(-1)?.uuid ?? null;
+/** One line of its file, with what the real one writes as far as somebody reads it. */
+function keep(type, more) {
+  const uuid = randomUUID();
+  fs.appendFileSync(kept(), JSON.stringify({ parentUuid: last, isSidechain: false, type, ...more, uuid, timestamp: new Date().toISOString(), sessionId: id, cwd: process.cwd() }) + "\n");
+  last = uuid;
+}
+const asked = (content, more) => keep("user", { message: { role: "user", content }, ...more });
+const answered = (block, stop_reason = "tool_use") => keep("assistant", { message: { role: "assistant", content: [block], stop_reason } });
+const messages = () => {
+  const all = [];
+  for (const { type, message } of lines()) {
+    if (type === "user" && typeof message.content === "string") all.push({ text: message.content });
+    if (type === "assistant" && message.stop_reason === "end_turn") all.at(-1).said = message.content[0].text;
+  }
+  return all;
+};
+const title = (sign = "✳") => say("\x1b]0;" + sign + " " + (messages()[0]?.text ?? "Claude Code") + "\x07");
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const script = path.join(os.homedir(), "turns.json");
+
+/** Asks for a yes with the arrow keys, and draws its question again at every key. */
+async function choose(rows, answers) {
+  let mark = 0;
+  const draw = () => say("\n" + [...rows, ...answers.map((text, i) => (i === mark ? " ❯ " : "   ") + (i + 1) + ". " + text), "", " Esc to cancel"].join("\n") + "\n");
+  draw();
+  await new Promise((done) => {
+    choosing = (key) => {
+      if (key === "\r") return done();
+      mark = Math.min(answers.length - 1, Math.max(0, mark + (key === "\x1b[B" ? 1 : key === "\x1b[A" ? -1 : 0)));
+      say("\x1b[2J\x1b[H");
+      draw();
+    };
+  });
+  choosing = null;
+  say("\x1b[2J\x1b[H");
+  return mark;
+}
+
+/** The turn that goes on. Another one, or null, ends it. */
+let busy = null;
+/** Step by step what a test has written down: words, tools with their results, questions, and pauses in between. */
+async function work(steps) {
+  const mine = (busy = {});
+  title("◐");
+  for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends } of steps) {
+    await pause(after);
+    if (busy !== mine) return;
+    if (says || ends) {
+      answered({ type: "text", text: says ?? ends }, ends && "end_turn");
+      say("⏺ " + (says ?? ends) + "\n");
+    }
+    if (!uses) continue;
+    const [name, input] = uses;
+    const tool = "toolu_" + randomUUID();
+    answered({ type: "tool_use", id: tool, name, input });
+    say("⏺ " + name + "(" + (input.command ?? input.file_path ?? "") + ")\n");
+    const refused = asks && (await choose([" Bash command", "", "   " + input.command, "", " Do you want to proceed?"], ["Yes", "No"]));
+    if (!asks) await pause(takes);
+    if (busy !== mine) return;
+    asked([{ type: "tool_result", tool_use_id: tool, content: refused ? "The user doesn't want to proceed with this tool use. The tool use was rejected." : got, ...((refused || failed) && { is_error: true }) }]);
+  }
+  busy = null;
+  title();
+  box();
+}
+function interrupt() {
+  if (!busy) return;
+  busy = null;
+  asked([{ type: "text", text: "[Request interrupted by user]" }]);
+  say("  ⎿ Interrupted");
+  title();
+  box();
+}
 note();
 say("✻ Claude Code v2.1.354\n");
 for (const { text, said } of messages()) say("❯ " + text + "\n⏺ " + said + "\n");
@@ -63,13 +149,18 @@ listen(
         box();
       });
     }
+    if (busy) return keep("attachment", { attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: text } });
     if (text === "/clear") {
       id = randomUUID();
+      last = null;
       note();
       say("\x1b[2J\x1b[HA new conversation");
     } else {
+      asked(text);
+      const steps = fs.existsSync(script) && JSON.parse(fs.readFileSync(script, "utf8"))[text];
+      if (steps) return void work(steps);
       const said = answer(text);
-      fs.appendFileSync(kept(), JSON.stringify({ text, said }) + "\n");
+      answered({ type: "text", text: said }, "end_turn");
       say("⏺ " + said);
     }
     title();
@@ -85,6 +176,7 @@ listen(
     if (byHand) end();
     else setTimeout(end, 200);
   },
+  interrupt,
 );
 `;
 
@@ -102,9 +194,19 @@ const comesBackWith = (...words) => report("argv=" + words.map(base64).join(",")
 const own = path.join(__dirname, path.parse(__filename).name + (process.platform === "win32" ? ".cmd" : ""));
 `;
 
-/** Codex, which says so once its conversation is kept. */
+/** Codex, which says so once its conversation is kept. The id of that begins with the moment when it began. */
 const CODEX = String.raw`${REPORTS}
-const id = args[0] === "resume" ? args[1] : randomUUID();
+const now = new Date();
+const id = args[0] === "resume" ? args[1] : now.getTime().toString(16).padStart(12, "0").replace(/^(.{8})/, "$1-") + randomUUID().slice(13).replace(/^-./, "-7");
+const two = (number) => String(number).padStart(2, "0");
+const day = path.join(os.homedir(), ".codex", "sessions", String(now.getFullYear()), two(now.getMonth() + 1), two(now.getDate()));
+let ordinal = 0;
+function keep(item, turn) {
+  fs.mkdirSync(day, { recursive: true });
+  const at = Date.now();
+  const line = { timestamp: new Date(at).toISOString(), ordinal: ordinal++, type: "event_msg", payload: { type: "item_completed", thread_id: id, turn_id: turn, item: { id: "item-" + ordinal, ...item }, started_at_ms: at - 1500, completed_at_ms: at } };
+  fs.appendFileSync(path.join(day, "rollout-" + now.toISOString().slice(0, 19).replaceAll(":", "-") + "-" + id + ".jsonl"), JSON.stringify(line) + "\n");
+}
 const title = () => say("\x1b]0;⠿ Codex\x07");
 say("OpenAI Codex (v0.180.0)\n" + (args[0] === "resume" ? "Going on with " + id : "A new conversation"));
 title();
@@ -113,6 +215,10 @@ if (args[0] === "resume") comesBackWith(own, "resume", id);
 listen(
   (text) => {
     if (text === "/quit") return report("clear=1"), process.exit(0);
+    const turn = randomUUID();
+    keep({ type: "UserMessage", content: [{ type: "text", text }] }, turn);
+    keep({ type: "CommandExecution", command: ["/bin/zsh", "-lc", "ls"], parsed_cmd: [{ type: "unknown", cmd: "ls" }], status: "completed", aggregated_output: "src", exit_code: 0 }, turn);
+    keep({ type: "AgentMessage", content: [{ type: "Text", text: answer(text) }], phase: "final_answer" }, turn);
     say("• " + answer(text));
     comesBackWith(own, "resume", id);
     title();
@@ -141,6 +247,18 @@ function install(bin: string, name: string, code: string) {
   else fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${file}" "$@"\n`, { mode: 0o755 });
 }
 
+/** A pause, and then words, a tool with its result, or the end. With `asks` it waits for a yes. */
+export interface Turn {
+  after?: number;
+  says?: string;
+  uses?: [name: string, input: object];
+  got?: string;
+  failed?: boolean;
+  takes?: number;
+  asks?: boolean;
+  ends?: string;
+}
+
 /** A home with agents in it, for a Tron under test. */
 export class Agents {
   readonly home: string;
@@ -152,6 +270,31 @@ export class Agents {
     for (const [name, code] of Object.entries({ claude: CLAUDE, codex: CODEX, editor: EDITOR })) install(this.bin, name, code);
     // A login shell on a Mac puts other folders first, and the real agents of whoever runs the tests may be there.
     for (const file of [".zshrc", ".bashrc", ".bash_profile"]) fs.writeFileSync(path.join(home, file), `PATH="$HOME/bin:$PATH"\n`);
+  }
+
+  /** A conversation that Claude Code has kept in this folder: requests with their answers. Go on with it with `--resume`. */
+  keeps(cwd: string, said: [asked: string, answered: string][]) {
+    const id = randomUUID();
+    const folder = path.join(this.home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+    let last: string | null = null;
+    let at = Date.now() - said.length * 60_000;
+    const line = (type: string, message: object) => {
+      const uuid = randomUUID();
+      const written = JSON.stringify({ parentUuid: last, isSidechain: false, type, message, uuid, timestamp: new Date((at += 20_000)).toISOString() });
+      last = uuid;
+      return written;
+    };
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, `${id}.jsonl`), said.flatMap(([asked, answered]) => [
+      line("user", { role: "user", content: asked }),
+      line("assistant", { role: "assistant", content: [{ type: "text", text: answered }], stop_reason: "end_turn" }),
+    ]).join("\n") + "\n");
+    return id;
+  }
+
+  /** What Claude Code does for a request that says exactly this. */
+  turns(steps: Record<string, Turn[]>) {
+    fs.writeFileSync(path.join(this.home, "turns.json"), JSON.stringify(steps));
   }
 
   /** What makes the shells find them. */

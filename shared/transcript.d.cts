@@ -1,0 +1,62 @@
+/** The programs of its terminal are looked through for an agent. */
+interface Shell {
+  pid: number;
+  ptsName?: string;
+  /** What programs there have said of themselves, see resumeReports.cjs. */
+  reports?: { pid: number; words: string[] }[];
+}
+/** How an agent writes down what was said. */
+export interface Language {
+  isOfUse(beginning: string): boolean;
+  readLine(line: string): Said[];
+}
+
+interface Words {
+  text: string;
+  pictures: number;
+}
+/** One line of what was said, as far as somebody reads it. It has one of the fields below `at`. */
+export interface Said {
+  id: string;
+  /** The line it follows. After going back that is an earlier one. */
+  after: string | null;
+  at: number;
+  asks?: Words;
+  /** Two requests with the same one belong together: the second was sent while the agent worked. */
+  turn?: string;
+  /** Sent while it worked. */
+  adds?: Words;
+  /** A command that somebody ran themselves, with an exclamation mark. Its output can come later, without the command. */
+  ran?: { command?: string; output: string };
+  says?: string;
+  /** With that the turn is over. */
+  ends?: true;
+  thinks?: string;
+  /** The service did not answer, or the plan has reached its limit. */
+  fails?: string;
+  uses?: { id: string; name: string; input: Record<string, unknown> };
+  got?: { id: string; text: string; failed?: true; refused?: true }[];
+  /** So many requests were taken back. */
+  back?: number;
+  /** Stopped by the person, shortened by the agent, gone on by itself after something had ended, or done with the turn. */
+  note?: "stopped" | "shortened" | "wakes" | "over";
+}
+/** A conversation and what has been read of its file, from here to there. From the beginning when `from` is 0. */
+export interface Have {
+  key: string;
+  from: number;
+  to: number;
+}
+export interface Answer extends Have {
+  /** Where the agent works, if it says so. It can have a copy of the project for itself. */
+  cwd?: string;
+  said: Said[];
+  /** All of it, and not only what is new. */
+  isNew?: true;
+}
+export function readBefore(file: string, end: number, language: Language): Promise<Omit<Answer, "key" | "cwd">>;
+export function readAfter(file: string, from: number, language: Language): Promise<Pick<Answer, "to" | "said">>;
+export class Transcripts {
+  constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>);
+  said(sessionId: string, have?: Have | null, earlier?: boolean): Promise<Answer | null>;
+}

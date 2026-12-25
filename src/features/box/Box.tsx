@@ -48,6 +48,7 @@ import { useDraft } from "./useDraft";
 import { useImages } from "./useImages";
 import { useLookup } from "./useLookup";
 import { usePlaceholder } from "./usePlaceholder";
+import { useWorks } from "./useWorks";
 import { useRecall } from "./useRecall";
 import { configFor } from "./useSessionContext";
 import { useSuggestions } from "./useSuggestions";
@@ -60,6 +61,7 @@ const NO_MODEL = "Add a model to ask questions. Commands work without one.";
 /** What an empty line passes on, as in any shell: stop, end of input, set aside, quit. */
 const CONTROL: Record<string, string> = { c: "\x03", d: "\x04", z: "\x1a", "\\": "\x1c" };
 const CLEAR = "\x0c";
+const ESC = "\x1b";
 /** What its shadow needs around it. */
 const SHADOW = 40;
 
@@ -100,6 +102,8 @@ interface BoxProps {
   short: boolean;
   active: boolean;
   terminalFocused: boolean;
+  /** The conversation with the agent in the terminal lies over it. */
+  reads: boolean;
   draft: string | undefined;
   /** The agent is busy. */
   working: boolean;
@@ -137,7 +141,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, there, hidden, short, active, terminalFocused, working, replying, online, trouble, abilities, offered, approval, queue } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, working, replying, online, trouble, abilities, offered, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -189,8 +193,9 @@ export const Box = memo(function Box(props: BoxProps) {
   /** A program has the terminal. What waits there for a command is a shell like any other. */
   const taken = (running !== null || fullScreen) && wait !== "shell";
   const program = programIn(running ?? "", wait) ?? "the program";
-  /** On a touch screen the box is the place to write to an agent that runs in the terminal. */
-  const talks = touch && taken && !working && wait !== "secret" && !choice && (opensAgent(running ?? "") || !!readAgentTitle(sessionId));
+  /** On a touch screen the box is the place to write to an agent that runs in the terminal, and wherever its conversation covers that. */
+  const talks = (touch || reads) && taken && !working && wait !== "secret" && !choice && (opensAgent(running ?? "") || !!readAgentTitle(sessionId));
+  const busy = useWorks(sessionId, talks && reads);
   const asked = (wait === "answer" || wait === "line") && !working;
   const hiding = wait === "secret" && !approval && !text && !along;
   const blind = pictured && !talks && abilities?.sees === false;
@@ -403,6 +408,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (lookup.busy) return lookup.stop();
     if (searching) return lines.picked ? accept(lines.picked.line) : wantText();
     if (working && !filled && !notes.waiting) return onStop();
+    if (busy && !filled) return pressKeys(sessionId, ESC);
     send();
   };
   const search = () => {
@@ -439,6 +445,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (notes.marked) return notes.unmark();
     if (text) return lines.clear();
     if (choice) return setChoice(null);
+    if (busy) return pressKeys(sessionId, ESC);
     const back = queue.takeBack();
     if (back) write(back);
     else props.onLeave();
@@ -591,8 +598,9 @@ export const Box = memo(function Box(props: BoxProps) {
   const here = active && !terminalFocused && online;
   const state: KeyState = hiding && (secret || !working)
     ? { word: secret ? "Send" : "", does: secret ? "send" : "focus", strong: here && !!secret, plain: true }
+    : busy && !filled ? { word: "Stop", does: "stop", strong: false }
     : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0 });
-  const keys = touch && (terminalFocused || (!filled && (fullScreen || (talks && !short))));
+  const keys = touch && !reads && (terminalFocused || (!filled && (fullScreen || (talks && !short))));
   const chips = touch && !searching && text.trim() ? lines.items.slice(0, CHIPS) : [];
   const note =
     lookup.busy ? <BoxNote busy>Finding the command…</BoxNote>

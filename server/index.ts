@@ -925,6 +925,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.getMissed",
   "terminal.getSystemInfo",
   "terminal.readHistory",
+  "terminal.said",
   "terminal.clearHistory",
   "terminal.setHistory",
   "terminal.execInTerminal",
@@ -1077,6 +1078,8 @@ async function handleInvoke(
       return terminal.getPersistedHistoryStats(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.history.clearAll":
       return terminal.clearAllPersistedHistory(keepsApart ? (id) => isOwn(device, id) : undefined);
+    case "terminal.said":
+      return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.readHistory":
       return terminal.readHistory(data?.sessionId || data, data?.lines);
     case "terminal.clearHistory":

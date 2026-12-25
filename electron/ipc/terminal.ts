@@ -20,6 +20,7 @@ import project from "../../shared/project.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
+import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import { TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
@@ -113,6 +114,10 @@ export const host = new ShellHost(historyFolder, (ended) => {
     page.send("terminal.exit", { id, exitCode: 0 });
   }
 });
+
+/** What an agent in a terminal of this computer and somebody have said. */
+const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null));
+export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 
 /** Called when closing may be cut short. */
 export function persistAllHistory() {
@@ -412,6 +417,8 @@ export function registerTerminalHandlers(
       return `(Error reading terminal: ${err.message})`;
     }
   });
+
+  ipcMain.handle("terminal.said", (_event, { sessionId, have, earlier }: { sessionId: string; have?: Have; earlier?: boolean }) => saidIn(sessionId, have, earlier));
 
   ipcMain.handle("terminal.clearHistory", (_event, sessionId: string) => {
     if (host.sessions.has(sessionId)) return host.call("clearHistory", sessionId);

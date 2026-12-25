@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   NATIVE_TOOL_MODELS: "tron_native_tool_models",
   THREAD_WIDTH: "tron_thread_width",
   WHOLE_THOUGHTS: "tron_whole_thoughts",
+  TERMINAL_FIRST: "tron_terminal_first",
   TERMINAL_SIZE: "tron_terminal_size",
   /** In the storage of the visit, so the next start does not know it. */
   BOX_AWAY: "tron_box_away",

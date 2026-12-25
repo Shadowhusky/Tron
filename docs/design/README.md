@@ -151,6 +151,18 @@ Claude Code runs on the computer, and somebody looks after it from the sofa.
 - **The terminal has the size of the screen where somebody is**: where it is opened, clicked or typed in, or looked at again. A phone that is put away gives the computer its size back.
 - **It moves like a list.** The lines follow the finger, a flick goes on by itself, and a touch stops it without pressing anything. A program that has the whole screen scrolls itself.
 
+## The words of an agent in the terminal
+
+Claude Code and Codex keep what was said on the disk of the computer where they run. The conversation sheet shows it, on the computer beside the terminal and on a phone in its place.
+
+- **It is the sheet of Tron's own agent**: a heading for each request, what was done, the answer, with the same rows, the same folding and the same search. Nobody has to learn a second one.
+- **Whoever was asked last is shown.** The name at the top right says who that is and leads to the other one. It is there only where there are two.
+- **It only reads.** Nothing is asked of the agent for it, and nothing it has written is changed. A question that waits for an answer says "Waiting for you" at its step, and is answered in the terminal or with a press in the box.
+- **A conversation can have gigabytes.** Its end is there at once. What was said before comes in above while somebody scrolls up, and nothing on the screen moves by it.
+- **A long command shows what it is for**, in the words of the agent, and the command itself below it once the row is opened. Before a yes only the command counts.
+- **Where it covers the terminal, the box writes to the agent**, on a phone and in a narrow window. The keys of a terminal have no use there. While the agent works and nothing is typed the key says "Stop", and does what Esc does there.
+- **When the agent has ended, its words stay** until the sheet is closed.
+
 ## Pictures and long texts
 
 - **Paste, drop or choose.** A picture stands above the text in its own proportions, 64 px high and 72 px on touch. A press lifts it to full size from where it stands and puts it back there. Arrows lead to the next one, and dragging it away closes it.

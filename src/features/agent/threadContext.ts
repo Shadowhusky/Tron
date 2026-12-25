@@ -6,6 +6,8 @@ export interface ThreadActions {
   sessionId: string;
   /** Its files are at the other end of an SSH connection. */
   isSsh: boolean;
+  /** Who runs in the terminal and speaks here. Missing for Tron's own agent. */
+  agent?: string;
   put: (text: string, opts?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
   ask: (prompt: string, along?: Along) => void;
   /** Keeps the view still while something in it opens. */

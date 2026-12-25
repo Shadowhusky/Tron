@@ -207,6 +207,13 @@ environment:
 - Repairs malformed tool calls from local models and gives up after a fixed number of tries instead of looping
 - Shows how much of the model's context is used and summarises before it is full. `/log` saves the conversation
 
+### Claude Code and Codex as text
+- What they say in a terminal can be read beside it as a conversation: headings, tables and lists, code to copy, links and files to open, each step with its result and each change as a diff
+- Press the button at the top right of the terminal. On a phone a session with Claude Code or Codex opens with its words, and the terminal is one swipe away
+- Below its words the box writes to the agent, answers its questions and stops it
+- A conversation of any length is there at once. Scroll up for what was said earlier, or search it with `⌘F`
+- Tron reads the files that Claude Code and Codex keep on the computer they run on. It works for agents on this computer, and on another one where Tron runs. It does not work for an agent that you start over SSH
+
 ### Agents that open terminals
 
 Claude Code, Codex and every other program in a terminal of Tron can open more of them with the `tron` command. A dev server runs beside the agent instead of blocking it, and you see everything it does.
@@ -251,6 +258,7 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - Devices sign in once, with a QR code or a code you type. See [Signing in](#signing-in)
 - **The same sessions everywhere.** The terminals open in the app are there too, marked "In the app". Opening one shows the same shell. A new one that you open on the phone stands in the app as well, with the name of the device until you open it there
 - **One conversation with Tron's agent.** It runs in the app, so it goes on when you put the phone away. Read along, answer its questions, stop it or give it more to do on whichever screen is at hand
+- **Claude Code and Codex like a chat.** Read what they say as text, write to them below it, and see each step as it happens
 - **Answer Claude Code with one press.** On a touch screen its questions stand in the box with their own answers to press, and so do those of Codex. No arrow keys needed
 - **The computer stays awake** while an agent works and while you use it from another device. The screen can go dark. Settings → Agent turns the first off, and Settings → Remote access can keep it awake for devices that may come at any time. On battery, or with the lid closed, a laptop sleeps as usual
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer

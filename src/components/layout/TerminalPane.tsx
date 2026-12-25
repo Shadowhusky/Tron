@@ -5,8 +5,11 @@ import { useAgent } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines } from "../../contexts/MachineContext";
-import { AgentThread } from "../../features/agent/components/AgentThread";
 import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../features/agent/assistant";
+import { WhoseThread } from "../../features/agent/components/WhoseThread";
+import { useTheirThread } from "../../features/agent/useTheirThread";
+import { useWhose } from "../../features/agent/useWhose";
+import { useWordsFirst } from "../../features/agent/useWordsFirst";
 import { describeApproval } from "../../features/box/approval";
 import { ChangeCount } from "../../features/changes/components/ChangeCount";
 import { PageChip } from "../../features/pages/PageChip";
@@ -16,6 +19,7 @@ import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import type { Answer } from "../../features/box/Decision";
 import type { QueueItem } from "../../features/box/Queue";
 import { rescanPrograms, scanPrograms } from "../../features/box/programs";
+import { tellAgent } from "../../features/box/toAgent";
 import { configFor } from "../../features/box/useSessionContext";
 import { answerAsk, useAsk } from "../../features/command/asks";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
@@ -116,7 +120,12 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   );
   const wanted = useAsk(sessionId);
   const approval = own ?? wanted?.approval ?? null;
-  const place = useBoxPlace(sessionId, { active, speaks: !!approval || working || runner.awaitingAnswer });
+  const words = useWordsFirst(active && single && !open);
+  const theirs = useTheirThread(sessionId, open || words.isLooking, words.isLooking);
+  const whose = useWhose(agent.agentThread, theirs, working);
+  /** The conversation with the agent in the terminal lies over that terminal, so the box is the place to write to it. */
+  const reads = single && open && !!theirs && !whose.isOwn;
+  const place = useBoxPlace(sessionId, { active, speaks: !!approval || working || runner.awaitingAnswer || reads });
   const { hidden, there } = place;
   const rest = short ? REST.short : REST.full;
 
@@ -134,7 +143,19 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   useOneResize(single ? "single" : `${layout}${open}`);
 
   const at = useMotionValue(open ? 1 : 0);
-  const swipe = useSwipe(at, open, single, setOpen);
+  const hasWords = !!theirs?.steps.length;
+  const choose = useHandler((next: boolean) => {
+    setOpen(next);
+    if (single && hasWords) words.choose(next);
+  });
+  const swipe = useSwipe(at, open, single, choose, words.isUnseen);
+  const showWords = useHandler(() => {
+    words.found();
+    setOpen(true);
+  });
+  useEffect(() => {
+    if (words.isLooking && hasWords) showWords();
+  }, [words.isLooking, hasWords, showWords]);
   const terminalX = useTransform(at, (v) => (v ? `${-v * 100}%` : "0%"));
   const threadX = useTransform(at, (v) => (v === 1 ? "0%" : `${(1 - v) * 100}%`));
 
@@ -253,7 +274,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   });
 
   const show = useHandler((next: boolean) => {
-    setOpen(next);
+    choose(next);
     if (!next) box.current?.focus();
   });
   const openThread = useHandler(() => setOpen(true));
@@ -263,6 +284,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     box.current?.use(text, more);
   });
   const changes = useChangesSheet(sessionId, open, setOpen);
+  const tell = useHandler((text: string) => void tellAgent(sessionId, [], text, null));
   const focusBox = useHandler(toBox);
   const onAskAgain = useHandler((prompt: string, { mode = "agent", images = [], attachment = null }: Partial<AskOptions> = {}) => void ask(prompt, { mode, images, attachment }));
   const keys = usePaneKeys({
@@ -476,7 +498,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
           <PageChip sessionId={sessionId} />
           {!isOverSsh(session) && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
-          {place.away && (
+          {place.away && !reads && (
             <button
               type="button"
               className="icon-button"
@@ -574,7 +596,17 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               </Trouble>
             )}
           >
-            <AgentThread sessionId={sessionId} onUse={onUse} onAsk={onAskAgain} onNew={startOver} onClose={single ? undefined : closeThread} />
+            <WhoseThread
+              sessionId={sessionId}
+              theirs={theirs}
+              isOwn={whose.isOwn}
+              onChoose={whose.choose}
+              onTell={tell}
+              onUse={onUse}
+              onAsk={onAskAgain}
+              onNew={startOver}
+              onClose={single ? undefined : closeThread}
+            />
           </ErrorBoundary>
           {changes.face === "changes" && (
             <ErrorBoundary
@@ -599,7 +631,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         hidden={hidden}
         short={short || tight}
         active={active}
-        terminalFocused={keys.inTerminal}
+        terminalFocused={keys.inTerminal && !reads}
+        reads={reads}
         draft={agent.draftInput}
         working={working}
         replying={runner.awaitingAnswer}

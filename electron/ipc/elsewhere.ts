@@ -5,10 +5,11 @@ import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { deviceLooks, goesOn } from "../awake";
 import { answerChanges } from "./changes";
 import { readSettings } from "./config";
+import type { Have } from "../../shared/transcript.cjs";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
 import type { Heard, Order } from "./shells";
-import { far, host, onDevices } from "./terminal";
+import { far, host, onDevices, saidIn } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
@@ -149,6 +150,7 @@ const answers = {
   "app.history": (asked: Asked) => (opened(asked), ask("terminal.getHistory", asked.id)),
   "app.picture": (asked: Asked & { above?: number }) => (opened(asked), ask("terminal.getPicture", asked.id, asked.above)),
   "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), call("missed", asked.id, asked.at)),
+  "app.said": ({ have, earlier, ...asked }: Asked & { have?: Have; earlier?: boolean }) => (opened(asked), saidIn(asked.id, have, earlier)),
   "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), call("readHistory", asked.id, asked.lines)),
   "app.cwd": (asked: Asked) => (opened(asked), call("cwd", asked.id)),
   "app.foreground": (asked: Asked) => (opened(asked), call("foreground", asked.id)),

@@ -167,6 +167,16 @@ describe("readThread", () => {
     expect([countSections(steps, false), countSections([], true), countSections([], false)]).toEqual([3, 1, 0]);
   });
 
+  it("says what a long command was for, but shows the command itself before a yes", () => {
+    const long = "cd /home/sam/atlas && npm test -- --reporter=dot --run src/cart.test.ts 2>&1 | tail -40";
+    const uses = (command: string) => applyCliEvent([], { type: "tool_start", id: "a", name: "Bash", input: { command, description: "Run the tests of the cart" } });
+    const ends = (command: string) => applyCliEvent(uses(command), { type: "tool_end", id: "a", output: "14 passed", isError: false });
+    expect(only(ends(long))).toEqual(["done | Run the tests of the cart | 14 passed"]);
+    expect(only(uses(long), busy)).toEqual(["running | Run the tests of the cart"]);
+    expect(only(uses(long), { ...busy, pending: long })).toEqual([expect.stringMatching(/^waiting \| Run npm test -- --reporter=dot .*\| Waiting for you$/)]);
+    expect(only(ends("npm test"))).toEqual(["done | Ran npm test | 14 passed"]);
+  });
+
   it("reads what a command line agent reports", () => {
     const steps = [
       { type: "text", text: "I'll look at the test first." },

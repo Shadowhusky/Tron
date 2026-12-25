@@ -126,6 +126,11 @@ const calls = {
   create,
   foreground: (id: string) => programIn(sessions.get(id)),
   atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
+  /** To look for its programs. */
+  shellOf: (id: string) => {
+    const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
+    return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id) };
+  },
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
   picture: pictureOf,

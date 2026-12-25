@@ -23,6 +23,7 @@ export const IPC = {
   TERMINAL_DRAWN: "terminal.drawn",
   TERMINAL_CLOSE: "terminal.close",
   TERMINAL_READ_HISTORY: "terminal.readHistory",
+  TERMINAL_SAID: "terminal.said",
   TERMINAL_CLEAR_HISTORY: "terminal.clearHistory",
   TERMINAL_GET_SYSTEM_INFO: "terminal.getSystemInfo",
 

@@ -30,6 +30,13 @@
   height: var(--head-h);
 }
 
+/* Whose conversation this is, where there are two. */
+.thread-who { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 7px 0 10px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; }
+.thread-who svg { width: 13px; height: 13px; color: var(--ink-3); }
+.thread-who[aria-expanded="true"] { background: var(--press); color: var(--ink); }
+.thread-late, .thread-earlier { padding: calc((var(--head-h) - 20px) / 2) var(--inset); color: var(--ink-3); font-size: 13.5px; line-height: 20px; }
+.thread-late { animation: arrive .2s .3s both; }
+
 .thread-part { display: flow-root; }
 /* The newest request starts at the top of the sheet and has room to grow there. */
 .thread-part[data-last] { min-height: 100cqh; }
@@ -114,7 +121,7 @@ button.step-line > * { pointer-events: none; }
 .step-line > .step-said + .step-result { padding: 5px 0; }
 .step-said { flex: 1; min-width: 0; padding: 5px 0; overflow-wrap: anywhere; }
 .step[data-kind="note"] .step-line { color: var(--ink-3); }
-.step[data-kind="added"] .step-line { color: var(--ink); }
+.step:is([data-kind="added"], [data-kind="answered"]) .step-line { color: var(--ink); }
 .step[data-state="waiting"] :is(.step-line, .step-result) { color: var(--ink); }
 
 /* These lie over the room at the end of the sheet, so nothing moves when they come or go. */
@@ -284,7 +291,7 @@ button.step-line > * { pointer-events: none; }
 
 /* A tap would leave these on. */
 @media (hover: hover) {
-  .step-line:is(button):hover, .quiet-button:hover, .thread-starters > button:hover { background: var(--hover); color: var(--ink); }
+  .step-line:is(button):hover, .quiet-button:hover, .thread-who:hover, .thread-starters > button:hover { background: var(--hover); color: var(--ink); }
   .plan-pinned:hover { color: var(--ink); }
   .answer-text a:hover { text-decoration-color: currentColor; }
 }
@@ -293,6 +300,7 @@ button.step-line > * { pointer-events: none; }
   .thread[data-closes] { --tools: 94px; }
   .thread-head { padding-top: calc((var(--head-h) - 22px) / 2); }
   .thread-head h3 { font-size: 16px; line-height: 22px; }
+  .thread-who { height: 44px; padding: 0 10px 0 13px; font-size: 15px; }
   .step-line { min-height: 40px; font-size: 15px; }
   .step-said, .step-line > .step-said + .step-result { padding-block: 10px; }
   .step-line:has(> .step-said) > .step-mark { margin-block: 13px; }

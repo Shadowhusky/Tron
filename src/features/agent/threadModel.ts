@@ -40,7 +40,7 @@ export interface AnswerItem {
 }
 export interface EndingItem { kind: "ending"; key: string; text: string; detail: string; stopped: boolean }
 export interface TextItem {
-  kind: "note" | "added" | "message";
+  kind: "note" | "added" | "answered" | "message";
   key: string;
   text: string;
   state: "" | "running" | "failed";
@@ -339,6 +339,8 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
       }
       case "steered":
         return write("added", output);
+      case "answered":
+        return write("answered", output);
       case "message":
         return write("message", output);
       case "summarizing":
@@ -407,15 +409,16 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
   const wasLatest = previous.at(-1);
   return parts.slice(from).map((source, n): Section => {
     const i = from + n;
-    const before = known.get(String(i));
+    const head = source[0]?.step === "separator" ? source[0] : undefined;
+    const key = head?.payload?.id ?? String(i);
+    const before = known.get(key);
     const latest = i === parts.length - 1;
     const running = latest && now.running;
-    const head = source[0]?.step === "separator" ? source[0] : undefined;
     const cwd = head?.payload?.cwd ?? now.cwd;
     const same = before && !running && !before.running && before.cwd === cwd && before.source.length === source.length;
     if (same && latest === (before === wasLatest) && source.every((s, n) => s === before.source[n])) return before;
 
-    const at = { section: String(i), latest, typed: !head && !!source[0] && isTyped(source[0]), cwd };
+    const at = { section: key, latest, typed: !head && !!source[0] && isTyped(source[0]), cwd };
     const items = readItems(at, head ? source.slice(1) : source, running ? now : null, head?.payload?.startedAt)
       .map((item, n) => keep(before?.items[n], item));
     return {

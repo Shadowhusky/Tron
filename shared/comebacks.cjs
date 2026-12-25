@@ -93,6 +93,11 @@ class Comebacks {
     if (isNews || isReport) this.#news(id, session);
   }
 
+  /** What the programs there have said of themselves: the words that bring each of them back. */
+  reports(id) {
+    return [...(this.#sessions.get(id)?.reports.values() ?? [])].flatMap(({ pid, words }) => (words ? [{ pid, words }] : []));
+  }
+
   /** Somebody looks at the session. Nothing starts before that, or ten agents would wake up at once. */
   seen(id) {
     const session = this.#sessions.get(id);
