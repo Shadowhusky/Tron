@@ -2,7 +2,7 @@ import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/re
 import { isCliAgentProvider, CLI_AGENT_PROVIDERS } from "../../services/ai/cliAgent/providers";
 import { checkProvider, findCliAgents, type CliAgents, type Connection, type ProviderCheck } from "../../services/ai/providerCheck";
 import type { AIConfig } from "../../types";
-import { kindOf, planStanding, standing, type Standing } from "./providers";
+import { kindOf, planStanding, standing, type ProviderKind, type Standing } from "./providers";
 
 const AGENTS_KEY = ["cli-agents"];
 const everyoneIn = (found?: CliAgents) => !!found?.claude?.loggedIn && !!found.codex?.loggedIn;
@@ -30,14 +30,17 @@ const agentsQuery = (looking: boolean) =>
     retry: 0,
   });
 
+/** A program on this computer comes and goes. Anything else is asked again only while it does not answer. */
+const mayChange = (kind: ProviderKind, check?: ProviderCheck) => kind === "local" || check?.state === "unreachable";
+
 const connectionQuery = ({ provider, baseUrl, apiKey }: Connection, looking: boolean) => {
   const kind = kindOf(provider);
   return queryOptions({
     queryKey: checkKey({ provider, baseUrl, apiKey }),
     queryFn: ({ signal }) => checkProvider({ provider, baseUrl, apiKey }, signal),
     enabled: looking && kind !== "plan" && (kind === "cloud" ? !!apiKey : !!baseUrl),
-    staleTime: kind === "local" ? 4000 : 5 * 60_000,
-    refetchInterval: kind === "local" ? 8000 : false,
+    staleTime: ({ state }) => (mayChange(kind, state.data) ? 4000 : 5 * 60_000),
+    refetchInterval: ({ state }) => mayChange(kind, state.data) && 8000,
     retry: 0,
   });
 };

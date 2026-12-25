@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/app";
+import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { closeSettings, openProvider, openSettings } from "../helpers/settings";
 
@@ -55,6 +56,24 @@ test.describe("Settings", () => {
     const server = await openProvider(page, "openai-compat");
     await expect(server.locator(sel.baseUrlInput)).toBeVisible();
     await expect(server.locator(sel.apiKeyInput)).toBeVisible();
+  });
+
+  test("a server that was off when its address was saved is found once it runs", async ({ page }) => {
+    const { address, stop } = await startModel([]);
+    stop();
+    const row = await openProvider(page, "openai-compat");
+    await row.locator(sel.baseUrlInput).fill(address);
+    await row.locator(sel.baseUrlConfirm).click();
+    await expect(row).toContainText("Saved, but nothing answers there yet.", { timeout: 15_000 });
+    const model = await startModel(["late-model"], undefined, Number(new URL(address).port));
+    try {
+      await expect(row.locator(sel.modelSelect)).toBeVisible({ timeout: 20_000 });
+      await row.locator(sel.useProvider("openai-compat")).click();
+      await expect(row.locator(sel.modelSelect)).toContainText("late-model");
+      await expect(row).toContainText("In use");
+    } finally {
+      model.stop();
+    }
   });
 
   test("nothing moves away from under a press while a list opens", async ({ page, electronApp }) => {
