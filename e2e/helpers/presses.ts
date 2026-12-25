@@ -37,6 +37,9 @@ const buttons = (page: Page, wanted = "") =>
       }
       const [x, y] = [box.right - Math.min(12, box.width / 4), box.top + box.height / 2];
       const hit = document.elementFromPoint(x, y);
+      // These come and go, and whoever wants what lies under them closes them first.
+      const above = hit?.closest("[role=menu], [role=dialog], search");
+      if (above && !above.contains(el)) return [];
       return [{ name, x, y, own: !!hit && (el.contains(hit) || hit.closest(all) === el), seen: y < innerHeight && y > 0 && x > 0 && x < innerWidth }];
     });
   }, [BUTTONS, SETTLED, wanted] as const);

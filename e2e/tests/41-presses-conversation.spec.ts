@@ -38,6 +38,8 @@ const SCREENS: Screens = {
     await goTo(page, project.top);
     project.write("notes.md", "Prices are in cents.\n");
     project.write("src/new.ts", "export const one = 1\n");
+    // As after a moment in an editor.
+    await page.evaluate(() => void window.dispatchEvent(new Event("focus")));
     await page.getByTestId("change-count").click();
     await expect(page.getByTestId("changes")).toContainText("notes.md");
   },
