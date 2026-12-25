@@ -50,7 +50,8 @@ function heard(message: Heard) {
   } else if (!watched.has(message.id)) {
     return;
   } else if (message.type === "data") {
-    tellServer?.("app.output", { id: message.id, data: message.data, at: message.at });
+    const { id, data, at, cols, rows } = message;
+    tellServer?.("app.output", { id, data, at, cols, rows });
   } else if (message.type === "exit") {
     watched.delete(message.id);
     relayWhileWatched();

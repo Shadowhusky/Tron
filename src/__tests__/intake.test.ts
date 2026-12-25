@@ -11,7 +11,7 @@ function terminal(answers: Record<string, { data: string; at: number } | null | 
   });
   let answer = () => {};
   const intake = createIntake(
-    (data) => drawn.push(data),
+    ({ data }) => drawn.push(data),
     (at) => {
       asked.push(at);
       return new Promise((resolve, reject) => {

@@ -30,7 +30,7 @@ export type Order =
   | ({ type: "command"; step: Step } & CommandAnswer);
 
 /** What a screen hears of a session. */
-export type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; answer?: unknown };
+export type Heard = { type: string; id: string; data?: string; at?: number; cols?: number; rows?: number; exitCode?: number; n?: number; answer?: unknown };
 
 type Answer = { resolve(value: unknown): void; reject(error: Error): void };
 type Told =

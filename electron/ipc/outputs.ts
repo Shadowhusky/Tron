@@ -1,7 +1,7 @@
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { Ended } from "../../shared/programSays.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { drawingOf, historyToDraw, missedSince, SessionOutput, type Resizable } from "../../shared/sessionOutput.cjs";
+import { drawingOf, historyToDraw, missedSince, SessionOutput, type Resizable, type Size } from "../../shared/sessionOutput.cjs";
 
 type Shell = Pausable & Resizable & { onData(listener: (data: string) => void): unknown };
 
@@ -23,7 +23,7 @@ export class Outputs {
   }
 
   /** Goes on below what the session showed before. `windows` is the build of the console that this shell runs in. */
-  open(sessionId: string, shell: Shell, send: (data: string, at: number) => void, windows?: number): SessionOutput {
+  open(sessionId: string, shell: Shell, send: (data: string, at: number, size: Size) => void, windows?: number): SessionOutput {
     const left = this.outputs.get(sessionId)?.left() ?? this.histories.saved(sessionId);
     this.close(sessionId);
     const output = new SessionOutput(shell, send, { left, windows });

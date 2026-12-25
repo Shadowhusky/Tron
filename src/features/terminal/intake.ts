@@ -1,7 +1,12 @@
-/** A piece of output. `at` counts everything the shell has printed up to its end, see shared/sessionOutput.cjs. */
+/**
+ * A piece of output. `at` counts everything the shell has printed up to its end, and `cols` and `rows` are the size that
+ * it was printed for, see shared/sessionOutput.cjs. A shell that only this page shows does not say it.
+ */
 export interface Output {
   data: string;
   at?: number;
+  cols?: number;
+  rows?: number;
 }
 
 /**
@@ -11,15 +16,15 @@ export interface Output {
  * whether something is missing for sure.
  */
 export function createIntake(
-  take: (data: string, at?: number) => void,
-  ask: (at: number) => Promise<{ data: string; at: number } | null>,
+  take: (output: Output) => void,
+  ask: (at: number) => Promise<(Output & { at: number }) | null>,
   onHole: (isSure: boolean) => Promise<number | null>,
 ) {
   let upTo: number | null = null;
   let held: Output[] | null = [];
-  const pass = ({ data, at }: Output) => {
-    if (at !== undefined) upTo = at;
-    if (data) take(data, at);
+  const pass = (output: Output) => {
+    if (output.at !== undefined) upTo = output.at;
+    if (output.data) take(output);
   };
   /** Everything up to `at` is drawn. */
   const goOn = (at: number | null) => {

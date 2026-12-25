@@ -17,7 +17,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { agentThere } from "../../../services/agentActivity";
+import { agentThere, agentToRead } from "../../../services/agentActivity";
 import type { CommandAsk } from "../../../../shared/tronCommand.cjs";
 import { setAsks } from "../../command/asks";
 import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
@@ -59,7 +59,7 @@ import { findColours, terminalColours } from "../theme";
 import { keepCommandLines } from "../commandLines";
 import { makeSturdy } from "../sturdy";
 import { scrollByTouch } from "../touchScroll";
-import { useLead } from "../useLead";
+import { isOfApp, useLead } from "../useLead";
 import { suitWindows } from "../windows";
 import "@xterm/xterm/css/xterm.css";
 
@@ -96,6 +96,10 @@ interface TerminalProps {
   shell: AtShell;
   /** How much of its bottom the box and the keyboard hide. It slides up to keep the last line in view. */
   covered: MotionValue<number>;
+  /** On a phone something else of the session lies over it. */
+  isBehind?: boolean;
+  /** The words of its agent will, as soon as they are read. */
+  opensWords?: boolean;
 }
 
 /** `at` counts everything the shell has printed up to the end of `data`. An older Tron does not send it. */
@@ -113,7 +117,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, shell }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = false, opensWords = false, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, shell }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -123,7 +127,14 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
   const { hotkeys } = useConfig();
 
   const [isThere, setIsThere] = useState(false);
-  useLead(sessionId, !!isActive && isThere, () => xtermRef.current && { cols: xtermRef.current.cols, rows: xtermRef.current.rows });
+  const [isSeen, setIsSeen] = useState(true);
+  useLead(sessionId, !!isActive && isThere, isSeen, () => xtermRef.current && { cols: xtermRef.current.cols, rows: xtermRef.current.rows });
+  const over = useRef({ isBehind, opensWords });
+  const turnRef = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    over.current = { isBehind, opensWords };
+    turnRef.current?.();
+  }, [isBehind, opensWords]);
 
   const [finding, setFinding] = useState<Finding | null>(null);
   const isFinding = finding !== null;
@@ -406,10 +417,20 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const waiting = watchWaiting(term, sessionId);
     const stopCalls = watchCalls(term, sessionId);
     let receivedAt = 0;
-    const receive = (data: string, at?: number) => {
+    /** Where nobody sees the terminal it has the size that it has at the computer: its agent is read from it, see answerMenu.ts. */
+    let isUnseen = false;
+    let printedFor = { cols: term.cols, rows: term.rows };
+    const hasItsSize = () => printedFor.cols === term.cols && printedFor.rows === term.rows;
+    const receive = ({ data, at, cols, rows }: Output) => {
       receivedAt = performance.now();
       captureBlocks(data);
-      pictures.write(data, () => writeNow(term, data, () => confirmDrawn(at)));
+      pictures.write(data, () => {
+        if (cols && rows) {
+          printedFor = { cols, rows };
+          if (isUnseen && !hasItsSize()) term.write("", () => term.resize(cols, rows));
+        }
+        writeNow(term, data, () => confirmDrawn(at));
+      });
     };
     const askShell = <T,>(channel: string, data: unknown) =>
       (async () => (await window.electron?.ipcRenderer?.invoke(channel, data)) as T | null)().catch(() => null);
@@ -435,6 +456,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       recallSaid(sessionId, said);
       awaitProgram(sessionId, awaited);
       setAsks(sessionId, asks);
+      printedFor = { cols, rows };
       term.write("", () => term.resize(cols, rows));
       writePast(text);
       term.write("", goOn);
@@ -461,7 +483,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const intake = createIntake(
       receive,
       async (at) => {
-        const missed = await askShell<{ data: string; at: number; asks?: CommandAsk[] } | null>(IPC.TERMINAL_GET_MISSED, { sessionId, at });
+        const missed = await askShell<Output & { at: number; asks?: CommandAsk[] }>(IPC.TERMINAL_GET_MISSED, { sessionId, at });
         if (missed) setAsks(sessionId, missed.asks);
         return missed;
       },
@@ -474,7 +496,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           term.write("", refit);
           return picture.at;
         }
-        if (isSure && term.buffer.active.type === "normal" && !agentThere(sessionId)) receive("\r\n\x1b[2m[Some output is missing here]\x1b[0m\r\n");
+        if (isSure && term.buffer.active.type === "normal" && !agentThere(sessionId)) receive({ data: "\r\n\x1b[2m[Some output is missing here]\x1b[0m\r\n" });
         redrawProgram();
         void askAgain();
         return null;
@@ -805,7 +827,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       if (id !== sessionId) return;
       // Another shell has yet to read its startup files.
       if (!shell?.goesOn) [marked, started] = [false, undefined];
-      window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
+      if (!isUnseen) window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
       // Another Tron went on meanwhile or has a new shell there. A shell over SSH went on too, unless it is a new one.
       if (isNew || shell?.goesOn || isRemoteSession(sessionId)) void intake.fill();
       else if (shell?.isNew === false) void intake.fill(true);
@@ -863,7 +885,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     const performResize = () => {
       if (!fitAddonRef.current || !xtermRef.current) return;
-      if (!isDrawn) return;
+      if (!isDrawn || isUnseen) return;
       if (viewportResizing) return;
 
       // Skip if container dimensions haven't changed (prevents resize loops)
@@ -993,14 +1015,14 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     if (window.electron) {
       // Echo listener (for agent writes) — safe to register immediately
       const handleEcho = (_: any, data: string) => {
-        receive(data);
+        receive({ data });
       };
       removeEchoListener = window.electron.ipcRenderer.on(
         terminalEchoChannel(sessionId),
         handleEcho,
       );
-      removeIncomingListener = window.electron.ipcRenderer.on(IPC.TERMINAL_INCOMING_DATA, ({ id, data, at }: IncomingData) => {
-        if (id === sessionId) intake.take({ data, at });
+      removeIncomingListener = window.electron.ipcRenderer.on(IPC.TERMINAL_INCOMING_DATA, ({ id, ...output }: IncomingData) => {
+        if (id === sessionId) intake.take(output);
       });
 
       /** The programs that printed it are gone, and what they have set goes with them. A new shell begins below. */
@@ -1024,6 +1046,31 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         recall(note);
       };
 
+      const isHidden = () => isOfApp(sessionId) && (over.current.isBehind || (over.current.opensWords && !!agentToRead(sessionId)));
+      /** In another size the program draws again, and nobody has to see it in the old one. */
+      const settle = () => {
+        const before = `${term.cols} ${term.rows}`;
+        refit();
+        if (`${term.cols} ${term.rows}` === before || runningCommand(sessionId) === null) return setLoading(false);
+        const from = performance.now();
+        clearInterval(redrawing);
+        redrawing = setInterval(() => {
+          const now = performance.now();
+          if (now - from < 600 && (receivedAt < from || now - receivedAt < 40)) return;
+          clearInterval(redrawing);
+          setLoading(false);
+        }, 10);
+      };
+      turnRef.current = () => {
+        if (!isDrawn || isUnseen === isHidden()) return;
+        isUnseen = !isUnseen;
+        setIsSeen(!isUnseen);
+        if (!isUnseen) {
+          setLoading(runningCommand(sessionId) !== null);
+          settle();
+        } else if (!hasItsSize()) void intake.fill(true);
+      };
+
       const start = async () => {
         const [picture, known] = await Promise.all([askPicture(), reconnecting ? "" : askHistory()]);
         const history = picture ? known : known || (await askHistory());
@@ -1039,20 +1086,15 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         term.write("", () => {
           if (!mounted) return;
           isDrawn = true;
-          const before = `${term.cols} ${term.rows}`;
-          refit();
-          if (!picture && reconnecting) redrawProgram();
+          isUnseen = isHidden();
+          setIsSeen(!isUnseen);
           setIsThere(true);
           if (runningCommand(sessionId) !== null) lookForPage(sessionId, readAllLines(sessionId).join("\n"));
-          // In another size the program draws again, and nobody has to see it in the old one.
-          if (!picture || `${term.cols} ${term.rows}` === before || runningCommand(sessionId) === null) return setLoading(false);
-          const from = performance.now();
-          redrawing = setInterval(() => {
-            const now = performance.now();
-            if (now - from < 600 && (receivedAt < from || now - receivedAt < 40)) return;
-            clearInterval(redrawing);
-            setLoading(false);
-          }, 10);
+          if (isUnseen) return;
+          if (picture) return settle();
+          refit();
+          if (reconnecting) redrawProgram();
+          setLoading(false);
         });
 
         // App restart restore: persisted history + a fresh PTY (not a
@@ -1244,6 +1286,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
       disposableOnScroll.dispose();
       window.removeEventListener("tron:scrollTermToBottom", handleScrollToBottom);
       unregisterTypist();
+      turnRef.current = undefined;
       window.removeEventListener("tron:terminalReattached", handleReattached);
       window.removeEventListener("tron:outputMissing", onMissing);
       window.removeEventListener("tron:jumpCommand", handleJumpCommand);

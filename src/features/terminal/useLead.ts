@@ -10,27 +10,32 @@ const isSomebodyHere = () => (isElectronApp() ? document.hasFocus() : !document.
 
 const send = (channel: string, data: object) => window.electron?.ipcRenderer?.send(channel, data);
 
+/** In a browser: it is one of the app's, where it can be open as well. */
+export const isOfApp = (sessionId: string) => !isElectronApp() && appSessions().some(({ id }) => id === sessionId);
 /** The terminals of the app can be open on other devices as well. */
-const isShared = (sessionId: string) => (isElectronApp() ? !isRemoteSession(sessionId) : appSessions().some(({ id }) => id === sessionId));
+const isShared = (sessionId: string) => (isElectronApp() ? !isRemoteSession(sessionId) : isOfApp(sessionId));
 
 /**
  * A terminal has one size, also when several devices show it. It takes that of the screen where somebody is: where it
- * is opened, comes to the front or is clicked. A screen that nobody can see lets go of it. See electron/ipc/sizes.ts.
+ * is opened, comes to the front or is clicked. A screen where nobody can see it lets go of it: one that is put away, and
+ * a phone that shows something else of the session. See electron/ipc/sizes.ts.
  */
-export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { cols: number; rows: number } | null) {
+export function useLead(sessionId: string, isInFront: boolean, isSeen: boolean, sizeOf: () => { cols: number; rows: number } | null) {
+  const letGo = () => isOfApp(sessionId) && send(IPC.TERMINAL_DRAWN, { id: sessionId, at: null });
   const lead = useEffectEvent(() => {
-    const size = sizeOf();
+    const size = isSeen && sizeOf();
     if (!size || !isSomebodyHere()) return;
     if (isShared(sessionId)) send(IPC.TERMINAL_RESIZE, { id: sessionId, ...size });
     // Whoever types leads, and this is somebody who only looks. An agent that is to come back there waits for that.
     send(IPC.TERMINAL_WRITE, { id: sessionId, data: "" });
   });
   const seen = useEffectEvent(() => {
-    if (!document.hidden) lead();
-    else if (!isElectronApp() && isShared(sessionId)) send(IPC.TERMINAL_DRAWN, { id: sessionId, at: null });
+    if (document.hidden || !isSeen) letGo();
+    else lead();
   });
   useEffect(() => {
     if (!isInFront) return;
+    if (!isSeen) seen();
     const stop = new AbortController();
     const { signal } = stop;
     window.addEventListener("focus", () => lead(), { signal });
@@ -44,5 +49,5 @@ export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { c
       stop.abort();
       stopWatching();
     };
-  }, [isInFront, sessionId]);
+  }, [isInFront, isSeen, sessionId]);
 }

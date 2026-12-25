@@ -338,6 +338,45 @@ test.describe("in the app", () => {
     });
   });
 
+  test("a phone changes the size of the terminal only while it shows it", async ({ browser }) => {
+    await open();
+    await start(page);
+    await run(page, "What is in this folder?");
+    const atHome = agents.sizes.at(-1)!;
+    const before = agents.sizes.length;
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      const id = await firstSession(page);
+      const size = (where: Page) => where.evaluate((id) => window.__tronScroll!(id)!.cols, id);
+      await expect(heading(phone)).toHaveText("What is in this folder?", { timeout: 15_000 });
+      await box(phone).fill("Fix the total in the cart");
+      await key(phone).tap();
+      const choices = phone.getByTestId("agent-choices");
+      await expect(choices).toContainText("Do you want to proceed?", { timeout: 15_000 });
+      expect(agents.sizes.slice(before)).toEqual([]);
+      expect(`${await size(phone)}`).toBe(atHome.split("x")[0]);
+
+      // Somebody makes the window at the computer smaller. The phone reads the question as it is drawn then.
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 640));
+      await expect.poll(() => agents.sizes.length).toBeGreaterThan(before);
+      await expect.poll(async () => `${await size(phone)}`).toBe(agents.sizes.at(-1)!.split("x")[0]);
+      const smaller = agents.sizes.at(-1)!;
+      expect(smaller).not.toBe(atHome);
+      await expect(choices.getByRole("button").first()).toHaveAttribute("data-counts");
+      await choices.getByRole("button").first().tap();
+      await expect(talk(phone).locator(".answer table td").last()).toHaveText("10.00");
+      expect(agents.sizes.at(-1)).toBe(smaller);
+
+      await toggle(phone).tap();
+      await expect.poll(() => Number(agents.sizes.at(-1)!.split("x")[0])).toBeLessThan(60);
+      await expect.poll(async () => `${await size(phone)}`).toBe(agents.sizes.at(-1)!.split("x")[0]);
+      await expect(phone.locator(".shell-screen:not([data-waiting])").locator("visible=true").first()).toBeVisible();
+      await toggle(phone).tap();
+      await expect.poll(() => agents.sizes.at(-1)).toBe(smaller);
+      await expect.poll(async () => `${await size(phone)}`).toBe(smaller.split("x")[0]);
+    });
+  });
+
   test("what Codex says can be read as well", async () => {
     await open();
     await start(page, "codex");

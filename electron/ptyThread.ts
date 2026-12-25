@@ -62,7 +62,7 @@ function create({ sessionId, shell, args, cols, rows, cwd: usual, env, tells, of
   const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env: { ...env, ...tronCommand.environment(sessionId) }, token });
   histories.open(sessionId);
   folders.set(sessionId, new ShellFolder(ptyProcess.pid, () => lookUpFolder(ptyProcess.pid, () => histories.text(sessionId)), { tells, startedIn: cwd, powershell: isPowerShell(shell) }));
-  const output = outputs.open(sessionId, ptyProcess, (data, at) => post({ type: "data", id: sessionId, data, at }), consoleBuild);
+  const output = outputs.open(sessionId, ptyProcess, (data, at, size) => post({ type: "data", id: sessionId, data, at, ...size }), consoleBuild);
   const startedAt = Date.now();
   ptyProcess.onExit(({ exitCode, signal }) => {
     // Ended by Tron, and its place may be taken by a new shell already.

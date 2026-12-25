@@ -1,5 +1,6 @@
 import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
+import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, PanelBottom, PanelRight } from "lucide-react";
 import { useAgent } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -149,8 +150,12 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (single && hasWords) words.choose(next);
   });
   const swipe = useSwipe(at, open, single, choose, words.isUnseen);
+  /** The conversation covers the terminal, and nobody pulls at it. */
+  const [covers, setCovers] = useState(open);
+  useMotionValueEvent(at, "change", (v) => setCovers(v > .99));
   const showWords = useHandler(() => {
     words.settle();
+    setCovers(true);
     setOpen(true);
   });
   useEffect(() => {
@@ -192,8 +197,9 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const run = useHandler((command: string) => {
     const line = asCommand(command);
     markSessionDirty(sessionId);
+    // The terminal gets its size before the command starts in it.
+    if (single && open) flushSync(() => setOpen(false));
     runner.handleCommand(line);
-    if (single) setOpen(false);
     if (CHANGES_FOLDER.test(line)) setTimeout(() => refreshCwd(sessionId), 500);
   });
   const ask = useHandler(async (prompt: string, { mode, images, attachment }: AskOptions) => {
@@ -542,6 +548,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
             <Terminal
               sessionId={sessionId}
               covered={covered}
+              isBehind={single && open && covers}
+              opensWords={words.isLooking}
               onActivity={onActivity}
               onFirstCommand={onFirstCommand}
               isActive={active}

@@ -63,3 +63,7 @@ export function agentThere(sessionId: string): string | null {
   const brand = app ?? (readAgentTitle(sessionId) && detectAgentBrand(readScreenBuffer(sessionId, 60) ?? ""));
   return brand ? (NAMES[brand] ?? brand) : null;
 }
+
+/** Only these keep a conversation that Tron can read. */
+const READABLE = ["Claude Code", "Codex"];
+export const agentToRead = (sessionId: string) => READABLE.find((name) => name === agentThere(sessionId)) ?? null;

@@ -10,9 +10,13 @@ const ESC = "\x1b";
 
 function session() {
   const sent: [string, number][] = [];
-  const shell = { pid: process.pid, cols: 40, rows: 5, pause: vi.fn(), resume: vi.fn(), resize: vi.fn() };
-  const output = new SessionOutput(shell, (data, at) => sent.push([data, at]));
-  return { sent, shell, output, text: () => sent.map(([data]) => data).join("") };
+  const sizes: { cols: number; rows: number }[] = [];
+  const shell = { pid: process.pid, cols: 40, rows: 5, pause: vi.fn(), resume: vi.fn(), resize: vi.fn<(cols: number, rows: number) => void>() };
+  const output = new SessionOutput(shell, (data, at, size) => {
+    sent.push([data, at]);
+    sizes.push(size);
+  });
+  return { sent, sizes, shell, output, text: () => sent.map(([data]) => data).join("") };
 }
 
 describe("the last words of a shell", () => {
@@ -44,6 +48,18 @@ describe("SessionOutput", () => {
     expect(sent).toHaveLength(0);
     vi.advanceTimersByTime(3);
     expect(sent).toEqual([[`${ESC}[H` + "x".repeat(20 * 1024), 3 + 20 * 1024]]);
+  });
+
+  it("says for which size a piece was printed", () => {
+    const { shell, sizes, output } = session();
+    shell.resize.mockImplementation((cols, rows) => Object.assign(shell, { cols, rows }));
+    output.push("x".repeat(20));
+    output.resize(80, 24);
+    output.resize(80, 24);
+    output.push("y".repeat(20));
+    output.flush();
+    expect(sizes).toEqual([{ cols: 40, rows: 5 }, { cols: 80, rows: 24 }]);
+    expect(shell.resize).toHaveBeenCalledOnce();
   });
 
   it("does not wait for a quiet moment that never comes", () => {
@@ -156,9 +172,9 @@ describe("a page that comes back", () => {
     print("one ");
     print(`two ${ESC}]7501;state=wor`);
     print("king\x07three");
-    expect(missed(4)).toEqual({ data: `two ${ESC}]7501;state=working\x07three`, at: 4 + 4 + 21 + 5 });
-    expect(missed(33)).toEqual({ data: "e", at: 34 });
-    expect(missed(34)).toEqual({ data: "", at: 34 });
+    expect(missed(4)).toMatchObject({ data: `two ${ESC}]7501;state=working\x07three`, at: 4 + 4 + 21 + 5 });
+    expect(missed(33)).toMatchObject({ data: "e", at: 34 });
+    expect(missed(34)).toMatchObject({ data: "", at: 34 });
   });
 
   it("gets nothing rather than something wrong", () => {
@@ -203,7 +219,7 @@ describe("a page that comes back", () => {
     const before = sent.length;
     const picture = drawingOf(output, histories, "a")!;
     expect(picture.at).toBe(0);
-    expect(missed(0)).toEqual({ data: "", at: 0 });
+    expect(missed(0)).toMatchObject({ data: "", at: 0 });
     print("NE_abc__%d\\n' $?\r\nfile\r\n");
     vi.advanceTimersByTime(200);
     expect(sent.slice(before)).toEqual([["ls\r\nfile\r\n", expect.any(Number)]]);

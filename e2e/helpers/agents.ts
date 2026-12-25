@@ -85,11 +85,17 @@ const title = (sign = "✳") => say("\x1b]0;" + sign + " " + (messages()[0]?.tex
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const script = path.join(os.homedir(), "turns.json");
 
+/** Notes each size that its terminal has. The real one draws everything again then, and this one its question. */
+let again = () => title();
+const sized = () => (fs.appendFileSync(path.join(os.homedir(), "sizes.log"), process.stdout.columns + "x" + process.stdout.rows + "\n"), again());
+process.stdout.on("resize", sized);
+
 /** Asks for a yes with the arrow keys, and draws its question again at every key. */
 async function choose(rows, answers) {
   let mark = 0;
   const draw = () => say("\n" + [...rows, ...answers.map((text, i) => (i === mark ? " ❯ " : "   ") + (i + 1) + ". " + text), "", " Esc to cancel"].join("\n") + "\n");
   draw();
+  again = () => (say("\x1b[2J\x1b[H"), draw());
   await new Promise((done) => {
     choosing = (key) => {
       if (key === "\r") return done();
@@ -99,6 +105,7 @@ async function choose(rows, answers) {
     };
   });
   choosing = null;
+  again = () => title();
   say("\x1b[2J\x1b[H");
   return mark;
 }
@@ -139,6 +146,7 @@ function interrupt() {
   box();
 }
 note();
+sized();
 say("✻ Claude Code v2.1.354\n");
 for (const { text, said } of messages()) say("❯ " + text + (said ? "\n⏺ " + said : "") + "\n");
 title();
@@ -326,6 +334,11 @@ export class Agents {
   get used(): { command: string; out: string; err: string; code: number }[] {
     const log = path.join(this.home, "used.log");
     return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
+  }
+
+  /** The sizes that the terminal of Claude Code has had, one after the other. */
+  get sizes() {
+    return fs.readFileSync(path.join(this.home, "sizes.log"), "utf8").trim().split("\n");
   }
 
   /** Claude Code has put its things away so many times. */

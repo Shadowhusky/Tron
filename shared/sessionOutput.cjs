@@ -24,7 +24,7 @@ class SessionOutput {
   says = new ProgramSays();
   #shell;
   #send;
-  #size;
+  #windows;
   #held = "";
   #heldSince = 0;
   #sentAt = 0;
@@ -35,14 +35,15 @@ class SessionOutput {
   #tries = 0;
 
   /**
-   * `send(data, at)`: `at` counts everything the shell has printed up to the end of `data`. Screens confirm with it what
-   * they have drawn. `left` is what the session showed before this shell, and `windows` see `Picture`.
+   * `send(data, at, size)`: `at` counts everything the shell has printed up to the end of `data`. Screens confirm with it
+   * what they have drawn. `size` is the one it was printed for. `left` is what the session showed before this shell, and
+   * `windows` see `Picture`.
    */
   constructor(shell, send, { onGone, left, windows } = {}) {
     this.brake = new OutputBrake(shell, onGone);
     this.#shell = shell;
     this.#send = send;
-    this.#size = { windows };
+    this.#windows = windows;
     this.startOver(left);
   }
 
@@ -56,17 +57,22 @@ class SessionOutput {
     return this.#held;
   }
 
+  get size() {
+    const { cols = 80, rows = 24 } = this.#shell;
+    return { cols, rows };
+  }
+
   resize(cols, rows) {
     if (cols === this.#shell.cols && rows === this.#shell.rows) return;
+    this.flush();
     this.#shell.resize(cols, rows);
     this.picture.resize(cols, rows);
   }
 
   /** Puts what a session has left above everything that was printed here. */
   startOver(left = "", printed = "") {
-    const { cols = 80, rows = 24 } = this.#shell;
     this.picture?.dispose();
-    this.picture = new Picture({ ...this.#size, cols, rows });
+    this.picture = new Picture({ windows: this.#windows, ...this.size });
     if (left) this.picture.begin(left);
     this.picture.write(printed);
   }
@@ -133,7 +139,7 @@ class SessionOutput {
     this.#sentAt = Date.now();
     this.#sent = this.#total;
     if (!data) return;
-    this.#send(data, this.#total);
+    this.#send(data, this.#total, this.size);
     this.picture.write(data);
   }
 }
@@ -148,11 +154,11 @@ function historyToDraw(output, text) {
 function missedSince(output, histories, id, at) {
   if (!output) return null;
   output.flush();
-  const { sent, held } = output;
-  if (at === null) return { data: "", at: sent };
+  const { sent, held, size } = output;
+  if (at === null) return { data: "", at: sent, ...size };
   if (!Number.isSafeInteger(at) || at < 0 || at > sent) return null;
   const data = histories.last(id, sent - at + held.length);
-  return data === null ? null : { data: stripSentinels(data.slice(0, sent - at)), at: sent };
+  return data === null ? null : { data: stripSentinels(data.slice(0, sent - at)), at: sent, ...size };
 }
 
 /** The terminal of a session, for a page that opens it. Without a shell what its last one has left, or null. */

@@ -41,6 +41,13 @@ describe("the size of a shell that several screens show", () => {
     expect(resized).toEqual([[40, 20], [120, 40]]);
   });
 
+  it("stays the app's for a device that writes and shows no terminal", () => {
+    const { sizes, resized } = shell();
+    sizes.used("s", phone);
+    sizes.sized("s", "app", 100, 30);
+    expect(resized).toEqual([[100, 30]]);
+  });
+
   it("forgets an ended shell, which may come back under the same id", () => {
     const { sizes, resized } = shell();
     sizes.sized("s", phone, 40, 20);

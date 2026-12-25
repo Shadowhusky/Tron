@@ -137,9 +137,9 @@ export function openOutput(
   shell: Pausable & Resizable & { onData(listener: (data: string) => void): unknown },
   send: (data: string, at: number) => void,
 ) {
-  return outputs.open(sessionId, shell, (data, at) => {
+  return outputs.open(sessionId, shell, (data, at, size) => {
     send(data, at);
-    far.hear?.({ type: "data", id: sessionId, data, at });
+    far.hear?.({ type: "data", id: sessionId, data, at, ...size });
   });
 }
 

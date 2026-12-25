@@ -30,9 +30,10 @@ export class Sizes {
     if (this.lead(id) === role) this.resize(id, cols, rows);
   }
 
+  /** A device that shows only the words of an agent has said no size, and changes nothing by writing to it. */
   used(id: string, screen: string) {
     const role = roleOf(screen);
-    if (this.lead(id) === role) return;
+    if (this.lead(id) === role || (role !== "app" && !this.wanted.get(id)?.has(role))) return;
     this.follow(id, role);
   }
 

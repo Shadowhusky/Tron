@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Answer, Have } from "../../../shared/transcript.cjs";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
-import { agentThere } from "../../services/agentActivity";
+import { agentToRead } from "../../services/agentActivity";
 import type { AgentStep } from "../../types";
 import { TheirThread } from "./theirThread";
 import { countSections } from "./threadModel";
@@ -27,8 +27,6 @@ export interface Theirs {
   onEarlier?: () => Promise<void>;
 }
 
-/** Only these keep one that Tron can read. */
-const READABLE = ["Claude Code", "Codex"];
 /** What they print is in their file a moment later. One that works prints all the time. */
 const SOON_MS = 350;
 const EVERY_MS = 1_000;
@@ -39,11 +37,6 @@ const HURRY_MS = 120;
 /** By then the terminal shows as well that it works. */
 const FRESH_MS = 3_000;
 
-/** The agent that runs there, if its conversation can be read. */
-const readable = (sessionId: string) => {
-  const agent = agentThere(sessionId);
-  return agent && READABLE.includes(agent) ? agent : null;
-};
 const requests = (steps: AgentStep[]) => steps.filter(({ step }) => step === "separator");
 
 /**
@@ -57,7 +50,7 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
   const [was, setWas] = useState(false);
   if (was !== isOpen) {
     setWas(isOpen);
-    if (isOpen) setShown(readable(sessionId) ? (shown ?? undefined) : null);
+    if (isOpen) setShown(agentToRead(sessionId) ? (shown ?? undefined) : null);
   }
   const read = useRef<{ have: Have; thread: TheirThread; added: number; pieces: number } | null>(null);
   const asking = useRef<Promise<void>>(Promise.resolve());
@@ -106,7 +99,7 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     const look = () => {
       soon = undefined;
       lookedAt = Date.now();
-      const agent = readable(sessionId);
+      const agent = agentToRead(sessionId);
       if (agent) void next(agent);
       return !!agent;
     };

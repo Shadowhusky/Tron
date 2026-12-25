@@ -64,8 +64,8 @@ export function serveAppSessions(given: Here) {
   if (!inApp) return;
   here = given;
   answerApp({
-    "app.output": ({ id, data, at }: { id: string; data: string; at: number }) => {
-      for (const push of screens.get(id)?.values() ?? []) push("terminal.incomingData", { id, data, at });
+    "app.output": (output: { id: string; data: string; at: number; cols: number; rows: number }) => {
+      for (const push of screens.get(output.id)?.values() ?? []) push("terminal.incomingData", output);
     },
     "app.exit": ({ id, exitCode }: { id: string; exitCode: number }) => {
       for (const push of screens.get(id)?.values() ?? []) push("terminal.exit", { id, exitCode });
