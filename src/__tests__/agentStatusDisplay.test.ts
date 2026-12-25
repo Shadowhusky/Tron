@@ -66,6 +66,14 @@ describe("agentNameFromTitle", () => {
     expect(agentNameFromTitle("· Refactor agent loop")).toBe("Refactor agent loop");
   });
 
+  it("keeps what belongs to the words, but not the place of a picture", () => {
+    expect(agentNameFromTitle("✳ [WIP] Rework the login")).toBe("[WIP] Rework the login");
+    expect(agentNameFromTitle("◐ “Save” does nothing")).toBe("“Save” does nothing");
+    expect(agentNameFromTitle("✋️ /compact")).toBe("/compact");
+    expect(agentNameFromTitle("✳ [Image #1] This date is cut off")).toBe("This date is cut off");
+    expect(agentNameFromTitle("✳ [Image #1]")).toBeNull();
+  });
+
   it("rejects the generic product names", () => {
     expect(agentNameFromTitle("✳ Claude Code")).toBeNull();
     expect(agentNameFromTitle("claude")).toBeNull();

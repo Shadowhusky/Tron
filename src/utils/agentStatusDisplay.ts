@@ -5,6 +5,9 @@ import { extractFilename } from "./platform";
 const GENERIC_TITLE_RE = /^(claude( code)?|codex|openai codex)$/i;
 /** Agent status/spinner glyph prefix ("✳ Fix login bug", "◐ Fix login bug", "⠋ tron"). */
 const AGENT_TITLE_GLYPH_RE = /^[✳✢✶✻✽·◐◑◒◓⠀-⣿]\s/;
+/** What agents put in front of a title. A bracket or a quote belongs to its words. */
+const STATUS_SIGNS_RE = /^[\p{So}\p{Sm}\p{M}\p{Pd}·•*:\s]+/u;
+const IMAGE_PLACE_RE = /\[Image(?: #\d+)?\]/g;
 const TITLE_WORKING_RE = /^[◐◑◒◓⠀-⣿]\s/;
 const TITLE_IDLE_RE = /^✳\s/;
 
@@ -34,9 +37,8 @@ export function isAgentTitle(title: string, inAlternateBuffer: boolean): boolean
  * product name means the session hasn't been named yet.
  */
 export function agentNameFromTitle(raw: string): string | null {
-  const name = raw.replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim();
-  if (!name || GENERIC_TITLE_RE.test(name)) return null;
-  return name;
+  const name = raw.replace(IMAGE_PLACE_RE, "").replace(STATUS_SIGNS_RE, "").replace(/\s+/g, " ").trim();
+  return !/[\p{L}\p{N}]/u.test(name) || GENERIC_TITLE_RE.test(name) ? null : name;
 }
 
 export function resolveAgentLabel(opts: {

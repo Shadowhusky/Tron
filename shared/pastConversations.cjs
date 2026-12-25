@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const claudeSays = require("./claudeSays.cjs");
 const { loginVariables } = require("./loginShell.cjs");
+const { withoutPlaces } = require("./saidShort.cjs");
 
 const ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const CLAUDE_FILE = new RegExp(`^(${ID})\\.jsonl$`, "i");
@@ -95,9 +96,9 @@ async function aboutCodex(file) {
   return CODEX_BY_HAND.includes(payload.source) ? { folder: payload.cwd } : null;
 }
 
-const nameFrom = (text = "") => text.trim().split("\n")[0].trim();
+const nameFrom = (text = "") => withoutPlaces(text).trim().split("\n")[0].trim();
 /** Commands of the agents themselves, like /model, say nothing about a conversation. */
-const isRequest = ({ text }) => !!text?.trim() && !/^\/[\w:-]+\s*$/.test(text);
+const isRequest = (text) => !!text.trim() && !/^\/[\w:-]+\s*$/.test(text);
 
 /** The part of a request that has these words. */
 function cutAround(text, words) {
@@ -133,8 +134,9 @@ class PastConversations {
     if (known?.stamp === stamp) return known.asked;
     const asked = new Map();
     for (const line of stat ? await linesOf(file) : []) {
-      const { id, ...request } = read(line);
-      if (id && isRequest(request)) asked.set(id, [...(asked.get(id) ?? []), request]);
+      const { id, at, text: all } = read(line);
+      const text = withoutPlaces(all ?? "");
+      if (id && isRequest(text)) asked.set(id, [...(asked.get(id) ?? []), { text, at }]);
     }
     this.#lists.set(file, { stamp, asked });
     return asked;

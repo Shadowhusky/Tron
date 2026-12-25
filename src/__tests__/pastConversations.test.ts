@@ -39,7 +39,7 @@ const before = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX
 beforeAll(() => {
   Object.assign(process.env, { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex });
   fs.mkdirSync(shop, { recursive: true });
-  keep(1, { asks: ["Fix the total in the cart", "/model", "Now round every price to five cents"] });
+  keep(1, { asks: ["[Image #1] Fix the total in the cart", "/model", "[Image #2]", "Now round every price to five cents"] });
   keep(2, { asks: ["Why is the login page slow?"], cwd: path.join(base, "gone") });
   keep(3, { asks: ["Something long ago"], more: [{ type: "ai-title", aiTitle: "Given by itself" }, { type: "custom-title", customTitle: "Release of March" }] });
   keep(4, { asks: ["Asked in an editor"], entrypoint: "claude-vscode", isListed: false });
