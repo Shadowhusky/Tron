@@ -46,6 +46,7 @@ export class AgentTerminals {
   #places: Place[];
   #here: Place;
   #means: Means;
+  #isWorking = false;
   #failed = false;
   /** What each of the others showed when the agent last saw it. */
   #seen = new Map<number, string>();
@@ -84,6 +85,7 @@ export class AgentTerminals {
   begin() {
     this.#here = this.#places[0];
     this.#places = [this.#here, ...this.#others()];
+    this.#isWorking = true;
     this.#failed = false;
     this.#seen.clear();
   }
@@ -150,8 +152,10 @@ export class AgentTerminals {
 
   /** The request is done. Terminals beside the session go when nothing runs in them and nobody looks. */
   async end() {
+    this.#isWorking = false;
     for (const { n, id } of this.#open()) {
       if (n === 1 || this.#means.isInFront(id) || !(await this.#means.waits(id))) continue;
+      if (this.#isWorking) return;
       this.#places = this.#places.filter((place) => place.id !== id);
       this.#means.close(id);
     }

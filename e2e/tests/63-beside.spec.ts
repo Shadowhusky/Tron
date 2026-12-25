@@ -147,6 +147,34 @@ test("the same command starts the server again, once somebody has allowed its en
   await expect(names(page)).toHaveCount(1);
 });
 
+test("Stop ends the command of the agent, and nothing else", async ({ page }) => {
+  const sleeps = onWindows ? "Start-Sleep 60" : "sleep 60";
+  const told = await follow(page, [{ tool: "execute_command", command: `${sleeps}; echo never-$((40+2))` }, DONE]);
+  const stop = async () => {
+    await expect(page.locator(sel.key).locator("visible=true")).toHaveText("Stop", { timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    await page.locator(sel.key).locator("visible=true").click();
+  };
+  await submit(page, "Wait a minute.");
+  await answer(page, "Run this command?");
+  await expectScreen(screen(page)).toContain("never-");
+  await stop();
+  await run(page, "echo here-$((40+2))");
+  await expectScreen(screen(page), 10_000).toContain("here-42");
+
+  await run(page, server("web"));
+  await expectScreen(screen(page)).toContain("web ready on");
+  told.turn = 0;
+  await submit(page, "Wait another minute.");
+  await answer(page, ITS_OWN);
+  await expect(names(page)).toHaveCount(2);
+  await stop();
+  await expect(names(page)).toHaveCount(1, { timeout: 15_000 });
+  await run(page, "still-there");
+  await expectScreen(screen(page)).toContain("web heard still-there");
+  expect(await screenText(screen(page))).not.toContain("never-42");
+});
+
 test("on a server the terminal beside is on the same machine, in the same folder", async ({ page }) => {
   test.skip(onWindows, "The other computer runs on this one, and its shell needs a Unix.");
   const machine = await startMachine("$ ", undefined, true);

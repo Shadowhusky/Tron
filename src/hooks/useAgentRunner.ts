@@ -1,3 +1,5 @@
+import { pause } from "../services/ai/agent/transport";
+import { runningSince } from "../services/blocks";
 import { emptyLine, pressKeys, typeLine } from "../services/keys";
 import { canSendInput } from "../services/terminalLink";
 import { useRef, useEffect, startTransition } from "react";
@@ -28,6 +30,9 @@ import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 import { followRequest } from "../features/changes/requests";
 import { recentImages } from "../features/agent/threadModel";
+
+/** So long a command may take to end after Ctrl+C. */
+const STOPS_MS = 500;
 
 const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
 
@@ -639,6 +644,11 @@ ${prompt}
           askedTool.current = null;
         }
       };
+      /** A command that has not ended is stopped with the agent, unlike a server that it has started. */
+      let unfinished: { place: string; since: number | null } | null = null;
+      controller.signal.addEventListener("abort", () => {
+        if (unfinished && runningSince(unfinished.place) === unfinished.since) pressKeys(unfinished.place, "\x03");
+      }, { once: true });
       assertLive();
       const finalAnswer = await aiService.runAgent(
         finalPrompt,
@@ -654,13 +664,16 @@ ${prompt}
 
           await emptyLine(place);
           // Execute via execInTerminal (runs in PTY, captures output)
-          const result = await window.electron.ipcRenderer.invoke(IPC.TERMINAL_EXEC_IN_TERMINAL, {
-            sessionId: place,
-            command: cmd,
-          });
+          const stop = () => pressKeys(place, "\x03");
+          controller.signal.addEventListener("abort", stop, { once: true });
+          unfinished = null;
+          const result = await window.electron.ipcRenderer
+            .invoke(IPC.TERMINAL_EXEC_IN_TERMINAL, { sessionId: place, command: cmd })
+            .finally(() => controller.signal.removeEventListener("abort", stop));
 
           // Timeout — process is still running (not killed). Agent should monitor with read_terminal.
           if (result.running ?? result.exitCode === 124) {
+            unfinished = { place, since: runningSince(place) };
             const partial = result.stdout || "";
             // Prefix with __TIMEOUT__ so agent loop knows to set terminalBusy = true
             const msg = partial
@@ -892,8 +905,8 @@ ${prompt}
     } finally {
       work.end();
       if (!controller.signal.aborted) setIsThinking(false);
-      // After a question it goes on where it is.
-      if (!continuationRef.current) void terminals.end();
+      // After a question it goes on where it is. A command that was just stopped takes a moment to end.
+      if (!continuationRef.current) void pause(controller.signal.aborted ? STOPS_MS : 0).then(() => terminals.end());
     }
     return true;
   };
