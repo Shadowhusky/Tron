@@ -70,6 +70,24 @@ test("lines follow the finger, a flick goes on by itself, and a touch stops it",
   await context.close();
 });
 
+test("a tap leaves neither the scrollbar nor the line under a link behind", async ({ browser }) => {
+  const { page, context, line } = await opened(browser);
+  await run(page, `${count(1, 900)}; echo https://example.org/docs`);
+  await expectScreen(shell(page)).toMatch(/^https:/m);
+  const bar = page.locator(".xterm:visible .scrollbar.vertical");
+  await swipe(page, 300, 340, 100);
+  await expect(bar).toHaveClass(/(?:^| )visible/);
+  await swipe(page, 600, 100, 90);
+  const rows = (await screenText(shell(page))).split("\n");
+  const { x, y } = (await shell(page).boundingBox())!;
+  await page.touchscreen.tap(x + 40, y + (rows.findIndex((row) => row.startsWith("https:")) + 0.5) * line);
+  await expect(page.getByRole("menu", { name: "Link" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar).toHaveClass(/invisible/);
+  await expect(page.locator(".link-marks")).toHaveCount(0);
+  await context.close();
+});
+
 test("the keys of the row are what the program asked for, and what they bring back is not glued to the next command", async ({ browser }) => {
   const { page, context } = await opened(browser);
   const key = (name: string) => page.getByTestId("terminal-keys").locator("visible=true").getByRole("button", { name });

@@ -296,6 +296,10 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
         const node = el.querySelector(sel) as HTMLElement | null;
         if (node) node.style.setProperty("touch-action", "none", "important");
       }
+      // With a tap the browser says that a mouse has come, and never that it has gone. The scrollbar and the line under
+      // a link would stay.
+      el.addEventListener("mouseover", (e) => e.stopPropagation(), { capture: true });
+      el.addEventListener("click", () => setTimeout(() => el.querySelector(".xterm-screen")?.dispatchEvent(new MouseEvent("mouseleave"))));
     }
 
 
