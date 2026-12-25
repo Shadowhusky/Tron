@@ -45,6 +45,8 @@ test("the agent asks at the computer, and the phone answers", async ({ page, bro
       const phone = await signedInBrowser(browser, url, ipc, PHONE);
       await expect(question(phone)).toContainText("echo picked-", { timeout: 15_000 });
       await look(phone, "one-question");
+      // A press right after the question came up does not count, and the key has no colour yet.
+      await expect(question(phone).locator(".key")).toHaveAttribute("data-strong");
       await question(phone).getByTestId("approval-allow").tap();
       await expect(question(page)).toHaveCount(0);
       await expect(thread(page)).toContainText("The pears are picked.", { timeout: 20_000 });
@@ -145,8 +147,6 @@ test("what a request changed can be looked at and taken back on the phone", asyn
   }
 });
 
-test("stopped on the phone, it stops in the app, and the words go back to the phone", async ({ page, browser }) => {
-  const agent = await agentThat(page, () => new Promise<object>(() => {}));
 test("pictures are on both, and what the phone sends along goes back to it when it stops", async ({ page, browser }) => {
   const agent = await agentThat(page, { tool: "final_answer", content: "A red square." }, () => new Promise<object>(() => {}));
   const box = (where: Page) => where.locator(sel.box).locator("visible=true");
@@ -188,6 +188,8 @@ test("pictures are on both, and what the phone sends along goes back to it when 
   }
 });
 
+test("stopped on the phone, it stops in the app, and the words go back to the phone", async ({ page, browser }) => {
+  const agent = await agentThat(page, () => new Promise<object>(() => {}));
   try {
     await servingFromApp(page, async (url, ipc) => {
       const phone = await signedInBrowser(browser, url, ipc, PHONE);

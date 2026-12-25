@@ -10,14 +10,21 @@ const READING = 500;
 /** One answer per question. Risky ones are asked twice, and a key pressed while typing never counts. */
 export function useDecision(approval: Approval | null, onAnswer: (answer: Answer) => void) {
   const [sure, setSure] = useState(false);
+  /** A press would count now, and the key shows it. */
+  const [counts, setCounts] = useState(false);
   const quietSince = useRef(0);
+  const reading = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stir = useCallback(() => {
     quietSince.current = performance.now();
+    setCounts(false);
+    clearTimeout(reading.current);
+    reading.current = setTimeout(setCounts, READING, true);
   }, []);
 
   useEffect(() => {
     setSure(false);
-    stir();
+    if (approval) stir();
+    return () => clearTimeout(reading.current);
   }, [approval, stir]);
 
   const yes = () => {
@@ -28,7 +35,7 @@ export function useDecision(approval: Approval | null, onAnswer: (answer: Answer
     }
     onAnswer("allow");
   };
-  return { sure, stir, yes, no: () => onAnswer("deny"), always: () => onAnswer("always") };
+  return { sure, counts, stir, yes, no: () => onAnswer("deny"), always: () => onAnswer("always") };
 }
 
 interface DecisionProps {
@@ -92,7 +99,7 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
               Always allow here
             </button>
           )}
-          <span className="key" data-strong data-danger={approval.danger || undefined}>
+          <span className="key" data-strong={decision.counts || undefined} data-danger={approval.danger || undefined}>
             <button type="button" className="key-main" data-testid="approval-allow" onPointerDown={keepFocus} onClick={decision.yes}>
               <span key={String(decision.sure)}>{decision.sure ? `Yes, ${yes.toLowerCase()}` : yes}</span>
               <ReturnSign />
