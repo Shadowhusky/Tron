@@ -29,6 +29,18 @@ export function moveBelow(el: Element): () => void {
   return () => moved.forEach(([it, before]) => it.isConnected && glide(it, before - topOf(it)));
 }
 
+/** Call it before something comes in above an element, and the answer right after. The element stays where it is on the screen. */
+export function stayPut(el: Element): () => void {
+  const sheet = el.closest<HTMLElement>(".thread-scroll")!;
+  const before = topOf(el);
+  return () => {
+    // Some browsers take care of that themselves, and then it would happen twice.
+    sheet.style.overflowAnchor = "none";
+    sheet.scrollTop += topOf(el) - before;
+    requestAnimationFrame(() => (sheet.style.overflowAnchor = ""));
+  };
+}
+
 const COVERED = { clipPath: "inset(0 0 100% 0)", opacity: 0 };
 const OPEN = { clipPath: "inset(0 0 0 0)", opacity: 1 };
 

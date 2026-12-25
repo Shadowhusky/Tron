@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { Answer, Have, Said } from "../../../shared/transcript.cjs";
+import type { Answer, Have } from "../../../shared/transcript.cjs";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { agentThere } from "../../services/agentActivity";
 import type { AgentStep } from "../../types";
 import { TheirThread } from "./theirThread";
+import { countSections } from "./threadModel";
 
 /** The conversation of an agent in the terminal, which it keeps itself. */
 export interface Theirs {
@@ -17,8 +18,9 @@ export interface Theirs {
   cwd?: string;
   /** When somebody has asked it something last, or began the conversation. */
   askedAt: number;
-  /** So many requests have come in above the first ones. */
+  /** So many requests have come in above the first ones, in so many pieces. */
   added: number;
+  pieces: number;
   /** Something was said just now. */
   isFresh: boolean;
   /** Brings what was said before. Missing at the beginning. */
@@ -57,7 +59,7 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     setWas(isOpen);
     if (isOpen) setShown(readable(sessionId) ? (shown ?? undefined) : null);
   }
-  const read = useRef<{ have: Have; said: Said[]; thread: TheirThread; added: number } | null>(null);
+  const read = useRef<{ have: Have; thread: TheirThread; added: number; pieces: number } | null>(null);
   const asking = useRef<Promise<void>>(Promise.resolve());
   const waits = useRef(false);
   const ages = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -67,21 +69,19 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     const answer = (await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_SAID, { sessionId, have: now?.have, earlier }).catch(() => null)) as Answer | null;
     if (!answer) return now ? undefined : setShown(null);
     const { said, isNew, cwd, ...have } = answer;
-    if (!now || isNew) read.current = { have, said, thread: new TheirThread(said), added: 0 };
+    if (!now || isNew) read.current = { have, thread: new TheirThread(said), added: 0, pieces: 0 };
     else if (earlier) {
-      const all = [...said, ...now.said];
-      const thread = new TheirThread(all);
-      read.current = { have, said: all, thread, added: now.added + requests(thread.steps).length - requests(now.thread.steps).length };
+      const { thread } = now;
+      const count = countSections(thread.steps, false);
+      read.current = { have, thread, added: now.added + countSections(thread.addEarlier(said), false) - count, pieces: now.pieces + 1 };
     } else {
       const isMore = have.to > now.have.to;
       now.have = have;
       if (!said.length) return isMore ? ask(agent, false) : undefined;
-      now.said.push(...said);
       now.thread.add(said);
     }
-    const { thread, added } = read.current!;
-    const { steps } = thread;
-    setShown((was) => ({ agent, key: have.key, cwd, steps, added, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
+    const { thread: { steps }, added, pieces } = read.current!;
+    setShown((was) => ({ agent, key: have.key, cwd, steps, added, pieces, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
     if (!now || isNew || earlier) return;
     setIsFresh(true);
     clearTimeout(ages.current);

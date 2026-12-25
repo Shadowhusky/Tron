@@ -14,6 +14,8 @@ export interface Language {
 interface Words {
   text: string;
   pictures: number;
+  /** Nobody asked for it just now. Its time had come. */
+  isPlanned?: true;
 }
 /** One line of what was said, as far as somebody reads it. It has one of the fields below `at`. */
 export interface Said {
@@ -22,7 +24,7 @@ export interface Said {
   after: string | null;
   at: number;
   asks?: Words;
-  /** Two requests with the same one belong together: the second was sent while the agent worked. */
+  /** What belongs together has the same one. A second request in it was sent while the agent worked. */
   turn?: string;
   /** Sent while it worked. */
   adds?: Words;
@@ -36,6 +38,8 @@ export interface Said {
   fails?: string;
   uses?: { id: string; name: string; input: Record<string, unknown> };
   got?: { id: string; text: string; failed?: true; refused?: true }[];
+  /** What was asked last, noted once more, but not all of it. A turn can go on for hours. */
+  was?: string;
   /** So many requests were taken back. */
   back?: number;
   /** Stopped by the person, shortened by the agent, gone on by itself after something had ended, or done with the turn. */

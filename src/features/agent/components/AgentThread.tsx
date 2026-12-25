@@ -39,6 +39,8 @@ const LONGEST_ANNOUNCEMENT = 500;
 /** So many requests fill the sheet when a conversation is loaded. This many more are added above them at a time. */
 const FIRST = 4;
 const MORE = 5;
+/** After so many more rows it is looked whether the first ones can go. */
+const RESTS = 30;
 /** A queued request starts this soon after the one before it. */
 const QUEUED = 1500;
 
@@ -86,14 +88,22 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 /** So far above the sheet the next piece is asked for already. */
 const AHEAD = "1200px 0px 0px";
 
-/** Above the first request that has been read of a long conversation. What was said before comes by itself on the way up, once what came last is drawn. */
-function Earlier({ isDrawn, onNear }: { isDrawn: boolean; onNear?: () => Promise<void> }) {
+interface EarlierProps {
+  /** What came last is there, and nothing of it out of sight. */
+  isDrawn: boolean;
+  hides: boolean;
+  onNear?: () => Promise<void>;
+}
+
+/** Above the first request that has been read of a long conversation. What was said before comes by itself on the way up. */
+function Earlier({ isDrawn, hides, onNear }: EarlierProps) {
   const line = useRef<HTMLParagraphElement>(null);
   const near = useHandler(() => onNear?.());
   const [had, setHad] = useState(false);
   if (onNear && !had) setHad(true);
+  const isWaiting = !isDrawn || hides;
   useEffect(() => {
-    if (!had || !isDrawn) return;
+    if (!had || isWaiting) return;
     let isAsking = false;
     let isNear = false;
     const ask = async () => {
@@ -110,8 +120,8 @@ function Earlier({ isDrawn, onNear }: { isDrawn: boolean; onNear?: () => Promise
     }, { root: line.current!.closest(".thread-scroll"), rootMargin: AHEAD });
     watch.observe(line.current!);
     return () => watch.disconnect();
-  }, [had, isDrawn, near]);
-  return had && <p ref={line} className="thread-earlier">{onNear || !isDrawn ? "Reading what was said before…" : "The conversation begins here."}</p>;
+  }, [had, isWaiting, near]);
+  return had && <p ref={line} className="thread-earlier">{hides ? "\u00a0" : onNear || !isDrawn ? "Reading what was said before…" : "The conversation begins here."}</p>;
 }
 
 /** What the agent did in this session, one section for each request. */
@@ -126,7 +136,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
   const { agentThread, isAgentRunning, pendingCommand, pendingKind, scrollPosition, setScrollPosition } = theirs
     ? { agentThread: theirs.steps, isAgentRunning: theirs.running, pendingCommand: theirs.pending, pendingKind: undefined, scrollPosition: undefined, setScrollPosition: noPlace }
     : own;
-  const { added = 0, onEarlier } = theirs ?? {};
+  const { added = 0, pieces = 0, onEarlier } = theirs ?? {};
   const { sessions } = useLayout();
   const { colour } = useMachines().machineOf(sessionId);
   const session = sessions.get(sessionId);
@@ -137,17 +147,24 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
   const count = useMemo(() => countSections(agentThread, isAgentRunning), [agentThread, isAgentRunning]);
   const from = useFrom(count, added, typeof scrollPosition === "number");
   const sections = useMemo(
-    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, kind: pendingKind, cwd }, from),
-    [read, agentThread, isAgentRunning, pendingCommand, pendingKind, cwd, from],
+    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, kind: pendingKind, cwd, added }, from),
+    [read, agentThread, isAgentRunning, pendingCommand, pendingKind, cwd, added, from],
   );
 
   // Earlier requests fold once the view has moved on, so nothing changes under someone's eyes.
   const [folded, setFolded] = useState(count - 1);
+  // The same goes for the first rows of one that goes on for hours.
+  const [rested, setRested] = useState(0);
+  const [hides, setHides] = useState(false);
   const { scroller, content, away, follow, hold } = useFollow({
     saved: scrollPosition,
     onSave: setScrollPosition,
-    onSettled: () => setFolded(count - added - 1),
+    onSettled: () => {
+      setFolded(count - added - 1);
+      setRested(Math.floor((sections.at(-1)?.items.length ?? 0) / RESTS));
+    },
     from: from - added,
+    pieces,
   });
 
   const { matches, find, stop } = useFindText({ scroller, content, hold });
@@ -237,13 +254,20 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
         aria-label="Conversation"
       >
         <div className="thread-scroll" ref={scroller} onKeyDown={moveFocus}>
-          {theirs && <Earlier isDrawn={!from} onNear={onEarlier} />}
+          {theirs && <Earlier isDrawn={!from} hides={hides} onNear={onEarlier} />}
           <div ref={content}>
             {count === 0 ? (
               <ThreadEmpty />
             ) : (
               sections.map((section, i) => (
-                <ThreadSection key={section.key} section={section} last={from + i === count - 1} folds={from + i < Math.min(folded + added, count - 1)} />
+                <ThreadSection
+                  key={section.key}
+                  section={section}
+                  last={from + i === count - 1}
+                  folds={from + i < Math.min(folded + added, count - 1)}
+                  rested={from + i === count - 1 ? rested : 0}
+                  onHides={i ? undefined : setHides}
+                />
               ))
             )}
           </div>

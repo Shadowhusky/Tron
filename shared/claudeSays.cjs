@@ -2,14 +2,17 @@
 const { LONGEST, cut, short, textIn } = require("./saidShort.cjs");
 
 /** Many lines are only for Claude Code, and some of them are large. They begin with their kind, and need not be read. */
-const OWN_LINE = /^\{"type":"(?!user"|assistant"|system"|attachment")/;
+const OWN_LINE = /^\{"type":"(?!user"|assistant"|system"|attachment"|last-prompt")/;
 const isOfUse = (beginning) => !OWN_LINE.test(beginning);
 
 const TAG = /^\s*<([a-z][\w-]*)>/;
 const COMMAND = /<command-name>\s*([^<]+?)\s*<\/command-name>(?:[^]*?<command-args>([^]*?)<\/command-args>)?/;
 const between = (text, tag) => new RegExp(`<${tag}>([^]*?)</${tag}>`).exec(text)?.[1];
-/** What Claude Code tells itself in the name of the person. */
-const BY_ITSELF = /^(?:task-notification|scheduled-task)$/;
+/** A task that the clock begins has only instructions for a text, and a name that says what it is about, like `sort-the-mail`. */
+const SCHEDULED = /^\s*<scheduled-task\b[^>]*?\bname="([^"]+)"/;
+const sayName = (name) => name.replace(/[-_]+/g, " ").trim().replace(/^./, (first) => first.toUpperCase());
+/** Around what somebody has pasted, and not to be seen in Claude Code either. */
+const PASTED = /<\/?pasted_content\b[^>]*>\n?/g;
 const OWN_TAG = /^(?:local-command|system-reminder|artifact-content)/;
 /** The person was asked, and said no. */
 const REFUSED = /^The user (?:doesn't|does not) want to (?:proceed|take this action)/;
@@ -17,7 +20,7 @@ const REFUSED = /^The user (?:doesn't|does not) want to (?:proceed|take this act
 /** The words of a person, and how many pictures came with them. */
 function wordsIn(content) {
   const blocks = Array.isArray(content) ? content : [];
-  const text = textIn(typeof content === "string" ? content : blocks.filter(({ type }) => type === "text")).trim();
+  const text = textIn(typeof content === "string" ? content : blocks.filter(({ type }) => type === "text")).replace(PASTED, "").trim();
   return { text: cut(text, LONGEST.text), pictures: blocks.filter(({ type }) => type === "image").length };
 }
 
@@ -26,15 +29,17 @@ function asked({ message: { content }, isMeta, isCompactSummary, rowSource, orig
   const words = wordsIn(content);
   const { text } = words;
   if (/^\[Request interrupted/.test(text)) return { note: "stopped" };
+  const [, name] = SCHEDULED.exec(text) ?? [];
+  if (name) return { asks: { text: sayName(name), pictures: 0, isPlanned: true } };
   const tag = TAG.exec(text)?.[1];
-  if (BY_ITSELF.test(tag ?? "") || origin?.kind === "task-notification") return { note: "wakes" };
+  if (tag === "task-notification" || origin?.kind === "task-notification") return { note: "wakes" };
   if (tag?.startsWith("bash-")) {
     const output = [between(text, "bash-stdout"), between(text, "bash-stderr")].filter(Boolean).join("\n");
     return { ran: { command: between(text, "bash-input")?.trim(), output: cut(output, LONGEST.result) } };
   }
   // Its own commands, like /model, are answered on the screen and nowhere else.
-  const [, name, args = ""] = (tag?.startsWith("command-") && COMMAND.exec(text)) || [];
-  if (name) return rowSource === "local" ? null : { asks: { ...words, text: `${name} ${args.trim()}`.trim() } };
+  const [, command, args = ""] = (tag?.startsWith("command-") && COMMAND.exec(text)) || [];
+  if (command) return rowSource === "local" ? null : { asks: { ...words, text: `${command} ${args.trim()}`.trim() } };
   return (text && !OWN_TAG.test(tag ?? "")) || words.pictures ? { asks: words } : null;
 }
 
@@ -63,12 +68,16 @@ function said({ message: { content, stop_reason: ends, model }, isApiErrorMessag
   return (content ?? []).map((block, i) => did(block, ends === "end_turn" && i === content.length - 1));
 }
 
-const OF_USE = /"type":"(?:user|assistant|queued_command)"|"subtype":"compact_boundary"/;
+const OF_USE = /"type":"(?:user|assistant|queued_command|last-prompt)"|"subtype":"compact_boundary"/;
 /** What a line says. Nothing, when it is only for Claude Code. */
 function readLine(line) {
   if (!OF_USE.test(line)) return [];
   const entry = JSON.parse(line);
-  const { type, subtype, uuid, parentUuid, timestamp, isSidechain, message, attachment } = entry;
+  const { type, subtype, uuid, parentUuid, timestamp, isSidechain, message, attachment, lastPrompt } = entry;
+  if (type === "last-prompt") {
+    const was = asked({ message: { content: lastPrompt ?? "" } })?.asks?.text;
+    return was ? [{ id: "", after: null, at: 0, was }] : [];
+  }
   if (!uuid || isSidechain) return [];
   const results = type === "user" && Array.isArray(message?.content) ? message.content.filter((block) => block.type === "tool_result") : [];
   const parts =

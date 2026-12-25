@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import type { Language } from "../../shared/transcript.cjs";
 import { TheirThread } from "../features/agent/theirThread";
+import { readThread, type ThreadItem } from "../features/agent/threadModel";
 
 const load = createRequire(import.meta.url);
 const transcript: typeof import("../../shared/transcript.cjs") = load("../../shared/transcript.cjs");
@@ -29,7 +30,7 @@ const line = (type: string, message: object | null, more: object = {}) => {
 const user = (content: unknown, more?: object) => line("user", { role: "user", content }, more);
 const claude = (block: object, stop_reason = "tool_use") => line("assistant", { role: "assistant", content: [block], stop_reason });
 const text = (words: string, ends = false) => claude({ type: "text", text: words }, ends ? "end_turn" : "tool_use");
-const use = (id: string, name: string, input: object) => claude({ type: "tool_use", id, name, input });
+const uses = (id: string, name: string, input: object) => claude({ type: "tool_use", id, name, input });
 const got = (id: string, content: unknown, more = {}) => user([{ type: "tool_result", tool_use_id: id, content, ...more }]);
 const file = (name: string, lines: string[]) => {
   const at = path.join(folder, name);
@@ -44,8 +45,8 @@ describe("what stands in the file of Claude Code", () => {
       user("Fix the total in the cart"),
       claude({ type: "thinking", thinking: "" }),
       text("I look at the cart first."),
-      use("t1", "Read", { file_path: "/srv/cart.ts" }),
-      use("t2", "Bash", { command: "npm test", description: "Run the tests" }),
+      uses("t1", "Read", { file_path: "/srv/cart.ts" }),
+      uses("t2", "Bash", { command: "npm test", description: "Run the tests" }),
       got("t1", "export const total = 1"),
       got("t2", [{ type: "text", text: "2 failed" }], { is_error: true }),
       text("It was off by one.", true),
@@ -65,7 +66,9 @@ describe("what stands in the file of Claude Code", () => {
       line("attachment", null, { attachment: { type: "queued_command", commandMode: "task-notification", prompt: "<task-notification>done</task-notification>" } }),
       user("This session is being continued from a previous conversation", { isCompactSummary: true }),
       line("assistant", { model: "<synthetic>", content: [{ type: "text", text: "No response requested." }], stop_reason: "stop_sequence" }),
-      JSON.stringify({ type: "last-prompt", lastPrompt: "x" }),
+      JSON.stringify({ type: "last-prompt", lastPrompt: "" }),
+      JSON.stringify({ type: "last-prompt", lastPrompt: "<task-notification>done</task-notification>" }),
+      JSON.stringify({ type: "custom-title", customTitle: "x" }),
     ];
     expect(quiet.flatMap(readLine)).toEqual([]);
     expect(readLine(user("<command-message>deploy</command-message><command-name>/deploy</command-name><command-args>the site</command-args>"))[0].asks?.text).toBe("/deploy the site");
@@ -77,7 +80,7 @@ describe("what stands in the file of Claude Code", () => {
   it("keeps what somebody sent while it worked, ran themselves or did not allow, and why it stopped", () => {
     const lines = [
       user([{ type: "image" }, { type: "image" }]),
-      use("t1", "Bash", { command: "rm -rf build" }),
+      uses("t1", "Bash", { command: "rm -rf build" }),
       line("attachment", null, { attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: [{ type: "text", text: "Not the build folder" }] } }),
       got("t1", "The user doesn't want to proceed with this tool use. The tool use was rejected", { is_error: true }),
       user("<bash-input>git status</bash-input><bash-stdout>nothing to commit</bash-stdout><bash-stderr></bash-stderr>"),
@@ -99,6 +102,20 @@ describe("what stands in the file of Claude Code", () => {
     expect(asks("What does [Image #1] mean in a log?", 0)).toEqual(["separator: What does [Image #1] mean in a log?"]);
   });
 
+  it("shows a task that the clock began by its name, and nothing of what stands around pasted words", () => {
+    const task = '<scheduled-task name="sort-the-mail" file="/srv/tasks/sort-the-mail.md">\nLook through the mail.\n</scheduled-task>';
+    const { steps } = new TheirThread(readLine(user(task, { origin: { kind: "task-notification", subkind: "scheduled-trigger" } })));
+    expect(shown(steps)).toEqual(["separator: Sort the mail", "system: Begun on schedule"]);
+    expect(readLine(JSON.stringify({ type: "last-prompt", lastPrompt: `${task.slice(0, 60)}…` }))[0].was).toBe("Sort the mail");
+    expect(readLine(user('<pasted_content id="3f0a">\nError: 404\n</pasted_content id="3f0a">\nWhy is that?'))[0].asks?.text).toBe("Error: 404\nWhy is that?");
+  });
+
+  it("quotes what went wrong, for Tron's own advice is about its own models", () => {
+    const failed = (words: string) => readThread(new TheirThread([user("Go on"), line("assistant", { content: [{ type: "text", text: words }] }, { isApiErrorMessage: true })].flatMap(readLine)).steps, { running: false, pending: null })[0].items;
+    expect(failed("OAuth token has expired (401) · Please run /login")).toMatchObject([{ kind: "ending", text: "OAuth token has expired (401) · Please run /login", detail: "" }]);
+    expect(failed(`API Error: 500 ${"x".repeat(300)}`)).toMatchObject([{ text: `API Error: 500 ${"x".repeat(185)}…`, detail: `API Error: 500 ${"x".repeat(300)}` }]);
+  });
+
   it("goes back where somebody went back", () => {
     const thread = new TheirThread();
     const add = (one: string) => thread.add(readLine(one));
@@ -113,13 +130,57 @@ describe("what stands in the file of Claude Code", () => {
   });
 });
 
+describe("a request that goes on for longer than anybody has read", () => {
+  const was = (lastPrompt: string) => JSON.stringify({ type: "last-prompt", lastPrompt, leafUuid: "x", sessionId: "s" });
+  const todo = (...todos: string[]) => uses(`plan${++n}`, "TodoWrite", { todos: todos.map((content) => ({ content, status: "pending" })) });
+  const step = (i: number) => [uses(`s${i}`, "Bash", { command: `step ${i}` }), got(`s${i}`, `result ${i}`)];
+  const saying = (item: ThreadItem) => (item.kind === "step" ? item.name : item.kind === "plan" ? "the plan" : item.text);
+  const read = (thread: TheirThread, added = 0) => readThread(thread.steps, { running: false, pending: null, added });
+  const names = (thread: TheirThread, added = 0) =>
+    new Map(read(thread, added).flatMap(({ key, prompt, items }) => [[`request ${prompt}`, key], ...items.map((item) => [saying(item), item.key])] as [string, string][]));
+
+  it("says what was asked last, as far as Claude Code notes it, and never sends that again", () => {
+    const thread = new TheirThread([...step(1), was("[Image #1] Make the tests pa…"), ...step(2), was("Make the tests pa…")].flatMap(readLine));
+    expect(read(thread)).toMatchObject([{ prompt: "Make the tests pa…", isCut: true, steps: 2 }]);
+    // What comes now has its own request.
+    thread.add([was("And now this"), user("And now this"), text("Done.", true), was("And now this")].flatMap(readLine));
+    expect(read(thread).map(({ prompt, isCut }) => [prompt, isCut])).toEqual([["Make the tests pa…", true], ["And now this", false]]);
+    // The note is about the request that has been read, and nothing is known of the one before.
+    const later = new TheirThread([...step(1), user("And now this"), was("And now this")].flatMap(readLine));
+    expect(read(later).map(({ prompt }) => prompt)).toEqual(["", "And now this"]);
+    // A command that somebody ran themselves needs none.
+    expect(read(new TheirThread([user("<bash-input>ls</bash-input><bash-stdout>cart.ts</bash-stdout><bash-stderr></bash-stderr>"), was("x")].flatMap(readLine)))).toMatchObject([{ prompt: "", isCut: false }]);
+  });
+
+  it("keeps its name and those of its rows when the rest of it comes in above", () => {
+    const beginning = [user("Before that"), text("Yes.", true), user("Make the tests pass, all of them"), todo("One"), ...step(1), claude({ type: "thinking", thinking: "Hm." })];
+    const middle = [text("Now the others."), todo("One", "Two"), ...step(2), uses("s3", "Bash", { command: "step 3" })];
+    const end = [got("s3", "late"), was("Make the tests pa…"), ...step(4), todo("One", "Two", "Three"), ...step(5), text("All of them pass.", true), user("Thank you"), text("Gladly.", true)];
+    const thread = new TheirThread(end.flatMap(readLine));
+    const first = names(thread);
+    expect([...first.keys()]).toEqual(["request Make the tests pa…", "step 4", "the plan", "step 5", "All of them pass.", "request Thank you", "Gladly."]);
+
+    thread.addEarlier(middle.flatMap(readLine));
+    const second = names(thread);
+    expect(second.get("step 4")).toBe(first.get("step 4"));
+    expect([...second.keys()].slice(0, 6)).toEqual(["request Make the tests pa…", "Now the others.", "the plan", "step 2", "step 3", "step 4"]);
+
+    thread.addEarlier(beginning.flatMap(readLine));
+    const all = names(thread, 1);
+    expect(read(thread).map(({ prompt, isCut }) => [prompt, isCut])).toEqual([["Before that", false], ["Make the tests pass, all of them", false], ["Thank you", false]]);
+    for (const known of [first, second]) for (const [what, name] of known) if (!what.startsWith("request")) expect([what, all.get(what)]).toEqual([what, name]);
+    expect(all.get("request Make the tests pass, all of them")).toBe(first.get("request Make the tests pa…"));
+    expect(new Set(all.values()).size).toBe(all.size);
+  });
+});
+
 describe("a large file", () => {
   const size = (at: string) => fs.statSync(at).size;
   const asked = (said: { asks?: { text: string } }[]) => said.flatMap(({ asks }) => asks?.text ?? []);
 
   it("is read from its end, some requests at a time, and followed", async () => {
     const filler = "x".repeat(3_000);
-    const at = file("large.jsonl", Array.from({ length: 400 }, (_, i) => [user(`Request ${i}`), use(`a${i}`, "Bash", { command: `echo ${i}` }), got(`a${i}`, filler), text(`Answer ${i}`, true)]).flat());
+    const at = file("large.jsonl", Array.from({ length: 400 }, (_, i) => [user(`Request ${i}`), uses(`a${i}`, "Bash", { command: `echo ${i}` }), got(`a${i}`, filler), text(`Answer ${i}`, true)]).flat());
     const { from, to, said } = await readBefore(at, size(at));
     expect(to).toBe(size(at));
     expect(asked(said).at(-1)).toBe("Request 399");
@@ -137,6 +198,15 @@ describe("a large file", () => {
     const added = await readAfter(at, to);
     expect(asked(added.said)).toEqual(["Request 400"]);
     expect(added.to).toBe(size(at));
+  });
+
+  it("is not read further than fills some screens when one request goes on for hours", async () => {
+    const steps = Array.from({ length: 3_000 }, (_, i) => [uses(`l${i}`, "Bash", { command: `echo ${i}` }), got(`l${i}`, "x".repeat(1_500))]);
+    const at = file("long.jsonl", [user("Go on"), ...steps.flat()]);
+    const { from, said } = await readBefore(at, size(at));
+    expect(said.length).toBeGreaterThanOrEqual(300);
+    expect(said.length).toBeLessThan(1_000);
+    expect(from).toBeGreaterThan(0);
   });
 
   it("can be read to its beginning, with nothing lost or twice", async () => {
@@ -207,6 +277,12 @@ describe("what stands in the file of Codex", () => {
       "executed: Edited file: src/cart.ts", "executed: Wrote file: src/new.ts", 'executed: mcp__docs__search {"query":"round"}\n---\n3 pages', "failed: git push\n---\nUser denied", "done: It was off by one.",
     ]);
     expect(steps[6].payload).toMatchObject({ search: "export const total = 1", replace: "export const total = 2", startedAt: 1_800_000_000_000, finishedAt: 1_800_000_012_000 });
+  });
+
+  it("tells what was sent in between from a request, also when the beginning of the turn has not been read", () => {
+    expect(shown(thread(runs("npm test"), asks("Leave the discount as it is")).steps)).toEqual(["separator: ", "executed: npm test", "steered: Leave the discount as it is"]);
+    // The context can be shortened first in a turn.
+    expect(shown(thread(asks("One", "a"), item({ type: "ContextCompaction" }, "b"), asks("Two", "b")).steps)).toEqual(["separator: One", "system: Shortened the earlier context", "separator: Two"]);
   });
 
   it("knows a stop, a failure, and requests that were taken back", () => {

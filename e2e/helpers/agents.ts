@@ -135,7 +135,7 @@ function interrupt() {
 }
 note();
 say("✻ Claude Code v2.1.354\n");
-for (const { text, said } of messages()) say("❯ " + text + "\n⏺ " + said + "\n");
+for (const { text, said } of messages()) say("❯ " + text + (said ? "\n⏺ " + said : "") + "\n");
 title();
 box();
 listen(
@@ -272,22 +272,32 @@ export class Agents {
     for (const file of [".zshrc", ".bashrc", ".bash_profile"]) fs.writeFileSync(path.join(home, file), `PATH="$HOME/bin:$PATH"\n`);
   }
 
-  /** A conversation that Claude Code has kept in this folder: requests with their answers. Go on with it with `--resume`. */
-  keeps(cwd: string, said: [asked: string, answered: string][]) {
+  /** A conversation that Claude Code has kept in this folder: requests with their answers, or with all that was done. Go on with it with `--resume`. */
+  keeps(cwd: string, said: [asked: string, answered: string | Turn[]][]) {
     const id = randomUUID();
     const folder = path.join(this.home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
     let last: string | null = null;
     let at = Date.now() - said.length * 60_000;
-    const line = (type: string, message: object) => {
+    const line = (type: string, content: unknown, stop_reason?: string) => {
       const uuid = randomUUID();
-      const written = JSON.stringify({ parentUuid: last, isSidechain: false, type, message, uuid, timestamp: new Date((at += 20_000)).toISOString() });
+      const written = JSON.stringify({ parentUuid: last, isSidechain: false, type, message: { role: type, content, stop_reason }, uuid, timestamp: new Date((at += 20_000)).toISOString() });
       last = uuid;
       return written;
     };
+    /** The real one writes down again and again what it was asked last, but not all of it. */
+    const note = (asked: string) => JSON.stringify({ type: "last-prompt", lastPrompt: asked.length > 200 ? `${asked.slice(0, 200)}…` : asked, leafUuid: last, sessionId: id });
+    const step = ({ says, uses, got = "", failed, ends }: Turn) => {
+      if (!uses) return [line("assistant", [{ type: "text", text: says ?? ends }], ends && "end_turn")];
+      const tool = `toolu_${randomUUID()}`;
+      return [
+        line("assistant", [{ type: "tool_use", id: tool, name: uses[0], input: uses[1] }], "tool_use"),
+        line("user", [{ type: "tool_result", tool_use_id: tool, content: got, ...(failed && { is_error: true }) }]),
+      ];
+    };
     fs.mkdirSync(folder, { recursive: true });
-    fs.writeFileSync(path.join(folder, `${id}.jsonl`), said.flatMap(([asked, answered]) => [
-      line("user", { role: "user", content: asked }),
-      line("assistant", { role: "assistant", content: [{ type: "text", text: answered }], stop_reason: "end_turn" }),
+    fs.writeFileSync(path.join(folder, `${id}.jsonl`), said.flatMap(([asked, did]) => [
+      line("user", asked),
+      ...(typeof did === "string" ? [{ ends: did }] : did).flatMap((one, i) => [...step(one), ...(i % 20 ? [] : [note(asked)])]),
     ]).join("\n") + "\n");
     return id;
   }

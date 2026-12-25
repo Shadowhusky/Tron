@@ -54,11 +54,11 @@ const DID = {
   Extension: ({ kind = "tool", savedPath }) => [{ aim: [kind, savedPath ? { path: savedPath } : {}], text: "" }],
 };
 
-function completed({ item, turn_id: turn, started_at_ms: began, completed_at_ms: ended }) {
+function completed({ item, started_at_ms: began, completed_at_ms: ended }) {
   const { type, id, content, phase, summary_text: thoughts } = item;
   if (type === "UserMessage") {
     const words = wordsIn(content);
-    return words.text || words.pictures ? [{ asks: words, turn }] : [];
+    return words.text || words.pictures ? [{ asks: words }] : [];
   }
   if (type === "AgentMessage") {
     const says = cut((content ?? []).map(({ text = "" }) => text).join("\n"), LONGEST.text);
@@ -88,7 +88,8 @@ function readLine(line) {
   const { timestamp, ordinal, payload } = JSON.parse(line);
   const said = EVENTS[payload?.type]?.(payload) ?? [];
   const at = Date.parse(timestamp) || 0;
-  return said.map((one, i) => ({ id: `${ordinal ?? timestamp}.${i}`, after: null, at, ...one }));
+  const { turn_id: turn } = payload;
+  return said.map((one, i) => ({ id: `${ordinal ?? timestamp}.${i}`, after: null, at, ...(turn && { turn }), ...one }));
 }
 
 const two = (number) => String(number).padStart(2, "0");

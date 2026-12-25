@@ -9,8 +9,9 @@ const { programsOn, runs } = require("./programsOn.cjs");
 const PIECE = 256 * 1024;
 /** Read in one go. Further back one has to ask again. */
 const MOST = 8 * 1024 * 1024;
-/** So many requests come at once. */
+/** So many requests come at once, or so many lines of one that goes on for hours. */
 const REQUESTS = 3;
+const LINES = 300;
 const NEW_LINE = 10;
 
 /** So much of a line tells whether it is worth reading. */
@@ -56,7 +57,7 @@ async function readBefore(file, end, language) {
     // Nothing whole yet, but the next look goes on before it.
     if ((from && !start) || stop <= start) found = { from, to: end, said: [] };
     else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), language) };
-    if (found.said.filter(({ asks }) => asks).length >= REQUESTS) break;
+    if (found.said.length >= LINES || found.said.filter(({ asks }) => asks).length >= REQUESTS) break;
   }
   return found;
 }

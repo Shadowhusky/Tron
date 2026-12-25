@@ -17,13 +17,16 @@ type Got = NonNullable<Said["got"]>[number];
 
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 /** Both agents put `[Image #1]` or the like where a picture was pasted. */
-const PLACE = /\[Image(?: #\d+)?\]\s*/g;
+const withoutPlaces = (text: string) => text.replace(/\[Image(?: #\d+)?\]\s*/g, "").trim();
 const sayPictures = (count: number) => (count > 1 ? `${count} pictures` : "a picture");
 /** What somebody has sent, and what went along. */
-function readWords({ text, pictures }: NonNullable<Said["asks"]>) {
-  const words = pictures ? text.replace(PLACE, "").trim() : text;
+function readWords({ text, pictures, isPlanned }: NonNullable<Said["asks"]>) {
+  if (isPlanned) return { words: text, along: "Begun on schedule" };
+  const words = pictures ? withoutPlaces(text) : text;
   return words ? { words, along: pictures ? `With ${sayPictures(pictures)}` : "" } : { words: pictures > 1 ? sayPictures(pictures) : "A picture", along: "" };
 }
+/** A command that somebody ran themselves. */
+const isRun = ({ step, payload }: AgentStep) => step === "executed" && !payload;
 const isSpoken = ({ step }: AgentStep) => step === "separator" || step === "message" || step === "done";
 const todosIn = ({ todos }: Input) => (Array.isArray(todos) ? (todos as AgentTodo[]).filter((todo) => typeof todo?.content === "string") : []);
 const questionsIn = ({ questions }: Input) => (Array.isArray(questions) ? (questions as Input[]).map(({ question }) => textOf(question)).filter(Boolean) : []);
@@ -40,9 +43,17 @@ function answersTo(questions: string[], text: string): string[] {
   });
 }
 
+/** A request that stands further up than anybody has read. It keeps this name when it is found, and so do its rows. */
+interface Cut {
+  id: string;
+  /** So many of its steps came in above the ones that were read first. */
+  lead: number;
+}
+
 /** What an agent in the terminal and somebody have said, as the steps of a conversation with Tron's own agent. */
 export class TheirThread {
   steps: AgentStep[] = [];
+  #said: Said[] = [];
   /** Everything before the last request, and what followed that one. */
   #before: AgentStep[] = [];
   #run: AgentStep[] = [];
@@ -52,20 +63,68 @@ export class TheirThread {
   #open = new Map<string, Uses>();
   #tasks = new Map<string, AgentTodo>();
   #turn: string | undefined;
+  /** The request of the first steps, as long as it is not there, and what is known of its words. It can also stand in another file. */
+  #cut: Cut = { id: "cut-0", lead: 0 };
+  #was = "";
+  /** What stands in its place. */
+  #standIn: AgentStep | null = null;
+  #found = new Map<string, Cut>();
+  #pieces = 0;
 
   constructor(said: Said[] = []) {
     this.add(said);
   }
 
   add(said: Said[]) {
+    this.#said.push(...said);
     for (const one of said) {
+      if (one.was) {
+        if (!this.#before.length && this.#run[0]?.step !== "separator") this.#was ||= withoutPlaces(one.was) || one.was;
+        continue;
+      }
       if (one.back) this.#goBack(one.back);
       else if (one.asks && !(one.turn && one.turn === this.#turn)) this.#ask(one);
       else this.#run = this.#with(one);
       this.#after.set(one.id, this.#before.length + this.#run.length);
+      // The context can be shortened at the beginning of a turn, before its request.
+      if (one.turn && one.note !== "shortened") this.#turn = one.turn;
     }
-    this.steps = [...this.#before, ...this.#run];
+    const steps = [...this.#before, ...this.#run];
+    const isCut = steps.length > 0 && steps[0].step !== "separator" && !isRun(steps[0]);
+    if (!isCut) this.#standIn = null;
+    else if (this.#standIn?.output !== this.#was) this.#standIn = { step: "separator", output: this.#was, payload: { ...this.#cut, isCut } };
+    this.steps = this.#standIn ? [this.#standIn, ...steps] : steps;
     return this.steps;
+  }
+
+  /** Takes in what was said before everything else. */
+  addEarlier(said: Said[]) {
+    const later = this.#said;
+    const cut = this.#standIn && this.#cut;
+    this.#said = [];
+    this.#before = [];
+    this.#run = [];
+    for (const known of [this.#after, this.#open, this.#tasks]) known.clear();
+    this.#turn = undefined;
+    this.#cut = { id: `cut-${++this.#pieces}`, lead: 0 };
+    this.#was = "";
+    this.#standIn = null;
+    this.add(said);
+    if (cut) this.#goOn(cut);
+    this.#standIn = null;
+    return this.add(later);
+  }
+
+  /** The steps that follow now were read before the ones that are there. */
+  #goOn({ id, lead }: Cut) {
+    const [head, ...rest] = this.#run;
+    if (head?.step !== "separator") {
+      this.#cut = { id, lead: lead + this.#run.length };
+      return;
+    }
+    const now = { id, lead: lead + rest.length };
+    this.#found.set(head.payload.id, now);
+    this.#run = [{ ...head, payload: { ...head.payload, ...now } }, ...rest];
   }
 
   /** So many requests were taken back, with everything that followed them. */
@@ -76,14 +135,13 @@ export class TheirThread {
     this.#run = [];
   }
 
-  #ask({ id, after, at, asks, turn }: Said) {
-    this.#turn = turn;
+  #ask({ id, after, at, asks }: Said) {
     const steps = [...this.#before, ...this.#run];
     // Somebody went back and asked something else there. What came after that does not count any more.
     const from = after === null ? undefined : this.#after.get(after);
     this.#before = from !== undefined && steps.slice(from).some(isSpoken) ? steps.slice(0, from) : steps;
     const { words, along } = readWords(asks!);
-    this.#run = [{ step: "separator", output: words, payload: { startedAt: at, id } }, ...(along ? [{ step: "system", output: along }] : [])];
+    this.#run = [{ step: "separator", output: words, payload: { startedAt: at, id, ...this.#found.get(id) } }, ...(along ? [{ step: "system", output: along }] : [])];
   }
 
   #with({ at, asks, adds = asks, says, ends, thinks, fails, uses, got, ran, note }: Said): AgentStep[] {
@@ -99,7 +157,7 @@ export class TheirThread {
     if (ran?.command) return [...run, { step: "executed", output: `${ran.command}\n---\n${ran.output}` }];
     // The output of the command before.
     if (ran) return run.at(-1)?.step === "executed" ? [...run.slice(0, -1), { ...run.at(-1)!, output: run.at(-1)!.output + ran.output }] : run;
-    if (fails) return [...run, { step: "error", output: fails }];
+    if (fails) return [...run, { step: "error", output: fails, payload: { isTheirs: true } }];
     // Its last words are the answer.
     if (note === "over") return run.at(-1)?.step === "message" ? [...run.slice(0, -1), { ...run.at(-1)!, step: "done", payload: { finishedAt: at } }] : run;
     return note ? [...run, NOTES[note]] : run;

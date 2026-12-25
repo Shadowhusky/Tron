@@ -1,14 +1,15 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useUnfold } from "../../../hooks/useUnfold";
-import { fadeAway, moveBelow } from "../../../utils/glide";
+import { fadeAway, moveBelow, stayPut } from "../../../utils/glide";
 import { MadeLine } from "../../changes/components/MadeLine";
 import { useRow } from "../../changes/requests";
 import { headingOf } from "../../changes/rows";
 import { Pictures } from "../../../components/ui/Pictures";
 import { useAddresses } from "../../box/pictures";
-import type { Along, EndingItem, PlanItem, Section, StepRow, TextItem, ThreadItem } from "../threadModel";
+import { countSteps, type EndingItem, type PlanItem, type Section, type StepRow, type TextItem, type ThreadItem } from "../threadModel";
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
+import { useInSight } from "../useInSight";
 import { ThreadAnswer } from "./ThreadAnswer";
 import { Field, Mark } from "./ThreadParts";
 import { PinnedPlan, PlanRows } from "./ThreadPlan";
@@ -44,8 +45,9 @@ function Heading({ text }: { text: string }) {
   );
 }
 
-function Ending({ item, prompt, along, last }: { item: EndingItem; prompt: string; along: Along; last: boolean }) {
+function Ending({ item, section: { prompt, along, isCut }, last }: { item: EndingItem; section: Section; last: boolean }) {
   const { ask, hold } = useThread();
+  const goesOn = item.stopped || isCut;
   const [open, setOpen] = useState(false);
   const { row, body, prepare } = useUnfold();
   const press = () => {
@@ -69,9 +71,9 @@ function Ending({ item, prompt, along, last }: { item: EndingItem; prompt: strin
         ) : (
           <div className="step-line">{words}</div>
         )}
-        {last && (prompt || along.images.length > 0) && (
-          <button type="button" className="quiet-button" onClick={() => (item.stopped ? ask(CONTINUE) : ask(prompt, along))}>
-            {item.stopped ? "Continue" : "Try again"}
+        {last && (isCut || prompt || along.images.length > 0) && (
+          <button type="button" className="quiet-button" onClick={() => (goesOn ? ask(CONTINUE) : ask(prompt, along))}>
+            {goesOn ? "Continue" : "Try again"}
           </button>
         )}
       </div>
@@ -145,23 +147,33 @@ interface ThreadSectionProps {
   last: boolean;
   /** An earlier request, whose steps fold into one row. */
   folds: boolean;
+  /** See `useInSight`. */
+  rested?: number;
+  /** Told whether there are rows above that somebody has to ask for. */
+  onHides?: (hides: boolean) => void;
 }
 
-export const ThreadSection = memo(function ThreadSection({ section, last, folds }: ThreadSectionProps) {
-  const { sessionId, ask, hold } = useThread();
-  const [open, setOpen] = useState(false);
+export const ThreadSection = memo(function ThreadSection({ section, last, folds, rested = 0, onHides }: ThreadSectionProps) {
+  const { sessionId, agent, ask, hold } = useThread();
+  const { items, cwd, running, prompt, along, steps, isCut } = section;
+  const isFolded = folds && steps > 1;
+  const { from, isOpen, press } = useInSight(items, { isFolded, isShortened: !!agent, rested });
+  const isClosed = isFolded && !isOpen;
+  const hides = from > 0 && !isClosed;
+  useEffect(() => onHides?.(hides), [onHides, hides]);
   const fold = useRef<HTMLDivElement>(null);
   const settle = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     settle.current?.();
     settle.current = null;
-  }, [open]);
+  }, [from]);
   const unfold = () => {
     hold();
-    settle.current = moveBelow(fold.current!);
-    const body = fold.current!.parentElement!;
-    if (open) for (const row of body.querySelectorAll<HTMLElement>(FOLDS)) fadeAway(row, body);
-    setOpen(!open);
+    const el = fold.current!;
+    const body = el.parentElement!;
+    settle.current = hides && el.nextElementSibling ? stayPut(el.nextElementSibling) : moveBelow(el);
+    if (isFolded && !from) for (const row of body.querySelectorAll<HTMLElement>(FOLDS)) if (row.getBoundingClientRect().top < innerHeight) fadeAway(row, body);
+    press();
   };
   // What it did before somebody saw it is just there. What happens now comes in softly, also the last words.
   const [live, setLive] = useState(section.running);
@@ -169,13 +181,13 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
   const made = useRow(sessionId, section.running ? undefined : section.request);
   const head = useRef<HTMLElement>(null);
   const planBox = useRef<HTMLDivElement>(null);
-  const { items, cwd, running, prompt, along, steps } = section;
   const addresses = useAddresses(sessionId, along.images);
   const plan = items.find((item): item is PlanItem => item.kind === "plan");
   const pinned = useScrolledPast(planBox, head, running && !!plan);
 
-  const folded = folds && steps > 1;
   const rows = joinEnding(items);
+  const inSight = isClosed ? items.filter(stays) : from ? rows.filter((item, i) => i >= from || stays(item) || item.kind === "plan") : rows;
+  const held = hides ? countSteps(items.slice(0, from)) : steps;
   const stoppedAt = last && !running && rows !== items ? rows.at(-1) : undefined;
   const goAgain = () => ask(CONTINUE);
   const show = (item: ThreadItem) => {
@@ -187,32 +199,32 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
       case "plan":
         return <div key={item.key} ref={planBox} className="thread-plan"><PlanRows todos={item.todos} /></div>;
       case "ending":
-        return <Ending key={item.key} item={item} prompt={prompt} along={along} last={last && !running} />;
+        return <Ending key={item.key} item={item} section={section} last={last && !running} />;
       default:
         return <Line key={item.key} item={item} />;
     }
   };
 
   return (
-    <article className="thread-part" data-last={last || undefined} data-folds={folds || undefined} data-live={live || undefined} data-unfolded={(folded && open) || undefined}>
+    <article className="thread-part" data-last={last || undefined} data-folds={folds || undefined} data-live={live || undefined} data-unfolded={(isFolded && isOpen) || undefined}>
       <header className="thread-head" ref={head}>
-        <Heading text={headingOf(prompt) || "Commands you ran"} />
+        <Heading text={headingOf(prompt) || (isCut ? "An earlier request" : "Commands you ran")} />
         {pinned && <PinnedPlan todos={plan!.todos} />}
       </header>
       <div className="thread-body">
         {along.images.length > 0 && <Pictures pictures={along.images.map((image, key) => ({ key, name: image.name || "Attached image", address: addresses[key], width: image.width, height: image.height }))} />}
-        {folded && (
+        {(isFolded || hides || isOpen) && (
           <div ref={fold} className="step" data-kind="fold">
             <div className="step-row">
-              <button type="button" className="step-line" aria-expanded={open} onClick={unfold}>
+              <button type="button" className="step-line" aria-expanded={!from} onClick={unfold}>
                 <Mark state={items.some((item) => item.kind === "ending") ? "quiet" : "done"} />
-                <span className="step-label"><span className="step-name">{steps} steps</span></span>
-                <span className="step-result">{timeTaken(section)}</span>
+                <span className="step-label"><span className="step-name">{`${held}${isCut ? "+" : ""} ${hides ? "earlier " : ""}${held === 1 && !isCut ? "step" : "steps"}`}</span></span>
+                {isFolded && <span className="step-result">{timeTaken(section)}</span>}
               </button>
             </div>
           </div>
         )}
-        {(folded && !open ? items.filter(stays) : rows).map(show)}
+        {inSight.map(show)}
         {made && items.at(-1)?.kind !== "answer" && <MadeLine sessionId={sessionId} row={made} />}
       </div>
     </article>

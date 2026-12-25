@@ -149,6 +149,93 @@ test.describe("in the app", () => {
     await expect(heading(page)).toBeInViewport();
   });
 
+  test("a request that goes on for hours shows its last steps, and the others come in above without a jump", async () => {
+    await open();
+    const asked = `Make the tests of the whole shop pass. ${"Look at every part of it, one after the other. ".repeat(8)}Tell me what was wrong.`;
+    const did = Array.from({ length: 900 }, (_, i): Turn => ({ uses: ["Bash", { command: `npm test part-${i}` }], got: `${i} passed\n${"x".repeat(20_000)}` }));
+    const id = agents.keeps(fs.realpathSync.native(agents.home), [["Before that", "Yes."], [asked, did]]);
+    await start(page, `claude --resume ${id}`);
+    await toggle(page).click();
+    // Safari does not hold the view by itself when something comes in above it.
+    await page.addStyleTag({ content: ".thread-scroll { overflow-anchor: none !important; }" });
+    await expect(heading(page)).toHaveText(`${asked.slice(0, 200)}…`);
+    const scroller = talk(page).locator(".thread-scroll");
+    const fold = talk(page).locator('.thread-part[data-last] .step[data-kind="fold"]');
+    const rows = talk(page).locator('.thread-part[data-last] .step:not([data-kind="fold"])');
+    await expect(fold).toHaveText(/^\d+\+ earlier steps$/);
+    await expect(rows).toHaveCount(60);
+    await expect(rows.last()).toHaveText("Ran npm test part-899899 passed");
+    await expect(rows.last()).toBeInViewport();
+    await expectTidy(page, "a request that goes on for hours");
+    await look(page, "their-words-long");
+
+    /** The rows that can be seen, and where. */
+    const seen = () =>
+      scroller.evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return [...el.querySelectorAll<HTMLElement>('.step:not([data-kind="fold"]) .step-name')]
+          .map((name) => ({ text: name.textContent!, y: Math.round(name.getBoundingClientRect().top) }))
+          .filter(({ y }) => y > top + 90 && y < bottom - 200);
+      });
+    const stays = async (was: Awaited<ReturnType<typeof seen>>) => {
+      const now = new Map((await seen()).map(({ text, y }) => [text, y]));
+      expect(was.length).toBeGreaterThan(3);
+      for (const { text, y } of was) expect([text, now.get(text)]).toEqual([text, expect.closeTo(y, -0.5)]);
+    };
+    await rows.nth(20).locator("button").click();
+    await expect(rows.nth(20)).toHaveAttribute("data-open");
+    await scroller.hover();
+    const begins = talk(page).getByText("The conversation begins here.");
+    let presses = 0;
+    for (let i = 0; i < 400 && !((await begins.count()) && (await scroller.evaluate((el) => !el.scrollTop))); i++) {
+      if (/earlier/.test((await fold.textContent()) ?? "") && (await fold.evaluate((el) => el.getBoundingClientRect().top > el.closest(".thread-scroll")!.getBoundingClientRect().top + 60))) {
+        const was = await seen();
+        await fold.locator("button").click();
+        await stays(was);
+        presses++;
+        await scroller.hover();
+      }
+      await page.mouse.wheel(0, -1_500);
+      await page.waitForTimeout(80);
+      const was = await seen();
+      await page.waitForTimeout(150);
+      if (was.length > 3) await stays(was);
+    }
+    await expect(begins).toBeInViewport();
+    expect(presses).toBeLessThan(5);
+    await expect(heading(page)).toHaveText(asked);
+    await expect(fold).toHaveText("900 steps");
+    await expect(rows).toHaveCount(900);
+    await expect(rows.first()).toHaveText("Ran npm test part-020 s");
+    // The one that was opened is still open, and no other.
+    await expect(talk(page).locator(".step[data-open] .step-name")).toHaveText("npm test part-860");
+    await look(page, "their-words-long-begins");
+    await fold.locator("button").click();
+    await expect(rows).toHaveCount(60);
+    await expect(fold).toHaveText("840 earlier steps");
+  });
+
+  test("steps that are far above go out of sight while somebody follows a long request", async () => {
+    await open();
+    agents.turns({ "Run them all": Array.from({ length: 260 }, (_, i): Turn => ({ uses: ["Bash", { command: `npm test part-${i}` }], got: `${i} passed`, takes: 20 })).concat({ ends: "All of them pass." }) });
+    await start(page);
+    await toggle(page).click();
+    await run(page, "Run them all");
+    await expect(heading(page)).toHaveText("Run them all");
+    const rows = talk(page).locator('.thread-part[data-last] .step:not([data-kind="fold"])');
+    let most = 0;
+    while (!(await talk(page).locator(".answer").count())) {
+      most = Math.max(most, await rows.count());
+      if (most > 5) await expect(rows.last()).toBeInViewport();
+      await page.waitForTimeout(100);
+    }
+    expect(most).toBeGreaterThan(60);
+    expect(most).toBeLessThan(200);
+    await expect(talk(page).locator('.thread-part[data-last] .step[data-kind="fold"]')).toHaveText(/^1\d\d earlier steps$/);
+    await expect(talk(page).locator(".answer")).toContainText("All of them pass.");
+    await expect(talk(page).locator(".answer")).toBeInViewport();
+  });
+
   test("somebody writes to it from a phone below its own words, and stops it there", async ({ browser }) => {
     await open();
     await start(page);

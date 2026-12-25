@@ -159,6 +159,9 @@ Claude Code and Codex keep what was said on the disk of the computer where they 
 - **Whoever was asked last is shown.** The name at the top right says who that is and leads to the other one. It is there only where there are two.
 - **It only reads.** Nothing is asked of the agent for it, and nothing it has written is changed. A question that waits for an answer says "Waiting for you" at its step, and is answered in the terminal or with a press in the box.
 - **A conversation can have gigabytes.** Its end is there at once. What was said before comes in above while somebody scrolls up, and nothing on the screen moves by it.
+- **A request can go on for hours.** Its last 60 rows are in sight, with its answers and the plan. One row above them holds the others: "212 earlier steps", or "212+" as long as there may be more. After one press on it somebody just goes on scrolling. The row below it stays where it is, and what somebody has opened stays open. Whoever follows at the end never sees rows go.
+- **The heading is always there**, also when the request stands further up than anybody has read. Then it has the first words, as Claude Code notes them, or says "An earlier request". A task that the clock began is headed by its name.
+- **A failure is told in the words of the agent.** Tron's own advice is about Tron's own models.
 - **A long command shows what it is for**, in the words of the agent, and the command itself below it once the row is opened. Before a yes only the command counts.
 - **Where it covers the terminal, the box writes to the agent**, on a phone and in a narrow window. The keys of a terminal have no use there. While the agent works and nothing is typed the key says "Stop", and does what Esc does there.
 - **When the agent has ended, its words stay** until the sheet is closed.
