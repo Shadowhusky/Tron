@@ -163,6 +163,18 @@ const QUESTION_STARTERS = new Set([
   "list",
 ]);
 
+/** What no shell reads: data and pages, lists, lines of a log, and "zsh: command not found". A letter with a colon is a drive. */
+const NO_COMMAND = [
+  /^\{\s*(?:(["'])[^"'\n]*\1\s*:|\}$)/,
+  /^\[(?:["'{\]]|-?\d|\[(?=["'{\d-]))/,
+  /^(["'])[^"'\n]*\1\s*[:,]/,
+  /^<(?:\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>|!|\?xml)/i,
+  /^(?:[-*•–]|\d+[.)])\s+\S/,
+  /^\d[\d.,:/-]*(?:T[\d:.]+Z?)?(?:\s|$)/,
+  /^[^\s:=/\\$"'`({[]{2,}:(?:\s|$)/,
+  /^(?:p?npm|yarn|bun) (?:ERR!|(?:error|warn)\b)/i,
+  /^diff --git /,
+];
 /** What only a shell reads: loops and conditions, functions, assignments, groups, and signs that stand for something else. */
 const ONLY_SHELL = [
   /^(?:for|select)\s+\w+\s+in\b[^]*[;\n]\s*do\b/,
@@ -170,6 +182,8 @@ const ONLY_SHELL = [
   /^if\s[^]*[;\n]\s*then\b/,
   /^case\s[^]*\sin\b[^]*\)/,
   /^(?:for|foreach|if|while|switch)\s*\(/,
+  // fish
+  /^(?:for|while|if|switch|begin|function)\b[^]*[;\n]\s*end\s*(?:[|&;>]|$)/,
   /^(?:function\s+[\w-]+|[\w-]+\s*\(\))\s*\{/,
   /^[A-Za-z_]\w*\+?=/,
   /^[$`]\S/,
@@ -184,6 +198,9 @@ const ONLY_SHELL = [
   /^\[[\w.]+\]::/,
 ];
 
+/** They mean nothing to a shell without the others that belong to them, as above. Everywhere else they are words. */
+const HALF_SHELL = new Set(["for", "while", "until", "if", "then", "elif", "else", "fi", "case", "esac", "do", "done", "in", "continue", "break", "return"]);
+
 /** Programs whose names are words of a sentence too, so what follows them has to look like a command. */
 const ALSO_WORDS = new Set([
   "as", "at", "batch", "cancel", "capture", "check", "clear", "code", "command", "compare", "compress", "convert", "cut", "date", "disable", "display", "dot", "enable", "env", "erase", "exit", "expand",
@@ -192,6 +209,12 @@ const ALSO_WORDS = new Set([
   "run", "screen", "script", "search", "see", "select", "set", "sleep", "sort", "source", "split", "start", "stop", "strip", "sum", "switch", "tail", "test", "time", "top", "trace", "trap", "true",
   "type", "update", "users", "view", "wait", "watch", "what", "where", "which", "who", "write", "yes",
 ]);
+
+/** So are these, but only some words can follow them. */
+const THEIR_OWN: Record<string, RegExp> = {
+  go: /^(?:bug|build|clean|doc|env|fix|fmt|generate|get|help|install|list|mod|run|telemetry|test|tool|version|vet|work)$/,
+  next: /^(?:analyze|build|dev|help|info|lint|start|telemetry|typegen|upgrade)$/,
+};
 
 /** They take any words at all. */
 const TAKES_WORDS = new Set(["echo", "printf", "say", "cowsay", "figlet", "write-host", "write-output"]);
@@ -221,6 +244,9 @@ const withoutQuotes = (text: string) => text.replace(/(^|[\s=(;|&])(["'])(?:\\[^
 const BY_PATH = /^(?:&\s*)?["']?(?:~|\.{1,2}|[a-zA-Z]:)?[/\\]/;
 
 const isProgram = (word: string) => isKnownExecutable(word) || isScannedCommand(word) || !!programExists(word) || BY_PATH.test(word);
+const isAny = (patterns: RegExp[], text: string) => patterns.some((pattern) => pattern.test(text));
+/** Programs are lower case, but for a few that everybody knows. In capitals only, like DIR, it can be one again. */
+const startsSentence = (word: string) => /^[A-Z][a-z'’]+[,.!?]?$/.test(word) && !UNAMBIGUOUS_COMMANDS.has(word);
 
 /**
  * Returns true if the input contains natural language patterns anywhere.
@@ -229,12 +255,16 @@ function hasNaturalLanguagePattern(input: string): boolean {
   const text = withoutQuotes(input.trim());
   const words = text.split(/\s+/);
   const [first, second] = words.map((word) => word.toLowerCase());
+  if (HALF_SHELL.has(first)) return true;
+  // Alone it would never end. It is an answer.
+  if (first === "yes") return !/[|>&;]/.test(text);
   if (words.length < 2) return false;
 
   // A capital starts a sentence.
   const program = isProgram(first) && words[0] === first;
   if (program && TAKES_WORDS.has(first)) return false;
-  if (program && RUNS_OTHERS.has(first) && isProgram(second)) return hasNaturalLanguagePattern(words.slice(1).join(" "));
+  const others = words.slice(1).join(" ");
+  if (program && RUNS_OTHERS.has(first) && (isProgram(second) || isAny(ONLY_SHELL, others))) return isDefinitelyNaturalLanguage(others);
 
   // If the first word is a question/request starter, it's natural language
   if (QUESTION_STARTERS.has(first)) return true;
@@ -243,9 +273,10 @@ function hasNaturalLanguagePattern(input: string): boolean {
 
   if (program && !ALSO_WORDS.has(first)) {
     if (first === "cd") return /^(?:in)?to$|^back$/.test(second);
+    if (THEIR_OWN[first] && !THEIR_OWN[first].test(second)) return true;
     if (words.length > 2 && ABOUT_IT.test(second)) return true;
     const telling = words.slice(1).filter((word) => word === "I" || TELLING.has(word.toLowerCase().replace(/[,.?!]$/, ""))).length;
-    return telling >= 2 || (telling === 1 && words.length >= 4);
+    return telling >= 2 || (telling === 1 && words.length >= (THEIR_OWN[first] ? 3 : 4));
   }
 
   // Check if any word (after the first) is a natural language indicator
@@ -276,27 +307,13 @@ function hasCommandSyntax(input: string, words: string[]): boolean {
   return false;
 }
 
-/**
- * Returns true if the input looks like a pasted error message rather than a command.
- * Examples: "zsh: command not found: foo", "Error: failed to connect", etc.
- */
-function isLikelyErrorPaste(input: string): boolean {
-  const lower = input.toLowerCase();
-  const errorPatterns = [
-    "command not found",
-    "no such file or directory",
-    "permission denied",
-    "connection refused",
-    "fatal error",
-    "syntax error",
-    "uncaught exception",
-    "traceback (most recent call last)",
-    "error:",
-    "fatal:",
-    "exception:",
-    "stack trace:",
-  ];
-  return errorPatterns.some((pattern) => lower.includes(pattern));
+const WENT_WRONG =
+  /command not found|no such file or directory|permission denied|connection refused|fatal error|syntax error|uncaught exception|traceback \(most recent call last\)|error:|fatal:|exception:|stack trace:|npm (?:ERR!|error)/i;
+
+/** A pasted error. In the line of a program and in quotes such words are what somebody looks for or writes down. */
+function isErrorPaste(input: string): boolean {
+  const lines = withoutQuotes(input).split("\n");
+  return WENT_WRONG.test(lines.slice(isProgram(lines[0].split(/\s/, 1)[0]) ? 1 : 0).join("\n"));
 }
 
 // Imperative verbs: words that exist in PATH (e.g. /usr/bin/install) but are
@@ -567,7 +584,7 @@ export function isScannedCommand(word: string): boolean {
 }
 
 export function isKnownExecutable(word: string): boolean {
-  return UNAMBIGUOUS_COMMANDS.has(word.toLowerCase());
+  return UNAMBIGUOUS_COMMANDS.has(word) || UNAMBIGUOUS_COMMANDS.has(word.toLowerCase());
 }
 
 /** The names most people know and, on this computer, the ones the scan found. */
@@ -604,23 +621,21 @@ export function isCommand(input: string): boolean {
   const trimmed = input.trim();
   if (!trimmed) return false;
 
-  // If it looks like an error paste, it's definitely for the agent,
-  // even if it starts with a command name (e.g. "docker: command not found")
-  if (isLikelyErrorPaste(trimmed)) return false;
-
   const words = trimmed.split(/\s+/);
   const firstWord = words[0];
 
   if (BY_PATH.test(trimmed)) return true;
-
-  if (ONLY_SHELL.some((pattern) => pattern.test(trimmed))) return true;
+  if (isAny(NO_COMMAND, trimmed)) return false;
+  if (isAny(ONLY_SHELL, trimmed)) return true;
+  if (isErrorPaste(trimmed)) return false;
+  if (startsSentence(firstWord) && !/^--?\w/.test(words[1] ?? "")) return false;
 
   // Natural language check BEFORE command syntax — inputs like
   // "Find json file under /path" contain paths but are clearly NL requests.
   if (hasNaturalLanguagePattern(trimmed)) return false;
 
-  // Explicit command syntax (pipes, redirects, flags, paths)
-  if (hasCommandSyntax(trimmed, words)) return true;
+  // Explicit command syntax (pipes, redirects, flags, paths). "header > nav" would write a file, so the program has to be known.
+  if (isProgram(firstWord) && hasCommandSyntax(trimmed, words)) return true;
 
   if (isKnownExecutable(firstWord)) {
     // Special handling for ambiguous words that are technically commands but often used as natural language
@@ -661,7 +676,7 @@ export function isCommand(input: string): boolean {
  */
 export function isDefinitelyNaturalLanguage(input: string): boolean {
   const text = input.trim();
-  return !ONLY_SHELL.some((pattern) => pattern.test(text)) && hasNaturalLanguagePattern(text);
+  return isAny(NO_COMMAND, text) || (!isAny(ONLY_SHELL, text) && hasNaturalLanguagePattern(text));
 }
 
 // Commands that need a real terminal for interactive use (TUI, REPL, editor, etc.)

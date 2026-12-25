@@ -37,7 +37,7 @@ import { keyState, type Act, type KeyState } from "./keyState";
 import { ModelMenu } from "./ModelMenu";
 import { longPaste } from "./pasted";
 import { Queue, type QueueActions, type QueueItem } from "./Queue";
-import { asksAboutIt } from "./readAs";
+import { asksAboutIt, runnable } from "./readAs";
 import { Secret } from "./Secret";
 import { SuggestionList } from "./SuggestionList";
 import { TerminalKeys } from "./TerminalKeys";
@@ -336,7 +336,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (talks && along) return void tell(command);
     if (!gone) empty();
     if (taken && !working) return typeLine(sessionId, command);
-    const line = command.replace(/^\n+|\s+$/g, "");
+    const line = runnable(command);
     if (working) queue.add({ type: "command", content: line });
     else onRun(line);
   });

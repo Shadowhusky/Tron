@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { madeBy } from "../features/box/programs";
-import { readAs } from "../features/box/readAs";
+import { readAs, runnable } from "../features/box/readAs";
 import { forgetPrograms, getCommandCompletions, invalidateScannedCommands, loadScannedCommands, onMachine, rememberMade, rememberProgram } from "../utils/commandClassifier";
 
 // What people type every day, and what they ask. The programs that a Mac has are known, as after a scan.
@@ -135,6 +135,29 @@ Get-Process node
 [Console]::OutputEncoding
 foreach ($i in 1..3) { $i }
 if (Test-Path x) { rm x }
+git commit -m "fix: permission denied on upload"
+git commit -m "docs: say what error: means"
+gh issue create --title "Syntax error in the parser"
+grep -rn "error:" src
+grep error: app.log
+rg 'fatal:' logs
+docker logs app 2>&1 | grep -i "connection refused"
+tail -f app.log | grep error:
+echo "error: no input" >&2
+npm run error
+Rscript plot.R
+go test
+go mod tidy
+next dev
+yes | rm -i x
+cat -
+git checkout -
+"/Applications/Some App.app/Contents/MacOS/app" --version
+time for i in 1 2; do sleep 1; done
+for f in *.txt; echo $f; end
+if test -f x; echo yes; end
+$ npm install
+% brew install jq
 `;
 
 const REQUESTS = `
@@ -204,6 +227,39 @@ npm 怎么升级
 把所有图片压缩一下
 帮我看看这个目录
 运行测试
+continue
+Continue with the next one
+done
+yes
+Yes, go on
+yes do that
+go ahead
+go on
+Go back
+go fix it
+next step
+Test
+Test everything
+Make icons bigger
+Parallel requests fail
+break it down
+then run the tests
+return to the old layout
+for the login page, use the new form
+{"level":50,"msg":"boom","time":"2026-12-25 10:00:00"}
+{ "name": "shop", "version": "1.0.0" }
+[{"a":1}]
+"scripts": { "dev": "vite" }
+<div class="a">Hello</div>
+zsh: command not found: foo
+fatal: not a git repository
+npm ERR! code ELIFECYCLE
+make: *** [all] Error 2
+404 when I open the page
+2026-12-25 10:00:00 [warn] a > b
+Fix: the header - it overlaps
+Header - too large
+header > nav overlaps
 `;
 
 const lines = (text: string) => text.trim().split("\n");
@@ -230,11 +286,26 @@ describe("reading what is typed", () => {
     "Set-Content notes.md @'\nWhat should we do next?\n'@",
     "echo upper\necho lower",
     "cd app\nnpm install\nnpm run dev",
+    "python3 -c \"\ntry:\n  import x\nexcept Exception: pass\"",
+    "cat > notes.txt <<EOF\nerror: nothing\nEOF",
+    "# Don't forget this one\nbrew install jq",
+    "$ git status\n$ git pull",
   ])("runs several lines: %j", (text) => expect(readAs(text)).toBe("run"));
-  it.each(["please explain cat <<EOF", "What does this do?\ncat <<EOF\nhello\nEOF\nand why", "fix this:\nTypeError: x is not a function\n  at main"])(
+  it.each(["- login is broken\n- colours look wrong", "1. fix login\n2. colours", "# Login\nThe page is broken", "git push\nfatal: The current branch has no upstream branch.", "npm install\nnpm ERR! code ENOENT", "diff --git a/x b/x\nindex 1..2", "please explain cat <<EOF", "What does this do?\ncat <<EOF\nhello\nEOF\nand why", "fix this:\nTypeError: x is not a function\n  at main"])(
     "asks about several lines: %j",
     (text) => expect(readAs(text)).toBe("agent"),
   );
+
+  it.each([
+    ["  secret-command ", "  secret-command"],
+    ["$ docker run \\\n  -p 80:80 \\\n  nginx\n$ docker ps", "docker run \\\n  -p 80:80 \\\n  nginx\ndocker ps"],
+    ["# Don't forget this one\n#\n\nbrew install jq # a good one", "brew install jq # a good one"],
+    ["# Install it\n$ brew install jq", "brew install jq"],
+    // With the output below it is an excerpt, and nothing to run.
+    ["$ npm test\n2 failed", "$ npm test\n2 failed"],
+    ["cat <<EOF\n# What to do\nEOF", "cat <<EOF\n# What to do\nEOF"],
+    ["#!/bin/sh\necho hi", "#!/bin/sh\necho hi"],
+  ])("hands the shell a plain command: %j", (copied, plain) => expect(runnable(copied)).toBe(plain));
 
   it.each([
     ["greet() { echo hi; }", ["greet"]],

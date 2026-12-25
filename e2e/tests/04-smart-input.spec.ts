@@ -16,6 +16,16 @@ test.describe("The box", () => {
     await expect(key).toHaveText("Ask");
   });
 
+  test("a command copied from instructions runs without what stands around it", async ({ page }) => {
+    const box = page.locator(sel.boxText);
+    await box.fill("# Don't forget this one\n$ echo made\n$ echo it");
+    await expect(page.locator(sel.key)).toHaveText("Run");
+    await box.press("Enter");
+    // An open quote would have taken the second one.
+    await expectScreen(page.locator(".xterm-screen").first()).toMatch(/^made$[^]*^it$/m);
+    await expectScreen(page.locator(".xterm-screen").first()).not.toMatch(/forget|not found/);
+  });
+
   test("a choice in the menu holds until Tron decides again", async ({ page }) => {
     const key = page.locator(sel.key);
     await page.locator(sel.boxText).fill("list the biggest files");
