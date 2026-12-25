@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { agentThere } from "../../services/agentActivity";
 import { pressKeys } from "../../services/keys";
 import { readScreenBuffer } from "../../services/terminalBuffer";
@@ -58,15 +58,17 @@ export function AgentChoices({ sessionId }: { sessionId: string }) {
   return (
     <div className="decision choices" role="group" aria-label={shown.question} data-testid="agent-choices">
       <h3>{shown.question}</h3>
-      {shown.answers.map(({ number, text, more }) => (
-        <button key={number} type="button" className="choice" data-counts={counts || undefined} onPointerDown={keepFocus} onClick={() => answer(number)}>
-          <b>{number}</b>
-          <span>
-            {text}
-            {more && <small>{more}</small>}
-          </span>
-        </button>
-      ))}
+      <div className="choice-list" style={{ "--beside": shown.answers.length === 4 ? 2 : Math.min(3, shown.answers.length) } as CSSProperties}>
+        {shown.answers.map(({ number, text, more }) => (
+          <button key={number} type="button" className="choice" data-counts={counts || undefined} onPointerDown={keepFocus} onClick={() => answer(number)}>
+            <b>{number}</b>
+            <span>
+              {text}
+              {more && <small>{more}</small>}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

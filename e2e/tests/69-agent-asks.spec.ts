@@ -6,7 +6,7 @@ import { sel } from "../helpers/selectors";
 import { runsAs } from "../helpers/shell";
 import { expectTidy } from "../helpers/tidy";
 
-/** Claude Code asks in its terminal, and a phone has its answers to press. */
+/** Claude Code asks in its terminal, and a phone or a tablet has its answers to press. */
 
 test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
@@ -47,6 +47,14 @@ test("a question of Claude Code can be answered with one press on a phone", asyn
     await expect(choices.getByRole("button")).toHaveText(["1Yes", "2Yes, and don't ask again forrm commands in this folder", "3No"]);
     await expectTidy(phone, "a question of the agent in the terminal");
     await look(phone, "asks-one");
+    // Folded there is little room, and open they stand side by side.
+    for (const [name, width, height] of [["folded", 382, 580], ["open", 1010, 700]] as const) {
+      const duo = await signedInBrowser(browser, url, ipc, { viewport: { width, height }, isMobile: true, hasTouch: true });
+      await expect(duo.getByTestId("agent-choices").getByRole("button").last()).toHaveAttribute("data-counts", { timeout: 15_000 });
+      await expectTidy(duo, `the same on a phone that is ${name}`);
+      await look(duo, `asks-${name}`);
+      await duo.context().close();
+    }
     // The computer has the keys for it, and nothing in the way.
     await expect(page.getByTestId("agent-choices")).toHaveCount(0);
 
