@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react";
-import { pictureFromApp } from "../../services/conversationPictures";
+import { pictureOf } from "../../services/conversationPictures";
 import type { AttachedImage } from "../../types";
 import { base64Of, blobOf } from "../../utils/droppedFiles";
 
@@ -74,7 +74,7 @@ export function addressOf(image: AttachedImage): string | undefined {
 /** A phone loses its connection now and then. */
 const TRIES_MS = [0, 2_000, 10_000, 30_000];
 
-/** The addresses of pictures in a conversation. Those that are still in the app come when they are shown. */
+/** The addresses of pictures in a conversation. Those that are elsewhere come when they are shown. */
 export function useAddresses(sessionId: string, images: AttachedImage[]) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -83,7 +83,7 @@ export function useAddresses(sessionId: string, images: AttachedImage[]) {
     const get = async (image: AttachedImage, at: string) => {
       for (const wait of TRIES_MS) {
         await new Promise((resolve) => setTimeout(resolve, wait));
-        const blob = !signal.aborted && (await pictureFromApp(sessionId, at, signal).catch(() => null));
+        const blob = !signal.aborted && (await pictureOf(sessionId, at, signal).catch(() => null));
         if (signal.aborted) return;
         if (!blob) continue;
         keepAddress(image, URL.createObjectURL(blob));

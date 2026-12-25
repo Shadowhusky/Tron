@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, bringToApp, createInApp, forwardInApp, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -534,13 +534,15 @@ app.post("/api/keep", express.raw({ type: () => true, limit: "26mb" }), async (r
   }
 });
 
-// The pictures of a conversation that the app has, there and back.
+// The pictures of a conversation, there and back. The app has them, or the file of an agent in the terminal.
 const PICTURE = /^image\/(png|jpeg|webp|gif)$/;
 app
   .route("/api/picture")
   .get(async (req, res) => {
     const { sessionId = "", at = "" } = req.query as Record<string, string | undefined>;
-    const picture = await pictureInApp(sessionId, isFrom(res), at).catch(() => null);
+    const { device } = res.locals;
+    const isHere = isSaid(at) && (!keepsApart || (device && mayReach(device, { sessionId })));
+    const picture = (await pictureInApp(sessionId, isFrom(res), at).catch(() => null)) ?? (isHere ? await terminal.saidPicture(sessionId, at) : null);
     if (!picture || !PICTURE.test(picture.mediaType)) return void res.status(404).json({ error: "That picture is gone." });
     res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     res.type(picture.mediaType).send(Buffer.from(picture.base64, "base64"));
@@ -927,6 +929,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.getSystemInfo",
   "terminal.readHistory",
   "terminal.said",
+  "terminal.saidPicture",
   "terminal.clearHistory",
   "terminal.setHistory",
   "terminal.execInTerminal",
@@ -1083,6 +1086,8 @@ async function handleInvoke(
       return terminal.findConversations(data?.words);
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
+    case "terminal.saidPicture":
+      return terminal.saidPicture(data?.sessionId, String(data?.at));
     case "terminal.readHistory":
       return terminal.readHistory(data?.sessionId || data, data?.lines);
     case "terminal.clearHistory":

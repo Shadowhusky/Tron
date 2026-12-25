@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IPC } from "../constants/ipc";
 import { actInApp, actHere, conversationFor, hostConversation, lookAgain, mirrorConversation, noDeviceLooks, tellDevices, type Acts } from "../services/conversations";
-import { pictureFromApp } from "../services/conversationPictures";
+import { pictureOf } from "../services/conversationPictures";
 import type { AgentStep, AttachedImage } from "../types";
 import type { Conversation } from "../utils/conversation";
 
@@ -173,10 +173,10 @@ describe("one conversation, in the app and on a device", () => {
     change({ thread: [...app.thread, step("done", "The button.")] });
     expect(wire.sent).toBeLessThan(3_000);
 
-    const blob = await pictureFromApp("a", shown.at!);
+    const blob = await pictureOf("a", shown.at!);
     expect([blob.type, await base64In(blob)]).toEqual([PICTURE.mediaType, PICTURE.base64]);
-    await expect(pictureFromApp("a", device!.queue[0].images![0].at!)).resolves.toMatchObject({ type: "image/png" });
-    await expect(pictureFromApp("a", "nothing")).rejects.toThrow();
+    await expect(pictureOf("a", device!.queue[0].images![0].at!)).resolves.toMatchObject({ type: "image/png" });
+    await expect(pictureOf("a", "nothing")).rejects.toThrow();
     // Asked again with the same picture, only its name goes back.
     await actInApp("a", "ask", { prompt: "Look again", images: [shown] });
     expect(acted).toEqual([["ask", { prompt: "Look again", images: [PICTURE] }]]);
@@ -193,7 +193,7 @@ describe("one conversation, in the app and on a device", () => {
     const [shown] = device!.thread[0].payload.images as AttachedImage[];
     wire.down = true;
     // This device had it all along.
-    expect(await base64In(await pictureFromApp("a", shown.at!))).toBe(PICTURE.base64);
+    expect(await base64In(await pictureOf("a", shown.at!))).toBe(PICTURE.base64);
     await expect(actInApp("a", "ask", { prompt: "Lost", images: [PICTURE] })).rejects.toThrow();
   });
 

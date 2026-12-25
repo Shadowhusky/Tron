@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
@@ -10,6 +10,7 @@ export interface Picture {
   name: string;
   /** Missing while it is on its way. */
   address?: string;
+  /** Without it a picture tells its size once it is there. */
   width?: number;
   height?: number;
 }
@@ -109,6 +110,7 @@ export function Pictures({ pictures, onRemove }: PicturesProps) {
   const [open, setOpen] = useState<number | null>(null);
   /** Its place in the row stays empty until it is back. */
   const [away, setAway] = useState<number | null>(null);
+  const [sizes, setSizes] = useState<Record<Picture["key"], { width: number; height: number }>>({});
   const at = open !== null && open < pictures.length ? open : null;
   const show = (i: number) => {
     setOpen(i);
@@ -119,9 +121,16 @@ export function Pictures({ pictures, onRemove }: PicturesProps) {
     <>
       <div ref={row} className="pictures">
         {pictures.map((picture, i) => (
-          <span key={picture.key} className="picture" style={{ aspectRatio: shape(picture) }} data-away={away === i || undefined}>
+          <span key={picture.key} className="picture" style={{ "--shape": shape({ ...picture, ...sizes[picture.key] }) } as CSSProperties} data-away={away === i || undefined}>
             <button type="button" aria-label={`Show ${picture.name}`} title={picture.name} disabled={!picture.address} onPointerDown={(e) => e.preventDefault()} onClick={() => show(i)}>
-              {picture.address && <img src={picture.address} alt={picture.name} draggable={false} />}
+              {picture.address && (
+                <img
+                  src={picture.address}
+                  alt={picture.name}
+                  draggable={false}
+                  onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => !picture.width && setSizes((was) => ({ ...was, [picture.key]: { width, height } }))}
+                />
+              )}
             </button>
             {onRemove && (
               <button type="button" className="picture-remove" aria-label={`Remove ${picture.name}`} title="Remove" onPointerDown={(e) => e.preventDefault()} onClick={() => onRemove(picture.key)}>

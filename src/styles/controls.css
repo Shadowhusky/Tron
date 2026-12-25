@@ -218,7 +218,7 @@
 
 /* Pictures in a row, in their own proportions. A press lifts one out to its full size. */
 .pictures { --high: 64px; display: flex; flex-wrap: wrap; gap: 8px; }
-.picture { position: relative; flex-shrink: 0; height: var(--high); max-width: 100%; border-radius: 9px; background: var(--field); }
+.picture { position: relative; flex-shrink: 0; aspect-ratio: var(--shape); height: var(--high); max-width: 100%; border-radius: 9px; background: var(--field); }
 .picture[data-away] > * { visibility: hidden; }
 .picture > button:first-child { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
 .picture > button:first-child::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); }

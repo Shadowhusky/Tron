@@ -5,7 +5,7 @@ import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents, type Turn } from "../helpers/agents";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { startModel } from "../helpers/model";
-import { expectScreen } from "../helpers/screen";
+import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
 import { removeFolder } from "../helpers/shell";
@@ -288,6 +288,53 @@ test.describe("in the app", () => {
       await expectScreen(terminal(page)).toContain("Interrupted");
       await talk(phone).getByRole("button", { name: "Continue" }).tap();
       await expect(heading(phone)).toHaveText("Continue from where you stopped.");
+    });
+  });
+
+  test("pictures can be seen: what somebody has sent, and what the agent has looked at", async ({ browser }) => {
+    const shot = (name: string) => ({ type: "image", source: { type: "base64", media_type: "image/webp", data: fs.readFileSync(path.join(import.meta.dirname, `../../docs/design/app/${name}.webp`)).toString("base64") } });
+    const shop = path.join(agents.home, "shop");
+    fs.mkdirSync(shop);
+    const id = agents.keeps(shop, [
+      [[{ type: "text", text: "[Image #1] The key looks wrong on a phone" }, shot("phone-approval")], [
+        { uses: ["Bash", { command: "node shoot.mjs", description: "Take a picture of the page" }], got: "out/page.png" },
+        { uses: ["Read", { file_path: path.join(shop, "out/page.png") }], got: [shot("light")] },
+        { uses: ["mcp__browser__compare", { before: "a", after: "b" }], got: [{ type: "text", text: "Two of 812 parts differ." }, shot("phone-approval"), shot("phone")] },
+        { ends: "It has its colour back." },
+      ]],
+    ]);
+    await open();
+    await expectScreen(terminal(page), 15_000).toMatch(/\S/);
+    await run(page, `cd "${shop}"`);
+    await start(page, `claude --resume ${id}`);
+    await toggle(page).click();
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      for (const [name, where] of [["", page], ["-phone", phone]] as const) {
+        await expect(heading(where)).toHaveText("The key looks wrong on a phone", { timeout: 15_000 });
+        await expect(talk(where)).not.toContainText("With a picture");
+        const sent = talk(where).locator(".thread-body > .pictures img");
+        const wide = (img: Locator) => expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(100);
+        await wide(sent);
+        // Each has the shape of its picture, also when nobody has said how large it is.
+        await expect.poll(async () => { const { width, height } = (await sent.boundingBox())!; return width / height; }).toBeLessThan(0.8);
+        await steps(where).filter({ hasText: "Looked at out/page.png" }).click();
+        await wide(talk(where).locator(".step-body img"));
+        await steps(where).filter({ hasText: "compare" }).click();
+        await expect(talk(where).getByText("Two of 812 parts differ.")).toBeVisible();
+        await expect(talk(where).locator(".step-body img")).toHaveCount(3);
+        await expectTidy(where, `pictures of an agent${name}`);
+        await look(where, `their-pictures${name}`);
+        await talk(where).locator(".step-body .picture button").first().click();
+        await expect(where.getByRole("dialog", { name: "page.png" })).toBeVisible();
+        await look(where, `their-picture-whole${name}`);
+        await where.keyboard.press("Escape");
+        await expect(where.getByRole("dialog", { name: "page.png" })).toBeHidden();
+      }
+      // Nobody gets one without having signed in.
+      const at = await phone.evaluate(async (id) => (await window.electron.ipcRenderer.invoke("terminal.said", { sessionId: id })) as { key: string; said: { place?: number }[] }, await firstSession(page));
+      const address = `${url}/api/picture?${new URLSearchParams({ sessionId: await firstSession(page), at: `said/${at.key}/${at.said.find(({ place }) => place !== undefined)!.place}/0` })}`;
+      expect((await fetch(address)).status).toBe(401);
     });
   });
 

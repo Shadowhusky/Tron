@@ -69,7 +69,7 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     const answer = (await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_SAID, { sessionId, have: now?.have, earlier }).catch(() => null)) as Answer | null;
     if (!answer) return now ? undefined : setShown(null);
     const { said, isNew, cwd, ...have } = answer;
-    if (!now || isNew) read.current = { have, thread: new TheirThread(said), added: 0, pieces: 0 };
+    if (!now || isNew) read.current = { have, thread: new TheirThread(said, have.key), added: 0, pieces: 0 };
     else if (earlier) {
       const { thread } = now;
       const count = countSections(thread.steps, false);

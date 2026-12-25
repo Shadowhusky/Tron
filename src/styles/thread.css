@@ -136,6 +136,10 @@ button.step-line > * { pointer-events: none; }
 
 .step-body { padding: 4px 0 10px; }
 .step-body > * + * { margin-top: 8px; }
+/* What a step has brought is there to be looked at. One alone is as large as the column lets it, and a long page shows its top. */
+.step-body > .pictures { --high: 150px; }
+.step-body > .pictures > .picture:only-child { width: min(100%, var(--shape) * 260px); height: auto; }
+.step-body > .pictures img { object-position: top; }
 /* What opened by itself takes less room than what someone opened. */
 .step-body[data-peek] .code-field > pre { max-height: 214px; }
 .step-thought {

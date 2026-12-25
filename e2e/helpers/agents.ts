@@ -71,10 +71,12 @@ const asked = (content, more) => {
   if (typeof content === "string") fs.appendFileSync(path.join(home, "history.jsonl"), JSON.stringify({ display: content, pastedContents: {}, timestamp: Date.now(), project: process.cwd(), sessionId: id }) + "\n");
 };
 const answered = (block, stop_reason = "tool_use") => keep("assistant", { message: { role: "assistant", content: [block], stop_reason } });
+/** What somebody has asked, alone or with a picture. Results and stops come from the person as well. */
+const words = (content) => (typeof content === "string" ? content : content.some(({ type }) => type === "image") && content.find(({ type }) => type === "text")?.text);
 const messages = () => {
   const all = [];
   for (const { type, message } of lines()) {
-    if (type === "user" && typeof message.content === "string") all.push({ text: message.content });
+    if (type === "user" && words(message.content)) all.push({ text: words(message.content) });
     if (type === "assistant" && message.stop_reason === "end_turn") all.at(-1).said = message.content[0].text;
   }
   return all;
@@ -255,12 +257,14 @@ export interface Turn {
   after?: number;
   says?: string;
   uses?: [name: string, input: object];
-  got?: string;
+  got?: string | object[];
   failed?: boolean;
   takes?: number;
   asks?: boolean;
   ends?: string;
 }
+
+const wordsOf = (asked: string | object[]) => (typeof asked === "string" ? asked : (asked as { text?: string }[]).map(({ text = "" }) => text).join(""));
 
 /** A home with agents in it, for a Tron under test. */
 export class Agents {
@@ -276,7 +280,7 @@ export class Agents {
   }
 
   /** A conversation that Claude Code has kept in this folder: requests with their answers, or with all that was done. Go on with it with `--resume`. */
-  keeps(cwd: string, said: [asked: string, answered: string | Turn[]][]) {
+  keeps(cwd: string, said: [asked: string | object[], answered: string | Turn[]][]) {
     const id = randomUUID();
     const folder = path.join(this.home, ".claude", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
     let last: string | null = null;
@@ -300,10 +304,10 @@ export class Agents {
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, `${id}.jsonl`), said.flatMap(([asked, did]) => [
       line("user", asked),
-      ...(typeof did === "string" ? [{ ends: did }] : did).flatMap((one, i) => [...step(one), ...(i % 20 ? [] : [note(asked)])]),
+      ...(typeof did === "string" ? [{ ends: did }] : did).flatMap((one, i) => [...step(one), ...(i % 20 ? [] : [note(wordsOf(asked))])]),
     ]).join("\n") + "\n");
     // It also keeps a list of all requests.
-    fs.appendFileSync(path.join(this.home, ".claude", "history.jsonl"), said.map(([display]) => `${JSON.stringify({ display, pastedContents: {}, timestamp: at, project: cwd, sessionId: id })}\n`).join(""));
+    fs.appendFileSync(path.join(this.home, ".claude", "history.jsonl"), said.map(([asked]) => `${JSON.stringify({ display: wordsOf(asked), pastedContents: {}, timestamp: at, project: cwd, sessionId: id })}\n`).join(""));
     return id;
   }
 

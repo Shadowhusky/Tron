@@ -438,6 +438,7 @@ const transcripts = new Transcripts((id) => {
   return pid ? { pid, ptsName, reports: comebacks.reports(id) } : null;
 });
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
+export const saidPicture = (id: string, at: string) => transcripts.picture(id, at).catch(() => null);
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */

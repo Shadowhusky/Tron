@@ -2,7 +2,10 @@
 const LONGEST = { text: 60_000, thought: 4_000, result: 2_000, field: 2_000 };
 
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most)}\n… (${text.length - most} more characters)` : text);
-const textIn = (content) => (typeof content === "string" ? content : (content ?? []).flatMap(({ type, text }) => (type === "text" ? [text] : type === "image" ? ["[picture]"] : [])).join("\n"));
+const textIn = (content) => (typeof content === "string" ? content : (content ?? []).flatMap(({ type, text }) => (type === "text" ? [text] : [])).join("\n"));
+
+/** Both agents put `[Image #1]` or the like where a picture was pasted. */
+const withoutPlaces = (text) => text.replace(/\[Image(?: #\d+)?\]\s*/g, "");
 
 /** Two levels are enough for what a tool gets, like the edits of a file. */
 const short = (value, depth = 0) =>
@@ -12,4 +15,4 @@ const short = (value, depth = 0) =>
   : Array.isArray(value) ? value.slice(0, 50).map((one) => short(one, depth + 1))
   : Object.fromEntries(Object.entries(value).slice(0, 30).map(([name, one]) => [name, short(one, depth + 1)]));
 
-module.exports = { LONGEST, cut, short, textIn };
+module.exports = { LONGEST, cut, short, textIn, withoutPlaces };

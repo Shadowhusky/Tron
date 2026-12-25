@@ -1,6 +1,7 @@
-import type { Said } from "../../../shared/transcript.cjs";
+import type { PictureSize, Said } from "../../../shared/transcript.cjs";
 import { applyCliEvent } from "../../services/ai/cliAgent/thread";
-import type { AgentStep, AgentTodo } from "../../types";
+import { picturesAt } from "../../services/conversationPictures";
+import type { AgentStep, AgentTodo, AttachedImage } from "../../types";
 
 const NOTES = {
   stopped: { step: "stopped", output: "Stopped" },
@@ -18,13 +19,9 @@ type Got = NonNullable<Said["got"]>[number];
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 /** Both agents put `[Image #1]` or the like where a picture was pasted. */
 const withoutPlaces = (text: string) => text.replace(/\[Image(?: #\d+)?\]\s*/g, "").trim();
-const sayPictures = (count: number) => (count > 1 ? `${count} pictures` : "a picture");
-/** What somebody has sent, and what went along. */
-function readWords({ text, pictures, isPlanned }: NonNullable<Said["asks"]>) {
-  if (isPlanned) return { words: text, along: "Begun on schedule" };
-  const words = pictures ? withoutPlaces(text) : text;
-  return words ? { words, along: pictures ? `With ${sayPictures(pictures)}` : "" } : { words: pictures > 1 ? sayPictures(pictures) : "A picture", along: "" };
-}
+/** What somebody has sent. Pictures alone are named. */
+const readWords = ({ text, pictures: { length } }: NonNullable<Said["asks"]>) => (length ? withoutPlaces(text) || (length > 1 ? `${length} pictures` : "A picture") : text);
+const baseOf = (path: string) => path.split(/[\\/]/).at(-1)!;
 /** A command that somebody ran themselves. */
 const isRun = ({ step, payload }: AgentStep) => step === "executed" && !payload;
 const isSpoken = ({ step }: AgentStep) => step === "separator" || step === "message" || step === "done";
@@ -70,8 +67,13 @@ export class TheirThread {
   #standIn: AgentStep | null = null;
   #found = new Map<string, Cut>();
   #pieces = 0;
+  /** The conversation that this is. */
+  #key: string;
+  /** Always the same objects, for what has been loaded of a picture stays with it. */
+  #pictures = new Map<string, AttachedImage[]>();
 
-  constructor(said: Said[] = []) {
+  constructor(said: Said[] = [], key = "") {
+    this.#key = key;
     this.add(said);
   }
 
@@ -135,25 +137,40 @@ export class TheirThread {
     this.#run = [];
   }
 
-  #ask({ id, after, at, asks }: Said) {
+  /** Those of one line, or only some of them. Nothing without its place in the file. */
+  #picturesOf(place: number | undefined, sizes: PictureSize[] = [], from = 0, name?: string): { images?: AttachedImage[] } {
+    if (place === undefined || !sizes.length) return {};
+    const at = `${place}/${from}`;
+    if (!this.#pictures.has(at)) this.#pictures.set(at, picturesAt(this.#key, place, from, sizes, name));
+    return { images: this.#pictures.get(at) };
+  }
+
+  #ask({ id, after, at, asks, place }: Said) {
     const steps = [...this.#before, ...this.#run];
     // Somebody went back and asked something else there. What came after that does not count any more.
     const from = after === null ? undefined : this.#after.get(after);
     this.#before = from !== undefined && steps.slice(from).some(isSpoken) ? steps.slice(0, from) : steps;
-    const { words, along } = readWords(asks!);
-    this.#run = [{ step: "separator", output: words, payload: { startedAt: at, id, ...this.#found.get(id) } }, ...(along ? [{ step: "system", output: along }] : [])];
+    this.#run = [{ step: "separator", output: readWords(asks!), payload: { startedAt: at, id, ...this.#found.get(id), ...this.#picturesOf(place, asks!.pictures) } }];
+    if (asks!.isPlanned) this.#run.push({ step: "system", output: "Begun on schedule" });
   }
 
-  #with({ at, asks, adds = asks, says, ends, thinks, fails, uses, got, ran, note }: Said): AgentStep[] {
+  #with({ at, place, asks, adds = asks, says, ends, thinks, fails, uses, got, ran, note }: Said): AgentStep[] {
     const run = this.#run;
-    if (adds) return [...run, { step: "steered", output: readWords(adds).words }];
+    if (adds) return [...run, { step: "steered", output: readWords(adds), payload: this.#picturesOf(place, adds.pictures) }];
     if (says !== undefined) {
       const spoken = applyCliEvent(run, { type: "text", text: says });
       return ends ? [...spoken.slice(0, -1), { ...spoken.at(-1)!, step: "done", payload: { finishedAt: at } }] : spoken;
     }
     if (thinks) return applyCliEvent(run, { type: "thought", text: thinks });
     if (uses) return this.#begin(uses, at);
-    if (got) return got.reduce((now, one) => this.#end(now, one, at), run);
+    if (got) {
+      let from = 0;
+      return got.reduce((now, one) => {
+        const next = this.#end(now, one, at, place, from);
+        from += one.pictures?.length ?? 0;
+        return next;
+      }, run);
+    }
     if (ran?.command) return [...run, { step: "executed", output: `${ran.command}\n---\n${ran.output}` }];
     // The output of the command before.
     if (ran) return run.at(-1)?.step === "executed" ? [...run.slice(0, -1), { ...run.at(-1)!, output: run.at(-1)!.output + ran.output }] : run;
@@ -178,7 +195,7 @@ export class TheirThread {
     return [...begun.slice(0, -1), { ...step, payload: { ...step.payload, startedAt: at } }];
   }
 
-  #end(run: AgentStep[], { id, text, failed, refused }: Got, at: number): AgentStep[] {
+  #end(run: AgentStep[], { id, text, pictures, failed, refused }: Got, at: number, place: number | undefined, from: number): AgentStep[] {
     const uses = this.#open.get(id);
     this.#open.delete(id);
     if (uses?.name === "TaskCreate") {
@@ -191,7 +208,8 @@ export class TheirThread {
       return answers.length ? [...run, { step: "answered", output: answers.join("\n") }] : run;
     }
     const ended = applyCliEvent(run, { type: "tool_end", id, output: refused ? "User denied" : text, isError: !!(failed || refused) });
-    return ended.map((step, i) => (step === run[i] ? step : { ...step, payload: { ...step.payload, finishedAt: at } }));
+    const more = this.#picturesOf(place, pictures, from, baseOf(textOf(uses?.input.file_path)) || undefined);
+    return ended.map((step, i) => (step === run[i] ? step : { ...step, payload: { ...step.payload, finishedAt: at, ...more } }));
   }
 
   #update(run: AgentStep[], { taskId, status, subject }: Input) {

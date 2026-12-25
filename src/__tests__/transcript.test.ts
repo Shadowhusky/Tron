@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import type { Language } from "../../shared/transcript.cjs";
@@ -95,9 +96,10 @@ describe("what stands in the file of Claude Code", () => {
     ]);
   });
 
-  it("says that pictures went along, without the places that they have in the text", () => {
+  it("leaves out the places that pictures have in the text", () => {
     const asks = (text: string, pictures: number) => shown(new TheirThread(readLine(user([{ type: "text", text }, ...Array.from({ length: pictures }, () => ({ type: "image" }))]))).steps);
-    expect(asks("[Image #1] This date is cut off", 1)).toEqual(["separator: This date is cut off", "system: With a picture"]);
+    expect(asks("[Image #1] This date is cut off", 1)).toEqual(["separator: This date is cut off"]);
+    expect(asks("[Image #1]", 1)).toEqual(["separator: A picture"]);
     expect(asks("[Image #1] [Image #2]", 2)).toEqual(["separator: 2 pictures"]);
     expect(asks("What does [Image #1] mean in a log?", 0)).toEqual(["separator: What does [Image #1] mean in a log?"]);
   });
@@ -256,6 +258,75 @@ describe("a large file", () => {
   });
 });
 
+describe("a picture", () => {
+  const block = (data: string, media_type = "image/png") => ({ type: "image", source: { type: "base64", media_type, data } });
+
+  it("is one of its line, wherever that has it", () => {
+    const seen = line("user", { role: "user", content: [
+      { type: "tool_result", tool_use_id: "a", content: [{ type: "text", text: "Two views" }, block("one"), block("two", "image/jpeg")] },
+      { type: "tool_result", tool_use_id: "b", content: "nothing" },
+      { type: "tool_result", tool_use_id: "c", content: [block("three")] },
+    ] });
+    expect(claudeSays.picturesIn(seen)).toEqual([{ mediaType: "image/png", base64: "one" }, { mediaType: "image/jpeg", base64: "two" }, { mediaType: "image/png", base64: "three" }]);
+    expect(readLine(seen)[0].got).toEqual([{ id: "a", text: "Two views", pictures: [{}, {}] }, { id: "b", text: "nothing" }, { id: "c", text: "", pictures: [{}] }]);
+    expect(claudeSays.picturesIn(user([{ type: "text", text: "This one" }, block("mine"), { type: "image", source: { type: "url", url: "https://a.b/c.png" } }]))).toEqual([{ mediaType: "image/png", base64: "mine" }, null]);
+    const { steps } = new TheirThread([{ ...readLine(uses("a", "Read", { file_path: "/srv/my page.png" }))[0] }, { ...readLine(got("a", ""))[0], got: [{ id: "a", text: "", pictures: [{ width: 40, height: 25 }] }], place: 90 }], "k");
+    expect(steps.at(-1)!.payload.images).toEqual([{ base64: "", mediaType: "", name: "my page.png", at: "said/k/90/0", width: 40, height: 25 }]);
+  });
+
+  /** 40 by 25 pixels in one colour. Of a JPEG only the beginning. */
+  it.each([
+    ["png", "iVBORw0KGgoAAAANSUhEUgAAACgAAAAZCAIAAADMuvsyAAAAPUlEQVR4nO3NMQEAIBADsVIhaEIO8lmpgfulMZC179EEj6xqDDKZ/RpjzFWpMcZclRpjzFWpMcZclRqL8gDPpwEY1+D6MAAAAABJRU5ErkJggg=="],
+    ["jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAAZACgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCvRRRSOcKKKKACiiigAooooAKKKKACiiigD//Z"],
+    ["progressive", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wgARCAAZACgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAWAQEBAQAAAAAAAAAAAAAAAAAAAQP/2gAMAwEAAhADEAAAAZiZgAAAAf/EABQQAQAAAAAAAAAAAAAAAAAAAED/2gAIAQEAAQUCJ//EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQMBAT8BX//EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQIBAT8BX//EABQQAQAAAAAAAAAAAAAAAAAAAED/2gAIAQEABj8CJ//EABQQAQAAAAAAAAAAAAAAAAAAAED/2gAIAQEAAT8hJ//aAAwDAQACAAMAAAAQCCCCCC//xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAEDAQE/EF//xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAECAQE/EF//xAAUEAEAAAAAAAAAAAAAAAAAAABA/9oACAEBAAE/ECf/2Q=="],
+    ["gif", "R0lGODdhKAAZAIEAAB54UAAAAAAAAAAAACwAAAAAKAAZAEAINQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJUmFAADs="],
+    ["webp", "UklGRj4AAABXRUJQVlA4IDIAAAAwAwCdASooABkAPzmaxVuvKyekJWgB4CcJZwDQkBBF2G4AAP7fcGHyzOFefAMQ1CAAAA=="],
+    ["lossless", "UklGRh4AAABXRUJQVlA4TBEAAAAvJwAGAAdQvHoUqv+BiOh/AAA="],
+    ["alpha", "UklGRm4AAABXRUJQVlA4WAoAAAAQAAAAJwAAGAAAQUxQSBYAAAABDzD/ERFCadsGzP9Hd+PyiP6nBp0KVlA4IDIAAAAwAwCdASooABkAPzmaxVuvKyekJWgB4CcJZwDQkBBF2G4AAP7fcGHyzOFefAMQ1CAAAA=="],
+  ])("says how large it is before it is there: %s", (_kind, data) => {
+    expect(readLine(user([block(data)]))[0].asks!.pictures).toEqual([{ width: 40, height: 25 }]);
+  });
+
+  it("stays in the file until somebody looks at it, and is found again by its place", async () => {
+    const PNG = Buffer.from("\x89PNG\r\n\x1a\n and more", "latin1");
+    fs.mkdirSync(path.join(folder, "my shots"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "my shots", "page.png"), PNG);
+    fs.writeFileSync(path.join(folder, "my shots", "notes.png"), "no picture");
+    const shot = (name: string) => pathToFileURL(path.join(folder, "my shots", name)).href;
+    const done = (item: object, i: number) => JSON.stringify({ timestamp: "2026-12-25T05:51:46.000Z", ordinal: i, type: "event_msg", payload: { type: "item_completed", turn_id: "t", item: { id: `i${i}`, ...item } } });
+    const id = "019b0000-0000-7000-8000-000000000002";
+    const day = new Date(0x019b00000000);
+    const at = path.join(folder, "sessions", String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0"));
+    fs.mkdirSync(at, { recursive: true });
+    const address = (data: string) => `data:image/jpeg;base64,${data}`;
+    fs.writeFileSync(path.join(at, `rollout-x-${id}.jsonl`), [
+      { type: "UserMessage", content: [{ type: "text", text: "Which one?" }, { type: "image", image_url: address("first") }, { type: "image", image_url: address("s".repeat(700_000)) }] },
+      { type: "ImageView", path: shot("page.png") },
+      { type: "ImageView", path: shot("notes.png") },
+      { type: "McpToolCall", server: "browser", tool: "shoot", result: { content: [{ type: "image", mimeType: "image/webp", data: "web" }] } },
+    ].map(done).join("\n") + "\n");
+    const before = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = folder;
+    try {
+      const transcripts = new transcript.Transcripts(() => ({ pid: process.pid, reports: [{ pid: process.pid, words: ["codex", "resume", id] }] }));
+      const { said, key } = (await transcripts.said("s"))!;
+      const { steps } = new TheirThread(said, key);
+      expect(shown(steps).slice(0, 2)).toEqual(["separator: Which one?", `executed: Read file: ${path.join(folder, "my shots", "page.png")}`]);
+      const images: { name: string; at: string }[] = steps.flatMap(({ payload }) => payload?.images ?? []);
+      expect(images.map(({ name }) => name)).toEqual(["Picture", "Picture", "page.png", "notes.png", "Picture"]);
+      expect(await Promise.all(images.map(({ at }) => transcripts.picture("s", at)))).toEqual([
+        { mediaType: "image/jpeg", base64: "first" }, { mediaType: "image/jpeg", base64: "s".repeat(700_000) },
+        { mediaType: "image/png", base64: PNG.toString("base64") }, null, { mediaType: "image/webp", base64: "web" },
+      ]);
+      expect(await transcripts.picture("another", images[0].at)).toBeNull();
+      for (const wrong of ["", "said/x/0/0", `said/${id}/-1/0`, `said/${id}/0/9`, `said/${id}/../0`]) expect([wrong, await transcripts.picture("s", wrong)]).toEqual([wrong, null]);
+    } finally {
+      if (before === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = before;
+    }
+  });
+});
+
 describe("what stands in the file of Codex", () => {
   let ordinal = 0;
   const event = (payload: object) => JSON.stringify({ timestamp: new Date(1_800_000_000_000 + ordinal * 1000).toISOString(), ordinal: ordinal++, type: "event_msg", payload });
@@ -310,7 +381,7 @@ describe("what stands in the file of Codex", () => {
       event({ type: "user_message", message: "<environment_context>\n</environment_context>" }), event({ type: "user_message", message: "Fix the total", images: [], local_images: ["/tmp/a.png"] }),
       event({ type: "agent_message", message: "I look first." }), event({ type: "agent_message", message: "It was off by one." }), event({ type: "task_complete", last_agent_message: "It was off by one." }),
     );
-    expect(shown(steps)).toEqual(["separator: Fix the total", "system: With a picture", "message: I look first.", "done: It was off by one."]);
+    expect(shown(steps)).toEqual(["separator: Fix the total", "message: I look first.", "done: It was off by one."]);
   });
 
   it("leaves out what is only for Codex", () => {

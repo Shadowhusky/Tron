@@ -12,7 +12,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -151,6 +151,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.getPicture") return askApp("app.picture", { ...asked, above: more?.above });
   if (channel === "terminal.getMissed") return askApp("app.missed", { ...asked, at: more?.at });
   if (channel === "terminal.said") return askApp("app.said", { ...asked, have: more?.have, earlier: more?.earlier });
+  if (channel === "terminal.saidPicture") return askApp("app.saidPicture", { ...asked, at: more?.at });
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
   if (channel === "terminal.foreground") return askApp("app.foreground", asked);
@@ -178,9 +179,12 @@ async function askBeside<T>(what: string, id: string, isTheirs: (client: string)
 export const keepInApp = ({ sessionId: id = "", name, bytes }: { sessionId?: string; name?: string; bytes: Buffer }, isTheirs: (client: string) => boolean) =>
   far.has(id) ? askBeside<string>("app.far", id, isTheirs, { channel: "file.saveTempImage", data: { name, base64: bytes.toString("base64") } }) : undefined;
 
-/** A picture of the conversation that the app has for a session. */
+type Picture = { base64: string; mediaType: string };
+/** A picture of the conversation that the app has for a session, or of the one with an agent in its terminal. */
 export const pictureInApp = (id: string, isTheirs: (client: string) => boolean, at: string) =>
-  askBeside<{ base64: string; mediaType: string }>("app.act", id, isTheirs, { act: "picture", about: at });
+  isSaid(at) ? askBeside<Picture | null>("app.saidPicture", id, isTheirs, { at }) : askBeside<Picture>("app.act", id, isTheirs, { act: "picture", about: at });
+/** One that an agent in the terminal has kept, see shared/transcript.cjs. */
+export const isSaid = (at: string) => at.startsWith("said/");
 /** Brings one there for a request that is still to come. */
 export const bringToApp = (id: string, isTheirs: (client: string) => boolean, picture: object) => askBeside<string>("app.act", id, isTheirs, { act: "bring", about: picture });
 

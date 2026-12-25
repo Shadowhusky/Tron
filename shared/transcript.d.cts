@@ -9,11 +9,18 @@ interface Shell {
 export interface Language {
   isOfUse(beginning: string): boolean;
   readLine(line: string): Said[];
+  picturesIn(line: string): (SaidPicture | { path: string } | null)[];
+}
+export interface SaidPicture {
+  mediaType: string;
+  base64: string;
 }
 
+/** How large a picture is, if that is known before it is there. */
+export type PictureSize = { width?: number; height?: number };
 interface Words {
   text: string;
-  pictures: number;
+  pictures: PictureSize[];
   /** Nobody asked for it just now. Its time had come. */
   isPlanned?: true;
 }
@@ -24,6 +31,8 @@ export interface Said {
   after: string | null;
   at: number;
   asks?: Words;
+  /** Where the line begins in the file. Only with pictures, which stay there. */
+  place?: number;
   /** What belongs together has the same one. A second request in it was sent while the agent worked. */
   turn?: string;
   /** Sent while it worked. */
@@ -37,7 +46,7 @@ export interface Said {
   /** The service did not answer, or the plan has reached its limit. */
   fails?: string;
   uses?: { id: string; name: string; input: Record<string, unknown> };
-  got?: { id: string; text: string; failed?: true; refused?: true }[];
+  got?: { id: string; text: string; pictures?: PictureSize[]; failed?: true; refused?: true }[];
   /** What was asked last, noted once more, but not all of it. A turn can go on for hours. */
   was?: string;
   /** So many requests were taken back. */
@@ -64,4 +73,5 @@ export class Transcripts {
   constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>);
   openIn(sessionIds: string[]): Promise<Map<string, string>>;
   said(sessionId: string, have?: Have | null, earlier?: boolean): Promise<Answer | null>;
+  picture(sessionId: string, at: string): Promise<SaidPicture | null>;
 }

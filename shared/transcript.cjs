@@ -1,10 +1,12 @@
 // What an agent in a terminal and somebody have said to each other, from the file that the agent keeps of it. Such a file
 // can have gigabytes. So it is read from its end, and only what people read goes on from here.
 const fs = require("node:fs");
+const path = require("node:path");
 const { conversationAmong } = require("./claudeCode.cjs");
 const claudeSays = require("./claudeSays.cjs");
 const codexSays = require("./codexSays.cjs");
 const { programsOn, runs } = require("./programsOn.cjs");
+const { fromFile } = require("./saidPictures.cjs");
 
 const PIECE = 256 * 1024;
 /** Read in one go. Further back one has to ask again. */
@@ -16,13 +18,15 @@ const NEW_LINE = 10;
 
 /** So much of a line tells whether it is worth reading. */
 const BEGINNING = 160;
-/** What the lines in these bytes say, in the language of an agent. */
-function saidIn(bytes, { isOfUse, readLine }) {
+const hasPictures = ({ asks, adds = asks, got = [] }) => adds?.pictures.length > 0 || got.some(({ pictures }) => pictures);
+/** What the lines in these bytes say, in the language of an agent. The bytes begin at `start` in its file. */
+function saidIn(bytes, { isOfUse, readLine }, start) {
   const said = [];
   for (let from = 0, to; (to = bytes.indexOf(NEW_LINE, from)) >= 0; from = to + 1) {
     if (!isOfUse(bytes.toString("latin1", from, Math.min(to, from + BEGINNING)))) continue;
     try {
-      said.push(...readLine(bytes.toString("utf8", from, to)));
+      const place = start + from;
+      said.push(...readLine(bytes.toString("utf8", from, to)).map((one) => (hasPictures(one) ? { ...one, place } : one)));
     } catch {
       // Half a line, or a new version writes something in another way. Everything else can still be read.
     }
@@ -56,7 +60,7 @@ async function readBefore(file, end, language) {
     const stop = bytes.lastIndexOf(NEW_LINE) + 1;
     // Nothing whole yet, but the next look goes on before it.
     if ((from && !start) || stop <= start) found = { from, to: end, said: [] };
-    else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), language) };
+    else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), language, from + start) };
     if (found.said.length >= LINES || found.said.filter(({ asks }) => asks).length >= REQUESTS) break;
   }
   return found;
@@ -69,7 +73,20 @@ async function readAfter(file, from, language) {
   const stop = bytes.lastIndexOf(NEW_LINE) + 1;
   // A line that is longer than that is passed over, and its rest says nothing.
   if (!stop && bytes.length === MOST) return { to: from + MOST, said: [] };
-  return { to: from + stop, said: saidIn(bytes.subarray(0, stop), language) };
+  return { to: from + stop, said: saidIn(bytes.subarray(0, stop), language, from) };
+}
+
+/** No line is longer than that, with all of its pictures. */
+const LONGEST_LINE = 64 * 1024 * 1024;
+async function lineAt(file, from) {
+  const pieces = [];
+  for (let at = from, piece = PIECE; at - from < LONGEST_LINE; at += piece, piece *= 2) {
+    const bytes = await readBetween(file, at, at + piece);
+    const end = bytes.indexOf(NEW_LINE);
+    pieces.push(end < 0 ? bytes : bytes.subarray(0, end));
+    if (end >= 0 || bytes.length < piece) break;
+  }
+  return Buffer.concat(pieces).toString("utf8");
 }
 
 /** So long nothing is asked again where no conversation was found. The system needs a moment to list the programs of a terminal. */
@@ -80,6 +97,8 @@ class Transcripts {
   #find;
   /** The agent that was found last in each session, or when nothing was found. */
   #known = new Map();
+  /** The conversations that each session has shown. Somebody can still look at one when its agent has ended or begun another. */
+  #shown = new Map();
 
   constructor(find) {
     this.#find = find;
@@ -118,11 +137,21 @@ class Transcripts {
     const { id: key, file, cwd, language } = now;
     // Nothing has been said yet.
     if (!file) return { key, cwd, from: 0, to: 0, said: [], ...(have?.key !== key && { isNew: true }) };
+    this.#shown.set(id, (this.#shown.get(id) ?? new Map()).set(key, { file, cwd, language }));
     const { size } = await fs.promises.stat(file);
     const isKnown = have?.key === key && Number.isInteger(have.from) && Number.isInteger(have.to) && 0 <= have.from && have.from <= have.to && have.to <= size;
     if (!isKnown) return { key, cwd, isNew: true, ...(await readBefore(file, size, language)) };
     if (earlier) return { key, cwd, to: have.to, ...pick(await readBefore(file, have.from, language)) };
     return { key, cwd, from: have.from, ...(await readAfter(file, have.to, language)) };
+  }
+
+  /** One picture, `{ mediaType, base64 }`, or null when it is gone. `at` is `said/<conversation>/<place of its line>/<which one of that line>`. */
+  async picture(id, at) {
+    const [, key, place, n] = /^said\/([\w-]+)\/(\d{1,15})\/(\d{1,3})$/.exec(at) ?? [];
+    const { file, cwd = "", language } = this.#shown.get(id)?.get(key) ?? {};
+    if (!file) return null;
+    const picture = language.picturesIn(await lineAt(file, Number(place)))[n];
+    return picture?.path ? fromFile(path.resolve(cwd, picture.path)) : (picture ?? null);
   }
 }
 const pick = ({ from, said }) => ({ from, said });

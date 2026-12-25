@@ -1,9 +1,13 @@
+import type { PictureSize, SaidPicture } from "../../shared/transcript.cjs";
+import { IPC } from "../constants/ipc";
 import type { QueueItem } from "../features/box/Queue";
 import type { AgentStep, AttachedImage } from "../types";
 import type { Conversation } from "../utils/conversation";
 import { base64Of, blobOf } from "../utils/droppedFiles";
 import { newId } from "../utils/id";
+import { isElectronApp } from "../utils/platform";
 import { deviceToken } from "./page";
+import { isRemoteSession } from "./remote-bridge";
 
 // A conversation goes over the socket, its pictures beside it. Each is large, and nothing else would get through until it
 // has arrived.
@@ -73,7 +77,22 @@ export async function bring(sessionId: string, image: AttachedImage): Promise<At
   return { ...image, base64: "", at };
 }
 
-export const pictureFromApp = async (sessionId: string, at: string, signal?: AbortSignal) => own.get(at) ?? (await beside({ sessionId, at }, undefined, signal)).blob();
+const pictureFromApp = async (sessionId: string, at: string, signal?: AbortSignal) => own.get(at) ?? (await beside({ sessionId, at }, undefined, signal)).blob();
+
+// Of an agent in the terminal
+
+/** Those in one line of its file, which stay there until they are shown. See `Transcripts.picture`. */
+export const picturesAt = (conversation: string, place: number, from: number, sizes: PictureSize[], name = "Picture"): AttachedImage[] =>
+  sizes.map((size, i) => ({ base64: "", mediaType: "", name, at: `said/${conversation}/${place}/${from + i}`, ...size }));
+
+async function pictureFromAgent(sessionId: string, at: string) {
+  const picture = (await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_SAID_PICTURE, { sessionId, at })) as SaidPicture | null;
+  if (!picture) throw new Error("That picture is gone.");
+  return blobOf(picture.base64, picture.mediaType);
+}
+
+export const pictureOf = (sessionId: string, at: string, signal?: AbortSignal) =>
+  at.startsWith("said/") && (isElectronApp() || isRemoteSession(sessionId)) ? pictureFromAgent(sessionId, at) : pictureFromApp(sessionId, at, signal);
 
 /** The picture itself, to send it again. */
-export const whole = async (sessionId: string, { at, ...image }: AttachedImage): Promise<AttachedImage> => ({ ...image, ...(at && { base64: await base64Of(await pictureFromApp(sessionId, at)) }) });
+export const whole = async (sessionId: string, { at, ...image }: AttachedImage): Promise<AttachedImage> => ({ ...image, ...(at && { base64: await base64Of(await pictureOf(sessionId, at)) }) });

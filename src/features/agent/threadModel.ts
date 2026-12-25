@@ -44,6 +44,7 @@ export interface TextItem {
   key: string;
   text: string;
   state: "" | "running" | "failed";
+  images?: AttachedImage[];
 }
 export type ThreadItem = StepRow | PlanItem | AnswerItem | EndingItem | TextItem;
 /** It gets its name last, once it is known what stands above it. */
@@ -275,7 +276,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
     if (thought) add(ownRow("quiet", thoughtFor(thoughtMs), thought, { thinks: true }));
     add({ kind: "answer", text, growing: false, plan: false, ...more });
   };
-  const write = (kind: TextItem["kind"], text: string, state: TextItem["state"] = "") => add({ kind, text, state });
+  const write = (kind: TextItem["kind"], text: string, state: TextItem["state"] = "", images?: AttachedImage[]) => add({ kind, text, state, images });
   const again = (step: AgentStep) => {
     const { deed } = describe(step);
     const before = items.at(-1);
@@ -359,7 +360,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         return;
       }
       case "steered":
-        return write("added", output);
+        return write("added", output, "", payload?.images);
       case "answered":
         return write("answered", output);
       case "message":

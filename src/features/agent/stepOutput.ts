@@ -99,7 +99,7 @@ const after = (output: string) => {
 
 /** Cheap enough to ask for every row, unlike readOutput. */
 export function hasOutput({ output, payload }: AgentStep, deed: Deed, shortened: boolean): boolean {
-  if (payload?.searchResults?.length || deed.detail) return true;
+  if (payload?.searchResults?.length || payload?.images || deed.detail) return true;
   if (isCommand(deed) && shortened) return true;
   if (deed.kind === "write" && payload?.content) return true;
   if (deed.kind === "edit" && typeof payload?.replace === "string" && deed.outcome !== "failed") return true;

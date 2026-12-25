@@ -8,10 +8,11 @@ import { isCommand } from "../stepText";
 import { useThread } from "../threadContext";
 import type { StepRow } from "../threadModel";
 import { Countdown, CopyIcon, Elapsed, Field, Mark } from "./ThreadParts";
+import { ThreadPictures } from "./ThreadPictures";
 import { useSubtitle } from "../useSubtitle";
 import { Subtitle, WholeThought } from "./ThreadThought";
 
-const FILES = new Set(["read", "write", "edit", "list"]);
+const FILES = new Set(["read", "see", "write", "edit", "list"]);
 /** So many lines can be seen, and a few more are kept above them while they move up. */
 const [SEEN, KEPT] = [3, 12];
 
@@ -160,6 +161,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         <div ref={body} className="step-body" data-peek={choice === null || undefined}>
           {row.thought && (choice || !row.hasOutput) && <WholeThought text={row.thought} growing={thinking} />}
           {row.thinks && !row.thought && <p className="step-none">Nothing to read yet. Some models keep this to themselves.</p>}
+          {row.source?.payload?.images && <ThreadPictures images={row.source.payload.images} />}
           {row.hasOutput && <Output row={row} cut={cut} cwd={cwd} />}
         </div>
       )}

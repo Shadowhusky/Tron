@@ -8,6 +8,7 @@ const WORDS = {
   run: ["Running", "Ran", "Run"],
   start: ["Starting", "Started", "Start"],
   read: ["Reading", "Read", "Read"],
+  see: ["Looking at", "Looked at", "Look at"],
   write: ["Writing", "Wrote", "Write"],
   edit: ["Editing", "Edited", "Edit"],
   list: ["Listing", "Listed", "List"],
@@ -51,6 +52,7 @@ export interface StepText {
   full: string;
 }
 
+const PICTURE = /\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?|ico)$/i;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const lines = (text: unknown) =>
   typeof text === "string" && text ? plural(text.replace(/\n$/, "").split("\n").length, "line") : "";
@@ -60,7 +62,7 @@ type Reader = (found: string[], payload: Record<string, unknown>) => Deed;
 
 /** The agent loop and the command line agents describe steps in their own words. This reads them back. */
 const HEADS: [RegExp, Reader][] = [
-  [/^(?:Read|Reading) file: (.+?)(?: \([\d,]+ chars\))?$/, ([path]) => ({ kind: "read", subject: path })],
+  [/^(?:Read|Reading) file: (.+?)(?: \([\d,]+ chars\))?$/, ([path]) => ({ kind: PICTURE.test(path) ? "see" : "read", subject: path })],
   [/^(?:Wrote|Writing) file: (.+)$/, ([path], p) => ({ kind: "write", subject: path, result: lines(p.content) })],
   [/^(?:Edited|Editing) files?: (.+?)(?: \(\d+ replacements?\))?$/, ([path]) => ({ kind: "edit", subject: path })],
   [/^(?:Listed|Listing) directory: (.+)$/, ([path]) => ({ kind: "list", subject: path })],
@@ -278,6 +280,7 @@ function subjectOf(deed: Deed, tense: Tense, cwd?: string): Omit<StepText, "verb
     case "start":
       return plain(tense === "ask" ? shortCommand(subject, cwd) : pointedCommand(deed, cwd));
     case "read":
+    case "see":
     case "write":
     case "edit":
     case "list": {
