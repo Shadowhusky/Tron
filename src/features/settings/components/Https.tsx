@@ -39,8 +39,8 @@ export function Https({ on, port, onChange }: HttpsProps) {
     queryFn: () => askDevices<Secure>(IPC.DEVICES_HTTPS),
     enabled: on && port !== null,
     retry: false,
-    // Right after it was turned on, the server that is about to be replaced can still say that it is off.
-    refetchInterval: (query) => (/^(?:asking|off)$/.test(query.state.data?.state ?? "") ? 1000 : false),
+    // Turning it on replaces the server. The old one still says that it is off, and between the two nobody answers.
+    refetchInterval: (query) => (/^(?:on|failed)$/.test(query.state.data?.state ?? "") ? false : 1000),
   });
   const now = on ? data : undefined;
   const again = () => void askDevices(IPC.DEVICES_HTTPS_AGAIN).then(() => refetch(), () => {});
