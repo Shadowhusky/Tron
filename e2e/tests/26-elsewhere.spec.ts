@@ -25,22 +25,23 @@ async function run(page: Page, command: string, shows: string | RegExp) {
 }
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
-/** The list shows itself when a phone comes for the first time. */
-async function openOnPhone(phone: Page) {
-  await phone.locator(".session-row[data-elsewhere] .session-open").tap({ timeout: 15_000 });
-}
 
 test("a browser opens a terminal of the app: the same shell, let go when closed", async ({ page, browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     await run(page, "echo from-the-app-$((6*7))", "from-the-app-42");
+    await page.getByTestId("tab-create").click();
+    await run(page, "cd /tmp && echo in-front-$((6*7))", "in-front-42");
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
 
+    // What is in front there is on the screen already.
+    await expectScreen(shell(phone), 15_000).toContain("in-front-42");
     const inTheApp = phone.locator(".session-row[data-elsewhere]");
-    await expect(inTheApp).toHaveCount(1, { timeout: 15_000 });
+    await expect(inTheApp).toHaveCount(1);
     await expect(inTheApp.locator(".session-note")).toHaveText("In the app");
     await inTheApp.locator(".session-open").click();
     await expect(inTheApp).toHaveCount(0);
     await expectScreen(shell(phone)).toContain("from-the-app-42");
+    await page.locator(sel.tabBar).locator(".session-open").first().click();
 
     await run(phone, "echo from-the-phone-$((6*7))", "from-the-phone-42");
     await expectScreen(shell(page)).toContain("from-the-phone-42");
@@ -75,14 +76,13 @@ test("a terminal has the size of the screen where somebody is", async ({ page, b
     };
     await leads(page);
     const phone = await signedInBrowser(browser, url, ipc, PHONE);
-    await openOnPhone(phone);
-    await expectScreen(shell(phone)).toContain("size ");
+    await expectScreen(shell(phone), 15_000).toContain("size ");
     await leads(phone);
     await shell(page).click();
     await leads(page);
     await shell(phone).tap();
     await leads(phone);
-    // Once is enough for the list to show itself.
+    // With nothing to choose from, the list does not show itself.
     await phone.reload();
     await leads(phone);
     await phone.waitForTimeout(500);
@@ -118,8 +118,6 @@ test("on a phone, the box writes to the agent in the terminal, and pictures go a
   await servingFromApp(page, async (url, ipc) => {
     await run(page, runsAs(test.info().outputPath(), "claude", AGENT), "agent-box>");
     const phone = await signedInBrowser(browser, url, ipc, PHONE);
-    await openOnPhone(phone);
-    // The phone has a session of its own as well.
     const box = phone.locator(sel.box).locator("visible=true");
     const text = box.locator(sel.boxText);
     const key = (name: string) => box.getByTestId("terminal-keys").getByRole("button", { name });
@@ -181,8 +179,6 @@ test("a phone asks the models of the app, and never sees a key", async ({ page, 
       // Tron is set up already, on the computer.
       const box = phone.locator(sel.box).locator("visible=true");
       await expect(box).toContainText("home-model");
-      await expect(phone.locator(".session-row[data-elsewhere]")).toBeInViewport();
-      await phone.keyboard.press("Escape");
       await submit(phone, "Say hello");
       await expect(phone.locator(".answer")).toContainText("Hello from the computer.", { timeout: 20_000 });
       expect(heard).toEqual([`Bearer ${KEY}`]);
@@ -212,8 +208,7 @@ test("a browser gets a terminal as the app shows it, also while a program has it
   await servingFromApp(page, async (url, ipc) => {
     await run(page, runsNode(test.info().outputPath(), FULL_SCREEN), "FULL SCREEN");
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
-    await phone.locator(".session-row[data-elsewhere] .session-open").click({ timeout: 15_000 });
-    await expectScreen(shell(phone)).toMatch(/^FULL SCREEN/);
+    await expectScreen(shell(phone), 15_000).toMatch(/^FULL SCREEN/);
     // The keys that somebody presses there go to the program, and both see what it says.
     await shell(phone).click();
     await expectScreen(shell(page)).toContain('heard "\\u001b[<0;');
@@ -247,7 +242,7 @@ test("a device reaches only the terminals of the app that it has opened, and non
       expect(JSON.stringify(await other.invoke("terminal.getPicture", { sessionId: id }))).not.toContain("secret-42");
       await expect(other.invoke("app.open", { sessionId: "not-a-terminal" })).rejects.toThrow("That terminal is closed in the app.");
 
-      expect(await opener.invoke("app.open", { sessionId: id })).toEqual({ sessionId: id, reconnected: true });
+      expect(await opener.invoke("app.open", { sessionId: id })).toEqual({ sessionId: id, reconnected: true, inApp: {} });
       expect(await opener.invoke("terminal.getHistory", id)).toContain("secret-42");
       expect((await opener.invoke("terminal.getPicture", { sessionId: id })).text).toContain("secret-42");
       write(opener, "echo opener-was-here-$((6*7))");

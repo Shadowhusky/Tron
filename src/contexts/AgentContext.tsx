@@ -7,10 +7,12 @@ import React, {
   useSyncExternalStore,
   useMemo,
 } from "react";
-import type { AgentStep, ApprovalKind, CliSession } from "../types";
+import type { AgentStep, ApprovalKind, AttachedImage, CliSession } from "../types";
+import type { Conversation } from "../utils/conversation";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
+import { actInApp } from "../services/conversations";
 import { savedSessions } from "../services/savedSessions";
 import { createSaver } from "../utils/saver";
 import { readRequest } from "../features/agent/threadModel";
@@ -42,6 +44,8 @@ interface AgentState {
   scrollPosition?: number;
   /** Claude Code / Codex conversation this pane continues on follow-ups. */
   cliSession?: CliSession;
+  /** On a device: the app has this conversation and runs the agent. What stands above follows it. */
+  mirror?: Conversation;
 }
 
 const defaultState: AgentState = {
@@ -203,7 +207,7 @@ export class AgentStore {
     for (const id of this.touched) {
       const now = this.states.get(id);
       const before = this.saved.get(id);
-      if (now !== before && !(now && before && KEPT.every((key) => now[key] === before[key]))) changed.set(id, now);
+      if (now !== before && !(now && before && KEPT.every((key) => now[key] === before[key] || (key === "agentThread" && now.mirror)))) changed.set(id, now);
       else this.touched.delete(id);
     }
     return changed;
@@ -221,6 +225,9 @@ export class AgentStore {
     this.closed.add(sessionId);
     if (this.states.has(sessionId)) this.resetSession(sessionId);
   };
+
+  /** A device can open a session of the app again that it has let go. */
+  openAgain = (sessionId: string) => void this.closed.delete(sessionId);
 
   /** A machine that could not keep the id of its session gave it another one. */
   moveSession = (from: string, to: string) => {
@@ -254,6 +261,22 @@ export class AgentStore {
     this.notify(sessionId);
   }
 
+  /** The conversation is the app's, and this is how it stands there. */
+  follow = (sessionId: string, mirror: Conversation) =>
+    this.updateState(sessionId, {
+      mirror,
+      // Whoever comes for the first time sees what the computer shows.
+      ...(!this.states.has(sessionId) && { isOverlayVisible: mirror.open }),
+      agentThread: mirror.thread,
+      isAgentRunning: mirror.running,
+      isThinking: mirror.thinking,
+      pendingCommand: mirror.pending?.command ?? null,
+      pendingKind: mirror.pending?.kind,
+      pendingPlace: mirror.pending?.place,
+      alwaysAllowSession: mirror.always,
+      thinkingEnabled: mirror.thinks,
+    });
+
   setAgentThread = (sessionId: string, threadOrUpdater: AgentStep[] | ((prev: AgentStep[]) => AgentStep[])) => {
     const current = this.states.get(sessionId) || defaultState;
     const newThread = typeof threadOrUpdater === "function" ? threadOrUpdater(current.agentThread) : threadOrUpdater;
@@ -269,12 +292,17 @@ export class AgentStore {
     this.abortControllers.set(sessionId, controller);
   }
 
-  stopAgent = (sessionId: string) => {
+  /** Gives back what was asked: to the box here, or to the device where somebody has stopped it. */
+  stopAgent = (sessionId: string, onDevice = false): { prompt: string; images: AttachedImage[] } | undefined => {
     // Nothing running → nothing to stop. Without this, a stray call (e.g. the
     // command palette's Stop Agent on an idle session) would append a spurious
     // "Stopped" step, force the overlay open, and broadcast the PREVIOUS
     // task's prompt back into the input box.
     if (!this.states.get(sessionId)?.isAgentRunning) return;
+    if (this.states.get(sessionId)?.mirror) {
+      void actInApp(sessionId, "stop").then((back) => back && this.giveBack(sessionId, back), () => {});
+      return;
+    }
     const controller = this.abortControllers.get(sessionId);
     if (controller) {
       controller.abort();
@@ -302,26 +330,26 @@ export class AgentStore {
     // Without this, useTronAgentBridge's agentRunning ref retains the sessionId
     // and reconcile() incorrectly shows the session as an active external agent.
 
-    // Offer the unfinished prompt back to the input box and pause the queue so
-    // a manual stop doesn't silently auto-fire the next queued message.
-    // SmartInput (restores the prompt if its box is empty) and TerminalPane
-    // (suppresses one queue-drain) listen for this.
-    window.dispatchEvent(
-      new CustomEvent("tron:agentManuallyStopped", {
-        detail: { sessionId, prompt, images: along.images },
-      }),
-    );
+    const back = { prompt, images: along.images };
+    this.giveBack(sessionId, onDevice ? { prompt: "", images: [] } : back);
+    return back;
   }
 
+  /** Offers the unfinished prompt to the box, and pauses the queue, so that a stop does not start the next one. */
+  private giveBack(sessionId: string, detail: { prompt: string; images: AttachedImage[] }) {
+    window.dispatchEvent(new CustomEvent("tron:agentManuallyStopped", { detail: { sessionId, ...detail } }));
+  }
+
+  /** Those that run in this page. An agent in the app goes on without it. */
   stopAllAgents = () => {
     for (const [sessionId, state] of this.states) {
-      if (state.isAgentRunning) {
+      if (state.isAgentRunning && !state.mirror) {
         this.stopAgent(sessionId);
       }
     }
   }
 
-  isWorking = () => [...this.states.values()].some((state) => state.isAgentRunning);
+  isWorking = () => [...this.states.values()].some((state) => state.isAgentRunning && !state.mirror);
 
   resetSession = (sessionId: string) => {
     const nextStates = new Map(this.states);
@@ -390,7 +418,8 @@ type PersistedSession = Partial<Pick<AgentState, (typeof KEPT)[number]>>;
 const persisted = (state: AgentState | undefined): PersistedSession | null =>
   state && (state.agentThread.length > 0 || state.draftInput)
     ? {
-        agentThread: state.agentThread.filter((s) => s.step !== "thinking" && s.step !== "streaming"),
+        // What the app has comes from there again.
+        agentThread: state.mirror ? [] : state.agentThread.filter((s) => s.step !== "thinking" && s.step !== "streaming"),
         draftInput: state.draftInput || undefined,
         thinkingEnabled: state.thinkingEnabled,
         scrollPosition: state.scrollPosition,
@@ -412,7 +441,7 @@ function parsePersistedData(parsed: Record<string, PersistedSession>): Map<strin
     const hasThread = thread.length > 0;
     const hasDraft = !!data?.draftInput;
 
-    if (hasThread || hasDraft) {
+    if (hasThread || hasDraft || typeof data?.isOverlayVisible === "boolean") {
       let wasInterrupted = false;
       const cleanedThread = thread.filter((s) => {
         if (transientSteps.has(s.step)) {
@@ -554,7 +583,10 @@ export const useAgent = (sessionId: string) => {
     draftInput: state.draftInput,
     setDraftInput: (text: string | undefined) => store.updateState(sessionId, { draftInput: text }),
     thinkingEnabled: state.thinkingEnabled,
-    setThinkingEnabled: (enabled: boolean) => store.updateState(sessionId, { thinkingEnabled: enabled }),
+    setThinkingEnabled: (enabled: boolean) => {
+      if (state.mirror) void actInApp(sessionId, "think", enabled).catch(() => {});
+      store.updateState(sessionId, { thinkingEnabled: enabled });
+    },
     focusTarget: state.focusTarget,
     setFocusTarget: (target: "input" | "terminal") => store.updateState(sessionId, { focusTarget: target }),
     scrollPosition: state.scrollPosition,
@@ -564,7 +596,12 @@ export const useAgent = (sessionId: string) => {
     registerAbortController: (controller: AbortController) => store.registerAbortController(sessionId, controller),
     /** Also in the moment after a run has begun, before anything was drawn again. */
     isRunningNow: () => store.getSessionSnapshot(sessionId).isAgentRunning,
-    stopAgent: () => store.stopAgent(sessionId),
+    stopAgent: (onDevice?: boolean) => store.stopAgent(sessionId, onDevice),
+    /** Back to what the app has, after something here has not happened there. */
+    followAgain: () => {
+      const { mirror } = store.getSessionSnapshot(sessionId);
+      if (mirror) store.follow(sessionId, mirror);
+    },
     resetSession: () => store.resetSession(sessionId),
   }), [state, store, sessionId]);
 };

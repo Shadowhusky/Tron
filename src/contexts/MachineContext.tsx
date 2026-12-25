@@ -91,7 +91,7 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const profileNames = useProfileNames();
 
   /** Where the app is connected. They are called there what they are called here. */
-  const inApp = useMemo(() => new Map([...sessions.values()].flatMap(({ appMachine }) => (appMachine ? [[appMachine.key, appMachine] as const] : []))), [sessions]);
+  const inApp = useMemo(() => new Map([...sessions.values()].flatMap(({ inApp }) => (inApp?.machine ? [[inApp.machine.key, inApp.machine] as const] : []))), [sessions]);
 
   const machines = useMemo(() => {
     const found = new Map<string, Machine>();

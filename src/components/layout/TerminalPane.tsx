@@ -10,10 +10,12 @@ import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../f
 import { describeApproval } from "../../features/box/approval";
 import { ChangeCount } from "../../features/changes/components/ChangeCount";
 import { PageChip } from "../../features/pages/PageChip";
+import { turn, useRows } from "../../features/changes/requests";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import type { Answer } from "../../features/box/Decision";
 import { rescanPrograms, scanPrograms } from "../../features/box/programs";
+import { configFor } from "../../features/box/useSessionContext";
 import { answerAsk, useAsk } from "../../features/command/asks";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
@@ -24,18 +26,21 @@ import { useHandler } from "../../hooks/useHandler";
 import { formatHotkey, matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useLongPress } from "../../hooks/useLongPress";
 import { usePaneKeys } from "../../hooks/usePaneKeys";
-import { usePromptQueue } from "../../hooks/usePromptQueue";
+import { usePromptQueue, useQueueInApp } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
+import { useSharedConversation } from "../../hooks/useSharedConversation";
 import { useCovered, useFitNow, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
 import { useSwipe } from "../../hooks/useSwipe";
-import { aiService } from "../../services/ai";
+import { aiService, isProviderUsable } from "../../services/ai";
 import { getRecentCompletedBlocks, type Block } from "../../services/blocks";
+import { actInApp } from "../../services/conversations";
 import { setFocusedSession } from "../../services/panelFocus";
 import { checkRemoteConnection } from "../../services/remote-bridge";
 import { getTerminalSelection, readViewportText } from "../../services/terminalBuffer";
 import { useTerminalLink } from "../../services/terminalLink";
 import { reconnectNow } from "../../services/ws-bridge";
 import { asCommand } from "../../utils/commandText";
+import type { Conversation } from "../../utils/conversation";
 import { isOverSsh, LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { atShell } from "../../utils/droppedFiles";
@@ -86,8 +91,8 @@ function ConnectPane({ sessionId }: { sessionId: string }) {
 
 function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProps) {
   const layoutState = useLayout();
-  const { activeSessionId, sessions, serverDisconnected, focusSession, markSessionDirty, clearInteractions, refreshCwd } = layoutState;
-  const { hotkeys } = useConfig();
+  const { activeSessionId, sessions, serverDisconnected, focusSession, markSessionDirty, clearInteractions, refreshCwd, updateSessionConfig } = layoutState;
+  const { hotkeys, config: settings } = useConfig();
   const { machineOf } = useMachines();
   const session = sessions.get(sessionId);
   const active = sessionId === activeSessionId;
@@ -171,11 +176,14 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (isTouchDevice()) (document.activeElement as HTMLElement | null)?.blur();
     return runner.handleAgentRun(prompt, images, { mode, attachment });
   });
+  const inApp = !!session?.inApp;
   const steer = useHandler((text: string) => {
-    if (working) aiService.postSteeringMessage(sessionId, text);
+    if (inApp) void actInApp(sessionId, "steer", text).catch(() => {});
+    else if (working) aiService.postSteeringMessage(sessionId, text);
     else void runner.handleAgentRun(text);
   });
-  const queue = usePromptQueue({
+  const queueInApp = useQueueInApp(sessionId, agent.mirror);
+  const queueHere = usePromptQueue({
     sessionId,
     working,
     online,
@@ -183,14 +191,21 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     onAsk: ({ content, images, mode, attachment }) => runner.handleAgentRun(content, images, { mode, attachment }),
     onSteer: steer,
   });
+  const queue = inApp ? queueInApp : queueHere;
 
-  const say = (output: string) => agent.setAgentThread((was) => [...was, { step: "system", output }]);
+  const say = (output: string) => {
+    if (inApp) void actInApp(sessionId, "say", output).catch(() => {});
+    else agent.setAgentThread((was) => [...was, { step: "system", output }]);
+  };
+  const clearInApp = () => void actInApp(sessionId, "clear").catch(() => {});
   const forget = () => {
+    if (inApp) return clearInApp();
     runner.clearContinuation();
     agent.resetSession();
     clearInteractions(sessionId);
   };
   const startOver = useHandler(() => {
+    if (inApp) return clearInApp();
     runner.clearContinuation();
     agent.setAgentThread([]);
     runner.setAlwaysAllowSession(false);
@@ -252,6 +267,46 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const leaveBox = useHandler(() => place.called && place.dismiss());
   const putAway = useHandler(() => place.keep(false));
   const onAnswer = useHandler((answer: Answer) => (own ? runner.handlePermission(answer) : answerAsk(sessionId, answer)));
+
+  const { provider, model } = aiService.configOf(session?.aiConfig);
+  const { agentThread: conversation, isThinking: thinking, pendingKind, pendingPlace } = agent;
+  const { awaitingAnswer: replying, alwaysAllowSession: always, thinkingEnabled: thinks } = runner;
+  const { items: waiting, paused } = queue;
+  const made = useRows(conversation);
+  const now = useMemo<Conversation>(() => ({
+    thread: conversation, running: working, thinking,
+    pending: pendingCommand ? { command: pendingCommand, kind: pendingKind, place: pendingPlace } : null,
+    replying, always, thinks, queue: waiting, paused, model: { provider, model }, abilities: abilities ?? null, open, made,
+  }), [open, made, conversation, working, thinking, pendingCommand, pendingKind, pendingPlace, replying, always, thinks, waiting, paused, provider, model, abilities]);
+  useSharedConversation(sessionId, session, now, {
+    ask: ({ prompt, mode = "agent", images = [], attachment = null }) => {
+      if (agent.isRunningNow()) queue.add({ type: "agent", content: prompt, images, mode, attachment });
+      else void ask(prompt, { mode, images, attachment });
+      return agent.isRunningNow();
+    },
+    answer: ({ answer, command }) => {
+      if (command === pendingCommand) runner.handlePermission(answer);
+    },
+    stop: () => agent.stopAgent(true),
+    steer, say,
+    clear: startOver,
+    think: runner.setThinkingEnabled,
+    model: ({ provider, model }) => {
+      const wanted = configFor({ provider, name: model }, settings.providerConfigs);
+      if (!isProviderUsable(provider, wanted)) return false;
+      updateSessionConfig(sessionId, wanted);
+      return true;
+    },
+    add: queue.add,
+    turn: ({ id, way }) => turn(sessionId, id, way),
+    queue: ({ does, id = null, content = "", ids = [] }) => {
+      const { actions, items } = queue;
+      if (does === "order") actions.reorder([...items].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
+      else if (does === "hold") actions.hold(id);
+      else if (does === "resume" || does === "clear") actions[does]();
+      else if (id) actions[does](id, content);
+    },
+  });
   const onActivity = useHandler(() => markSessionDirty(sessionId));
   const onFirstCommand = useSessionNaming(sessionId);
 
@@ -350,7 +405,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
 
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
   const revive = () => {
-    const isOver = session?.exited != null && online && !session.appMachine;
+    const isOver = session?.exited != null && online && !session.inApp;
     if (isOver) void layoutState.restartShell(sessionId);
     else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
     else retry();
@@ -364,7 +419,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       onReconnect={() => void layoutState.reconnectSession(sessionId)}
       onReconnectAll={layoutState.reconnectAll}
     />
-  ) : session?.exited != null && session.appMachine && !serverDisconnected ? (
+  ) : session?.exited != null && session.inApp && !serverDisconnected ? (
     <PaneState action={{ label: "Close", run: () => void layoutState.closePane(sessionId, true) }}>This session has ended.</PaneState>
   ) : session?.exited != null && !serverDisconnected ? (
     <PaneState action={{ label: "Start it again", run: () => void layoutState.restartShell(sessionId) }}>

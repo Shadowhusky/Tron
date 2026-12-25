@@ -240,8 +240,15 @@ export interface TerminalSession {
   contextSummarySourceLength?: number; // Length of the original text that was summarized
   sshProfileId?: string;  // If set, this is a remote SSH session
   remoteUrl?: string;     // If set, this session is on a remote Tron server
-  /** The app has this session on another computer, over SSH, and this page shows it. */
-  appMachine?: AppMachine;
+  /** The app on the computer has this session, and this page is a screen of it. */
+  inApp?: {
+    /** The other computer that it is on, where the app is connected over SSH. */
+    machine?: AppMachine;
+    /** This page had the app make it, and closes it there too. */
+    isMadeHere?: boolean;
+  };
+  /** In the app: the device that it was begun on, until somebody opens it here. */
+  from?: { id: string; name: string; kind: string };
   reconnected?: boolean; // true if session was reconnected to an existing PTY (page refresh)
   /** Exit code of a shell that died mid-session — pane shows a restart overlay. Cleared on restart. */
   exited?: number | null;

@@ -393,6 +393,7 @@ test("changes and copies", async ({ page, electronApp }) => {
 });
 
 test("the terminals of the app in a browser", async ({ page, browser }) => {
+  await page.getByTestId("tab-create").click();
   await servingFromApp(page, async (url, ipc) => {
     const elsewhere = await signedInBrowser(browser, url, ipc, { viewport: { width: 1280, height: 720 } });
     const row = elsewhere.locator(".session-row[data-elsewhere]");

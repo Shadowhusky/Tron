@@ -48,11 +48,8 @@ async function run(page: Page, command: string, shows: string | RegExp) {
   await page.keyboard.press("Enter");
   await expectScreen(shell(page)).toMatch(shows);
 }
-async function openOn(browser: Browser, url: string, ipc: Ipc, session: RegExp | string, options: BrowserContextOptions) {
-  const page = await signedInBrowser(browser, url.replace("127.0.0.1", STUDIO), ipc, options);
-  await page.locator(".session-row[data-elsewhere]", { hasText: session }).locator(".session-open").first().click({ timeout: 15_000 });
-  return page;
-}
+/** It shows what is in front in the app. */
+const openOn = (browser: Browser, url: string, ipc: Ipc, options: BrowserContextOptions) => signedInBrowser(browser, url.replace("127.0.0.1", STUDIO), ipc, options);
 /** A finger has no pointer that shows the link first. */
 async function tapRow(page: Page, text: string) {
   await expect(page.locator(sel.tabBar)).toBeHidden();
@@ -73,7 +70,7 @@ test("a phone opens the page of a dev server, with everything that is live in it
   try {
     await servingFromApp(page, async (url, ipc) => {
       await run(page, `echo "${site.url}"`, /^http/m);
-      const phone = await openOn(browser, url, ipc, "home", PHONE);
+      const phone = await openOn(browser, url, ipc, PHONE);
       await tapRow(phone, site.url);
       await expect(menu(phone).getByTestId("link-forward-hint")).toHaveText(/^Runs on .+\. Tron opens it for this device only\.$/);
       await look(phone, "page-menu");
@@ -108,7 +105,7 @@ test("such a page opens inside of Tron too, and says when nothing answers any mo
   try {
     await servingFromApp(page, async (url, ipc) => {
       await run(page, `echo "${site.url}"`, /^http/m);
-      const tablet = await openOn(browser, url, ipc, "home", { viewport: { width: 1100, height: 720 } });
+      const tablet = await openOn(browser, url, ipc, { viewport: { width: 1100, height: 720 } });
       await clickRow(tablet, site.url);
       await menu(tablet).getByRole("menuitem", { name: "Open beside this" }).click();
       await showsAll(tablet.frameLocator(".page iframe"));
@@ -150,7 +147,7 @@ test("the page of a running server stands in the head of its pane, one press awa
     await page.locator(".page").getByRole("button", { name: "Close" }).click();
 
     // A phone that comes later finds it too.
-    const phone = await openOn(browser, url, ipc, /./, PHONE);
+    const phone = await openOn(browser, url, ipc, PHONE);
     await expect(phone.locator(sel.tabBar)).toBeHidden();
     await expect(chip(phone)).toHaveText(/^localhost:\d+$/, { timeout: 15_000 });
     await look(phone, "page-chip-phone");
@@ -174,7 +171,9 @@ test("a page of a server that the app is connected to opens on the phone as well
     await expectScreen(shell(page), 15_000).toMatch(/ \$ $/m);
     await servingFromApp(page, async (url, ipc) => {
       await run(page, `echo "${site.url}"`, /^http/m);
-      const phone = await openOn(browser, url, ipc, "tron machine", PHONE);
+      const phone = await openOn(browser, url, ipc, PHONE);
+      await expect(phone.locator(sel.tabBar)).toBeInViewport({ timeout: 15_000 });
+      await phone.keyboard.press("Escape");
       await tapRow(phone, site.url);
       await expect(menu(phone).getByTestId("link-forward-hint")).toHaveText("Runs on sam@127.0.0.1. Tron opens it for this device only.");
       const opened = phone.context().waitForEvent("page");

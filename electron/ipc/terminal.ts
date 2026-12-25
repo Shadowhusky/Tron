@@ -79,6 +79,7 @@ export const far = {
     cwd: (id: string) => getCwd(id),
     foreground: () => null,
     atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
+    clearHistory: (id: string) => outputs.clear(id),
     run: (id: string, command: string) => commands.run(id, command),
   },
   /** Questions about its machine: files, words, rules. */

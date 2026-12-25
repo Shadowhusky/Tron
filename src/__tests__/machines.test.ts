@@ -44,7 +44,7 @@ describe("groupTabs", () => {
 
 describe("a session that the app has on another computer", () => {
   it("is on that one, whoever shows it", () => {
-    const there = { appMachine: { key: "ssh:9", name: "pi", colour: "pink" as const } };
+    const there = { inApp: { machine: { key: "ssh:9", name: "pi", colour: "pink" as const } } };
     expect([machineKey(there), isOverSsh(there), isHere(there)]).toEqual(["ssh:9", true, false]);
     expect([machineKey({}), isOverSsh({}), isHere({})]).toEqual([LOCAL_MACHINE, false, true]);
   });

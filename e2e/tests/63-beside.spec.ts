@@ -86,7 +86,6 @@ test("so it does on another device, for a session of the app", async ({ page, br
   await expectScreen(screen(page)).toContain("web ready on");
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 800 } });
-    await phone.locator(".session-row[data-elsewhere] .session-open").click({ timeout: 15_000 });
     await expectScreen(screen(phone), 15_000).toContain("web ready on");
     const conversation = await submit(phone, "Check the tests while the server runs.");
     await answer(phone, ITS_OWN);

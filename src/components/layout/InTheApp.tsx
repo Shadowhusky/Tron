@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
 import type { OpenInTheApp } from "../../hooks/useInTheApp";
-import type { AppSession } from "../../services/appSessions";
+import { placeOf, type AppSession } from "../../services/appSessions";
 
-const noteOf = ({ needsYou, away }: AppSession) => (needsYou ? <span className="needs-you">Needs you</span> : away === undefined ? "In the app" : "Offline");
+const noteOf = ({ needsYou, away, from }: AppSession) =>
+  needsYou ? <span className="needs-you">Needs you</span> : away !== undefined ? "Offline" : from ? placeOf(from) : "In the app";
 
 /** A press opens the same shell. */
 export function InTheApp({ name, colour, list, onDone }: OpenInTheApp & { onDone?: () => void }) {

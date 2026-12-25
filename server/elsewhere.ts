@@ -1,15 +1,18 @@
 // The terminals that are open in the app, for devices signed in here. Each device that opens one is one more screen
-// of the same shell in the app, which keeps it: closing it here only lets go of it, unless it was opened from here.
+// of the same shell in the app, which keeps it: closing it here only lets go of it, unless it was begun here.
+import os from "os";
 import * as fileTools from "../shared/fileTools.cjs";
 import type { Ended } from "../shared/programSays.cjs";
+import * as shellWords from "../shared/shellWords.cjs";
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
 import type { EventPusher } from "./handlers/terminal.js";
+import { partsOf } from "./pages.js";
 
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; machine?: { key: string; name: string; colour: string }; away?: string };
+export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -17,6 +20,7 @@ interface Here {
   isOwn(id: string): boolean;
   /** Whether a client may still use this computer. */
   isHere(client: string): boolean;
+  deviceOf(client: string): Promise<{ id: string; name: string; kind: string }>;
   /** What the agents in the app do now. */
   heard(sessions: Shared[]): void;
   /** A long command in one of them is over. */
@@ -40,8 +44,6 @@ const ABOUT_ITS_COMPUTER = new Set([
   "project.files",
   "rules.read",
 ]);
-/** Who had the app open one. Closed there, it is closed in the app too. */
-const madeBy = new Map<string, string>();
 /** Who shows which of them, and how output reaches each. */
 const screens = new Map<string, Map<string, EventPusher>>();
 
@@ -68,9 +70,11 @@ export function serveAppSessions(given: Here) {
     "app.exit": ({ id, exitCode }: { id: string; exitCode: number }) => {
       for (const push of screens.get(id)?.values() ?? []) push("terminal.exit", { id, exitCode });
       screens.delete(id);
-      madeBy.delete(id);
     },
     "app.sessionsChanged": hear,
+    "app.conversationChanged": (change: { id: string }) => {
+      for (const push of screens.get(change.id)?.values() ?? []) push("app.conversationChanged", change);
+    },
     "app.command": ({ step, ask }: { step: "asks" | "gone"; ask: { id: string } }) => {
       for (const push of screens.get(ask.id)?.values() ?? []) push(`command.${step}`, ask);
     },
@@ -83,14 +87,15 @@ export function serveAppSessions(given: Here) {
 
 const idOf = (data: About) => (typeof data === "string" ? data : (data?.sessionId ?? data?.reconnectId)) ?? "";
 
-/** Until the app has put back its tabs, nobody knows whether a terminal that a device asks about is the app's. */
-export function appListed(data: About) {
-  if (!inApp || shared || !idOf(data) || here.isOwn(idOf(data))) return Promise.resolve();
-  return new Promise<void>((resolve) => {
+/** Settles once the app has put back its tabs. */
+const listed = () =>
+  shared ? Promise.resolve() : new Promise<void>((resolve) => {
     waiting.push(resolve);
     setTimeout(resolve, 10_000);
   });
-}
+
+/** Before that, nobody knows whether a terminal that a device asks about is the app's. */
+export const appListed = (data: About) => (!inApp || !idOf(data) || here.isOwn(idOf(data)) ? Promise.resolve() : listed());
 
 async function open(id: string, client: string, push: EventPusher) {
   await askApp("app.attach", { id, client });
@@ -99,8 +104,22 @@ async function open(id: string, client: string, push: EventPusher) {
     throw new Error("This device may not use this computer any more.");
   }
   screens.set(id, (screens.get(id) ?? new Map()).set(client, push));
-  return { sessionId: id, reconnected: true };
+  return { sessionId: id, reconnected: true, inApp: {} };
 }
+
+/** Has the app open a terminal, and is a screen of it from the start. */
+async function make(what: "app.create" | "app.another", about: object, client: string, push: EventPusher) {
+  const { id, cwd } = await askApp<{ id: string; cwd?: string }>(what, { ...about, from: await here.deviceOf(client) });
+  await open(id, client, push);
+  return { sessionId: id, reconnected: false, cwd, inApp: { isMadeHere: true } };
+}
+
+/** A new terminal of a device is one of the app. Null without an app, and where that has no window. */
+export const createInApp = async ({ cwd, of }: { cwd?: string; of?: string }, client: string, push: EventPusher) => {
+  if (!inApp) return null;
+  await listed();
+  return make("app.create", { cwd, of }, client, push).catch(() => null);
+};
 
 function letGo(id: string, client: string) {
   if (!screens.get(id)?.delete(client)) return;
@@ -122,12 +141,9 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", asked);
-  if (channel === "app.another") {
-    return askApp<string>("app.another", { ...asked, cwd: more?.cwd }).then((made) => {
-      madeBy.set(made, client);
-      return open(made, client, push);
-    });
-  }
+  if (channel === "app.conversation") return askApp("app.conversation", asked);
+  if (channel === "app.act") return askApp("app.act", { ...asked, act: more?.act, about: more?.about });
+  if (channel === "app.another") return make("app.another", { ...asked, cwd: more?.cwd }, client, push);
   if (far.has(id) && ABOUT_ITS_COMPUTER.has(channel)) return askApp("app.far", { ...asked, channel, data: more ?? {} });
   if (channel === "terminal.sessionExists") return Promise.resolve(true);
   if (channel === "terminal.getHistory") return askApp("app.history", asked);
@@ -137,6 +153,10 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
   if (channel === "terminal.foreground") return askApp("app.foreground", asked);
   if (channel === "terminal.atPrompt") return askApp("app.atPrompt", asked);
+  if (channel === "terminal.clearHistory") return askApp("app.clearHistory", asked);
+  if (channel === "terminal.getCompletions") return askApp<string | null>("app.cwd", asked).then((cwd) => shellWords.complete(more?.prefix ?? "", cwd || os.homedir()));
+  if (channel === "changes") return askApp("app.changes", { ...asked, asked: more });
+  if (channel === "terminal.setHistory") return askApp("app.putAbove", { ...asked, history: more?.history });
   if (channel === "terminal.execInTerminal") return askApp("app.run", { ...asked, command: more?.command });
   return undefined;
 }
@@ -163,7 +183,8 @@ export function tellAboutApp(channel: string, data: About, client: string) {
   else if (channel === "terminal.drawn") tellApp("app.drawn", { id, client, at: more?.at });
   else if (channel === "command.answer") tellApp("app.commandAnswer", { id, client, n: more?.n, answer: more?.answer });
   else if (channel === "terminal.close") {
-    if (madeBy.get(id) === client) tellApp("app.close", { id, client });
+    // The app knows whether it was begun there.
+    tellApp("app.close", { id, client, device: partsOf(client)[0] });
     letGo(id, client);
   }
   return true;

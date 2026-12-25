@@ -3,7 +3,7 @@ import type { TerminalSession } from "../types";
 import { isElectronApp } from "../utils/platform";
 import { forwardOpensLocally, parseLoopbackUrl } from "../utils/portForward";
 
-type Source = Pick<TerminalSession, "id" | "remoteUrl" | "appMachine">;
+type Source = Pick<TerminalSession, "id" | "remoteUrl" | "inApp">;
 
 /**
  * Whether an address like localhost:5173 means another computer than the one that this page is on. A program there shows
@@ -11,7 +11,7 @@ type Source = Pick<TerminalSession, "id" | "remoteUrl" | "appMachine">;
  */
 export function isOutOfReach(url: string, source?: Source): boolean {
   if (!parseLoopbackUrl(url)) return false;
-  return !!source?.appMachine || !forwardOpensLocally({ isElectron: isElectronApp(), locationHostname: window.location.hostname, sessionRemote: !!source?.remoteUrl });
+  return !!source?.inApp?.machine || !forwardOpensLocally({ isElectron: isElectronApp(), locationHostname: window.location.hostname, sessionRemote: !!source?.remoteUrl });
 }
 
 /** Where this device finds such a page, see server/ports.ts. */

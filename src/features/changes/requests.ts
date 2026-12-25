@@ -1,6 +1,8 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type changes from "../../../shared/changes.cjs";
 import type { CliAgentEvent } from "../../services/ai/cliAgent/normalize";
+import { actInApp, isMirrored } from "../../services/conversations";
+import type { AgentStep } from "../../types";
 import { ask, ChangesError } from "./ask";
 import { sayNote } from "./madeText";
 import { newId } from "../../utils/id";
@@ -13,10 +15,13 @@ const rows = new Map<string, Row | null>();
 const atWork = new Set<string>();
 const listeners = new Set<() => void>();
 
-const show = (id: string, made: changes.Made | null, turned?: "undo" | "redo") => {
-  rows.set(id, made && { ...made, note: sayNote(made, turned) });
+let version = 0;
+const put = (id: string, row: Row | null) => {
+  rows.set(id, row);
+  version++;
   listeners.forEach((listener) => listener());
 };
+const show = (id: string, made: changes.Made | null, turned?: "undo" | "redo") => put(id, made && { ...made, note: sayNote(made, turned) });
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -26,7 +31,7 @@ const subscribe = (listener: () => void) => {
 export const lookAgain = (sessionId: string) => window.dispatchEvent(new CustomEvent("tron:changes", { detail: { sessionId } }));
 
 /** A step of an agent is over, and files may be different now. */
-const tellStep = () => window.dispatchEvent(new Event("tron:agentStep"));
+export const tellStep = () => window.dispatchEvent(new Event("tron:agentStep"));
 
 const AGAIN = [1000, 5000, 20_000, 60_000];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,8 +58,23 @@ export function useRow(sessionId: string, id: string | undefined): Row | null {
   return row;
 }
 
+/** The lines of all requests in a conversation, as far as they are known. */
+export function useRows(thread: AgentStep[]): Record<string, Row> {
+  const now = useSyncExternalStore(subscribe, () => version);
+  return useMemo(
+    () => Object.fromEntries(thread.flatMap(({ payload }) => (payload?.request && rows.get(payload.request) ? [[payload.request, rows.get(payload.request)!]] : []))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [thread, now],
+  );
+}
+
+/** On a device: the app has them. */
+export const takeRows = (given: Record<string, Row>) => Object.entries(given).forEach(([id, row]) => put(id, row));
+
 export async function turn(sessionId: string, id: string, way: "undo" | "redo") {
-  show(id, await ask(sessionId, way, { id }), way);
+  // In a session of the app it happens there, and every device hears of it.
+  if (isMirrored(sessionId)) await actInApp(sessionId, "turn", { id, way });
+  else show(id, await ask(sessionId, way, { id }), way);
   lookAgain(sessionId);
 }
 

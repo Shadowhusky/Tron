@@ -29,7 +29,7 @@ import { registerAIHandlers } from "./ipc/ai";
 import { registerConfigHandlers } from "./ipc/config";
 import { registerSSHHandlers, cleanupAllSSHSessions } from "./ipc/ssh";
 import { registerWebServerHandlers, startWebServerManaged, stopWebServerSync, readWebServerConfig } from "./ipc/web-server";
-import { registerElsewhereHandlers } from "./ipc/elsewhere";
+import { registerElsewhereHandlers, windowClosed } from "./ipc/elsewhere";
 import { keepLookingForUpdates, registerUpdaterHandlers } from "./ipc/updater";
 import { registerWebHandlers } from "./ipc/web";
 import { registerSkillsHandlers } from "./ipc/skills";
@@ -317,6 +317,7 @@ const createWindow = () => {
     cleanupAllCliAgentRuns();
     cleanupAllSSHSessions();
     cleanupAllSessions();
+    windowClosed();
     mainWindow = null;
   });
 

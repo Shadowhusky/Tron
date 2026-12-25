@@ -111,6 +111,7 @@ for (const [name, width, height] of PHONES) {
 
 for (const [name, width, height] of PHONES) {
   withApp(`the terminals of the app on ${name}`, async ({ page: app, browser }) => {
+    await app.getByTestId("tab-create").click();
     await servingFromApp(app, async (url, ipc) => {
       const page = await signedInBrowser(browser, url, ipc, { viewport: { width, height }, hasTouch: true, isMobile: true });
       await expect(shown(page, ".xterm-screen")).toBeVisible({ timeout: 15_000 });

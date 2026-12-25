@@ -118,10 +118,8 @@ test("what another session printed long ago opens at its place, here and on a ph
 
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const row = phone.locator(".session-row[data-elsewhere]").first();
-    await row.locator(".session-open").tap();
     await expectScreen(screen(phone), 15_000).toMatch(/\S/);
-    await phone.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    await expect(phone.locator(sel.tabBar)).toBeInViewport();
     await phone.getByRole("button", { name: "Search", exact: true }).tap();
     await phone.getByTestId("command-palette-input").fill("heron-on");
     await phone.getByRole("option", { name: /heron-on-the-roof/ }).tap();

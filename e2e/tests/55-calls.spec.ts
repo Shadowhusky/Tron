@@ -162,8 +162,7 @@ test.describe("from the app", () => {
       const { code } = await ipc<{ code: string }>("devices.code");
       const there = await context.newPage();
       await there.goto(`${url}/?skip-setup=true#${code}`);
-      await expect(there.locator(".session-row[data-elsewhere]")).toBeInViewport({ timeout: 15_000 });
-      await there.keyboard.press("Escape");
+      await expectScreen(shell(there), 15_000).toMatch(/\S/);
       await notice(there).getByRole("button", { name: "Turn on" }).tap();
       await expect.poll(phone.heard).toHaveLength(1);
       await there.close();
@@ -194,8 +193,7 @@ test.describe("from the app, about a command", () => {
       const { code } = await ipc<{ code: string }>("devices.code");
       const there = await context.newPage();
       await there.goto(`${url}/?skip-setup=true#${code}`);
-      await expect(there.locator(".session-row[data-elsewhere]")).toBeInViewport({ timeout: 15_000 });
-      await there.keyboard.press("Escape");
+      await expectScreen(shell(there), 15_000).toMatch(/\S/);
       const calls = await agentSettings(there);
       await calls.tap();
       await expect.poll(phone.heard).toHaveLength(1);

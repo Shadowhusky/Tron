@@ -2,6 +2,7 @@
 // not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
 import { ipcMain, powerMonitor, type BrowserWindow } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
+import { answerChanges } from "./changes";
 import { readSettings } from "./config";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
@@ -11,7 +12,9 @@ import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; machine?: Machine; away?: string };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; machine?: Machine; away?: string; isFront?: boolean; from?: From };
+/** What the device is called that a session was begun on. Its `id` stays in the app. */
+type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
 
 /** This process's own screen at the host. It is there only while a device shows one of the shells. */
@@ -72,7 +75,10 @@ function detach({ id, client }: Asked) {
   const screens = watched.get(id);
   if (!screens?.delete(screenOf(client))) return;
   rest(id, screenOf(client));
-  if (!screens.size) watched.delete(id);
+  if (!screens.size) {
+    watched.delete(id);
+    page()?.webContents.send("app.wishes", { what: "rest", sessionId: id });
+  }
   relayWhileWatched();
 }
 
@@ -101,22 +107,26 @@ const LEFT = 60;
 
 /** Connecting to another computer takes a while. */
 const PATIENCE = 30_000;
+/** A shell of this one does not. */
+const STARTS = 5_000;
 let page: () => BrowserWindow | null = () => null;
-const wishes = new Map<number, (done: { id?: string; error?: string }) => void>();
-/** What only the page of the app can do: open one more terminal beside a session, close one, or try again to reach its machine. */
-function wish(what: "another" | "again" | "close", sessionId: string, cwd?: string) {
+type Device = From & { id: string };
+type Granted = { value?: unknown; error?: string };
+const wishes = new Map<number, (done: Granted) => void>();
+/** What only the page of the app can do for a device, see `useShareSessions`. */
+function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act", about: { sessionId?: string; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown }, patience = PATIENCE) {
   const n = ++asked;
-  return new Promise<string | undefined>((resolve, reject) => {
-    const late = setTimeout(() => settle({ error: "The app did not answer." }), PATIENCE);
-    const settle = ({ id, error }: { id?: string; error?: string }) => {
+  return new Promise<unknown>((resolve, reject) => {
+    const late = setTimeout(() => settle({ error: "The app did not answer." }), patience);
+    const settle = ({ value, error }: Granted) => {
       clearTimeout(late);
       wishes.delete(n);
       if (error) reject(new Error(error));
-      else resolve(id);
+      else resolve(value);
     };
     wishes.set(n, settle);
     const contents = page()?.webContents;
-    if (contents) contents.send("app.wishes", { n, what, sessionId, cwd });
+    if (contents) contents.send("app.wishes", { n, what, ...about });
     else settle({ error: "The window of the app is closed." });
   });
 }
@@ -137,11 +147,17 @@ const answers = {
   "app.cwd": (asked: Asked) => (opened(asked), call("cwd", asked.id)),
   "app.foreground": (asked: Asked) => (opened(asked), call("foreground", asked.id)),
   "app.atPrompt": (asked: Asked) => (opened(asked), call("atPrompt", asked.id)),
+  "app.clearHistory": (asked: Asked) => (opened(asked), call("clearHistory", asked.id)),
+  "app.changes": ({ id, client, asked }: Asked & { asked: Parameters<typeof answerChanges>[0] }) => (opened({ id, client }), answerChanges({ ...asked, sessionId: id }, screenOf(client))),
   "app.run": (asked: Asked & { command: string }) => (opened(asked), call("run", asked.id, String(asked.command))),
-  "app.another": ({ cwd, ...asked }: Asked & { cwd?: string }) => (opened(asked), wish("another", asked.id, cwd)),
-  "app.again": (asked: Asked) => (opened(asked), wish("again", asked.id)),
-  "app.close": (asked: Asked) => {
-    if (shows(asked)) wish("close", asked.id).catch(() => {});
+  "app.create": (about: { cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
+  "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
+  "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
+  "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
+  "app.conversation": (asked: Asked) => (opened(asked), wish("conversation", { sessionId: asked.id })),
+  "app.act": ({ act, about, ...asked }: Asked & { act: string; about?: unknown }) => (opened(asked), wish("act", { sessionId: asked.id, act, about })),
+  "app.close": ({ device, ...asked }: Asked & { device: string }) => {
+    if (shows(asked)) wish("close", { sessionId: asked.id, device }).catch(() => {});
   },
   /** Whatever else a page wants to know of the machine that such a session is on. */
   "app.far": ({ channel, data, ...asked }: Asked & { channel: string; data: object }) => (opened(asked), far.ask(asked.id, channel, data)),
@@ -175,10 +191,17 @@ function serveDevices(tell: typeof tellServer) {
   relayWhileWatched();
 }
 
+/** On a Mac the app goes on without its window, and has no terminals then. */
+export function windowClosed() {
+  named = [];
+  tellServer?.("app.sessionsChanged", []);
+}
+
 export function registerElsewhereHandlers(window: typeof page) {
   page = window;
   serveFromApp(answers, serveDevices);
-  ipcMain.on("app.wishDone", (_event, { n, ...done }: { n: number; id?: string; error?: string }) => wishes.get(n)?.(done));
+  ipcMain.on("app.wishDone", (_event, { n, ...done }: { n: number } & Granted) => wishes.get(n)?.(done));
+  ipcMain.on("app.conversationChanged", (_event, change: { id: string }) => watched.has(change.id) && tellServer?.("app.conversationChanged", change));
   far.changed = () => tellServer?.("app.sessionsChanged", open());
   host.onCommandEnded = far.onCommandEnded = (id, command) => tellServer?.("app.commandEnded", { id, command });
   onDevices.tell = (step, ask) => {
@@ -186,14 +209,17 @@ export function registerElsewhereHandlers(window: typeof page) {
     tellServer("app.command", { step, ask });
     return true;
   };
-  ipcMain.on("app.names", (_event, names: unknown) => {
-    named = (Array.isArray(names) ? names : [])
+  // `isNew`: the page has just been loaded, and knows nothing of what it has told the devices before.
+  ipcMain.on("app.names", (_event, { sessions, isNew }: { sessions: unknown; isNew: boolean }) => {
+    named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, machine, away }) => ({
-        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true,
+      .map(({ id, name, working, needsYou, machine, away, isFront, from }) => ({
+        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(isFront === true && { isFront }),
+        ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),
       }));
     tellServer?.("app.sessionsChanged", open());
+    if (isNew) for (const id of watched.keys()) tellServer?.("app.conversationChanged", { id });
   });
 }

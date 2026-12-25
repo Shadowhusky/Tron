@@ -27,14 +27,14 @@ function origin(url: string): string {
   }
 }
 
-type Where = Pick<TerminalSession, "sshProfileId" | "remoteUrl" | "appMachine">;
+type Where = Pick<TerminalSession, "sshProfileId" | "remoteUrl" | "inApp">;
 
 /** Its files and programs are at the other end of an SSH connection, of this page or of the app. */
-export const isOverSsh = (session?: Where) => !!(session?.sshProfileId || session?.appMachine);
+export const isOverSsh = (session?: Where) => !!(session?.sshProfileId || session?.inApp?.machine);
 
 export function machineKey(session?: Where): string {
   if (session?.sshProfileId) return `ssh:${session.sshProfileId}`;
-  if (session?.appMachine) return session.appMachine.key;
+  if (session?.inApp?.machine) return session.inApp.machine.key;
   if (session?.remoteUrl) return `remote:${origin(session.remoteUrl)}`;
   return LOCAL_MACHINE;
 }

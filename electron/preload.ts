@@ -127,6 +127,7 @@ const ALLOWED_SEND_CHANNELS = [
   "trouble.note",
   "app.names",
   "app.wishDone",
+  "app.conversationChanged",
   "command.answer",
   "command.done",
 ] as const;

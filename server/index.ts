@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, forwardInApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, createInApp, forwardInApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -848,6 +848,11 @@ serveAppSessions({
   tellAll,
   isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
   isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
+  deviceOf: async (clientId) => {
+    const [device] = partsOf(clientId);
+    const { name = "", kind = "computer" } = (await door.devices.list()).find(({ id }) => id === device) ?? {};
+    return { id: device, name, kind };
+  },
   heard: caller.heardApp,
   ended: caller.ended,
 });
@@ -960,6 +965,8 @@ async function handleInvoke(
   if (channel.startsWith("mcp.")) return handleMcp(channel, data, () => tellAll("mcp.changed", null));
   switch (channel) {
     case "terminal.create": {
+      const inTheApp = data?.reconnectId ? null : await createInApp(data ?? {}, clientId, pushEvent);
+      if (inTheApp) return inTheApp;
       const settings = await settingsOf(device).read().catch(() => undefined);
       const { agentsComeBack } = (settings?.aiBehavior ?? {}) as { agentsComeBack?: boolean };
       return own(terminal.createSession({ ...data, comesBack: agentsComeBack }, clientId, pushEvent));

@@ -70,17 +70,18 @@ export function useSessionContext(sessionId: string) {
   const own = session?.aiConfig;
   const { model, provider, contextWindow } = aiService.configOf(own);
   const summary = session?.contextSummary;
-  // Claude Code and Codex keep their own memory and never see this text.
-  const managed = isCliAgentProvider(provider);
+  // Claude Code and Codex keep their own memory and never see this text. That of a session of the app is looked after there.
+  const inApp = !!session?.inApp;
+  const managed = inApp || isCliAgentProvider(provider);
   const room = contextCharsFor(model, contextWindow || aiService.getConfig().contextWindow);
 
   // Only when nothing was chosen yet. A chosen model can be away for a moment while its provider starts.
   useEffect(() => {
-    if (model?.trim() || !models?.length) return;
+    if (inApp || model?.trim() || !models?.length) return;
     const saved = config.providerConfigs ?? {};
     const pick = models.find((m) => saved[m.provider]?.model === m.name) ?? models[0];
     updateSessionConfig(sessionId, configFor(pick, saved));
-  }, [config.providerConfigs, model, models, sessionId, updateSessionConfig]);
+  }, [config.providerConfigs, inApp, model, models, sessionId, updateSessionConfig]);
 
   const { terminal, forget } = useTerminalText(sessionId);
   const thread = useMemo(() => describeThread(agentThread), [agentThread]);

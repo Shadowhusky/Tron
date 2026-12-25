@@ -35,14 +35,14 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(() => machine.stop());
 
-/** A browser that shows the app's session there. */
+/** A browser that shows the app's session there, because that one is in front in the app. */
 async function openThere(browser: Browser, url: string, ipc: Ipc) {
   const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 620 } });
   const theirs = phone.locator(".machine").filter({ has: phone.getByRole("heading", { name: "sam@127.0.0.1" }) });
-  await expect(theirs.locator(".session-note")).toHaveText("In the app", { timeout: 15_000 });
-  await look(phone, "their-list");
-  await theirs.locator(".session-open").click();
+  await expect(theirs.locator(".session")).toHaveCount(1, { timeout: 15_000 });
   await expect(theirs.locator(".session-row[data-elsewhere]")).toHaveCount(0);
+  await expect(phone.locator(".session-row[data-elsewhere] .session-note")).toHaveText("In the app");
+  await look(phone, "their-list");
   return { phone, theirs };
 }
 
@@ -80,6 +80,8 @@ process.stdin.setRawMode(true).on("data", (data) => String(data).includes("1") &
 test("a phone hears of an agent there that waits, and answers it", async ({ page, browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     await run(page, runsAs(test.info().outputPath(), "claude", AGENT), "Run the tests?");
+    await page.locator(".session-open").first().click();
+    // With more than one session there, the list shows itself on the first visit.
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const waits = phone.locator(".session-row[data-elsewhere]", { hasText: "Move the queue" });
     await expect(waits.locator(".session-note")).toHaveText("Needs you", { timeout: 15_000 });
@@ -88,7 +90,9 @@ test("a phone hears of an agent there that waits, and answers it", async ({ page
     await expectScreen(shell(phone)).toContain("Run the tests?");
     await shell(phone).tap();
     await phone.keyboard.type("1");
-    for (const where of [phone, page]) await expectScreen(shell(where)).toContain("running");
+    await expectScreen(shell(phone)).toContain("running");
+    await page.locator(".session-open").last().click();
+    await expectScreen(shell(page)).toContain("running");
     await look(phone, "their-agent-phone");
   });
 });

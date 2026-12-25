@@ -156,7 +156,6 @@ test("a phone that shows the session is asked too, and the first answer counts",
   await agentOpen();
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    await phone.locator(".session-row[data-elsewhere] .session-open").tap({ timeout: 15_000 });
     await expectScreen(phone.locator(".xterm-screen:visible").first(), 15_000).toContain("Claude Code v2");
     const ran = await used('tron run --wait "echo from-$((40+2))"', async () => {
       await expect(question()).toBeVisible();

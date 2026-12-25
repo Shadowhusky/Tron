@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IPC } from "../constants/ipc";
 import { useLayout } from "../contexts/LayoutContext";
 import { useMachines, useSessionNames, useStatuses } from "../contexts/MachineContext";
 import type { AppSession } from "../services/appSessions";
+import { actHere, conversationFor, noDeviceLooks, type Acts } from "../services/conversations";
 import type { TerminalSession } from "../types";
 import { isOverSsh, leaves } from "../utils/machines";
 import { isElectronApp } from "../utils/platform";
@@ -10,17 +11,30 @@ import { useHandler } from "./useHandler";
 
 const whyAway = ({ manualOnly, signIn, error }: NonNullable<TerminalSession["disconnected"]>) => (signIn ? "Sign in again in the app." : manualOnly ? (error ?? "") : "");
 
+/** What a device wants of the app. `rest`: none shows that session any more. */
+interface Wish {
+  n: number;
+  what: "new" | "another" | "again" | "close" | "conversation" | "act" | "rest";
+  /** The one that closes it. */
+  device?: string;
+  act?: keyof Acts;
+  about?: unknown;
+}
+
 /**
  * Tells the main process what the app's terminals are called and whether an agent in one works or waits, so that
  * signed-in devices can open them elsewhere. Those on another Tron are left out: devices sign in there themselves.
  */
 export function useShareSessions() {
-  const { tabs, sessions, isHydrated, openFolder, closePane, reconnectSSH } = useLayout();
+  const { tabs, sessions, activeSessionId, isHydrated, openForDevice, closePane, reconnectSSH } = useLayout();
   const { machineOf } = useMachines();
   const names = useSessionNames();
   const statuses = useStatuses();
+  const terminals = useMemo(() => tabs.flatMap((tab) => leaves(tab.root)).filter((pane) => !pane.contentType || pane.contentType === "terminal"), [tabs]);
+  // Whoever has the settings open was in a terminal before.
+  const [front, setFront] = useState(activeSessionId);
+  if (activeSessionId !== front && terminals.some(({ sessionId }) => sessionId === activeSessionId)) setFront(activeSessionId);
   const list = useMemo(() => {
-    const terminals = tabs.flatMap((tab) => leaves(tab.root)).filter((pane) => !pane.contentType || pane.contentType === "terminal");
     return JSON.stringify(
       terminals.flatMap(({ sessionId: id }): AppSession[] => {
         const session = sessions.get(id);
@@ -32,23 +46,36 @@ export function useShareSessions() {
           id, name: names.get(id) || session.title || "Terminal", working: !!status?.active && !needsYou, needsYou,
           ...(isOverSsh(session) && { machine: { key, name, colour } }),
           ...(session.disconnected && { away: whyAway(session.disconnected) }),
+          ...(id === front && { isFront: true }),
+          ...(session.from && { from: { name: session.from.name, kind: session.from.kind } }),
         }];
       }),
     );
-  }, [tabs, sessions, names, statuses, machineOf]);
+  }, [terminals, front, sessions, names, statuses, machineOf]);
 
+  const isNew = useRef(true);
   useEffect(() => {
-    if (isHydrated && isElectronApp()) window.electron?.ipcRenderer?.send?.(IPC.APP_NAMES, JSON.parse(list));
+    if (!isHydrated || !isElectronApp()) return;
+    window.electron?.ipcRenderer?.send?.(IPC.APP_NAMES, { sessions: JSON.parse(list), isNew: isNew.current });
+    isNew.current = false;
   }, [isHydrated, list]);
 
   /** Where a device shows a session, only this window can do these. */
-  const grant = useHandler(async ({ n, what, sessionId, cwd }: { n: number; what: "another" | "again" | "close"; sessionId: string; cwd?: string }) => {
+  const grant = useHandler(async ({ n, what, device, act, about, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
+    const { sessionId = "" } = wish;
+    if (what === "rest") return noDeviceLooks(sessionId);
     const does = {
-      another: async () => ({ id: await openFolder(sessionId, cwd, undefined, "below") }),
+      new: () => openForDevice(wish),
+      another: () => openForDevice(wish),
       again: () => reconnectSSH(sessionId),
-      close: () => closePane(sessionId, true),
+      conversation: async () => conversationFor(sessionId),
+      act: async () => actHere(sessionId, act!, about),
+      // It has only let go of one that was not begun there, or that somebody has opened here.
+      close: async () => {
+        if (sessions.get(sessionId)?.from?.id === device) await closePane(sessionId, true);
+      },
     };
-    const done = await does[what]().catch((error: Error) => ({ error: error.message }));
+    const done = await does[what]().then((value: unknown) => ({ value }), (error: Error) => ({ error: error.message }));
     window.electron?.ipcRenderer?.send?.(IPC.APP_WISH_DONE, { n, ...done });
   });
   useEffect(() => window.electron?.ipcRenderer?.on?.(IPC.APP_WISHES, grant), [grant]);

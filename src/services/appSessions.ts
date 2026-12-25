@@ -1,6 +1,8 @@
 import { IPC } from "../constants/ipc";
 import type { AppMachine } from "../types";
 import { isElectronApp } from "../utils/platform";
+import { lookAgain } from "./conversations";
+import { isFromApp } from "./mode";
 import { onConnectionChange } from "./ws-bridge";
 
 /** A terminal that is open in the app on the computer this page comes from. */
@@ -14,6 +16,10 @@ export interface AppSession {
   machine?: AppMachine;
   /** That one cannot be reached now, and why the app does not try again by itself. */
   away?: string;
+  /** Whoever sits at the computer sees this one, or has seen it last. */
+  isFront?: boolean;
+  /** The device that it was begun on, until somebody opens it at the computer. */
+  from?: { name: string; kind: string };
 }
 
 const NONE: AppSession[] = [];
@@ -46,5 +52,19 @@ export function watchAppSessions(watch: () => void) {
 export const appSessions = () => list ?? NONE;
 export const isListed = () => list !== null;
 
+/** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
+export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
+  if (!isFromApp()) return undefined;
+  hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
+  const there = appSessions().filter(({ id, away }) => away === undefined && !closed?.has(id));
+  return (there.find(({ isFront }) => isFront) ?? there[0])?.id;
+}
+
+/** What a session that was begun on a device says of itself elsewhere. */
+export const placeOf = ({ name, kind }: NonNullable<AppSession["from"]>) => (kind === "computer" ? "In a browser" : `On ${name}`);
+
 /** From then on this page is one more screen of it. */
-export const showFromApp = (sessionId: string): Promise<unknown> => window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId });
+export async function showFromApp(sessionId: string) {
+  await window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId });
+  lookAgain(sessionId);
+}

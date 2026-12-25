@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import type { LineColour } from "../../types";
+import { AgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
+import { saidIn } from "../../features/agent/threadModel";
 import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
 import { readAllLines } from "../../services/terminalBuffer";
@@ -82,6 +84,7 @@ function useTexts(places: Place[], isWanted: boolean) {
 
 function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
   const { sessions, activeSessionId, revealSession } = useLayout();
+  const agents = useContext(AgentContext);
   const { groups } = useMachines();
   const names = useSessionNames();
   const [query, setQuery] = useState(initialQuery);
@@ -110,7 +113,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
             name: names.get(pane.sessionId) ?? tab.title,
             machine: g.name,
             colour: g.colour,
-            said: (sessions.get(pane.sessionId)?.interactions ?? []).flatMap(({ content }) => content.split("\n")),
+            said: (sessions.get(pane.sessionId)?.interactions?.map(({ content }) => content) ?? saidIn(agents?.getSessionSnapshot(pane.sessionId).agentThread ?? [])).flatMap((text) => text.split("\n")),
           })),
         ),
       ),

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { BoxQueue } from "../features/box/Box";
 import type { QueueItem } from "../features/box/Queue";
 import { aiService } from "../services/ai";
+import { actInApp, type Acts } from "../services/conversations";
+import type { Conversation } from "../utils/conversation";
 import { useHandler } from "./useHandler";
 import { newId } from "../utils/id";
 
@@ -19,6 +21,8 @@ interface Options {
 }
 
 const withId = (item: Omit<QueueItem, "id">): QueueItem => ({ ...item, id: newId() });
+const without = (items: QueueItem[], id: string) => items.filter((item) => item.id !== id);
+const withContent = (items: QueueItem[], id: string, content: string) => items.map((item) => (item.id === id ? { ...item, content } : item));
 const onlyText = (item: QueueItem) => !item.images?.length && !item.attachment && (!item.mode || item.mode === "agent");
 
 /** What was sent while the agent was busy. An item leaves the queue only once it has really started. */
@@ -40,7 +44,7 @@ export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSte
   }, [working, sessionId]);
 
   const start = useHandler((item: QueueItem) => {
-    setItems((was) => was.filter((i) => i.id !== item.id));
+    setItems((was) => without(was, item.id));
     if (item.type === "command") return onRun(item.content);
     void onAsk(item).then((started) => {
       if (started) return;
@@ -75,13 +79,13 @@ export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSte
   const add = useHandler((item: Omit<QueueItem, "id">) => setItems((was) => [...was, withId(item)]));
   const takeBack = useHandler(() => {
     const last = items.filter(onlyText).at(-1);
-    if (last) setItems((was) => was.filter((i) => i.id !== last.id));
+    if (last) setItems((was) => without(was, last.id));
     return last?.content;
   });
   const tellNow = useHandler((id: string) => {
     const item = items.find((i) => i.id === id);
     if (!item) return;
-    setItems((was) => was.filter((i) => i.id !== id));
+    setItems((was) => without(was, id));
     onSteer(item.content);
   });
 
@@ -94,8 +98,8 @@ export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSte
       actions: {
         reorder: setItems,
         hold: setHeld,
-        change: (id, content) => setItems((was) => was.map((i) => (i.id === id ? { ...i, content } : i))),
-        remove: (id) => setItems((was) => was.filter((i) => i.id !== id)),
+        change: (id, content) => setItems((was) => withContent(was, id, content)),
+        remove: (id) => setItems((was) => without(was, id)),
         tellNow,
         resume: () => setPaused(false),
         clear: () => setItems([]),
@@ -103,4 +107,58 @@ export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSte
     }),
     [items, paused, add, takeBack, tellNow],
   );
+}
+
+/** The queue of a session that the app has. What somebody does shows at once, and then as it is there. */
+export function useQueueInApp(sessionId: string, mirror: Conversation | undefined): BoxQueue {
+  const there = mirror?.queue;
+  const [items, setItems] = useState(there ?? []);
+  const [shown, setShown] = useState(there);
+  if (there !== shown) {
+    setShown(there);
+    setItems(there ?? []);
+  }
+  const paused = !!mirror?.paused;
+
+  return useMemo(() => {
+    const does = (about: Parameters<Acts["queue"]>[0]) => void actInApp(sessionId, "queue", about).catch(() => {});
+    const remove = (id: string) => {
+      setItems((was) => without(was, id));
+      does({ does: "remove", id });
+    };
+    return {
+      items,
+      paused,
+      add: (item) => {
+        setItems((was) => [...was, withId(item)]);
+        void actInApp(sessionId, "add", item).catch(() => {});
+      },
+      takeBack: () => {
+        const last = items.filter(onlyText).at(-1);
+        if (last) remove(last.id);
+        return last?.content;
+      },
+      actions: {
+        reorder: (next) => {
+          setItems(next);
+          does({ does: "order", ids: next.map(({ id }) => id) });
+        },
+        hold: (id) => does({ does: "hold", id }),
+        change: (id, content) => {
+          setItems((was) => withContent(was, id, content));
+          does({ does: "change", id, content });
+        },
+        remove,
+        tellNow: (id) => {
+          setItems((was) => without(was, id));
+          does({ does: "tellNow", id });
+        },
+        resume: () => does({ does: "resume" }),
+        clear: () => {
+          setItems([]);
+          does({ does: "clear" });
+        },
+      },
+    };
+  }, [sessionId, items, paused]);
 }

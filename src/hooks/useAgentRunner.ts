@@ -32,6 +32,7 @@ import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 import { followRequest } from "../features/changes/requests";
 import { recentImages } from "../features/agent/threadModel";
+import { actInApp } from "../services/conversations";
 
 /** So long a command may take to end after Ctrl+C. */
 const STOPS_MS = 500;
@@ -100,10 +101,13 @@ export function useAgentRunner(
     registerAbortController,
     cliSession,
     setCliSession,
+    mirror,
+    followAgain,
   } = useAgent(sessionId);
 
   const asks = aiService.configOf(session?.aiConfig);
-  const abilities = useAbilities(session?.aiConfig);
+  const own = useAbilities(session?.aiConfig);
+  const abilities = mirror ? (mirror.abilities ?? undefined) : own;
 
   // Persisted agent state for resuming after ask_question
   const continuationRef = useRef<AgentContinuation | null>(null);
@@ -343,6 +347,16 @@ export function useAgentRunner(
     opts?: { mode?: AssistantMode; attachment?: Attachment | null },
   ): Promise<boolean> => {
     if (isRunningNow() || !canSendInput(sessionId) || (!prompt.trim() && !images?.length)) return false;
+    if (session?.inApp) {
+      const taken = actInApp(sessionId, "ask", { prompt, images, ...opts }).catch(() => false);
+      // It stands there at once, and then as the app has it.
+      setIsOverlayVisible(true);
+      setIsAgentRunning(true);
+      setAgentThread((prev) => [...prev, { step: "separator", output: prompt, payload: { ...opts, context: opts?.attachment?.label, images: images ?? [], startedAt: Date.now() } }]);
+      const isTaken = await taken;
+      if (!isTaken) followAgain();
+      return isTaken;
+    }
     const mode = opts?.mode ?? "agent";
     const readOnly = mode !== "agent";
     // Create and register controller
@@ -361,10 +375,10 @@ export function useAgentRunner(
     }
     setIsOverlayVisible(true);
 
-    const own = images ?? [];
-    const pictures = own.length || abilities?.sees === false ? own : recentImages(agentThread);
+    const given = images ?? [];
+    const pictures = given.length || abilities?.sees === false ? given : recentImages(agentThread);
     const work = followRequest(!readOnly && !isOverSsh(session) ? sessionId : null, controller.signal);
-    const payload = { mode, context: opts?.attachment?.label, attachment: opts?.attachment, images: own, cwd: session?.cwd, startedAt: Date.now(), request: work.id };
+    const payload = { mode, context: opts?.attachment?.label, attachment: opts?.attachment, images: given, cwd: session?.cwd, startedAt: Date.now(), request: work.id };
     setAgentThread((prev) => [...prev, { step: "separator", output: prompt, payload }]);
     const userPrompt = prompt;
     prompt = withContext(prompt, opts?.attachment ?? null);
@@ -390,7 +404,7 @@ export function useAgentRunner(
       };
       try {
         const { content } = await aiService.streamAnswer(
-          [picturesNote(own, pictures), prompt].filter(Boolean).join("\n\n"),
+          [picturesNote(given, pictures), prompt].filter(Boolean).join("\n\n"),
           pictures,
           (token, thinking) => {
             if (controller.signal.aborted) return;
@@ -615,7 +629,7 @@ ${projectFiles ? `\n[PROJECT FILES]\n${projectFiles}\n` : ""}
 [TERMINAL OUTPUT]
 ${sessionHistory}
 ${terminals.list().length ? `\n[OTHER TERMINALS, opened for earlier tasks. Add "terminal":<number> to read_terminal or send_text]\n${terminals.list().join("\n")}\n` : ""}${interactionContext}
-${picturesNote(own, pictures)}
+${picturesNote(given, pictures)}
 [CURRENT TASK — focus ONLY on this; if it is a follow-up, it follows the IMMEDIATELY PRECEDING EXCHANGE above, NOT older tasks]${followUpHint}
 ${prompt}
 `;
@@ -824,7 +838,7 @@ ${prompt}
         thinkingEnabled && (abilities?.thinks ?? true),
         currentContinuation || undefined,
         // A conversation that goes on holds the earlier ones already.
-        currentContinuation ? own : pictures,
+        currentContinuation ? given : pictures,
         {
           isSSH: isOverSsh(session),
           sessionId,
@@ -931,6 +945,7 @@ ${prompt}
   };
 
   const handlePermission = (choice: "allow" | "always" | "deny") => {
+    if (session?.inApp) return void (pendingCommand && actInApp(sessionId, "answer", { answer: choice, command: pendingCommand }).catch(() => {}));
     if (!permissionResolve) return;
     if (choice !== "deny") setAgentThread(restartClock);
     if (choice === "always" && askedTool.current) {
@@ -964,7 +979,7 @@ ${prompt}
     setThinkingEnabled,
     // True when agent returned ask_question and is waiting for user's answer
     clearContinuation: () => { continuationRef.current = null; },
-    awaitingAnswer: !!continuationRef.current,
+    awaitingAnswer: mirror ? mirror.replying : !!continuationRef.current,
     abilities,
     // Actions
     handleCommand,

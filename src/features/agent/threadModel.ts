@@ -121,6 +121,9 @@ export function readRequest(step: AgentStep | undefined): typeof NOTHING {
   return found;
 }
 
+/** What was asked, and what was answered. */
+export const saidIn = (steps: AgentStep[]) => steps.filter(({ step }) => step === "separator" || step === "done" || step === "question").map(({ output }) => output);
+
 /** So many requests later somebody can still mean the same pictures, as in "and the button below it?" */
 const STILL_MEANT = 3;
 export const recentImages = (steps: AgentStep[]): AttachedImage[] =>
