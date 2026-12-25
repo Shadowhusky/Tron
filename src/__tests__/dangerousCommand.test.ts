@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyCommand } from "../utils/dangerousCommand";
+import { classifyCommand, classifyTool } from "../utils/dangerousCommand";
 import { callsIn } from "../utils/shellCalls";
 
 const lines = (text: string) => text.trim().split("\n");
@@ -280,6 +280,20 @@ describe("a command that destroys something or reaches others", () => {
     ["fine", "git commit -F - <<EOF\nfix: say no to rm -rf\n\nrm -rf / was one line too far.\nEOF"],
     ["fine", "curl -s https://api.example.com/x > x.json\npython3 - <<'E'\nimport json\nprint(json.load(open('x.json')))\nE"],
   ])("reads several lines as a shell does: %s %j", (expected, command) => expect(level(command)).toBe(expected));
+
+  it.each([
+    ["danger", "run", { command: "rm -rf build" }],
+    ["danger", "start_process", { command: "rm", args: ["-rf", "build"] }],
+    ["danger", "query", { sql: "DROP TABLE users" }],
+    ["danger", "call", { request: { script: ["cd /srv", "git push --force"] } }],
+    ["danger", "delete_repo", { name: "shop" }],
+    ["danger", "deleteFile", { path: "a.txt" }],
+    ["warning", "run_command", { command: "sudo apt install jq" }],
+    ["fine", "run", { command: "npm test" }],
+    ["fine", "create_issue", { title: "Never again", body: "It ran this; rm -rf build" }],
+    ["fine", "search", { text: "drop table users" }],
+    ["fine", "undelete", undefined],
+  ])("knows a tool that destroys something: %s %s %j", (expected, tool, args) => expect(classifyTool(tool, args)?.level ?? "fine").toBe(expected));
 
   it("says why", () => {
     expect(classifyCommand("git status && git push -f")?.reason).toBe("Overwrites what is on the server");

@@ -1,5 +1,5 @@
 import type { ApprovalKind } from "../../types";
-import { classifyCommand } from "../../utils/dangerousCommand";
+import { classifyCommand, classifyTool } from "../../utils/dangerousCommand";
 
 export interface Approval {
   title: string;
@@ -48,7 +48,9 @@ function toolUse(request: string): Approval | null {
     const { server, tool, args } = JSON.parse(request);
     if (typeof server !== "string" || typeof tool !== "string") return null;
     const facts = Object.entries((args ?? {}) as Record<string, unknown>).map(([name, value]): [string, string] => [visible(name), visible(written(value))]);
-    return { title: `Use ${visible(tool)} from ${visible(server)}?`, facts, danger: false, lasting: true, here: true, yes: "Allow" };
+    const risk = classifyTool(tool, args);
+    const danger = risk?.level === "danger";
+    return { title: `Use ${visible(tool)} from ${visible(server)}?`, facts, danger, lasting: !danger, reason: risk?.reason, here: true, yes: "Allow" };
   } catch {
     return null;
   }

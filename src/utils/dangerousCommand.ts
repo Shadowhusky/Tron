@@ -240,3 +240,17 @@ function classify(text: string, depth: number): DangerResult | null {
 export const classifyCommand = (command: string): DangerResult | null => classify(command, 0);
 
 export const isDangerousCommand = (command: string): boolean => classifyCommand(command) !== null;
+
+const RUNS = /run|exec|shell|bash|powershell|terminal|command|cmd|script|sql|query|eval|code/i;
+/** The commands and queries among what a tool gets. The text of a mail or an issue is none. */
+function commandsIn(value: unknown, isRun: boolean): string[] {
+  if (typeof value === "string") return isRun ? [value] : [];
+  if (!value || typeof value !== "object") return [];
+  const { command, cmd = command, args } = value as Record<string, unknown>;
+  const whole = typeof cmd === "string" && Array.isArray(args) ? [[cmd, ...args].join(" ")] : [];
+  return [...whole, ...Object.entries(value).flatMap(([name, inner]) => commandsIn(inner, isRun || RUNS.test(name)))];
+}
+const TOOL_DESTROYS = /(?:^|[_.\s-])(?:delete|destroy|drop|erase|purge|remove|terminate|truncate|wipe)(?:$|[_.\s-])/i;
+/** Why the use of a tool of another program deserves a second look: what it is called, or a command or a query among what it gets. */
+export const classifyTool = (tool: string, args: unknown): DangerResult | null =>
+  TOOL_DESTROYS.test(tool.replace(/([a-z])([A-Z])/g, "$1_$2")) ? danger("By its name it deletes something") : worst(commandsIn(args, RUNS.test(tool)).map(classifyCommand));

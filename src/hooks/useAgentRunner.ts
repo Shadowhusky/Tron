@@ -18,7 +18,7 @@ import { buildOlderConversation } from "../utils/agentContext";
 import { endThought, finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
 import { sparingShell, withoutPager } from "../utils/commandText";
-import { classifyCommand } from "../utils/dangerousCommand";
+import { classifyCommand, classifyTool } from "../utils/dangerousCommand";
 import { isHere, isOverSsh, nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
 import { useAgentTerminals } from "../features/agent/useAgentTerminals";
@@ -654,7 +654,7 @@ ${prompt}
       };
       const checkToolUse = async ({ id, server, tool, args }: ToolUse) => {
         const key = `${id}\n${tool}`;
-        if (toolsAllowed.current.has(key)) {
+        if (toolsAllowed.current.has(key) && classifyTool(tool, args)?.level !== "danger") {
           assertLive();
           return work.before();
         }
