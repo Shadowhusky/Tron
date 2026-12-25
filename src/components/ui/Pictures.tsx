@@ -8,7 +8,8 @@ import { spring } from "../../utils/motion";
 export interface Picture {
   key: string | number;
   name: string;
-  address: string;
+  /** Missing while it is on its way. */
+  address?: string;
   width?: number;
   height?: number;
 }
@@ -119,8 +120,8 @@ export function Pictures({ pictures, onRemove }: PicturesProps) {
       <div ref={row} className="pictures">
         {pictures.map((picture, i) => (
           <span key={picture.key} className="picture" style={{ aspectRatio: shape(picture) }} data-away={away === i || undefined}>
-            <button type="button" aria-label={`Show ${picture.name}`} title={picture.name} onPointerDown={(e) => e.preventDefault()} onClick={() => show(i)}>
-              <img src={picture.address} alt={picture.name} draggable={false} />
+            <button type="button" aria-label={`Show ${picture.name}`} title={picture.name} disabled={!picture.address} onPointerDown={(e) => e.preventDefault()} onClick={() => show(i)}>
+              {picture.address && <img src={picture.address} alt={picture.name} draggable={false} />}
             </button>
             {onRemove && (
               <button type="button" className="picture-remove" aria-label={`Remove ${picture.name}`} title="Remove" onPointerDown={(e) => e.preventDefault()} onClick={() => onRemove(picture.key)}>

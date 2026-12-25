@@ -2,8 +2,9 @@ import { IPC } from "../constants/ipc";
 import type { AssistantMode, Attachment } from "../features/agent/assistant";
 import type { Answer } from "../features/box/Decision";
 import type { QueueItem } from "../features/box/Queue";
-import type { AIConfig, AttachedImage } from "../types";
+import type { AgentStep, AIConfig, AttachedImage } from "../types";
 import { changeSince, withChange, type Change, type Conversation } from "../utils/conversation";
+import { bring, keepPicture, light, pictureAt, withoutPictures } from "./conversationPictures";
 
 /** What somebody does in a conversation. On a device it happens in the app, which has the conversation. */
 export interface Acts {
@@ -35,9 +36,16 @@ interface Host {
   act(act: keyof Acts, about: unknown): unknown;
 }
 const hosts = new Map<string, Host>();
+interface Told {
+  /** The first version, which every device got as a whole. */
+  begun: number;
+  v: number;
+  conversation: Conversation;
+  /** The version that a step came with, or moved. All steps behind it have come since then as well. */
+  steps: WeakMap<AgentStep, number>;
+}
 /** What devices have been told, by session. */
-const told = new Map<string, { v: number; conversation: Conversation }>();
-let count = 0;
+const told = new Map<string, Told>();
 
 export function hostConversation(sessionId: string, host: Host) {
   hosts.set(sessionId, host);
@@ -46,20 +54,30 @@ export function hostConversation(sessionId: string, host: Host) {
 
 export function tellDevices(sessionId: string) {
   const was = told.get(sessionId);
-  const now = was && hosts.get(sessionId)?.now();
+  const all = was && hosts.get(sessionId)?.now();
+  const now = all && withoutPictures(all);
   const change = now && changeSince(was.conversation, now, was.v + 1);
   if (!change) return;
-  told.set(sessionId, { v: change.v, conversation: now });
+  const from = change.at ?? (change.more === undefined ? Infinity : now.thread.length - 1);
+  for (const step of now.thread.slice(from)) was.steps.set(step, change.v);
+  Object.assign(was, { v: change.v, conversation: now });
   ipc().send(IPC.APP_CONVERSATION_CHANGED, { id: sessionId, change });
 }
 
-/** From now on devices hear what changes. */
-export function conversationFor(sessionId: string) {
+/** From now on devices hear what changes. One that was away for a while gets what has changed `since` its version. */
+export function conversationFor(sessionId: string, since = 0): { v: number; conversation: Conversation } | { v: number; change: Change } {
   const host = hosts.get(sessionId);
   if (!host) throw new Error("That terminal is closed in the app.");
   tellDevices(sessionId);
-  if (!told.has(sessionId)) told.set(sessionId, { v: (count += 1_000_000), conversation: host.now() });
-  return told.get(sessionId)!;
+  // A page that was loaded again begins behind every version of the one before.
+  const begun = Date.now();
+  if (!told.has(sessionId)) told.set(sessionId, { begun, v: begun, conversation: withoutPictures(host.now()), steps: new WeakMap() });
+  const { v, conversation, steps, ...first } = told.get(sessionId)!;
+  if (since < first.begun || since > v) return { v, conversation };
+  const { thread, ...rest } = conversation;
+  const isNew = thread.findIndex((step) => (steps.get(step) ?? 0) > since);
+  const at = isNew < 0 ? thread.length : isNew;
+  return { v, change: { v, at, steps: thread.slice(at), rest } };
 }
 
 export function noDeviceLooks(sessionId: string) {
@@ -68,10 +86,16 @@ export function noDeviceLooks(sessionId: string) {
   hosts.get(sessionId)?.act("queue", { does: "hold", id: null });
 }
 
-export function actHere(sessionId: string, act: keyof Acts, about: unknown) {
+export function actHere(sessionId: string, act: keyof Acts | "bring" | "picture", about: unknown) {
   const host = hosts.get(sessionId);
   if (!host) throw new Error("That terminal is closed in the app.");
-  return host.act(act, about);
+  if (act === "bring") return keepPicture(about as AttachedImage);
+  if (act === "picture") return pictureAt(host.now(), about as string);
+  const { images } = Object(about) as { images?: AttachedImage[] };
+  const done = host.act(act, images ? { ...(about as object), images: images.map((image) => (image.at ? pictureAt(host.now(), image.at) : image)) } : about);
+  if (act !== "stop" || !done) return done;
+  const back = done as NonNullable<ReturnType<Acts["stop"]>>;
+  return { ...back, images: back.images.map(light) };
 }
 
 // On a device
@@ -100,9 +124,10 @@ async function load(sessionId: string, tries = 0) {
   clearTimeout(mirror.again);
   mirror.early ??= [];
   try {
-    const all: Pick<Mirror, "v" | "conversation"> = await ipc().invoke(IPC.APP_CONVERSATION, { sessionId });
+    const { v, conversation, change }: { v: number; conversation?: Conversation; change?: Change } = await ipc().invoke(IPC.APP_CONVERSATION, { sessionId, since: mirror.v });
     if (mirrors.get(sessionId) !== mirror) return;
-    Object.assign(mirror, all);
+    mirror.v = v;
+    mirror.conversation = change ? withChange(mirror.conversation!, change) : conversation;
     for (const change of mirror.early ?? []) take(mirror, change);
     mirror.early = null;
     mirror.show(mirror.conversation!);
@@ -117,7 +142,10 @@ function listen() {
     const mirror = mirrors.get(id);
     if (!mirror) return;
     // Without a change the app only says that it begins again.
-    if (!change) return void load(id);
+    if (!change) {
+      mirror.v = 0;
+      return void load(id);
+    }
     if (mirror.early) return void mirror.early.push(change);
     if (change.v > mirror.v + 1) return void load(id);
     take(mirror, change);
@@ -143,5 +171,8 @@ export const isMirrored = (sessionId: string) => mirrors.has(sessionId);
 /** After the connection was gone, changes may have been missed. */
 export const lookAgain = (sessionId: string) => void load(sessionId);
 
-export const actInApp = <K extends keyof Acts>(sessionId: string, act: K, ...[about]: Parameters<Acts[K]>): Promise<Awaited<ReturnType<Acts[K]>>> =>
-  ipc().invoke(IPC.APP_ACT, { sessionId, act, about });
+export async function actInApp<K extends keyof Acts>(sessionId: string, act: K, ...[about]: Parameters<Acts[K]>): Promise<Awaited<ReturnType<Acts[K]>>> {
+  const { images } = Object(about) as { images?: AttachedImage[] };
+  const light = images?.length ? { ...(about as object), images: await Promise.all(images.map((image) => bring(sessionId, image))) } : about;
+  return ipc().invoke(IPC.APP_ACT, { sessionId, act, about: light });
+}

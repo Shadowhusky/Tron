@@ -12,6 +12,7 @@ import type { Conversation } from "../utils/conversation";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
+import { whole } from "../services/conversationPictures";
 import { actInApp } from "../services/conversations";
 import { savedSessions } from "../services/savedSessions";
 import { createSaver } from "../utils/saver";
@@ -300,7 +301,9 @@ export class AgentStore {
     // task's prompt back into the input box.
     if (!this.states.get(sessionId)?.isAgentRunning) return;
     if (this.states.get(sessionId)?.mirror) {
-      void actInApp(sessionId, "stop").then((back) => back && this.giveBack(sessionId, back), () => {});
+      actInApp(sessionId, "stop")
+        .then(async (back) => back && this.giveBack(sessionId, { ...back, images: await Promise.all(back.images.map((image) => whole(sessionId, image))) }))
+        .catch(() => {});
       return;
     }
     const controller = this.abortControllers.get(sessionId);

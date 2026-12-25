@@ -1,3 +1,5 @@
+import { useEffect, useReducer } from "react";
+import { pictureFromApp } from "../../services/conversationPictures";
 import type { AttachedImage } from "../../types";
 import { base64Of, blobOf } from "../../utils/droppedFiles";
 
@@ -64,9 +66,34 @@ function keepAddress(image: AttachedImage, address: string) {
 }
 
 /** An address for an `<img>`. With the picture itself in the attribute, the page would hold it twice. */
-export function addressOf(image: AttachedImage): string {
-  if (!addresses.has(image)) keepAddress(image, URL.createObjectURL(blobOf(image.base64, image.mediaType)));
-  return addresses.get(image)!;
+export function addressOf(image: AttachedImage): string | undefined {
+  if (!addresses.has(image) && image.base64) keepAddress(image, URL.createObjectURL(blobOf(image.base64, image.mediaType)));
+  return addresses.get(image);
+}
+
+/** A phone loses its connection now and then. */
+const TRIES_MS = [0, 2_000, 10_000, 30_000];
+
+/** The addresses of pictures in a conversation. Those that are still in the app come when they are shown. */
+export function useAddresses(sessionId: string, images: AttachedImage[]) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const stop = new AbortController();
+    const { signal } = stop;
+    const get = async (image: AttachedImage, at: string) => {
+      for (const wait of TRIES_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        const blob = !signal.aborted && (await pictureFromApp(sessionId, at, signal).catch(() => null));
+        if (signal.aborted) return;
+        if (!blob) continue;
+        keepAddress(image, URL.createObjectURL(blob));
+        return redraw();
+      }
+    };
+    for (const image of images) if (image.at && !addressOf(image)) void get(image, image.at);
+    return () => stop.abort();
+  }, [sessionId, images]);
+  return images.map(addressOf);
 }
 
 /** Opens a picture to show it at once. `send` makes it small enough, in a format that every server knows. */

@@ -110,7 +110,7 @@ export function usePromptQueue({ sessionId, working, online, onRun, onAsk, onSte
 }
 
 /** The queue of a session that the app has. What somebody does shows at once, and then as it is there. */
-export function useQueueInApp(sessionId: string, mirror: Conversation | undefined): BoxQueue {
+export function useQueueInApp(sessionId: string, mirror: Conversation | undefined, onLost: (item: Omit<QueueItem, "id">) => void): BoxQueue {
   const there = mirror?.queue;
   const [items, setItems] = useState(there ?? []);
   const [shown, setShown] = useState(there);
@@ -121,7 +121,8 @@ export function useQueueInApp(sessionId: string, mirror: Conversation | undefine
   const paused = !!mirror?.paused;
 
   return useMemo(() => {
-    const does = (about: Parameters<Acts["queue"]>[0]) => void actInApp(sessionId, "queue", about).catch(() => {});
+    const asThere = () => setItems(there ?? []);
+    const does = (about: Parameters<Acts["queue"]>[0]) => void actInApp(sessionId, "queue", about).catch(asThere);
     const remove = (id: string) => {
       setItems((was) => without(was, id));
       does({ does: "remove", id });
@@ -131,7 +132,10 @@ export function useQueueInApp(sessionId: string, mirror: Conversation | undefine
       paused,
       add: (item) => {
         setItems((was) => [...was, withId(item)]);
-        void actInApp(sessionId, "add", item).catch(() => {});
+        actInApp(sessionId, "add", item).catch(() => {
+          asThere();
+          onLost(item);
+        });
       },
       takeBack: () => {
         const last = items.filter(onlyText).at(-1);
@@ -160,5 +164,5 @@ export function useQueueInApp(sessionId: string, mirror: Conversation | undefine
         },
       },
     };
-  }, [sessionId, items, paused]);
+  }, [sessionId, items, there, paused, onLost]);
 }

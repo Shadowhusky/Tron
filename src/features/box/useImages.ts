@@ -35,7 +35,7 @@ async function clipboardPicture(): Promise<File | null> {
 const named = (file: File) => (file.name === "image.png" ? new File([file], PASTED, { type: file.type }) : file);
 
 let last = 0;
-const asShown = (image: AttachedImage): Shown => ({ id: ++last, name: image.name, address: addressOf(image), width: image.width, height: image.height, image });
+const asShown = (image: AttachedImage): Shown => ({ id: ++last, name: image.name, address: addressOf(image)!, width: image.width, height: image.height, image });
 
 /** The pictures that go along with the next request. Other files go into the text as their place on the disk. */
 export function useImages(shell: AtShell, onPlaces: (typed: string) => void, onProblem: (problem: string) => void) {

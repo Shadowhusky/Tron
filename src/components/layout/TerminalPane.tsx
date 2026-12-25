@@ -14,6 +14,7 @@ import { turn, useRows } from "../../features/changes/requests";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import type { Answer } from "../../features/box/Decision";
+import type { QueueItem } from "../../features/box/Queue";
 import { rescanPrograms, scanPrograms } from "../../features/box/programs";
 import { configFor } from "../../features/box/useSessionContext";
 import { answerAsk, useAsk } from "../../features/command/asks";
@@ -28,8 +29,8 @@ import { useLongPress } from "../../hooks/useLongPress";
 import { usePaneKeys } from "../../hooks/usePaneKeys";
 import { usePromptQueue, useQueueInApp } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
-import { useSharedConversation } from "../../hooks/useSharedConversation";
 import { useSlow } from "../../hooks/useSlow";
+import { useSharedConversation } from "../../hooks/useSharedConversation";
 import { useCovered, useFitNow, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService, isProviderUsable } from "../../services/ai";
@@ -67,9 +68,9 @@ const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
 /** The box at rest, with two rows and with one. */
 const REST = isTouchDevice() ? { full: 98, short: 60 } : { full: 92, short: 54 };
 const GAP = 8;
-
 /** A connection that was only interrupted is back before that. */
 const NO_ANSWER_MS = 20_000;
+
 interface TerminalPaneProps {
   sessionId: string;
   layout: SheetLayout;
@@ -180,12 +181,18 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     return runner.handleAgentRun(prompt, images, { mode, attachment });
   });
   const inApp = !!session?.inApp;
+  /** The app was never told, so it is back where it was written. */
+  const onLost = useHandler(({ content, images = [], mode, attachment }: Omit<QueueItem, "id">) => {
+    box.current?.use(content, { mode, attachment });
+    box.current?.giveBack("", images);
+    window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "The computer does not answer. Your message is back in the box." } }));
+  });
   const steer = useHandler((text: string) => {
-    if (inApp) void actInApp(sessionId, "steer", text).catch(() => {});
+    if (inApp) actInApp(sessionId, "steer", text).catch(() => onLost({ type: "agent", content: text }));
     else if (working) aiService.postSteeringMessage(sessionId, text);
     else void runner.handleAgentRun(text);
   });
-  const queueInApp = useQueueInApp(sessionId, agent.mirror);
+  const queueInApp = useQueueInApp(sessionId, agent.mirror, onLost);
   const queueHere = usePromptQueue({
     sessionId,
     working,
@@ -406,6 +413,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     offerMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const silent = useSlow(!online, NO_ANSWER_MS);
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
   const revive = () => {
     const isOver = session?.exited != null && online && !session.inApp;
@@ -413,7 +421,6 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
     else retry();
     return isOver;
-  const silent = useSlow(!online, NO_ANSWER_MS);
   };
   const trouble = session?.disconnected && !serverDisconnected ? (
     <DisconnectedBanner

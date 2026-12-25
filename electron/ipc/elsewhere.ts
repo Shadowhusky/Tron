@@ -120,7 +120,7 @@ type Device = From & { id: string };
 type Granted = { value?: unknown; error?: string };
 const wishes = new Map<number, (done: Granted) => void>();
 /** What only the page of the app can do for a device, see `useShareSessions`. */
-function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act", about: { sessionId?: string; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown }, patience = PATIENCE) {
+function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act", about: { sessionId?: string; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
   const n = ++asked;
   return new Promise<unknown>((resolve, reject) => {
     const late = setTimeout(() => settle({ error: "The app did not answer." }), patience);
@@ -160,7 +160,7 @@ const answers = {
   "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
   "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
   "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
-  "app.conversation": (asked: Asked) => (opened(asked), wish("conversation", { sessionId: asked.id })),
+  "app.conversation": ({ since, ...asked }: Asked & { since?: number }) => (opened(asked), wish("conversation", { sessionId: asked.id, since })),
   "app.act": ({ act, about, ...asked }: Asked & { act: string; about?: unknown }) => (opened(asked), wish("act", { sessionId: asked.id, act, about })),
   "app.close": ({ device, ...asked }: Asked & { device: string }) => {
     if (shows(asked)) wish("close", { sessionId: asked.id, device }).catch(() => {});

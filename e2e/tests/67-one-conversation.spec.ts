@@ -3,6 +3,7 @@ import { test, expect } from "../fixtures/app";
 import { submit } from "../helpers/agent";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { isAgentRequest, startModel } from "../helpers/model";
+import { pastePictures } from "../helpers/pictures";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { goTo, makeProject } from "../helpers/project";
@@ -146,6 +147,47 @@ test("what a request changed can be looked at and taken back on the phone", asyn
 
 test("stopped on the phone, it stops in the app, and the words go back to the phone", async ({ page, browser }) => {
   const agent = await agentThat(page, () => new Promise<object>(() => {}));
+test("pictures are on both, and what the phone sends along goes back to it when it stops", async ({ page, browser }) => {
+  const agent = await agentThat(page, { tool: "final_answer", content: "A red square." }, () => new Promise<object>(() => {}));
+  const box = (where: Page) => where.locator(sel.box).locator("visible=true");
+  const widths = (where: Page) => thread(where).locator(".picture img").evaluateAll((all) => all.map((one) => (one as HTMLImageElement).naturalWidth));
+  try {
+    await servingFromApp(page, async (url, ipc) => {
+      await expectScreen(shell(page)).toMatch(/\S/);
+      await box(page).locator(sel.boxText).click();
+      await pastePictures(page, [[3000, 1500]]);
+      await expect(box(page).locator(".picture")).toHaveCount(1);
+      await submit(page, "What is in here?");
+      await expect(thread(page)).toContainText("A red square.");
+
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      const beside: string[] = [];
+      phone.on("request", (request) => void (request.url().includes("/api/picture") && beside.push(request.method())));
+      await expect.poll(() => widths(phone), { timeout: 15_000 }).toEqual([2048]);
+      await look(phone, "one-picture");
+
+      await pastePictures(phone, [[900, 600]]);
+      await expect(box(phone).locator(".picture")).toHaveCount(1);
+      await submit(phone, "And in this one?");
+      await expect.poll(() => agent.heard.length).toBe(2);
+      expect(agent.heard[1].match(/"image_url"/g)?.length).toBeGreaterThan(0);
+      // The computer still has its own picture in full.
+      await expect.poll(() => widths(page)).toEqual([3000, 900]);
+      await expect.poll(() => widths(phone)).toEqual([2048, 900]);
+      // Its own went there, and did not come back.
+      expect(beside.filter((method) => method === "POST")).toHaveLength(1);
+      expect(beside.filter((method) => method === "GET").length).toBeLessThan(2);
+
+      await box(phone).getByTestId("key").tap();
+      await expect(box(phone).locator(sel.boxText)).toHaveValue("And in this one?");
+      await expect(box(phone).locator(".picture img")).toHaveCount(1);
+      await expect(box(page).locator(".picture")).toHaveCount(0);
+    });
+  } finally {
+    agent.stop();
+  }
+});
+
   try {
     await servingFromApp(page, async (url, ipc) => {
       const phone = await signedInBrowser(browser, url, ipc, PHONE);

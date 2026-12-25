@@ -5,7 +5,7 @@ import { MadeLine } from "../../changes/components/MadeLine";
 import { useRow } from "../../changes/requests";
 import { headingOf } from "../../changes/rows";
 import { Pictures } from "../../../components/ui/Pictures";
-import { addressOf } from "../../box/pictures";
+import { useAddresses } from "../../box/pictures";
 import type { Along, EndingItem, PlanItem, Section, StepRow, TextItem, ThreadItem } from "../threadModel";
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
@@ -169,6 +169,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
   const head = useRef<HTMLElement>(null);
   const planBox = useRef<HTMLDivElement>(null);
   const { items, cwd, running, prompt, along, steps } = section;
+  const addresses = useAddresses(sessionId, along.images);
   const plan = items.find((item): item is PlanItem => item.kind === "plan");
   const pinned = useScrolledPast(planBox, head, running && !!plan);
 
@@ -198,7 +199,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds 
         {pinned && <PinnedPlan todos={plan!.todos} />}
       </header>
       <div className="thread-body">
-        {along.images.length > 0 && <Pictures pictures={along.images.map((image, key) => ({ key, name: image.name || "Attached image", address: addressOf(image), width: image.width, height: image.height }))} />}
+        {along.images.length > 0 && <Pictures pictures={along.images.map((image, key) => ({ key, name: image.name || "Attached image", address: addresses[key], width: image.width, height: image.height }))} />}
         {folded && (
           <div ref={fold} className="step" data-kind="fold">
             <div className="step-row">

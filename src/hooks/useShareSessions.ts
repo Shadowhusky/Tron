@@ -19,6 +19,8 @@ interface Wish {
   device?: string;
   act?: keyof Acts;
   about?: unknown;
+  /** The version of the conversation that the device has. */
+  since?: number;
 }
 
 /**
@@ -65,14 +67,14 @@ export function useShareSessions() {
   }, [isHydrated, told]);
 
   /** Where a device shows a session, only this window can do these. */
-  const grant = useHandler(async ({ n, what, device, act, about, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
+  const grant = useHandler(async ({ n, what, device, act, about, since, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
     const { sessionId = "" } = wish;
     if (what === "rest") return noDeviceLooks(sessionId);
     const does = {
       new: () => openForDevice(wish),
       another: () => openForDevice(wish),
       again: () => reconnectSSH(sessionId),
-      conversation: async () => conversationFor(sessionId),
+      conversation: async () => conversationFor(sessionId, since),
       act: async () => actHere(sessionId, act!, about),
       // It has only let go of one that was not begun there, or that somebody has opened here.
       close: async () => {

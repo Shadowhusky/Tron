@@ -57,6 +57,8 @@ export interface AttachedImage {
   /** In pixels. Missing in conversations from before 1.14. */
   width?: number;
   height?: number;
+  /** On a device: the app has the picture itself under this name, see services/conversationPictures.ts. */
+  at?: string;
 }
 
 // --- AI Behavior Types ---
@@ -64,9 +66,9 @@ export interface AttachedImage {
 export interface AIBehavior {
   ghostText: boolean;      // AI ghost text suggestions (default: true)
   agentsComeBack: boolean; // Claude Code and Codex go on with their conversation after a restart (default: true)
+  staysAwake: boolean;     // The computer does not fall asleep while an agent works (default: true)
   autoDetect: boolean;     // Auto-detect input mode (default: true)
   adviceMode: boolean;     // Advice mode available (default: true)
-  staysAwake: boolean;     // The computer does not fall asleep while an agent works (default: true)
   aiTabTitles: boolean;    // AI-generated tab titles (default: true)
   inputHints: boolean;     // Show mode/shortcut hints (default: true)
 }
@@ -130,10 +132,10 @@ export interface WebServerConfig {
   expose: boolean;   // default: true — bind 0.0.0.0 (network) vs 127.0.0.1 (localhost only)
   /** With the certificate that Tailscale has for this computer. */
   https?: boolean;
-  /** Knows that every device has to sign in since 1.13. */
-  signInTold?: boolean;
   /** The computer does not fall asleep while devices can come and it has power (default: false). */
   staysAwake?: boolean;
+  /** Knows that every device has to sign in since 1.13. */
+  signInTold?: boolean;
 }
 
 export interface TronConfig {

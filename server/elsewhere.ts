@@ -12,7 +12,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -141,7 +141,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", asked);
-  if (channel === "app.conversation") return askApp("app.conversation", asked);
+  if (channel === "app.conversation") return askApp("app.conversation", { ...asked, since: more?.since });
   if (channel === "app.act") return askApp("app.act", { ...asked, act: more?.act, about: more?.about });
   if (channel === "app.another") return make("app.another", { ...asked, cwd: more?.cwd }, client, push);
   if (far.has(id) && ABOUT_ITS_COMPUTER.has(channel)) return askApp("app.far", { ...asked, channel, data: more ?? {} });
@@ -165,13 +165,22 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
 export const forwardInApp = (id: string, client: string, to: object): Promise<{ localPort: number; error?: string }> | undefined =>
   far.has(id) ? askApp("app.far", { id, client, channel: "ssh.forward.add", data: to }) : undefined;
 
-/** Keeps what was pasted for a session on another computer over there. Undefined for every other session. */
-export function keepInApp({ sessionId: id = "", name, bytes }: { sessionId?: string; name?: string; bytes: Buffer }, isTheirs: (client: string) => boolean): Promise<string> | undefined {
-  if (!far.has(id)) return undefined;
+/** For a request beside the socket, which only says which device it is from. */
+async function askBeside<T>(what: string, id: string, isTheirs: (client: string) => boolean, about: object): Promise<T> {
   const client = [...(screens.get(id)?.keys() ?? [])].find(isTheirs);
-  if (!client) return Promise.reject(new Error("That terminal is closed in the app."));
-  return askApp("app.far", { id, client, channel: "file.saveTempImage", data: { name, base64: bytes.toString("base64") } });
+  if (!client) throw new Error("That terminal is closed in the app.");
+  return askApp<T>(what, { id, client, ...about });
 }
+
+/** Keeps what was pasted for a session on another computer over there. Undefined for every other session. */
+export const keepInApp = ({ sessionId: id = "", name, bytes }: { sessionId?: string; name?: string; bytes: Buffer }, isTheirs: (client: string) => boolean) =>
+  far.has(id) ? askBeside<string>("app.far", id, isTheirs, { channel: "file.saveTempImage", data: { name, base64: bytes.toString("base64") } }) : undefined;
+
+/** A picture of the conversation that the app has for a session. */
+export const pictureInApp = (id: string, isTheirs: (client: string) => boolean, at: string) =>
+  askBeside<{ base64: string; mediaType: string }>("app.act", id, isTheirs, { act: "picture", about: at });
+/** Brings one there for a request that is still to come. */
+export const bringToApp = (id: string, isTheirs: (client: string) => boolean, picture: object) => askBeside<string>("app.act", id, isTheirs, { act: "bring", about: picture });
 
 /** Whether a message was about a terminal of the app that this client shows. */
 export function tellAboutApp(channel: string, data: About, client: string) {

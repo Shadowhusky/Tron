@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, createInApp, forwardInApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, createInApp, forwardInApp, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -518,18 +518,44 @@ app.all("/api/ai-proxy/{*path}", express.raw({ type: "*/*", limit: "50mb" }), as
   }
 });
 
+const bytesOf = (req: express.Request): Buffer => (Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+const isFrom = (res: express.Response) => (client: string) => !res.locals.device || partsOf(client)[0] === res.locals.device;
+
 // What is pasted or dropped in a browser. On the socket, nothing else would get through until it has arrived.
 app.post("/api/keep", express.raw({ type: () => true, limit: "26mb" }), async (req, res) => {
   const { sessionId, name } = req.query as Record<string, string | undefined>;
   const { device } = res.locals;
   if (keepsApart && !(device && mayReach(device, { sessionId }))) return void res.status(403).json({ error: "That belongs to another device." });
   try {
-    const file = { sessionId, name, bytes: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) };
-    res.json({ path: await (keepInApp(file, (client) => !device || partsOf(client)[0] === device) ?? fileTools.keep(file, ssh.sshSessions, sshOnly)) });
+    const file = { sessionId, name, bytes: bytesOf(req) };
+    res.json({ path: await (keepInApp(file, isFrom(res)) ?? fileTools.keep(file, ssh.sshSessions, sshOnly)) });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
 });
+
+// The pictures of a conversation that the app has, there and back.
+const PICTURE = /^image\/(png|jpeg|webp|gif)$/;
+app
+  .route("/api/picture")
+  .get(async (req, res) => {
+    const { sessionId = "", at = "" } = req.query as Record<string, string | undefined>;
+    const picture = await pictureInApp(sessionId, isFrom(res), at).catch(() => null);
+    if (!picture || !PICTURE.test(picture.mediaType)) return void res.status(404).json({ error: "That picture is gone." });
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    res.type(picture.mediaType).send(Buffer.from(picture.base64, "base64"));
+  })
+  .post(express.raw({ type: () => true, limit: "26mb" }), async (req, res) => {
+    const { sessionId = "", name = "", width, height } = req.query as Record<string, string | undefined>;
+    const mediaType = req.headers["content-type"] ?? "";
+    if (!PICTURE.test(mediaType)) return void res.status(415).json({ error: "That is no picture." });
+    try {
+      const picture = { base64: bytesOf(req).toString("base64"), mediaType, name, ...(Number(width) && Number(height) && { width: Number(width), height: Number(height) }) };
+      res.json({ at: await bringToApp(sessionId, isFrom(res), picture) });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
 
 app.use("/api", (_req, res) => void res.status(404).json({ error: "Not found" }));
 
