@@ -30,6 +30,9 @@ const FOUND = NAMES.flatMap((name) => {
 });
 if (!windows && !FOUND.includes("/bin/bash") && fs.existsSync("/bin/bash")) FOUND.push("/bin/bash");
 
+/** On a busy Mac bash 3.2 comes too late to give its own child a group, and says so. */
+const BUSY_BASH = /^bash: child setpgid \(.*\): Operation not permitted(\r?\n)?/m;
+
 /** A terminal with a shell of Tron's own, and an agent that can run commands in it. */
 async function open(shell: string, env: Record<string, string> = {}) {
   const home = fs.mkdtempSync(path.join(base, "home-"));
@@ -55,7 +58,11 @@ async function open(shell: string, env: Record<string, string> = {}) {
   };
   const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder }));
   if (started.tells) await expect.poll(() => folder.atPrompt, { timeout: 60_000 }).toBe(true);
-  return { home, folder, seen, type, run: (command: string) => commands.run("a", command), close: () => term.kill() };
+  const run = async (command: string) => {
+    const { stdout, ...how } = await commands.run("a", command);
+    return { stdout: stdout.replace(BUSY_BASH, ""), ...how };
+  };
+  return { home, folder, seen, type, run, close: () => term.kill() };
 }
 
 const fish = FOUND.find((file) => path.basename(file) === "fish");
