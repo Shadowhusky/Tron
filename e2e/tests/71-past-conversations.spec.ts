@@ -79,7 +79,7 @@ test("on a phone it goes on in the app, and opens with its words", async ({ brow
     await look(phone, "past-phone");
     await expectTidy(phone, "the past conversations on a phone");
     await row(phone, "Why is the login page so slow?").tap();
-    await expect(phone.locator(".thread-head h3").last()).toHaveText("Why is the login page so slow?", { timeout: 20_000 });
+    await expect(phone.locator(".thread-head h3").locator("visible=true")).toHaveText("Why is the login page so slow?", { timeout: 20_000 });
     await expect(page.locator(".session-row")).toHaveCount(2);
     expect(agents.starts).toHaveLength(1);
   });
