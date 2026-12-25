@@ -15,8 +15,11 @@ const settings = async (page: Page, section?: string) => {
 };
 const agent = async (page: Page, state: object) =>
   page.evaluate(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ([id, state]) => (window as any).__agentStore.updateState(id, { ...(state as object), permissionResolve: () => {} }),
+    ([id, state]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const store = (window as any).__agentStore;
+      store.updateState(id, { ...(state as object), permissionResolve: () => store.updateState(id, { pendingCommand: null, isAgentRunning: false }) });
+    },
     [await firstSession(page), state] as const,
   );
 const THREAD = [
