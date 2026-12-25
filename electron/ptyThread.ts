@@ -12,6 +12,7 @@ import { lookUpFolder, programIn, ShellFolder } from "../shared/shellFolder.cjs"
 import { atPrompt } from "../shared/shellStart.cjs";
 import { consoleBuild, endShells, startShell } from "../shared/startShell.cjs";
 import { TronCommand } from "../shared/tronCommand.cjs";
+import { HandOver } from "../shared/typedWhole.cjs";
 import { VisibleCommands } from "../shared/visibleCommands.cjs";
 import { Outputs } from "./ipc/outputs";
 import { Sizes } from "./ipc/sizes";
@@ -29,6 +30,7 @@ const outputs = new Outputs(
   },
   (id, command) => post({ type: "commandEnded", id, command }),
 );
+const typist = new HandOver((id, keys) => sessions.get(id)?.write(keys));
 const sizes = new Sizes((id, cols, rows) => outputs.resize(id, cols, rows));
 const sessionOf = (id: string) => {
   const shell = sessions.get(id);
@@ -47,7 +49,7 @@ function typeInto(id: string, data: string, screen?: string) {
     comebacks.typed(id, data);
   }
   folders.get(id)?.typed(data);
-  sessions.get(id)?.write(data);
+  typist.type(id, data);
 }
 
 /** To the shells' process, which passes output and ends to every page, answers to the page that asked, the rest to the main process. */

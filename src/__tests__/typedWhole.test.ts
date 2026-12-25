@@ -1,8 +1,8 @@
 import { createRequire } from "node:module";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { wholeOrNot } from "../features/terminal/wholeOrNot";
 
-const { TypedWhole, BREATH_MS }: typeof import("../../shared/typedWhole.cjs") = createRequire(import.meta.url)("../../shared/typedWhole.cjs");
+const { TypedWhole, HandOver, BREATH_MS, RETURN_AFTER_MS }: typeof import("../../shared/typedWhole.cjs") = createRequire(import.meta.url)("../../shared/typedWhole.cjs");
 
 let now: number;
 let typed: InstanceType<typeof TypedWhole>;
@@ -42,4 +42,30 @@ it("goes for a page that has lost its own connection too", () => {
   expect(type("cd old && rm -rf build\r", (at) => at >= back)).toBe("");
   now += BREATH_MS;
   expect(type("pwd\r", () => true)).toBe("pwd\r");
+});
+
+it("leaves a program time between a paste and its Return, whether or not anybody is still there", () => {
+  vi.useFakeTimers();
+  try {
+    const keys: string[] = [];
+    const typist = new HandOver((id, some) => void keys.push(id + some));
+    const paste = (text: string) => `\x1b[200~${text}\x1b[201~`;
+    typist.type("a", "ls\r");
+    typist.type("a", paste("two\rlines"));
+    expect(keys.splice(0)).toEqual(["als\r", `a${paste("two\rlines")}`]);
+    typist.type("a", `${paste("Fix it")}\r`);
+    vi.advanceTimersByTime(RETURN_AFTER_MS - 1);
+    // Another one, a stop and one of another session. The terminal answers by itself at once.
+    typist.type("a", `${paste("And that")}\r`);
+    typist.type("a", "\x1b");
+    typist.type("b", "pwd\r");
+    typist.type("a", "\x1b[?1;2c");
+    expect(keys.splice(0)).toEqual([`a${paste("Fix it")}`, "bpwd\r", "a\x1b[?1;2c"]);
+    vi.advanceTimersByTime(1);
+    expect(keys.splice(0)).toEqual(["a\r", `a${paste("And that")}`]);
+    vi.advanceTimersByTime(RETURN_AFTER_MS);
+    expect(keys).toEqual(["a\r", "a\x1b"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

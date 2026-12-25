@@ -20,7 +20,7 @@ import { consoleBuild, endShells, startShell } from "../../shared/startShell.cjs
 import { renewAgentSkill } from "../../shared/agentSkill.cjs";
 import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
 import { TronCommand, type CommandAnswer, type Step } from "../../shared/tronCommand.cjs";
-import { TypedWhole } from "../../shared/typedWhole.cjs";
+import { HandOver, TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // Conditional node-pty import — gateway deployments may not have the native module
@@ -334,6 +334,7 @@ export function createSession(
 }
 
 const typed = new TypedWhole();
+const typist = new HandOver((id, keys) => sessions.get(id)?.write(keys));
 /** All input goes through here: an Enter can change the folder. `byAgent` for a command that an agent runs. */
 export function writeToSession(id: string, data: string, byAgent = false) {
   if (!data) return comebacks.seen(id);
@@ -343,7 +344,7 @@ export function writeToSession(id: string, data: string, byAgent = false) {
     comebacks.typed(id, data);
   }
   folders.get(id)?.typed(data);
-  sessions.get(id)?.write(data);
+  typist.type(id, data);
 }
 
 export function resizeSession(id: string, cols: number, rows: number) {

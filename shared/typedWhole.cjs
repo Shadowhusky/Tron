@@ -24,4 +24,34 @@ class TypedWhole {
   }
 }
 
-module.exports = { TypedWhole, BREATH_MS };
+/** Programs take a Return that comes with a paste for a part of it. */
+const RETURN_AFTER_MS = 300;
+
+/**
+ * Hands to the shells what was typed, one thing after the other. The Return behind a paste waits here, for whoever has
+ * sent both may be gone by then: a phone that was put away. What is typed meanwhile comes behind it.
+ */
+class HandOver {
+  #write;
+  #waiting = new Map();
+
+  constructor(write) {
+    this.#write = write;
+  }
+
+  type(id, keys) {
+    const waiting = !isAnswer(keys) && this.#waiting.get(id);
+    if (waiting) return void waiting.push(keys);
+    if (!keys.endsWith("\x1b[201~\r")) return this.#write(id, keys);
+    this.#write(id, keys.slice(0, -1));
+    this.#waiting.set(id, []);
+    setTimeout(() => {
+      const next = this.#waiting.get(id);
+      this.#waiting.delete(id);
+      this.#write(id, "\r");
+      for (const one of next) this.type(id, one);
+    }, RETURN_AFTER_MS);
+  }
+}
+
+module.exports = { TypedWhole, HandOver, BREATH_MS, RETURN_AFTER_MS };

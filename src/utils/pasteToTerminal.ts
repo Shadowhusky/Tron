@@ -1,5 +1,6 @@
 import { hasCommandKey } from "../constants/hotkeys";
 import { IPC } from "../constants/ipc";
+import { isRemoteSession } from "../services/remote-bridge";
 import { blobOf, copyForShell, meansText, placesOf, type AtShell } from "./droppedFiles";
 import { isTouchDevice } from "./platform";
 import { typedPaths } from "./shellPaths";
@@ -92,7 +93,7 @@ export async function readClipboard(shell: AtShell): Promise<string | null> {
   return (await fromBrowser(shell)) || (await fromApp(shell)) || (await fromField(shell));
 }
 
-/** Leaves time for the program to take the paste in before Enter. */
+/** For an older Tron on another computer, which does not leave a program this time itself. See `HandOver` in shared/typedWhole.cjs. */
 const ENTER_AFTER = 300;
 
 /** Gives a program in a session a text as one paste, like Claude Code or Codex, and sends it. */
@@ -100,6 +101,7 @@ export function sendAsPaste(sessionId: string, text: string) {
   const write = (data: string) => window.electron?.ipcRenderer?.send(IPC.TERMINAL_WRITE, { id: sessionId, data });
   // An empty paste would make some look for a picture on the clipboard of their computer.
   if (!text) return write("\r");
+  if (!isRemoteSession(sessionId)) return write(`${asPaste(text, true)}\r`);
   write(asPaste(text, true));
   setTimeout(write, ENTER_AFTER, "\r");
 }

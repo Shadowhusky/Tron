@@ -22,7 +22,7 @@ import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
 import { PastConversations } from "../../shared/pastConversations.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
-import { TypedWhole } from "../../shared/typedWhole.cjs";
+import { HandOver, TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
 import { readSettings } from "./config";
@@ -173,6 +173,7 @@ async function comesBack() {
 }
 
 const typed = new TypedWhole();
+const typist = new HandOver((id, keys) => sessions.get(id)?.write(keys));
 /** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
   if (host.sessions.has(sessionId)) return host.tell({ type: "write", id: sessionId, data, screen });
@@ -180,7 +181,7 @@ function typeInto(sessionId: string, data: string, screen?: string) {
   if (!data || (screen && !typed.mayPass(sessionId, sessions.get(sessionId), data))) return;
   if (screen) outputs.get(sessionId)?.says.typed(data);
   folders.get(sessionId)?.typed(data);
-  sessions.get(sessionId)?.write(data);
+  typist.type(sessionId, data);
 }
 
 export async function getCwd(sessionId: string): Promise<string | null> {
