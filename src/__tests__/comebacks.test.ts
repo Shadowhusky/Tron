@@ -170,6 +170,21 @@ for (const kind of KINDS) {
   });
 }
 
+describe.skipIf(windows || !shellsOf("pwsh").length)("PowerShell that draws its prompt long before it reads", () => {
+  it("starts the program all the same, and once", { timeout: 60_000 }, async () => {
+    const place = new Place("slow");
+    const profile = path.join(place.home, ".config", "powershell", "profile.ps1");
+    fs.mkdirSync(path.dirname(profile), { recursive: true });
+    fs.writeFileSync(profile, "$Global:Reads = $function:PSConsoleHostReadLine\nfunction Global:PSConsoleHostReadLine { Start-Sleep -Milliseconds 1200; $Global:Reads.Invoke() }\n");
+    place.leave({ words: [process.execPath, place.program, "--open"] });
+    const { comebacks, prompt } = place.open(shellsOf("pwsh")[0], "pwsh");
+    await expect.poll(() => prompt.atPrompt, { timeout: 30_000 }).toBe(true);
+    comebacks.seen("one");
+    await expect.poll(() => place.starts.length, { timeout: 20_000 }).toBe(1);
+    await place.close();
+  });
+});
+
 describe.skipIf(windows)("what is noted", () => {
   const [shell] = shellsOf("zsh").concat(shellsOf("bash"));
   const kind = shellIntegration.shellKind(shell ?? "") as Kind;
