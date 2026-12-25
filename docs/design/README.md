@@ -94,7 +94,7 @@ The terminal is drawn by the page or by the graphics processor, and nobody may s
 | The agent asked something | Reply | machine |
 | Working, nothing typed | Stop, with a square. Only a press or ⌃C stops, never Enter | neutral |
 | Working, something typed | Queue | neutral |
-| A command waits for a yes | Run | machine |
+| A command waits for a yes | Run | neutral for the first half second, while a press does not count, then machine |
 | A choice fixed by hand, nothing typed | the word of that choice | neutral |
 | The terminal has the focus | the word stays | neutral |
 | A program has the terminal | Send, where it would say Run. Nothing runs while something else does | machine |
@@ -276,6 +276,10 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
 - A device that came in is ready. It uses the models that are set up on the computer, without seeing a key, and follows when somebody chooses another one there. What is chosen on the device itself stays its own.
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
+- **A terminal begun on a device is one of the app from its first moment.** There it stands in the list, behind what is on the screen, with "On iPhone" beside its name until somebody opens it. Until then the device closes it for good, as its own. After that it is the computer's like all others.
+- The first visit of a device shows what is in front on the computer, and so does closing its last session. Nobody starts with an empty shell while there is work to look at.
+- **Tron's agent has one conversation per session, wherever somebody looks at it.** It runs in the app. The question, the queue, the model, the thinking and what a request changed are the same on every screen, and whoever answers first has answered. A draft, the place somebody reads at and whether the conversation is open belong to the screen.
+- **The computer stays awake while something goes on that nobody has to sit in front of**: an agent that works, or a device that is used. The screen may go dark. After that it stays for half an hour, the time to pick up a phone that has just rung. A phone that gets no answer for 20 seconds says that the computer may be asleep.
 - The app's sessions on other machines stand under the names and in the colours those have in the app. One more terminal there is one of the app too, and whoever opened it closes it. While a machine cannot be reached, the device says so and waits: the app is the one that connects again.
 - A session of the app has the name on every device that it has in the app, unless somebody names it there.
 - While a program serves a page on localhost, its address stands at the right end of the head, and a press offers the ways to open it. It goes when the program ends. Agents only write about such pages, so they have none.

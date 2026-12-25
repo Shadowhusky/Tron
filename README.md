@@ -247,12 +247,15 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 ### Remote access
 - Part of the app, without a separate server. It is off until you turn it on in Settings. If you had Tron before 1.12.1, it stays as it was
 - Settings shows the addresses and the port, and lets you choose who can open them
-- Use this computer’s shell from a phone, a tablet or another computer. Each device has its own sessions
+- Use this computer’s shell from a phone, a tablet or another computer
 - Devices sign in once, with a QR code or a code you type. See [Signing in](#signing-in)
-- The terminals open in the app are there too, marked "In the app". Opening one shows the same shell
+- **The same sessions everywhere.** The terminals open in the app are there too, marked "In the app". Opening one shows the same shell. A new one that you open on the phone stands in the app as well, with the name of the device until you open it there
+- **One conversation with Tron's agent.** It runs in the app, so it goes on when you put the phone away. Read along, answer its questions, stop it or give it more to do on whichever screen is at hand
+- **The computer stays awake** while an agent works and while you use it from another device. The screen can go dark. Settings → Agent turns the first off, and Settings → Remote access can keep it awake for devices that may come at any time. On battery, or with the lid closed, a laptop sleeps as usual
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer
 - A link to `localhost` opens on the phone, also when the dev server only listens on the computer itself or on a server behind it. Tron gives each such page a port of its own, usually 40000 and the last four digits, and lets in only the device that pressed the link. Changes arrive live, as at the computer. This does not work behind a reverse proxy or in a container, where only Tron's own port can be reached
 - After sleep, terminals on other machines are checked at once and reconnect in place
+- While the window of the app is closed on a Mac, devices get shells of their own from the server, as they do from a server without the app
 
 ### Reconnecting in a browser
 
