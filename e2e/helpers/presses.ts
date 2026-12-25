@@ -22,7 +22,7 @@ const SETTLED = "[aria-current], [aria-checked=true]:not([role=switch], [role=me
 const buttons = (page: Page, wanted = "") =>
   page.evaluate(([all, settled, wanted]) => {
     const names = new Map<string, number>();
-    const dialog = [...document.querySelectorAll<HTMLElement>("[aria-modal=true]")].filter((el) => el.checkVisibility()).at(-1);
+    const dialog = [...document.querySelectorAll<HTMLElement>("[aria-modal=true], dialog:modal")].filter((el) => el.checkVisibility()).at(-1);
     return [...document.querySelectorAll<HTMLElement>(all)].flatMap((el) => {
       if (el.closest(`.xterm, [inert], ${settled}`) || (dialog && !dialog.contains(el)) || (el as HTMLButtonElement).disabled || !el.checkVisibility({ opacityProperty: false, visibilityProperty: true })) return [];
       let box = el.getBoundingClientRect();

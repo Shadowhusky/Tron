@@ -133,7 +133,11 @@ test("what a session printed is still there after everything has ended at once",
   await screen(page).toMatch(/[❯%$#>]\s*$/);
   await shell(page, "echo kept-$((40+2))\r");
   await screen(page).toContain("kept-42");
-  await page.waitForTimeout(3000); // it is written every two seconds
+  const [history, layout] = ["terminal-history", "tron.sessions.json"].map((name) => path.join(profile, name));
+  const left = () => (fs.existsSync(history) ? fs.readdirSync(history).map((name) => fs.readFileSync(path.join(history, name), "utf8")).join() : "");
+  // It is written every two seconds, and a busy disk can take its time.
+  await expect.poll(left, { timeout: 20_000 }).toContain("kept-42");
+  await page.waitForTimeout(500);
   const parts = await app.evaluate(({ app }) => app.getAppMetrics().map(({ pid }) => pid));
   const ended = new Promise((done) => app.process().once("exit", done));
   for (const pid of parts.reverse()) {
@@ -145,8 +149,7 @@ test("what a session printed is still there after everything has ended at once",
   }
   await ended;
   // For a failure on a machine that nobody can look at.
-  const [history, layout] = ["terminal-history", "tron.sessions.json"].map((name) => path.join(profile, name));
-  if (fs.existsSync(history)) for (const name of fs.readdirSync(history)) console.log("Left:", name, fs.readFileSync(path.join(history, name), "utf8").includes("kept-42"));
+  console.log("Left:", left().includes("kept-42"));
   if (fs.existsSync(layout)) console.log("Sessions:", fs.readFileSync(layout, "utf8").match(/"activeSessionId":"[^"]+"/g));
 
   const again = await launchTron(profile);
