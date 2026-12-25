@@ -118,12 +118,20 @@ export function provideLinks(term: Terminal, { disk, around, openPage, openFile 
   let mouse: MouseEvent | null = null;
   /** A press that came before the answer. */
   let press: (Cell & { event: MouseEvent }) | null = null;
-  const follow = ({ x, y, event }: Cell & { event: MouseEvent }) => current.links?.find(({ range }) => holds(range, x, y))?.activate(event, "");
+  const pageLinks = (line: number) => {
+    const { rows, top, pages } = pagesIn(line - 1);
+    return pages.map((link) => linkFor(partsOf(rows, top, link), line, link.url, (event) => openPage(link.url, event)));
+  };
+  /** Tells whether there was one. */
+  const follow = ({ x, y, event }: Cell & { event: MouseEvent }) => {
+    const link = [...pageLinks(y), ...(current.links ?? [])].find(({ range }) => holds(range, x, y));
+    link?.activate(event, "");
+    return !!link;
+  };
 
   const pages: ILinkProvider = {
     provideLinks(line, callback) {
-      const { rows, top, pages } = pagesIn(line - 1);
-      const links = pages.map((link) => linkFor(partsOf(rows, top, link), line, link.url, (event) => openPage(link.url, event)));
+      const links = pageLinks(line);
       callback(links.length ? links : undefined);
     },
   };
@@ -167,12 +175,13 @@ export function provideLinks(term: Terminal, { disk, around, openPage, openFile 
       on("mousemove", (event) => event.isTrusted && (mouse = event));
       on("mouseleave", () => (mouse = null));
       on("mousedown", (event) => (down = { ...cellAt(event), at: performance.now() }));
-      // A tap, or somebody who is faster than the answer. xterm follows only a link that it knew when the button went down.
+      // A tap, or somebody who is faster than the answer. xterm follows only a link that it knew when the button went
+      // down, and it knows none, not even one of a page, before everybody has answered.
       on("mouseup", (event) => {
         const { x, y } = cellAt(event);
         if (event.button || x !== down.x || y !== down.y || y !== current.line || term.hasSelection()) return;
-        if (!current.links) press = { x, y, event };
-        else if (current.at > down.at) follow({ x, y, event });
+        if (current.links && current.at <= down.at) return;
+        if (!follow({ x, y, event }) && !current.links) press = { x, y, event };
       });
     },
     dispose() {

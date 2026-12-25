@@ -155,6 +155,13 @@ test("a tap on a phone opens what it is on, also the part of a path in the next 
     const [x, y] = await middleOf(page, /[\w.]*sx:2|[\w.]*Pane\.tsx/.exec(last)![0]);
     await page.touchscreen.tap(x, y);
     await expect(menu(page)).toContainText("src/components/layout/TerminalPane.tsx:2");
+    await page.keyboard.press("Escape");
+
+    // The first touch opens a page as well, before the files of that row were looked for.
+    await shows(page, "page.txt", "Docs at https://vite.dev/config and more.\n");
+    await expectScreen(screen(page)).toContain("vite.dev");
+    await page.touchscreen.tap(...(await middleOf(page, "vite.dev")));
+    await expect(page.getByRole("menu", { name: "Link" })).toContainText("https://vite.dev/config");
     await context.close();
   } finally {
     await tron.end();
