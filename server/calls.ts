@@ -33,6 +33,7 @@ function readWanted(about: unknown): Wanted {
 const WORDS = { needs: "Needs you", finished: "Has finished" };
 const minutes = (ms: number) => Math.round(ms / 60_000);
 const lasted = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : minutes(ms) < 60 ? `${minutes(ms)} min` : `${Math.floor(minutes(ms) / 60)} h ${minutes(ms) % 60} min`);
+const LONGEST_QUESTION = 300;
 const outcome = ({ what, command }: Event) => (command ? `${command.code ? "Failed" : "Done"} after ${lasted(command.ms)}` : WORDS[what]);
 
 export class Calls {
@@ -76,8 +77,8 @@ export class Calls {
 
   /** `waiting` is how many agents wait in all, for the number on the icon. */
   call(device: string, event: Event, { host, waiting }: { host: string; waiting: number }) {
-    const { id, name } = event;
-    const body = `${outcome(event)}${host ? ` on ${host}` : ""}`;
+    const { id, name, asks } = event;
+    const body = asks ? `${asks.slice(0, LONGEST_QUESTION)}${host ? `\nOn ${host}` : ""}` : `${outcome(event)}${host ? ` on ${host}` : ""}`;
     return this.#send(device, id, { title: name.trim().split("\n")[0].slice(0, LONGEST_NAME), body, address: `#session=${encodeURIComponent(id)}` }, waiting);
   }
 

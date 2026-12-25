@@ -49,7 +49,7 @@ export function useShareSessions() {
         const needsYou = !!status?.permission;
         const { key, name, colour } = machineOf(id);
         return [{
-          id, name: names.get(id) || session.title || "Terminal", working: !!status?.active && !needsYou, needsYou,
+          id, name: names.get(id) || session.title || "Terminal", working: !!status?.active && !needsYou, needsYou, ...(needsYou && status.asks && { asks: status.asks }),
           ...(isOverSsh(session) && { machine: { key, name, colour } }),
           ...(session.disconnected && { away: whyAway(session.disconnected) }),
           ...(id === front && { isFront: true }),

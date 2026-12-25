@@ -18,13 +18,14 @@ describe("the choices that an agent offers", () => {
       " Esc to cancel · Tab to amend", "", "",
     ))).toEqual({
       question: "Do you want to proceed?",
+      about: "Bash command: rm -rf build Remove the build folder",
       answers: [{ number: "1", text: "Yes", more: "" }, { number: "2", text: "Yes, and don't ask again for rm", more: "commands in /srv/orchard" }, { number: "3", text: "No", more: "" }],
     });
   });
 
   it("are read from its boxes before 2.1", () => {
     expect(choicesIn(lines("╭─ Edit file ─────────────────╮", "│ src/cart.ts                 │", "│                             │", "│ Do you want to make this    │", "│ edit to cart.ts?            │", "│ ❯ 1. Yes                    │", "│   2. No                     │", "╰─────────────────────────────╯")))
-      .toEqual({ question: "Do you want to make this edit to cart.ts?", answers: YES_NO });
+      .toEqual({ question: "Do you want to make this edit to cart.ts?", about: "src/cart.ts", answers: YES_NO });
   });
 
   it("are read from Codex, without the keys that a phone lacks", () => {
@@ -36,6 +37,7 @@ describe("the choices that an agent offers", () => {
       "  Press enter to confirm or esc to cancel",
     ))).toEqual({
       question: "Would you like to run the following command?",
+      about: "$ npm test",
       answers: [{ number: "1", text: "Yes, proceed", more: "" }, { number: "2", text: "Yes, and don't ask again for commands that start with `npm test`", more: "" }, { number: "3", text: "No, and tell Codex what to do differently", more: "" }],
     });
   });
@@ -47,7 +49,7 @@ describe("the choices that an agent offers", () => {
 
   it("go on below a line, and end with how to use the keys", () => {
     expect(choicesIn(lines("Shall I write a test for it as well", "", "❯ 1. Yes", "  2. Something else.", "────────", "  3. Talk about it", "", "Enter to select · ↑/↓ to navigate · Esc to cancel")))
-      .toEqual({ question: "Shall I write a test for it as well", answers: [YES_NO[0], { number: "2", text: "Something else.", more: "" }, { number: "3", text: "Talk about it", more: "" }] });
+      .toEqual({ question: "Shall I write a test for it as well", about: "", answers: [YES_NO[0], { number: "2", text: "Something else.", more: "" }, { number: "3", text: "Talk about it", more: "" }] });
   });
 
   it.each([

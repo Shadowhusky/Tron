@@ -29,6 +29,22 @@ it("calls when an agent waits, and when it has finished", async () => {
   expect(told).toEqual(["Session a needs", "Session a finished"]);
 });
 
+it("says what it is about, also when the next question follows at once", async () => {
+  const asked: (string | undefined)[] = [];
+  attention = new Attention(async ({ asks }) => (asked.push(asks), "told"));
+  const asks = (text?: string) => attention.hear({ id: "a", name: "Orchard", working: false, needsYou: true, asks: text });
+  attention.hear({ id: "a", name: "Orchard", working: true, needsYou: false });
+  asks("Do you want to proceed?\nrm -rf build");
+  await pass(4);
+  // The phone that opens it makes the terminal narrower.
+  asks("Do you want to\nproceed?\nrm -rf build");
+  await pass(60);
+  expect(asked).toEqual(["Do you want to proceed?\nrm -rf build"]);
+  asks("Which library should we use?");
+  await pass(4);
+  expect(asked.slice(1)).toEqual(["Which library should we use?"]);
+});
+
 it("does not call for what is over in a moment, or was so before", async () => {
   is("waiting");
   await pass(60);

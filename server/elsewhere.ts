@@ -9,7 +9,7 @@ import type { EventPusher } from "./handlers/terminal.js";
 import { partsOf } from "./pages.js";
 
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
+export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
   id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number;

@@ -68,4 +68,5 @@ export function answerAsk(sessionId: string, answer: Answer) {
 }
 
 export const isAsked = (sessionId: string) => waiting.has(sessionId);
+export const askIn = (sessionId: string) => waiting.get(sessionId)?.[0].approval;
 export const useAsk = (sessionId: string) => useSyncExternalStore(watch, () => waiting.get(sessionId)?.[0] ?? null);

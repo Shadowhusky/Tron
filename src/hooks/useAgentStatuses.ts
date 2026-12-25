@@ -2,12 +2,15 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { IPC } from "../constants/ipc";
 import { AgentContext } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
-import { isAsked } from "../features/command/asks";
+import { describeApproval } from "../features/box/approval";
+import { askIn, isAsked } from "../features/command/asks";
+import { choicesIn } from "../features/terminal/choices";
 import { programIn } from "../features/terminal/waiting";
 import { agentThere, forgetActivity, notePrinted, readActivity } from "../services/agentActivity";
 import { isAtPrompt, runningCommand } from "../services/blocks";
 import { readAgentTitle, readProgramStatus } from "../services/programSays";
-import { readWait } from "../services/terminalBuffer";
+import { readScreenBuffer, readWait } from "../services/terminalBuffer";
+import { sameWords } from "../utils/sameWords";
 import { resolveAgentLabel, stepAgentWatch, stepSignalWatch, type AgentWatch, type SignalWatch } from "../utils/agentStatusDisplay";
 import { useHandler } from "./useHandler";
 
@@ -17,6 +20,8 @@ export interface AgentStatus {
   active: boolean;
   /** Somebody is needed there. */
   permission: boolean;
+  /** What for, in the words of the question. */
+  asks?: string;
   /** For so long it works. */
   elapsedSeconds?: number;
 }
@@ -25,7 +30,15 @@ const LOOK_EVERY_MS = 500;
 
 const same = (a: AgentStatus[], b: AgentStatus[]) =>
   a.length === b.length &&
-  a.every((one, i) => one.sessionId === b[i].sessionId && one.active === b[i].active && one.permission === b[i].permission && one.elapsedSeconds === b[i].elapsedSeconds);
+  a.every((one, i) => one.sessionId === b[i].sessionId && one.active === b[i].active && one.permission === b[i].permission && one.elapsedSeconds === b[i].elapsedSeconds && one.asks === b[i].asks);
+
+const ROWS = 40;
+const inWords = (question?: { title: string; code?: string }) => question && [question.title, question.code].filter(Boolean).join("\n");
+/** Of an agent in the terminal. */
+function askedThere(id: string) {
+  const menu = choicesIn(readScreenBuffer(id, ROWS) ?? "");
+  return menu ? inWords({ title: menu.question, code: menu.about }) : undefined;
+}
 
 const tell = (event: string, detail: object) => window.dispatchEvent(new CustomEvent(event, { detail }));
 
@@ -38,6 +51,8 @@ export function useAgentStatuses(): AgentStatus[] {
   const reported = useRef(new Map<string, SignalWatch>());
   const watched = useRef(new Map<string, AgentWatch>());
   const asking = useRef(new Set<string>());
+  /** The question that somebody was told about last. */
+  const questions = useRef(new Map<string, string>());
 
   const labelOf = (id: string) => {
     const session = sessions.get(id);
@@ -48,11 +63,12 @@ export function useAgentStatuses(): AgentStatus[] {
     const own = store?.getSessionSnapshot(id);
     if (own?.isAgentRunning || own?.pendingCommand != null) {
       watched.current.delete(id);
-      return { sessionId: id, active: true, permission: own.pendingCommand != null || readWait(id) === "secret" };
+      const wants = own.pendingCommand != null ? inWords(describeApproval(own.pendingCommand, own.pendingKind ?? "command", null, sessions.get(id)?.cwd)) : undefined;
+      return { sessionId: id, active: true, permission: own.pendingCommand != null || readWait(id) === "secret", asks: wants };
     }
 
     // It waits for a yes to something it wants from Tron, whatever it says of itself.
-    if (isAsked(id)) return { sessionId: id, active: true, permission: true };
+    if (isAsked(id)) return { sessionId: id, active: true, permission: true, asks: inWords(askIn(id)) };
 
     const { works, asks, said, seconds } = readActivity(id, now);
     let step;
@@ -66,10 +82,17 @@ export function useAgentStatuses(): AgentStatus[] {
       if (isAtPrompt(id)) watched.current.delete(id);
       else watched.current.set(id, (step = stepAgentWatch(watched.current.get(id), { active: works || asks, permission: asks }, now)).watch);
     }
-    if (step?.event) tell("tron:externalAgent", { sessionId: id, kind: step.event, label: labelOf(id), waitsFor: said?.kind });
+    const wants = asks ? askedThere(id) : undefined;
+    // The next question can follow at once, and then it never stopped asking.
+    const before = questions.current.get(id);
+    const isNext = !!before && !!wants && !sameWords(before, wants);
+    if (wants) questions.current.set(id, wants);
+    else if (!asks) questions.current.delete(id);
+    const event = step?.event ?? (isNext ? "needs-approval" : null);
+    if (event) tell("tron:externalAgent", { sessionId: id, kind: event, label: labelOf(id), waitsFor: said?.kind, asks: wants });
     if (step && (works || asks)) {
       const since = step.watch.turnStart ?? now;
-      return { sessionId: id, active: true, permission: asks, elapsedSeconds: seconds ?? Math.floor((now - since) / 1000) };
+      return { sessionId: id, active: true, permission: asks, asks: wants, elapsedSeconds: seconds ?? Math.floor((now - since) / 1000) };
     }
 
     // A program that asks something waits for the person as much as an agent does.

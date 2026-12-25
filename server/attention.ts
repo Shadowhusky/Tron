@@ -7,8 +7,10 @@ export interface Session {
   name: string;
   working: boolean;
   needsYou: boolean;
+  /** What for, as far as that is known. */
+  asks?: string;
 }
-export interface Event extends Pick<Session, "id" | "name"> {
+export interface Event extends Pick<Session, "id" | "name" | "asks"> {
   what: "needs" | "finished";
   command?: Ended;
 }
@@ -24,12 +26,15 @@ const LATER = 15_000;
 /** Whoever has not touched anything for so long is not there. */
 export const LEFT = 60_000;
 
+/** Without the ends of lines, which move with the width of a terminal. */
+const letters = (text = "") => text.replace(/\s+/g, "");
 const later = (run: () => unknown, wait: number) => setTimeout(run, wait).unref();
 
 interface Known {
   name: string;
   working: boolean;
   needsYou: boolean;
+  asks?: string;
   /** When it began to work. */
   since: number;
   timer?: NodeJS.Timeout;
@@ -50,12 +55,14 @@ export class Attention {
     sessions.forEach((session) => this.hear(session));
   }
 
-  hear({ id, name, working, needsYou }: Session) {
+  hear({ id, name, working, needsYou, asks }: Session) {
     const before = this.#known.get(id);
-    if (before && before.working === working && before.needsYou === needsYou) return void (before.name = name);
+    const isSame = before && before.working === working && before.needsYou === needsYou;
+    // The next question can follow at once, and then it never stopped asking.
+    if (isSame && (!needsYou || letters(before.asks) === letters(asks))) return void Object.assign(before, { name, asks });
     clearTimeout(before?.timer);
     const goesOn = before?.working || before?.needsYou;
-    const now: Known = { name, working, needsYou, since: goesOn ? before!.since : Date.now() };
+    const now: Known = { name, working, needsYou, asks, since: goesOn ? before!.since : Date.now() };
     this.#known.set(id, now);
     // What was so before anybody looked is no news.
     if (!before) return;
@@ -88,7 +95,7 @@ export class Attention {
   /** Until somebody has answered, or was called. */
   #ask(state: Known, id: string, wait = SETTLED) {
     state.timer = later(async () => {
-      const told = await this.#tell({ id, name: state.name, what: "needs" }).catch(() => "told");
+      const told = await this.#tell({ id, name: state.name, asks: state.asks, what: "needs" }).catch(() => "told");
       if (told !== "told" && this.#known.get(id) === state) this.#ask(state, id, LATER);
     }, wait);
   }

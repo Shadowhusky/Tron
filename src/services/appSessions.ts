@@ -12,6 +12,8 @@ export interface AppSession {
   /** An agent works in it, or waits for an answer. */
   working?: boolean;
   needsYou?: boolean;
+  /** What for. */
+  asks?: string;
   /** The other computer that it is on, where the app is connected over SSH. */
   machine?: AppMachine;
   /** That one cannot be reached now, and why the app does not try again by itself. */

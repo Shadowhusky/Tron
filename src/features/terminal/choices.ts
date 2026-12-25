@@ -1,6 +1,8 @@
 /** A question of Claude Code or Codex with numbered answers, as it stands at the bottom of their screen. */
 export interface Choices {
   question: string;
+  /** What it is about, as far as that is clear: the command, or the reason. */
+  about: string;
   /** `more` goes on with the text in the rows below it, or explains it. */
   answers: { number: string; text: string; more: string }[];
 }
@@ -18,7 +20,7 @@ const BOXES = /^(?:\[[ x✓✔]\]|[☐☑☒])/i;
 /** `(y)`, `(esc)` and the like name keys that nobody presses here. */
 const KEY_HINT = /\s*\((?:[a-z]|esc|enter|shift\+tab)\)$/i;
 const FRAME = /^\s*[│┃|]|[│┃|]\s*$/g;
-const RULE = /^\s*[─━═╌╭╰╮╯]{3,}/;
+const RULE = /^\s*(?:[─━═╌]{3,}|[╭╰┌└][─━])/;
 
 const without = (text: string) => text.replace(KEY_HINT, "");
 
@@ -45,7 +47,12 @@ export function choicesIn(screen: string): Choices | null {
   if (others > FOOTER_ROWS) return null;
 
   const above = rows.slice(Math.max(0, menu[0].at - QUESTION_ROWS), menu[0].at);
-  const parts = above.slice(above.map((row) => RULE.test(row)).lastIndexOf(true) + 1).map((row) => row.trim()).join("\n").split(/\n{2,}/).map((part) => part.trim().replaceAll("\n", " ")).filter(Boolean);
+  const line = above.map((row) => RULE.test(row)).lastIndexOf(true);
+  const parts = above.slice(line + 1).map((row) => row.trim()).join("\n").split(/\n{2,}/).map((part) => part.trim().replaceAll("\n", " ")).filter(Boolean);
   const question = parts.filter((part) => part.endsWith("?")).at(-1) ?? parts.at(-1);
-  return question && question.length <= MOST_LETTERS ? { question, answers } : null;
+  if (!question || question.length > MOST_LETTERS) return null;
+  // Without a line above it, nobody knows where the question begins.
+  const at = parts.indexOf(question);
+  const about = [...(line < 0 ? [] : parts.slice(0, at)), ...parts.slice(at + 1)].join(": ");
+  return { question, about: about.length > MOST_LETTERS ? `${about.slice(0, MOST_LETTERS)}…` : about, answers };
 }

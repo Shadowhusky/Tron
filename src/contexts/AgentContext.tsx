@@ -109,11 +109,12 @@ export class AgentStore {
       // Claude Code / Codex panes (detected by the status-bar bridge).
       window.addEventListener("tron:externalAgent", (e: Event) => {
         const d = (e as CustomEvent).detail as
-          | { sessionId: string; kind: "finished" | "needs-approval"; label: string; waitsFor?: BlockedKind }
+          | { sessionId: string; kind: "finished" | "needs-approval"; label: string; waitsFor?: BlockedKind; asks?: string }
           | undefined;
         if (!d) return;
         if (this.isSeen(d.sessionId)) return;
-        if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
+        if (d.kind === "needs-approval" && d.asks) this.pushNotification(d.sessionId, "waiting", d.asks, d.label);
+        else if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
         else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
       });
       window.addEventListener("tron:programCalls", (e: Event) => {
@@ -132,13 +133,13 @@ export class AgentStore {
   /** On screen, in the app the person uses now. */
   isSeen = (sessionId: string) => this.activeSessionIdsForNotifs.has(sessionId) && appFocused();
 
-  /** Add a cross-tab toast notification (auto-dismisses). */
-  pushNotification = (sessionId: string, kind: NoticeKind, message: string) => {
+  /** Add a cross-tab toast notification (auto-dismisses). `name` heads the one of the system, where nothing else tells the session. */
+  pushNotification = (sessionId: string, kind: NoticeKind, message: string, name = "Tron") => {
     if (this.silent.has(sessionId)) return;
     const id = ++this.notifId;
     this.notifications = [...this.notifications, { id, sessionId, kind, message }];
     this.notifyNotifications();
-    notifyDesktop(message, sessionId);
+    notifyDesktop(name, message, sessionId);
     setTimeout(() => this.dismissNotification(id), 8000);
   };
 

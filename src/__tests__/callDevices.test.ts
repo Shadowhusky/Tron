@@ -64,6 +64,17 @@ describe("a device", () => {
     expect(phone.read(service.got[1].body)).toMatchObject({ notification: { body: "Has finished on Studio Mac" }, app_badge: "0" });
   });
 
+  it("hears what the agent wants to know", async () => {
+    const phone = service.browser("phone");
+    await caller.channels["calls.want"]({ ...phone.subscription, origin: ORIGIN }, "phone");
+    app("working");
+    await pass(20);
+    caller.heardApp([{ id: "a", name: "Fix the login", working: false, needsYou: true, asks: "Do you want to proceed?\nBash command: npm test" }]);
+    await pass(4);
+    await calls(1);
+    expect(phone.read(service.got[0].body)).toMatchObject({ notification: { title: "Fix the login", body: "Do you want to proceed?\nBash command: npm test\nOn Studio Mac" } });
+  });
+
   it("hears where an agent is that works on another computer", async () => {
     const phone = service.browser("phone");
     await caller.channels["calls.want"]({ ...phone.subscription, origin: ORIGIN }, "phone");

@@ -65,11 +65,15 @@ test("a question of Claude Code can be answered with one press on a phone", asyn
     await text.fill("");
     await expect(choices).toBeVisible();
 
+    // Whoever works in another session hears what the next question is, although it follows at once.
+    await page.getByTestId("tab-create").click();
     const second = choices.getByRole("button", { name: /don't ask again/ });
     await expect(second).toHaveAttribute("data-counts");
     await second.tap();
     await expectScreen(shell(phone)).toContain("chose 2");
     await expect(choices.locator("h3")).toHaveText("Which library should we use?");
+    await expect(page.locator(".notice", { hasText: "Clean up" })).toContainText("Which library should we use?");
+    await look(page, "asks-notice");
     await look(phone, "asks-two");
     await expect(choices.getByRole("button").last()).toHaveAttribute("data-counts");
     await choices.getByRole("button").last().tap();

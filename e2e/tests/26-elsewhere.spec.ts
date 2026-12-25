@@ -29,7 +29,9 @@ const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
 test("a browser opens a terminal of the app: the same shell, let go when closed", async ({ page, browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     await run(page, "echo from-the-app-$((6*7))", "from-the-app-42");
+    const first = await firstSession(page);
     await page.getByTestId("tab-create").click();
+    await expect(page.locator(".workspace-tab[data-active] [data-pane-session]")).not.toHaveAttribute("data-pane-session", first);
     await run(page, "mkdir orchard; cd orchard; echo in-front-$((6*7))", "in-front-42");
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
 

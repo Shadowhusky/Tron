@@ -9,10 +9,10 @@ export function setDesktopNotificationsEnabled(on: boolean): void {
  * OS notification while Tron isn't the focused window — in-app toasts go
  * unseen then. Clicking it brings the session's tab forward.
  */
-export function notifyDesktop(body: string, sessionId: string): void {
+export function notifyDesktop(title: string, body: string, sessionId: string): void {
   if (!enabled || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   if (document.hasFocus()) return;
-  const n = new Notification("Tron", { body });
+  const n = new Notification(title, { body });
   n.onclick = () => {
     window.focus();
     window.dispatchEvent(new CustomEvent("tron:focusSession", { detail: { sessionId } }));

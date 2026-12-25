@@ -13,7 +13,7 @@ import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; machine?: Machine; away?: string; isFront?: boolean; from?: From };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: Machine; away?: string; isFront?: boolean; from?: From };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -222,8 +222,8 @@ export function registerElsewhereHandlers(window: typeof page) {
     goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, machine, away, isFront, from }) => ({
-        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(isFront === true && { isFront }),
+      .map(({ id, name, working, needsYou, asks, machine, away, isFront, from }) => ({
+        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(isFront === true && { isFront }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),
