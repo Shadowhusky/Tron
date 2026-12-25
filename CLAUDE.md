@@ -23,7 +23,7 @@ src/
     commandClassifier.ts  # Command classification (case-insensitive), smartQuotePaths(), isInteractiveCommand()
     terminalState.ts      # Terminal state classifier (idle/busy/server/input_needed), scaffold duplicate check, autoCd
     contextCleaner.ts     # ANSI stripping, output collapsing, truncation
-    dangerousCommand.ts   # Dangerous command detection (rm -rf, sudo, git force-push, etc.)
+    dangerousCommand.ts   # What destroys something or reaches others, by program and arguments (shellCalls.ts reads the line). A new rule goes with a line in its test
     theme.ts              # Theme token registry, themeClass() helper
     motion.ts             # Shared framer-motion variants
   contexts/           # React contexts (Layout, Theme, History, Agent)
