@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, expect } from "../fixtures/app";
 import { startModel } from "../helpers/model";
+import { firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 import { typeInTerminal } from "../helpers/terminal";
@@ -29,6 +30,9 @@ test("a misspelt command is offered again, and only Tab asks a model about anoth
     await expect(hint).toContainText("Type a command");
 
     await typeInTerminal(page, "grep nothing /dev/null");
+    // Windows mixes up what is typed ahead.
+    const id = await firstSession(page);
+    await expect.poll(() => page.evaluate((id) => window.electron!.ipcRenderer.getHistory(id), id)).toMatch(/TronBlockStart;[\d;]*grep[^]*TronBlockEnd[^]*TronPrompt/);
     await typeInTerminal(page, "ls nowhere-to-be-found");
     await expect(hint).toContainText("Have project-test fix it");
     expect(asked).toHaveLength(0);
