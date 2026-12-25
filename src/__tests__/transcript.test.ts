@@ -287,6 +287,11 @@ describe("what stands in the file of Codex", () => {
     expect(steps[6].payload).toMatchObject({ search: "export const total = 1", replace: "export const total = 2", startedAt: 1_800_000_000_000, finishedAt: 1_800_000_012_000 });
   });
 
+  it("names the files when a command only reads some", () => {
+    const reads = (...paths: string[]) => item({ type: "CommandExecution", command: ["/bin/zsh", "-lc", "x"], parsed_cmd: paths.map((path) => ({ type: "read", cmd: `cat ${path}`, name: path, path })), status: "completed", aggregated_output: "", exit_code: 0 });
+    expect(shown(thread(asks("Go"), reads("src/cart.ts", "src/index.ts", "src/cart.ts")).steps)[1]).toBe("executed: Read file: src/cart.ts, src/index.ts");
+  });
+
   it("tells what was sent in between from a request, also when the beginning of the turn has not been read", () => {
     expect(shown(thread(runs("npm test"), asks("Leave the discount as it is")).steps)).toEqual(["separator: ", "executed: npm test", "steered: Leave the discount as it is"]);
     // The context can be shortened first in a turn.

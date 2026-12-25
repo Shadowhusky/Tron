@@ -2,6 +2,8 @@ export interface Word {
   text: string;
   /** Some of it stands in quotes, so it can be a sentence, or another command. */
   quoted: boolean;
+  /** Where it begins in the line. */
+  at: number;
 }
 
 /** One program with what it gets, as a shell would start it. */
@@ -34,8 +36,8 @@ export function callsIn(text: string): Call[] {
     let target: (typeof TARGETS)[string] | undefined;
     let bodies: { call: Call; end: string }[] = [];
 
-    const write = (letters: string, quoted = false) => {
-      word = { text: (word?.text ?? "") + letters, quoted: quoted || !!word?.quoted };
+    const write = (letters: string, quoted = false, from = at) => {
+      word = { text: (word?.text ?? "") + letters, quoted: quoted || !!word?.quoted, at: word?.at ?? from };
     };
     const endWord = () => {
       if (!word) return;
@@ -54,10 +56,11 @@ export function callsIn(text: string): Call[] {
     };
     /** From behind the opening sign to behind the closing one. */
     const nest = (from: number, close: string) => {
+      const began = at;
       at = from;
       call.inside.push(...read(close));
       at++;
-      write("$()");
+      write("$()", false, began);
     };
     const isPair = () => text.indexOf("`", at + 1) > 0;
 

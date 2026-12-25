@@ -25,7 +25,7 @@ const commandIn = (command) => (Array.isArray(command) ? (/^-\w*c$/.test(command
 /** One that only reads, lists or looks for something is shown as that. */
 function aimOf({ command, parsed_cmd: parsed }) {
   const [{ type, path: at, query } = {}, more] = parsed ?? [];
-  if (!more && type === "read" && at) return ["Read", { file_path: at }];
+  if (type === "read" && parsed.every((part) => part.type === "read" && part.path)) return ["Read", { file_path: [...new Set(parsed.map((part) => part.path))].join(", ") }];
   if (!more && type === "search" && query) return ["Grep", { pattern: query, ...(at && { path: at }) }];
   if (!more && type === "list_files" && at) return ["LS", { path: at }];
   return ["Bash", { command: commandIn(command) }];

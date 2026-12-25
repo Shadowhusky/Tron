@@ -61,7 +61,7 @@ function describeDone(name: string, input: Input): string {
   }
 }
 
-const LABEL_KEYS = ["file_path", "notebook_path", "path", "command", "pattern", "query", "url", "description", "paths"];
+const LABEL_KEYS = ["file_path", "notebook_path", "path", "command", "pattern", "query", "url", "description", "paths", "title", "action", "to", "summary", "files"];
 
 /** Only what the labels read — a Write's content or an Edit's strings would
  *  bloat the persisted session file. */

@@ -1,4 +1,5 @@
 import type { AgentStep } from "../../types";
+import { callsIn, type Call } from "../../utils/shellCalls";
 
 /** Separates what was done from what came back, inside one step's output. */
 export const SPLIT = "\n---\n";
@@ -128,6 +129,38 @@ const HEADS: [RegExp, Reader][] = [
   [/^Internal error running .+?: ([\s\S]*)$/, ([detail]) => said("Something went wrong in Tron", { outcome: "failed", detail })],
 ];
 
+/** An agent is known by its name, and nobody wants to read a number. */
+const nameOf = (agent: unknown) => (typeof agent === "string" && /^[A-Za-z][\w -]*$/.test(agent) && !/\d{3}|^a[0-9a-f]{8}/.test(agent) ? agent : "another agent");
+/** What Claude Code does besides work on files. */
+const THEIR_TOOLS: Record<string, (input: Record<string, unknown>) => Deed> = {
+  SendMessage: ({ to, summary }) => said(summary ? `Told ${nameOf(to)}: ${summary}` : `Wrote to ${nameOf(to)}`),
+  SendUserFile: ({ files }) => said(Array.isArray(files) && files.length > 1 ? `Sent ${files.length} files` : "Sent a file"),
+  TaskStop: () => said("Stopped something in the background"),
+  KillShell: () => said("Stopped something in the background"),
+  TaskOutput: () => said("Looked at something in the background"),
+  BashOutput: () => said("Looked at something in the background"),
+  Monitor: ({ description }) => said(description ? `Waited for ${description}` : "Waited for something in the background"),
+  ListAgents: () => said("Looked who else is at work"),
+  PushNotification: () => said("Sent a notification"),
+  ScheduleWakeup: () => said("Set a time to go on"),
+  CronCreate: () => said("Planned a task"),
+  EnterWorktree: () => said("Went on in a copy of the project"),
+  ExitWorktree: () => said("Went back from the copy of the project"),
+};
+
+/** `claude_ai_Google_Calendar` and `plugin_chrome-devtools-mcp_chrome-devtools`, the way somebody would say it. A number says nothing. */
+const sayServer = (server: string) => (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(server) ? "" : server.replace(/^claude_ai_|^plugin_.+?_/, "").replaceAll("_", " "));
+function sayTool(name: string, { url, query, action }: Record<string, unknown>): string | null {
+  const [, server = "", tool = ""] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  if (!tool) return null;
+  // Codex puts the tools of all its apps into one.
+  const [, app = server, does = tool] = (server === "codex_apps" && /^([^.]+)\.(.+)$/.exec(tool)) || [];
+  const about = [url, query, action].find((value): value is string => typeof value === "string" && !!value.trim())?.split("\n")[0].replace(/^https?:\/\//, "");
+  const from = sayServer(app);
+  const verb = does.replace(/_mcp$|_tool$/, "");
+  return [verb.replaceAll("_", " "), about && !about.startsWith(verb) && (about === action ? about.replaceAll("_", " ") : about), from && `(${from})`].filter(Boolean).join(" ");
+}
+
 const FILE_FROM_HEREDOC = /^cat\b(?=[^\n]*<<)[^\n]*?>{1,2}\s*("[^"]+"|'[^']+'|[^\s<>]+)/;
 
 const COUNTS = {
@@ -176,8 +209,10 @@ export function readStep({ output, payload }: AgentStep): Deed {
     return deed.kind === "run" ? { ...deed, kind: "start" } : deed;
   }
   if (payload.tool === "send_text") return said(head);
-  const tool = /^mcp__(.+?)__(.+)$/.exec(head.split(" ")[0]);
-  return { kind: "use", subject: tool ? `${tool[2].replaceAll("_", " ")} (${tool[1]})` : head.replace(/ \{[\s\S]*$/, "") };
+  const input = payload.input ?? {};
+  if (Object.hasOwn(THEIR_TOOLS, payload.tool)) return THEIR_TOOLS[payload.tool](input);
+  const subject = sayTool(head.split(" ")[0], input) ?? head.replace(/ \{[\s\S]*$/, "");
+  return { kind: "use", subject, about: typeof input.title === "string" ? input.title : undefined };
 }
 
 const slashes = (path: string) =>
@@ -206,18 +241,42 @@ function shortCommand(command: string, cwd = ""): string {
   return (cwd ? line.replaceAll(`${cwd}/`, "") : line) + (own.includes("\n") ? " …" : "");
 }
 
+/** They only prepare what follows, or print something for the agent itself. */
+const PREPARES = new Set(["cd", "export", "source", ".", "set", "setopt", "shopt", "unset", "declare", "typeset", "local", "alias", "eval", "echo", "printf", "date", "pwd", "true", ":", "test", "[", "[[", "mkdir", "umask", "trap", "#"]);
+const isVariable = (text: string) => /^\w+\+?=/.test(text);
+/** From the command on that somebody would name when asked what was run. */
+function pointIn(command: string): string {
+  const calls = callsIn(command);
+  const nested = new Set(calls.flatMap(({ inside }) => inside));
+  const own = ({ words }: Call) => words.find(({ text }) => !isVariable(text));
+  const does = calls.filter((call) => !nested.has(call)).map(own).find((word) => word && !PREPARES.has(word.text));
+  if (!does?.at) return command;
+  const before = command.slice(0, does.at);
+  const isInside = before.split(/[({]/).length > before.split(/[)}]/).length;
+  return isInside ? command.slice(does.at).replace(/[;\s]*[)}]$/, "") : command.slice(does.at);
+}
+
+/** A long one is taken apart only once. */
+const LONGEST = 4_000;
+const points = new WeakMap<Deed, string>();
+function pointedCommand(deed: Deed, cwd = ""): string {
+  if (!points.has(deed)) points.set(deed, deed.subject.length > LONGEST ? deed.subject : pointIn(deed.subject));
+  return shortCommand(points.get(deed)!, cwd);
+}
+
 /** So much of a command can be taken in at a glance. */
 const GLANCE = 40;
 /** What it is for says more than a long command, which stands below once the row is opened. Before a yes only the command counts. */
 const purposeOf = ({ kind, subject, about }: Deed, tense: Tense, cwd?: string) =>
-  kind === "run" && about && tense !== "ask" && tense !== "stopped" && shortCommand(subject, cwd).length > GLANCE ? about.split("\n")[0] : "";
+  about && tense !== "ask" && tense !== "stopped" && (kind === "use" || (kind === "run" && shortCommand(subject, cwd).length > GLANCE)) ? about.split("\n")[0] : "";
 
-function subjectOf({ kind, subject, where }: Deed, cwd?: string): Omit<StepText, "verb"> {
+function subjectOf(deed: Deed, tense: Tense, cwd?: string): Omit<StepText, "verb"> {
+  const { kind, subject, where } = deed;
   const plain = (name: string) => ({ folder: "", name, full: name === subject ? "" : subject });
   switch (kind) {
     case "run":
     case "start":
-      return plain(shortCommand(subject, cwd));
+      return plain(tense === "ask" ? shortCommand(subject, cwd) : pointedCommand(deed, cwd));
     case "read":
     case "write":
     case "edit":
@@ -250,7 +309,7 @@ export function sayDeed(deed: Deed, tense: Tense, cwd?: string): StepText {
     : tense === "stopped" ? `Stopped ${lower(now)}`
     : tense === "failed" && !isCommand(deed) ? `Couldn't ${lower(ask)}`
     : done;
-  return { verb, ...subjectOf(deed, cwd) };
+  return { verb, ...subjectOf(deed, tense, cwd) };
 }
 
 /** "1.4 s", "38 s", "2 min 5 s". */
