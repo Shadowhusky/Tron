@@ -165,8 +165,8 @@ test.describe("in the app", () => {
     const id = agents.keeps(fs.realpathSync.native(agents.home), [["Before that", "Yes."], [asked, did]]);
     await start(page, `claude --resume ${id}`);
     await toggle(page).click();
-    // Safari does not hold the view by itself when something comes in above it.
-    await page.addStyleTag({ content: ".thread-scroll { overflow-anchor: none !important; }" });
+    // Safari does not hold the view by itself when something comes in above it. So Tron draws everything there, and nothing is only estimated.
+    await page.addStyleTag({ content: ".thread-scroll { overflow-anchor: none !important; } .thread-body { content-visibility: visible !important; }" });
     await expect(heading(page)).toHaveText(`${asked.slice(0, 200)}…`);
     const scroller = talk(page).locator(".thread-scroll");
     const fold = talk(page).locator('.thread-part[data-last] .step[data-kind="fold"]');
