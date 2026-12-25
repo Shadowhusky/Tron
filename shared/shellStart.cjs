@@ -25,7 +25,7 @@ async function atPrompt(output, prompt) {
   return prompt?.speaks ? prompt.atPrompt : null;
 }
 
-/** PowerShell draws its prompt before it reads, and on macOS and Linux it loses the Return of what comes in between. */
+/** PowerShell draws its prompt before it reads. On macOS it loses the Return of a line that comes in between, which is 30 to 60 ms after the prompt. */
 const CALM_MS = 150;
 const NOT_CALM_MS = 3_000;
 const calm = (shell) =>

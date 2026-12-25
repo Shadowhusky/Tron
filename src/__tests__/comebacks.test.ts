@@ -15,7 +15,7 @@ const { ProgramSays }: typeof import("../../shared/programSays.cjs") = require("
 const { programsOn }: typeof import("../../shared/programsOn.cjs") = require("../../shared/programsOn.cjs");
 const { SessionOutput }: typeof import("../../shared/sessionOutput.cjs") = require("../../shared/sessionOutput.cjs");
 const { Sequences }: typeof import("../../shared/sequences.cjs") = require("../../shared/sequences.cjs");
-const { typeAtPrompt }: typeof import("../../shared/shellStart.cjs") = require("../../shared/shellStart.cjs");
+const { sendLine, typeAtPrompt }: typeof import("../../shared/shellStart.cjs") = require("../../shared/shellStart.cjs");
 
 // Real shells and programs in a terminal, each with a home of its own.
 
@@ -194,14 +194,12 @@ describe.skipIf(!shellsOf("pwsh").length)("PowerShell that has just drawn its pr
   };
   const DELAYS = [0, 0, 2, 5, 10, 15, 20, 30, 40, 60, 80, 100, 130, 160, 200, 250, 300, 400, 500, 700];
 
-  it("runs what Tron types there, and once", { timeout: 200_000 }, async () => {
-    for (const { delay, ...found } of await each("typed", DELAYS, typeAtPrompt)) expect(found, `${delay} ms`).toEqual({ starts: [["--open", "it's", "日本 語", "*"]] });
-  });
-
-  it("tells what becomes of a line that is typed without waiting", { timeout: 200_000 }, async () => {
-    const found = await each("raw", DELAYS, (session, line) => session.type(`${line}\r`));
-    for (const one of found.filter(({ screen }) => screen)) console.log("PROBE", JSON.stringify(one));
-    console.log("PROBE", found.filter(({ starts }) => starts.length === 1).length, "of", found.length, "ran");
+  it.each([
+    ["once it is calm", typeAtPrompt],
+    // On a Mac this is when it loses the Return, 30 to 60 ms after the prompt. The line stands there and waits.
+    ["at once", (session: NonNullable<Session>, line: string) => sendLine(session, line)],
+  ])("runs what comes %s, and only once", { timeout: 200_000 }, async (when, send) => {
+    for (const { delay, ...found } of await each(when, DELAYS, send)) expect(found, `${delay} ms`).toEqual({ starts: [["--open", "it's", "日本 語", "*"]] });
   });
 });
 
