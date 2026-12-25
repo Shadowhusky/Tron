@@ -35,6 +35,17 @@ const wordsOf = (token: any): string => {
 const seen = (text: string) =>
   readAnswer(closeEnds(text)).blocks.map((block) => ({ type: block.type, depth: "depth" in block ? block.depth : 0, text: wordsOf(block) }));
 
+it.each([
+  ["[Sales (May).pdf](Sales (May).pdf)", ["file://Sales (May).pdf"]],
+  ["[cart.ts](/Volumes/My Disk/shop/src/cart.ts:12) and [b](<my notes.md>)", ["file:///Volumes/My Disk/shop/src/cart.ts:12", "file://my notes.md"]],
+  ['[a](b.md) and [c](https://example.com "A title")', ["file://b.md", "https://example.com"]],
+  ["[note](see below), Array[i](a, b), [ ](x y.md", []],
+])("a file with spaces in its name can be a link, and a remark in brackets is none: %s", (text, links) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const inside = (token: any): string[] => [...(token.type === "link" ? [token.href] : []), ...(token.tokens ?? []).flatMap(inside)];
+  expect(readAnswer(text).blocks.flatMap(inside)).toEqual(links);
+});
+
 it("an answer that arrives letter by letter never shows a mark, and no block turns into another kind", () => {
   const ANSWER = [
     "The build fails because `src/session.ts` reads a session that **may not exist**, and it is *only* there.",

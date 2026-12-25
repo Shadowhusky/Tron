@@ -1,6 +1,10 @@
 import DOMPurify from "dompurify";
 import { Marked, type Token } from "marked";
 
+/** `[Sales (May).pdf](Sales (May).pdf)`. A space ends an address, and models forget that when they link a file. */
+const SPACED_LINK = /^\[([^\]\n]+)\]\((?!<|\S+\s+["'])((?:[^()\n]|\([^()\n]*\))+)\)/;
+const IS_FILE = /\s.*(?:[\\/]|\.\w{1,8}(?::\d+){0,2}$)|[\\/].*\s/;
+
 const marked = new Marked({
   breaks: true,
   gfm: true,
@@ -9,6 +13,15 @@ const marked = new Marked({
   walkTokens(token) {
     if (token.type === "link" && !/^(?:[a-z][\w+.-]+:|#)/i.test(token.href)) token.href = `file://${token.href}`;
   },
+  extensions: [{
+    name: "link",
+    level: "inline",
+    start: (text) => text.indexOf("["),
+    tokenizer(text) {
+      const [raw, words, href] = SPACED_LINK.exec(text) ?? [];
+      return raw && IS_FILE.test(href) ? { type: "link", raw, href, text: words, tokens: this.lexer.inlineTokens(words) } : undefined;
+    },
+  }],
 });
 
 export type Block = Token;
