@@ -211,6 +211,7 @@ environment:
 - What they say in a terminal can be read beside it as a conversation: headings, tables and lists, code to copy, links and files to open, each step with its result and each change as a diff
 - Press the button at the top right of the terminal. On a phone a session with Claude Code or Codex opens with its words, and the terminal is one swipe away
 - Below its words the box writes to the agent, answers its questions and stops it
+- **`/` lists what it can do:** the commands and skills of that Claude Code or Codex, your own, those of the project and of its plugins, with what each one does. `@` finds a file by any part of its name, and those that have just changed come first. Both are in the `+` menu. Skills that claude.ai keeps in sync are not in the list, but can be typed
 - A conversation of any length is there at once. Scroll up for what was said earlier, or search it with `⌘F`
 - **See what the agent has seen.** Pictures that you sent stand above its steps, and a step like "Looked at page.png" opens the screenshot. A press shows it in full, two fingers or a pinch on the trackpad make it larger
 - **Find any past conversation** with `⌘P` (`Ctrl+Shift+P` elsewhere), by its name, its folder or the words of any request, and press Enter to go on with it. "Past conversations" in the `+` menu lists them all, on a phone too. One that is open already is shown instead of opened twice. Claude Code deletes its conversations after 30 days, unless you set another time there
