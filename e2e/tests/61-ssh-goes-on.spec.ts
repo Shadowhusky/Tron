@@ -59,8 +59,13 @@ test("after a break in the network everything is there, and nothing twice", asyn
   if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/ssh-offline.png` });
   await page.waitForTimeout(3000);
   machine.mendNetwork();
-  await expect(banner()).toBeHidden({ timeout: 40_000 });
+  // Whoever types while it comes back gets nothing of that line there, and not only its second half.
+  await screen().click();
+  while (await banner().isVisible()) await page.keyboard.type("X", { delay: 40 });
+  await page.keyboard.type("XXXXXXXXXXXX", { delay: 40 });
+  await page.waitForTimeout(1000);
   await expect.poll(ticks, { timeout: 15_000 }).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `tick-${n}`));
+  expect(await screenText(screen())).not.toContain("X");
   await run('echo again-$((40+2)) in "${PWD##*/}"');
   await expectScreen(screen()).toContain("again-42 in er");
   expect((await screenText(screen())).match(/mkdir -p deep/g)).toHaveLength(1);

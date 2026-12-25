@@ -18,6 +18,7 @@ import { consoleBuild, endShells, startShell } from "../../shared/startShell.cjs
 import { renewAgentSkill } from "../../shared/agentSkill.cjs";
 import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
 import { TronCommand, type CommandAnswer, type Step } from "../../shared/tronCommand.cjs";
+import { TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 
 // Conditional node-pty import — gateway deployments may not have the native module
@@ -330,10 +331,12 @@ export function createSession(
   return { sessionId, reconnected: false, cwd: safeCwd };
 }
 
+const typed = new TypedWhole();
 /** All input goes through here: an Enter can change the folder. `byAgent` for a command that an agent runs. */
 export function writeToSession(id: string, data: string, byAgent = false) {
   if (!data) return comebacks.seen(id);
   if (!byAgent) {
+    if (!typed.mayPass(id, sessions.get(id), data)) return;
     outputs.get(id)?.says.typed(data);
     comebacks.typed(id, data);
   }

@@ -33,6 +33,7 @@ import { createIntake, type Output } from "../intake";
 import { pictureIn, printableAgain } from "../past";
 import type { SessionDrawing } from "../../../../shared/sessionOutput.cjs";
 import { createConfirmer, onTyped, writeNow } from "../output";
+import { wholeOrNot } from "../wholeOrNot";
 import { INPUT_REPORT_RESET } from "../../../utils/terminalModes";
 import { writeClipboardText } from "../../../utils/clipboard";
 import { blobOf, meansText, placesOf, type AtShell } from "../../../utils/droppedFiles";
@@ -1163,11 +1164,13 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     // Send Input
     let activityFired = false;
     let isTyped = false;
+    const mayPass = wholeOrNot();
     const disposableOnUserInput = onTyped(term, () => (isTyped = true));
     const disposableOnData = term.onData((data) => {
       const isAnswer = !isTyped;
       isTyped = false;
-      if ((isPast && isAnswer) || !canSendInput(sessionId)) return;
+      const isCutOff = !canSendInput(sessionId);
+      if (isAnswer ? isPast || isCutOff : !mayPass(isCutOff)) return;
       if (!isAnswer) {
         echo?.type(data);
         if (term.buffer.active.type === "normal") typedLine.typed(data, shellTells());

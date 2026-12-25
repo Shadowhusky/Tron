@@ -230,6 +230,8 @@ A page never shows a lone sentence where its list would be. A list without entri
 
 The window never waits for a machine. A session on a machine that is far away or switched off shows what it showed last, at once. Its row says Connecting and the pane says Reconnecting, but only after 0.4 s, since most machines answer before anyone needs to know.
 
+What is typed blind arrives whole or not at all. Letters that nobody can take are lost, and so is the rest of that line when the connection returns in the middle of it. Half a command is worse than none.
+
 ## The conversation
 
 Each request is a heading, followed by what was done and then the answer.

@@ -20,6 +20,7 @@ import project from "../../shared/project.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
+import { TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
 import { finishBeforeQuit } from "../quitting";
 import { readSettings } from "./config";
@@ -158,11 +159,12 @@ async function comesBack() {
   return (settings?.aiBehavior as { agentsComeBack?: boolean } | undefined)?.agentsComeBack !== false;
 }
 
+const typed = new TypedWhole();
 /** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
   if (host.sessions.has(sessionId)) return host.tell({ type: "write", id: sessionId, data, screen });
   if (screen) sizes.used(sessionId, screen);
-  if (!data) return;
+  if (!data || (screen && !typed.mayPass(sessionId, sessions.get(sessionId), data))) return;
   if (screen) outputs.get(sessionId)?.says.typed(data);
   folders.get(sessionId)?.typed(data);
   sessions.get(sessionId)?.write(data);
