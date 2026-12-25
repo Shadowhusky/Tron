@@ -23,7 +23,8 @@ interface Wish {
 
 /**
  * Tells the main process what the app's terminals are called and whether an agent in one works or waits, so that
- * signed-in devices can open them elsewhere. Those on another Tron are left out: devices sign in there themselves.
+ * signed-in devices can open them elsewhere, and the computer stays awake until agents are done. Those on another Tron
+ * are not in the list: devices sign in there themselves.
  */
 export function useShareSessions() {
   const { tabs, sessions, activeSessionId, isHydrated, openForDevice, closePane, reconnectSSH } = useLayout();
@@ -34,9 +35,12 @@ export function useShareSessions() {
   // Whoever has the settings open was in a terminal before.
   const [front, setFront] = useState(activeSessionId);
   if (activeSessionId !== front && terminals.some(({ sessionId }) => sessionId === activeSessionId)) setFront(activeSessionId);
-  const list = useMemo(() => {
-    return JSON.stringify(
-      terminals.flatMap(({ sessionId: id }): AppSession[] => {
+  const told = useMemo(() => {
+    const agents = [...statuses.values()].filter(({ active }) => active);
+    return JSON.stringify({
+      works: agents.some(({ permission }) => !permission),
+      asks: agents.some(({ permission }) => permission),
+      sessions: terminals.flatMap(({ sessionId: id }): AppSession[] => {
         const session = sessions.get(id);
         if (!session || session.remoteUrl || session.exited != null) return [];
         const status = statuses.get(id);
@@ -50,15 +54,15 @@ export function useShareSessions() {
           ...(session.from && { from: { name: session.from.name, kind: session.from.kind } }),
         }];
       }),
-    );
+    });
   }, [terminals, front, sessions, names, statuses, machineOf]);
 
   const isNew = useRef(true);
   useEffect(() => {
     if (!isHydrated || !isElectronApp()) return;
-    window.electron?.ipcRenderer?.send?.(IPC.APP_NAMES, { sessions: JSON.parse(list), isNew: isNew.current });
+    window.electron?.ipcRenderer?.send?.(IPC.APP_NAMES, { ...JSON.parse(told), isNew: isNew.current });
     isNew.current = false;
-  }, [isHydrated, list]);
+  }, [isHydrated, told]);
 
   /** Where a device shows a session, only this window can do these. */
   const grant = useHandler(async ({ n, what, device, act, about, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {

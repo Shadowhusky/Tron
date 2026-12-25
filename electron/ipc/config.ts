@@ -3,11 +3,18 @@ import os from "os";
 import path from "path";
 import { brokenFiles, keptFile, keychainState, sessionsFile } from "../storage";
 
-type Data = Record<string, unknown>;
+export type Data = Record<string, unknown>;
 
 let config: ReturnType<typeof keptFile<Data>>;
 /** With the keys in it, for this process only. */
 export const readSettings = () => config.read();
+
+const hearers: ((settings: Data) => void)[] = [];
+/** Tells the settings now, and after every change. */
+export function onSettings(hear: (settings: Data) => void) {
+  hearers.push(hear);
+  config.read().then((settings) => settings && hear(settings), () => {});
+}
 
 export function registerConfigHandlers() {
   const inProfile = (...names: string[]) => path.join(app.getPath("userData"), ...names);
@@ -18,7 +25,10 @@ export function registerConfigHandlers() {
   const savedTabs = keptFile<Data[]>(path.join(os.homedir(), ".tron", "saved-tabs.json"));
 
   ipcMain.handle("config.read", async () => (await config.read()) ?? null);
-  ipcMain.handle("config.write", (_event, data: Data) => config.write(data));
+  ipcMain.handle("config.write", (_event, data: Data) => {
+    for (const hear of hearers) hear(data);
+    return config.write(data);
+  });
 
   ipcMain.handle("sessions.read", () => sessions.read());
   ipcMain.handle("sessions.write", (_event, data: Data) => sessions.write(data));

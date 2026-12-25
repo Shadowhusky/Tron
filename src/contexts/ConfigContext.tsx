@@ -16,6 +16,7 @@ import { forgetStoredKeys, withStoredKeys } from "../services/ai/storedKeys";
 export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   ghostText: true,
   agentsComeBack: true,
+  staysAwake: true,
   autoDetect: true,
   adviceMode: true,
   aiTabTitles: true,

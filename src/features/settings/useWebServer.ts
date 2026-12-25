@@ -57,5 +57,7 @@ export function useWebServer() {
     return work.current;
   };
 
-  return { wanted, status, busy, taken, apply, leaveIt: () => setTaken(null) };
+  const stayAwake = (staysAwake: boolean) => updateConfig({ webServer: { ...wanted, staysAwake } });
+
+  return { wanted, status, busy, taken, apply, stayAwake, leaveIt: () => setTaken(null) };
 }

@@ -15,6 +15,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import { stayAwake } from "./awake";
 import { refreshDockIcon } from "./dockIcon";
 import { keepAlive } from "./keepAlive";
 import { power, watchPower } from "./power";
@@ -441,6 +442,7 @@ app.whenReady().then(async () => {
   if (!firstCopy) return;
   setLanguage(app.getSystemLocale());
   watchPower();
+  stayAwake(() => mainWindow);
   // Not before, because Electron sets its own way with them until then, which ends in a question.
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, endNow);
   serveModelProxy();

@@ -29,6 +29,7 @@ import { usePaneKeys } from "../../hooks/usePaneKeys";
 import { usePromptQueue, useQueueInApp } from "../../hooks/usePromptQueue";
 import { useSessionNaming } from "../../hooks/useSessionNaming";
 import { useSharedConversation } from "../../hooks/useSharedConversation";
+import { useSlow } from "../../hooks/useSlow";
 import { useCovered, useFitNow, useLift, useOneResize, useThreadWidth } from "../../hooks/useSheets";
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService, isProviderUsable } from "../../services/ai";
@@ -67,6 +68,8 @@ const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
 const REST = isTouchDevice() ? { full: 98, short: 60 } : { full: 92, short: 54 };
 const GAP = 8;
 
+/** A connection that was only interrupted is back before that. */
+const NO_ANSWER_MS = 20_000;
 interface TerminalPaneProps {
   sessionId: string;
   layout: SheetLayout;
@@ -410,6 +413,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
     else retry();
     return isOver;
+  const silent = useSlow(!online, NO_ANSWER_MS);
   };
   const trouble = session?.disconnected && !serverDisconnected ? (
     <DisconnectedBanner
@@ -427,7 +431,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     </PaneState>
   ) : !online ? (
     <PaneState busy action={{ label: "Try now", run: retry }}>
-      Reconnecting. Your text is kept.
+      {silent ? "No answer. It may be asleep." : "Reconnecting. Your text is kept."}
     </PaneState>
   ) : null;
 

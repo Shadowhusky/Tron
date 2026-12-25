@@ -1,6 +1,7 @@
 import { SliderRow } from "../../../components/ui/SliderRow";
 import { SwitchRow } from "../../../components/ui/Switch";
 import { useConfig } from "../../../contexts/ConfigContext";
+import { isElectronApp } from "../../../utils/platform";
 import { CallsRow } from "../../calls/CallsRow";
 import { useCalls } from "../../calls/useCalls";
 import { useModelConfig } from "../useModelConfig";
@@ -44,6 +45,15 @@ export function Agent() {
         testId="toggle-agentsComeBack"
         onChange={(agentsComeBack) => updateAIBehavior({ agentsComeBack })}
       />
+      {isElectronApp() && (
+        <SwitchRow
+          label="Stay awake while an agent works"
+          note="The screen can go dark, but the computer does not sleep before the agent is done. Closing a laptop still puts it to sleep."
+          on={aiBehavior.staysAwake}
+          testId="toggle-staysAwake"
+          onChange={(staysAwake) => updateAIBehavior({ staysAwake })}
+        />
+      )}
       <AgentSkillRow />
       <SwitchRow
         label="Name sessions after their task"

@@ -83,15 +83,20 @@ export function useAgentStatuses(): AgentStatus[] {
     return asksSomething && !store?.isSeen(id) ? { sessionId: id, active: false, permission: true } : null;
   };
 
+  const lookedAt = useRef(0);
   const look = useHandler(() => {
-    const now = Date.now();
+    const now = (lookedAt.current = Date.now());
     const found = [...sessions.keys()].flatMap((id) => lookAt(id, now) ?? []);
     setStatuses((before) => (same(before, found) ? before : found));
   });
   useEffect(() => {
     look();
     const timer = setInterval(look, LOOK_EVERY_MS);
-    const stop = window.electron?.ipcRenderer?.on?.(IPC.TERMINAL_INCOMING_DATA, ({ id }: { id: string }) => notePrinted(id));
+    const stop = window.electron?.ipcRenderer?.on?.(IPC.TERMINAL_INCOMING_DATA, ({ id }: { id: string }) => {
+      notePrinted(id);
+      // Nobody can see the window, and its timer comes once a minute in the end.
+      if (Date.now() - lookedAt.current > 2 * LOOK_EVERY_MS) look();
+    });
     return () => {
       clearInterval(timer);
       stop?.();

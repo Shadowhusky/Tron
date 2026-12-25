@@ -5,6 +5,9 @@ import { isRemoteSession } from "../../services/remote-bridge";
 import { onConnectionChange } from "../../services/ws-bridge";
 import { isElectronApp } from "../../utils/platform";
 
+/** The app's page counts as visible while something goes on in it, also when it is covered. See electron/awake.ts. */
+const isSomebodyHere = () => (isElectronApp() ? document.hasFocus() : !document.hidden);
+
 const send = (channel: string, data: object) => window.electron?.ipcRenderer?.send(channel, data);
 
 /** The terminals of the app can be open on other devices as well. */
@@ -17,7 +20,7 @@ const isShared = (sessionId: string) => (isElectronApp() ? !isRemoteSession(sess
 export function useLead(sessionId: string, isInFront: boolean, sizeOf: () => { cols: number; rows: number } | null) {
   const lead = useEffectEvent(() => {
     const size = sizeOf();
-    if (!size || document.hidden) return;
+    if (!size || !isSomebodyHere()) return;
     if (isShared(sessionId)) send(IPC.TERMINAL_RESIZE, { id: sessionId, ...size });
     // Whoever types leads, and this is somebody who only looks. An agent that is to come back there waits for that.
     send(IPC.TERMINAL_WRITE, { id: sessionId, data: "" });

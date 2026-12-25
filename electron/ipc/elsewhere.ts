@@ -2,6 +2,7 @@
 // not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
 import { ipcMain, powerMonitor, type BrowserWindow } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
+import { deviceLooks, goesOn } from "../awake";
 import { answerChanges } from "./changes";
 import { readSettings } from "./config";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
@@ -64,6 +65,7 @@ function relayWhileWatched() {
 
 function attach({ id, client }: Asked) {
   if (!isHere(id) && !isThere(id)) throw new Error("That terminal is closed in the app.");
+  deviceLooks();
   watched.set(id, (watched.get(id) ?? new Set()).add(screenOf(client)));
   relayWhileWatched();
 }
@@ -97,7 +99,11 @@ function ask(type: "terminal.getHistory" | "terminal.getPicture", id: string, ab
 const isSize = (value: unknown, most: number) => Number.isInteger(value) && (value as number) > 0 && (value as number) <= most;
 
 /** Only what a device has opened can be used through it. */
-const shows = ({ id, client }: Asked) => !!watched.get(id)?.has(screenOf(client));
+function shows({ id, client }: Asked) {
+  const has = !!watched.get(id)?.has(screenOf(client));
+  if (has) deviceLooks();
+  return has;
+}
 function opened(asked: Asked) {
   if (!shows(asked)) throw new Error("Open that terminal first.");
 }
@@ -185,6 +191,7 @@ const answers = {
 /** While the web server runs, `tell` reaches it. Once it has stopped, no device shows a shell any more. */
 function serveDevices(tell: typeof tellServer) {
   tellServer = tell;
+  goesOn({ served: !!tell });
   if (tell) return;
   for (const [id, screens] of watched) for (const screen of screens) rest(id, screen);
   watched.clear();
@@ -194,6 +201,7 @@ function serveDevices(tell: typeof tellServer) {
 /** On a Mac the app goes on without its window, and has no terminals then. */
 export function windowClosed() {
   named = [];
+  goesOn({ works: false, asks: false });
   tellServer?.("app.sessionsChanged", []);
 }
 
@@ -210,7 +218,8 @@ export function registerElsewhereHandlers(window: typeof page) {
     return true;
   };
   // `isNew`: the page has just been loaded, and knows nothing of what it has told the devices before.
-  ipcMain.on("app.names", (_event, { sessions, isNew }: { sessions: unknown; isNew: boolean }) => {
+  ipcMain.on("app.names", (_event, { sessions, isNew, works, asks }: { sessions: unknown; isNew: boolean; works: boolean; asks: boolean }) => {
+    goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
       .map(({ id, name, working, needsYou, machine, away, isFront, from }) => ({

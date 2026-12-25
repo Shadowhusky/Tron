@@ -18,7 +18,7 @@ const REACH = [
 export const RemoteAccess = () => (isElectronApp() ? <OnThisComputer /> : <Devices />);
 
 function OnThisComputer() {
-  const { wanted, status, busy, taken, apply, leaveIt } = useWebServer();
+  const { wanted, status, busy, taken, apply, stayAwake, leaveIt } = useWebServer();
   const { enabled, port, expose } = wanted;
   const slow = useSlow(busy);
   const running = !!status?.running;
@@ -51,6 +51,13 @@ function OnThisComputer() {
       </div>
       {expose && <Https on={!!wanted.https} port={running ? at : null} onChange={(https) => void apply({ ...wanted, https })} />}
       <PortField port={port} own={running ? at : null} onSave={(next) => void apply({ ...wanted, port: next })} />
+      <SwitchRow
+        label="Stay awake for your devices"
+        note="They can only reach this computer while it is awake. On battery, or when you close the lid, it sleeps as usual."
+        on={!!wanted.staysAwake}
+        testId="toggle-staysAwakeForDevices"
+        onChange={stayAwake}
+      />
 
       {enabled && running && !slow ? (
         <Devices reachable={expose} letThemReach={() => apply({ ...wanted, expose: true })} />

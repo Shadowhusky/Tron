@@ -66,6 +66,7 @@ export interface AIBehavior {
   agentsComeBack: boolean; // Claude Code and Codex go on with their conversation after a restart (default: true)
   autoDetect: boolean;     // Auto-detect input mode (default: true)
   adviceMode: boolean;     // Advice mode available (default: true)
+  staysAwake: boolean;     // The computer does not fall asleep while an agent works (default: true)
   aiTabTitles: boolean;    // AI-generated tab titles (default: true)
   inputHints: boolean;     // Show mode/shortcut hints (default: true)
 }
@@ -131,6 +132,8 @@ export interface WebServerConfig {
   https?: boolean;
   /** Knows that every device has to sign in since 1.13. */
   signInTold?: boolean;
+  /** The computer does not fall asleep while devices can come and it has power (default: false). */
+  staysAwake?: boolean;
 }
 
 export interface TronConfig {
