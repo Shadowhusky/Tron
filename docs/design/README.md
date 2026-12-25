@@ -52,7 +52,7 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 - **Text needs 10 px** to the edge of a panel, and 6 px to the side and 4 px above and below on a button or a chip. It sits in the middle of its button.
 - **A long text ends in dots or fades out.** It is never cut through a letter or a line, and never squeezed to a sliver: what gives way does so completely. A box of code shows whole lines.
 - **A dialog that is taller than the screen scrolls** and keeps its buttons in sight.
-- **Nothing is cut off, and nothing lies on top of something else.** That includes the field of a button that only shows under the pointer. An empty box has one grey text, the hint or nothing.
+- **Nothing is cut off, and nothing lies on top of something else.** That includes the field of a button that only shows under the pointer. An empty box has one grey text, the hint or nothing. When somebody presses its key with nothing typed, that text comes forward for a moment and the caret stands there.
 - **At the bottom of a phone** the box stands 20 px from the edge, just above the line there. The strip that the system asks for is higher, and only what scrolls may use it.
 
 `e2e/tests/27-spacing.spec.ts`, `28-spacing-touch.spec.ts` and `44-phone.spec.ts` open every screen and measure all of this with `expectTidy` from `e2e/helpers/tidy.ts`. A new screen, menu or dialog gets a line there.
@@ -147,7 +147,7 @@ Claude Code runs on the computer, and somebody looks after it from the sofa.
 - **What it asks can be pressed.** When Claude Code or Codex offers numbered answers, the question stands in the box with those answers below it, in their own words. The terminal above shows what it is about. A press counts after half a second, like every yes. Tron then moves the agent's own mark, sees that it stands on that answer and only then takes it, so a yes can never come out of a no. Whoever begins to write is left alone.
 - **Pictures go along.** A photo or a screenshot of the phone becomes a file on the computer, and the agent gets its path the way it expects one. It stays in the box until it has arrived.
 - **While nothing is typed, the row holds the keys a phone lacks**: esc, tab, ctrl, the arrows and Return. With ctrl held it has ⇧tab and the letters that agents name on the screen. The plus stays where it is.
-- **Return in an empty box does nothing**, since it could say yes to a question that has just come up. The key in the row does it.
+- **Return in an empty box sends nothing**, since it could say yes to a question that has just come up. The key in the row does it.
 - **The terminal has the size of the screen where somebody is**: where it is opened, clicked or typed in, or looked at again. A phone that is put away gives the computer its size back.
 - **It moves like a list.** The lines follow the finger, a flick goes on by itself, and a touch stops it without pressing anything. A program that has the whole screen scrolls itself.
 

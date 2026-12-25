@@ -79,6 +79,24 @@ test("a password that was not saved is asked for at once, also after a double cl
   await isMarked(password);
 });
 
+test("the key of an empty box brings the words forward that say what to type", async ({ page }) => {
+  const text = page.locator(sel.boxText);
+  const words = page.locator(".composer-hint > span");
+  await text.click();
+  for (const press of [() => page.locator(sel.key).click(), () => page.keyboard.press("Enter")]) {
+    await press();
+    await expect(words).toHaveAttribute("data-missed");
+    await expect(text).toBeFocused();
+    await expect(words).not.toHaveAttribute("data-missed");
+  }
+  // Whoever begins to write has seen it.
+  await page.locator(sel.key).click();
+  await page.keyboard.type("l");
+  await page.keyboard.press("Backspace");
+  await expect(words).toBeVisible();
+  await expect(words).not.toHaveAttribute("data-missed", { timeout: 200 });
+});
+
 test("Enter without an address says what to type", async ({ page }) => {
   await page.locator(sel.connectMachine).click();
   const address = page.locator(sel.remoteAddress);

@@ -16,6 +16,9 @@ interface ComposerProps {
   onTake?: () => void;
   /** The placeholder is a command, and this asks in words whether that is wanted. */
   question?: string;
+  /** So many times somebody has pressed the key with nothing here. */
+  missed: number;
+  onNoticed: () => void;
   /** The open list, and the row in it that is picked. */
   list?: { id: string; at: number };
   onText: (text: string) => void;
@@ -25,7 +28,7 @@ interface ComposerProps {
 }
 
 /** The text you type. An invisible copy underneath gives it its height and carries the suggestion, which an empty box has none of. */
-export function Composer({ field, text, ghost, more, command, placeholder, onTake, question, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
+export function Composer({ field, text, ghost, more, command, placeholder, onTake, question, missed, onNoticed, list, onText, onKeyDown, onPaste, onFocus }: ComposerProps) {
   return (
     <div className="composer" data-command={command || undefined}>
       <div className="composer-copy" aria-hidden>
@@ -35,7 +38,7 @@ export function Composer({ field, text, ghost, more, command, placeholder, onTak
       {ghost && more > 0 && !isTouchDevice() && <span className="composer-more" aria-hidden>↓ {more} more</span>}
       {!text && (
         <div className="composer-hint" data-command={!!question || undefined}>
-          <span aria-hidden>{placeholder}</span>
+          <span key={missed} aria-hidden data-missed={!!missed || undefined} onAnimationEnd={onNoticed}>{placeholder}</span>
           {onTake && (isTouchDevice()
             ? <button type="button" className="composer-use" onPointerDown={keepFocus} onClick={onTake}>Use</button>
             : <kbd aria-hidden>Tab</kbd>)}

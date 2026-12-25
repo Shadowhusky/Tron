@@ -159,6 +159,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const [texts, setTexts] = useState<Attachment[]>([]);
   const [secret, setSecret] = useState("");
   const [problem, setProblem] = useState("");
+  const [missed, setMissed] = useState(0);
   const [choosingModel, setChoosingModel] = useState(false);
   /** A command found for a description: it runs as it is, and Esc brings the description back. */
   const [found, setFound] = useState<{ asked: string; about: string } | null>(null);
@@ -232,11 +233,17 @@ export const Box = memo(function Box(props: BoxProps) {
   const focus = () => {
     if (!isTouchDevice()) inUse()?.focus({ preventScroll: true });
   };
+  /** Nothing to send yet: the caret comes here, and the words that say what to type come forward for a moment. */
+  const wantText = () => {
+    field.current?.focus();
+    setMissed((times) => times + 1);
+  };
   const write = (value: string) => {
     setText(value);
     lines.clear();
     recall.forget();
     setProblem("");
+    setMissed(0);
     if (!value.trim()) setFound(null);
   };
   const type = (value: string) => {
@@ -244,6 +251,7 @@ export const Box = memo(function Box(props: BoxProps) {
     setText(value);
     recall.forget();
     setProblem("");
+    setMissed(0);
     if (!value.trim()) setFound(null);
     if (taken) lines.clear();
     else lines.typed(value, decide(value) === "run");
@@ -336,11 +344,12 @@ export const Box = memo(function Box(props: BoxProps) {
     const command = lines.ghost && lines.items[0].note ? lines.items[0].line : shown;
     const value = command.trim();
     if (notes.marked) {
-      if (notes.add(value)) write("");
+      if (!notes.add(value)) return wantText();
+      write("");
       return field.current?.focus();
     }
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
-    if (!value && !pictured) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
+    if (!value && !pictured) return asked && online ? typeLine(sessionId, "") : wantText();
     if (!online) {
       if (props.onRevive()) held.current = { forced, steer, starts: true };
       return;
@@ -392,7 +401,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const press = () => {
     if (hiding && (secret || !working)) return sendSecret();
     if (lookup.busy) return lookup.stop();
-    if (searching) return lines.picked && accept(lines.picked.line);
+    if (searching) return lines.picked ? accept(lines.picked.line) : wantText();
     if (working && !filled && !notes.waiting) return onStop();
     send();
   };
@@ -524,6 +533,7 @@ export const Box = memo(function Box(props: BoxProps) {
       if (e.repeat) return;
       if (e.altKey && filled) return send(undefined, true);
       if (filled || searching || notes.waiting || asked) press();
+      else if (!working) wantText();
       return;
     }
     if (e.key === "Tab" && plain) {
@@ -644,6 +654,8 @@ export const Box = memo(function Box(props: BoxProps) {
             placeholder={searching ? "Search earlier commands" : placeholder}
             onTake={offer && !searching && (here || touch) ? takeOffer : undefined}
             question={offer?.does === "run" && !searching ? offer.question : undefined}
+            missed={missed}
+            onNoticed={() => setMissed(0)}
             list={lines.open ? { id: listId, at: lines.at } : undefined}
             onText={type}
             onKeyDown={onKeyDown}
