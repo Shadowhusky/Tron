@@ -12,6 +12,8 @@ export class ProgramSays {
   takeEnded(): Ended | null;
   readonly running: { command: string; at: number; isAgents: boolean } | null;
   readonly started: number;
+  /** When somebody typed there last. */
+  readonly typedAt: number;
   readonly last: Ended | null;
   readonly said: string | null;
   readonly agent: { working: boolean; needsYou: boolean; title: string } | null;

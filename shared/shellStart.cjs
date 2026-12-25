@@ -25,7 +25,7 @@ async function atPrompt(output, prompt) {
   return prompt?.speaks ? prompt.atPrompt : null;
 }
 
-/** PowerShell draws its prompt before it reads, and loses the Return of what comes in between. */
+/** PowerShell draws its prompt before it reads, and on macOS and Linux it loses the Return of what comes in between. */
 const CALM_MS = 150;
 const NOT_CALM_MS = 3_000;
 const calm = (shell) =>
@@ -56,14 +56,37 @@ async function whenReady({ shell, output, prompt }) {
   else for (const until = Date.now() + DRAWS_MS; !prompt?.takesPastes && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
 }
 
+const MOST_RETURNS = 4;
+const TAKES_MS = 500;
+/**
+ * Types a line at a prompt. Where PowerShell shows it and stays calm, it has lost the Return and gets another. Never
+ * before that: a program that has just begun would take it for an answer.
+ */
+function sendLine({ output, prompt, type }, line) {
+  type(`${line}\r`);
+  const says = output?.says;
+  if (!says || !prompt?.powershell || !prompt.speaks) return;
+  const { started, typedAt } = says;
+  let sentAt = Date.now();
+  let more = 0;
+  const look = setInterval(() => {
+    const now = Date.now();
+    if (says.started !== started || says.typedAt !== typedAt || more === MOST_RETURNS || now - sentAt > LONGEST_MS) return clearInterval(look);
+    if (output.printedAt < sentAt || now - Math.max(output.printedAt, sentAt) < TAKES_MS * 2 ** more) return;
+    sentAt = now;
+    more++;
+    type("\r");
+  }, LOOK_MS);
+}
+
 /** Types a command into a new shell. Answers false when that has something else to do. */
 async function typeAtPrompt(session, command) {
   await whenReady(session);
-  const { prompt, type } = session;
+  const { prompt } = session;
   if (prompt?.speaks && !prompt.atPrompt) return false;
   const text = command.replace(/[\r\n]+$/, "");
-  type(`${text.includes("\n") ? `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~` : text}\r`);
+  sendLine(session, text.includes("\n") ? `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~` : text);
   return true;
 }
 
-module.exports = { whenStarted, whenReady, typeAtPrompt, atPrompt, calm };
+module.exports = { whenStarted, whenReady, typeAtPrompt, sendLine, atPrompt, calm };

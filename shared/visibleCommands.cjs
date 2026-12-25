@@ -4,7 +4,7 @@
 // it adds a marker of its own behind it, which the screen does not show.
 const { BlockCapture, ExecCapture, WAITS } = require("./execOutput.cjs");
 const { programsOn } = require("./programsOn.cjs");
-const { whenReady, whenStarted } = require("./shellStart.cjs");
+const { sendLine, whenReady, whenStarted } = require("./shellStart.cjs");
 
 /** Without new output for this long the program waits for input, and the agent can answer it. */
 const QUIET_MS = 8_000;
@@ -123,8 +123,8 @@ class VisibleCommands {
       // It can take the shell along, and then nothing more comes.
       const end = shell.onExit(({ exitCode }) => finish(exitCode, false));
       const longest = setTimeout(() => finish(WAITS, true), LONGEST_MS);
-      if (plain) type(`${lines ? pasted(text) : text}\r`);
-      else type(`${marked(text, sentinel, prompt, fish)}\r`);
+      if (plain) sendLine(session, lines ? pasted(text) : text);
+      else sendLine(session, marked(text, sentinel, prompt, fish));
       listenQuietly();
     });
   }

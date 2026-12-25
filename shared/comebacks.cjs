@@ -4,10 +4,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { conversationAmong, lineFor } = require("./claudeCode.cjs");
 const { readJson, Writer } = require("./files.cjs");
+const { isAnswer } = require("./programSays.cjs");
 const { end, programsOn, runs } = require("./programsOn.cjs");
 const { newToken, readReport } = require("./resumeReports.cjs");
 const { asWord } = require("./shellIntegration.cjs");
-const { whenReady } = require("./shellStart.cjs");
+const { sendLine, whenReady } = require("./shellStart.cjs");
 
 /** A program has said its name before it has noted its conversation. While it works, it says something all the time, so the pause grows. */
 const SOON_MS = 1_000;
@@ -21,8 +22,6 @@ const LONGEST_LINE = 1_000;
 const WINDOWS = process.platform === "win32";
 
 const REPORT = /\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
-/** What terminals answer by themselves, to a shell that asks. Everything else was typed. */
-const ANSWER = /^\x1b(?:\[[?>\d;]*[cnRtuIOy]|[\]P])/;
 /** Whoever is root here would give the rights of root to every program that leaves a command. */
 const isRoot = process.getuid?.() === 0;
 
@@ -103,7 +102,7 @@ class Comebacks {
   /** Somebody types there before the program is back. Then they decide. */
   typed(id, data) {
     const session = this.#sessions.get(id);
-    if (session?.waits && !ANSWER.test(data)) session.waits = { ...session.waits, asks: true };
+    if (session?.waits && !isAnswer(data)) session.waits = { ...session.waits, asks: true };
   }
 
   /** Closed by somebody, who can still change their mind. */
@@ -305,7 +304,7 @@ class Comebacks {
     session.own = prompt?.speaks ? output.says.started + 1 : 0;
     // When Tron ends before the program has said that it is back, somebody has to say whether to try that again.
     this.#keep(id, { ...session.returns, asks: true });
-    if (line) type(`${line}\r`);
+    if (line) sendLine({ output, prompt, type }, line);
   }
 }
 

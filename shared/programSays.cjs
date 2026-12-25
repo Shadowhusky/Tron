@@ -11,6 +11,9 @@ const MOST = 64;
 const LONG_MS = 15_000;
 /** A program that ends so soon after a key was ended with it, like `vim` or a shell over SSH. */
 const BY_HAND_MS = 2_000;
+/** A terminal says such things by itself: what it is, where the cursor stands, whether it has the focus. */
+const ANSWER = /^\x1b(?:\[[?>\d;]*[cnRtuIOy]|[\]P])/;
+const isAnswer = (data) => ANSWER.test(data);
 /** Ended with ⌃C, here and on Windows. */
 const STOPPED = new Set([130, -1073741510, 3221225786]);
 
@@ -53,6 +56,7 @@ class ProgramSays {
 
   /** Somebody types, or answers a program. */
   typed(data = "") {
+    if (isAnswer(data)) return;
     this.#typedAt = Date.now();
     if (data.includes("\r")) this.#isAgentsTurn = false;
   }
@@ -72,6 +76,10 @@ class ProgramSays {
     const ended = this.#ended;
     this.#ended = null;
     return ended;
+  }
+
+  get typedAt() {
+    return this.#typedAt;
   }
 
   /** What runs, as it was typed, since when, and whether an agent has typed it. Null at the prompt. */
@@ -155,4 +163,4 @@ class ProgramSays {
   }
 }
 
-module.exports = { ProgramSays };
+module.exports = { ProgramSays, isAnswer };
