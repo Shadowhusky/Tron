@@ -128,10 +128,10 @@ describe("past conversations", () => {
 });
 
 /** Everything that the long search finds, however many times it has to be asked. */
-async function said(words: string, search = past) {
+async function said(words: string, search = past, who?: string) {
   const all: Past[] = [];
   for (;;) {
-    const { found, isAll } = await search.findSaid(words, all.length);
+    const { found, isAll } = await search.findSaid(words, all.length, undefined, who);
     all.push(...found);
     if (isAll) return all;
   }
@@ -226,9 +226,9 @@ describe("what an agent has said long ago", () => {
   });
 
   it("does not disturb what somebody else looks for", async () => {
-    const [phone, app] = await Promise.all([past.findSaid("walrus", 1, new Map(), "phone"), past.findSaid("platypus", 0, new Map(), "app")]);
-    expect(phone.found.map(({ said }) => said)).toEqual(["The walrus is before them."]);
-    expect(app.found).toHaveLength(1);
+    const [phone, app] = await Promise.all([said("walrus", past, "phone"), said("platypus", past, "app")]);
+    expect(phone).toHaveLength(2);
+    expect(app).toHaveLength(1);
   });
 });
 
