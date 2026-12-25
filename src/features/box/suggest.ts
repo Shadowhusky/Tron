@@ -6,6 +6,12 @@ export interface Suggestion {
   from?: "program" | "shell";
   /** Said at the end of the row. */
   note?: string;
+  /** One that an agent in the terminal knows by its name, see agentWords.ts. The row shows that, and what can follow it. */
+  kind?: "command" | "file";
+  shown?: string;
+  hint?: string;
+  /** Where somebody goes on in the line. */
+  caret?: number;
 }
 
 const MOST_OF_EACH = 5;

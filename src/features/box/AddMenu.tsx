@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { History, ImageIcon, Plus, SquareTerminal, TextSelect, Terminal } from "lucide-react";
+import { AtSign, History, ImageIcon, Plus, SquareSlash, SquareTerminal, TextSelect, Terminal } from "lucide-react";
 import { Menu, MenuItem, MenuRule } from "../../components/ui/Menu";
 import { formatHotkey } from "../../hooks/useHotkey";
 import { getRecentCompletedBlocks } from "../../services/blocks";
@@ -9,14 +9,17 @@ import { keepFocus } from "./Key";
 
 interface AddMenuProps {
   sessionId: string;
+  /** The agent in the terminal whose commands can be called now. */
+  calls: string | null;
   onImages: () => void;
   onText: (attachment: Attachment) => void;
-  /** None where a program takes what is typed. */
+  /** Begins the name of a command or a file. None where a program takes what is typed. */
+  onSign?: (sign: "/" | "@") => void;
   onHistory?: () => void;
 }
 
-/** Things to send along: pictures, what the terminal shows, or a line from before. */
-export const AddMenu = memo(function AddMenu({ sessionId, onImages, onText, onHistory }: AddMenuProps) {
+/** Things to send along: pictures, files, what the terminal shows, or a line from before. */
+export const AddMenu = memo(function AddMenu({ sessionId, calls, onImages, onText, onSign, onHistory }: AddMenuProps) {
   const [found, setFound] = useState<Record<"selection" | "screen" | "last", Attachment | null> | null>(null);
   // Opening the menu clears the selection in some browsers, so it is read first.
   const look = () => {
@@ -39,7 +42,9 @@ export const AddMenu = memo(function AddMenu({ sessionId, onImages, onText, onHi
         </button>
       }
     >
+      {calls && onSign && <MenuItem icon={SquareSlash} hint="/" onSelect={() => onSign("/")}>A command of {calls}</MenuItem>}
       <MenuItem icon={ImageIcon} onSelect={onImages}>Images</MenuItem>
+      {onSign && <MenuItem icon={AtSign} hint="@" onSelect={() => onSign("@")}>A file or a folder</MenuItem>}
       {found?.selection && <MenuItem icon={TextSelect} onSelect={() => add(found.selection)}>Selected text</MenuItem>}
       <MenuItem icon={SquareTerminal} disabled={!found?.last} onSelect={() => add(found?.last)}>Last command and its output</MenuItem>
       <MenuItem icon={Terminal} disabled={!found?.screen} onSelect={() => add(found?.screen)}>What is on screen</MenuItem>

@@ -2,10 +2,12 @@
 // can have gigabytes. So it is read from its end, and only what people read goes on from here.
 const fs = require("node:fs");
 const path = require("node:path");
+const { forClaude, forCodex } = require("./agentCommands.cjs");
 const { conversationAmong } = require("./claudeCode.cjs");
 const claudeSays = require("./claudeSays.cjs");
 const codexSays = require("./codexSays.cjs");
 const { programsOn, runs } = require("./programsOn.cjs");
+const { ProjectFiles } = require("./projectFiles.cjs");
 const { fromFile } = require("./saidPictures.cjs");
 
 const PIECE = 256 * 1024;
@@ -92,16 +94,19 @@ async function lineAt(file, from) {
 /** So long nothing is asked again where no conversation was found. The system needs a moment to list the programs of a terminal. */
 const NOTHING_MS = 8_000;
 
-/** What the agents in terminals and somebody say to each other. `find(id)` gives the shell of a session, or a promise of it. */
+/** What the agents in terminals and somebody say to each other. `find(id)` gives the shell of a session and `folderOf(id)` where it is, or promises of them. */
 class Transcripts {
   #find;
+  #folderOf;
   /** The agent that was found last in each session, or when nothing was found. */
   #known = new Map();
   /** The conversations that each session has shown. Somebody can still look at one when its agent has ended or begun another. */
   #shown = new Map();
+  #files = new ProjectFiles();
 
-  constructor(find) {
+  constructor(find, folderOf = () => null) {
     this.#find = find;
+    this.#folderOf = folderOf;
   }
 
   /** Which conversation the agent in a terminal has now, and where it is kept. It says or notes that itself, and can begin another at any time. */
@@ -118,7 +123,24 @@ class Transcripts {
       found = await conversationAmong(programs);
       this.#known.set(id, { shell: pid, agent: found && programs.find((program) => program.pid === found.pid), at: Date.now() });
     }
-    return found && { id: found.id, file: found.file, cwd: found.cwd, language: claudeSays };
+    return found && { id: found.id, file: found.file, cwd: found.cwd, home: found.home, language: claudeSays };
+  }
+
+  /** The agent in a terminal and where it works. Codex does not note that, but it was started from its shell. */
+  async #agent(id) {
+    const now = await this.#conversation(id);
+    return now && { ...now, cwd: now.cwd ?? (await this.#folderOf(id)) ?? undefined };
+  }
+
+  /** What the agent in a terminal can be told by its name, see agentCommands.cjs. Null where none runs that is known. */
+  async commands(id) {
+    const now = await this.#agent(id);
+    return now && (now.language === codexSays ? forCodex : forClaude)(now);
+  }
+
+  /** The files with these letters in their name where it works, or else where the shell is, as paths from there. */
+  async files(id, wanted) {
+    return this.#files.find((await this.#agent(id))?.cwd ?? (await this.#folderOf(id)), wanted);
   }
 
   /** Which of these sessions has which conversation open now: the session by the id of the conversation. */

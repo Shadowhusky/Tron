@@ -930,6 +930,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.readHistory",
   "terminal.said",
   "terminal.saidPicture",
+  "terminal.agentWords",
   "terminal.clearHistory",
   "terminal.setHistory",
   "terminal.execInTerminal",
@@ -1088,6 +1089,8 @@ async function handleInvoke(
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.saidPicture":
       return terminal.saidPicture(data?.sessionId, String(data?.at));
+    case "terminal.agentWords":
+      return terminal.agentWords(data?.sessionId, data?.wanted === undefined ? undefined : String(data.wanted));
     case "terminal.readHistory":
       return terminal.readHistory(data?.sessionId || data, data?.lines);
     case "terminal.clearHistory":

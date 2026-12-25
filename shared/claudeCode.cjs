@@ -119,7 +119,7 @@ async function firstIn(folder, programs) {
     const note = await read(path.join(folder, "sessions", `${pid}.json`));
     if (!ID.test(note?.sessionId) || (note.kind ?? "interactive") !== "interactive") continue;
     const file = await fileOf(folder, note);
-    return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: !!file, file };
+    return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: !!file, file, home: folder };
   }
   return null;
 }

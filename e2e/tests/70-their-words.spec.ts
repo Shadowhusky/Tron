@@ -377,6 +377,108 @@ test.describe("in the app", () => {
     });
   });
 
+  test("the box knows the commands of the agent and the files of the project, on a phone and at the computer", async ({ browser }) => {
+    const shop = path.join(agents.home, "shop");
+    fs.mkdirSync(path.join(shop, "src/components"), { recursive: true });
+    for (const name of ["src/cart.ts", "src/components/CartTotal.tsx", "README.md"]) fs.writeFileSync(path.join(shop, name), "x\n");
+    agents.knows("ship", "Commits, pushes and opens a pull request, and looks after it until it is merged", "[level] [pr]");
+    agents.knows("shop-prices", "Checks every price of the shop against the list of the supplier", undefined, shop);
+    agents.turns({ ...TURNS, "/ship quick": [{ ends: "It is on its way." }], "Look at @src/components/CartTotal.tsx first": [{ ends: "It adds up twice." }] });
+    await open();
+    await expectScreen(terminal(page), 15_000).toMatch(/\S/);
+    await run(page, `cd "${shop}"`);
+    await start(page);
+    await run(page, "What is in this folder?");
+    const list = (where: Page) => where.getByTestId("suggestions");
+    const rows = (where: Page) => list(where).getByRole("option");
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      await expect(heading(phone)).toHaveText("What is in this folder?", { timeout: 15_000 });
+      await phone.getByTestId("box-add").locator("visible=true").tap();
+      await look(phone, "agent-add-phone");
+      await phone.getByRole("menuitem", { name: "A command of Claude Code" }).tap();
+      await expect(box(phone)).toHaveValue("/");
+      await expect(box(phone)).toBeFocused();
+      await expect(rows(phone).filter({ hasText: "/shop-prices" })).toBeVisible();
+      await expect(rows(phone).filter({ hasText: "/compact" })).toHaveCount(1);
+      await look(phone, "agent-commands-phone");
+      await expectTidy(phone, "the commands of an agent on a phone");
+      // The sign alone sends nothing, and a name that has only begun is ended first.
+      await key(phone).tap();
+      await phone.keyboard.type("shi");
+      await expect(key(phone)).toHaveText("Use");
+      await key(phone).tap();
+      await expect(box(phone)).toHaveValue("/ship ");
+      await expect(key(phone)).toHaveText("Send");
+      await expectScreen(terminal(page)).not.toContain("/ship");
+      for (let i = 0; i < 4; i++) await phone.keyboard.press("Backspace");
+      await expect(box(phone)).toHaveValue("/s");
+      await phone.keyboard.type("h");
+      await expect(rows(phone)).toHaveCount(2);
+      await rows(phone).filter({ hasText: "Commits, pushes" }).tap();
+      await expect(box(phone)).toHaveValue("/ship ");
+      await expect(list(phone)).toHaveCount(0);
+      await phone.keyboard.type("quick");
+      await key(phone).tap();
+      await expect(heading(phone)).toHaveText("/ship quick");
+      await expect(talk(phone).locator(".answer").last()).toContainText("It is on its way.");
+
+      await box(phone).tap();
+      await phone.keyboard.type("Look at  first");
+      for (let i = 0; i < 6; i++) await phone.keyboard.press("ArrowLeft");
+      await phone.keyboard.type("@total");
+      await expect(rows(phone)).toHaveText([/^CartTotal\.tsxsrc\/components\/$/]);
+      await look(phone, "agent-files-phone");
+      await rows(phone).first().tap();
+      await expect(box(phone)).toHaveValue("Look at @src/components/CartTotal.tsx first");
+      await key(phone).tap();
+      await expect(talk(phone).locator(".answer").last()).toContainText("It adds up twice.");
+
+      // What it has used last stands first now, and the answer to one of its own comes in the terminal.
+      await box(phone).tap();
+      await phone.keyboard.type("/");
+      await expect(rows(phone).first()).toContainText("/ship");
+      await phone.keyboard.type("model");
+      await key(phone).tap();
+      await expect(phone.locator('[data-sheet="thread"]').locator("visible=true")).toHaveAttribute("inert");
+
+      // Whoever puts the phone away right after the press has sent it all the same.
+      await toggle(phone).tap();
+      await box(phone).fill("And the last thing");
+      await key(phone).tap();
+      await phone.close();
+      await expectScreen(terminal(page)).toContain("I looked into this: And the last thing");
+    });
+    // At the computer it is the same, with the keys.
+    await page.keyboard.press("ControlOrMeta+l");
+    await box(page).pressSequentially("/pric");
+    await expect(rows(page)).toHaveCount(1);
+    await look(page, "agent-commands");
+    await expectTidy(page, "the commands of an agent");
+    await box(page).press("Tab");
+    await expect(box(page)).toHaveValue("/shop-prices ");
+    await box(page).fill("");
+    await box(page).pressSequentially("And @cart");
+    await expect(rows(page).first()).toHaveText("cart.tssrc/");
+    await box(page).press("ArrowDown");
+    await box(page).press("Enter");
+    await expect(box(page)).toHaveValue("And @src/cart.ts ");
+    await box(page).fill("");
+    await run(page, "/exit");
+    await expectScreen(terminal(page)).toMatch(/❯\s*$/);
+
+    // Tron's own agent takes the path alone. In a command the sign means nothing.
+    await box(page).fill("");
+    await box(page).pressSequentially("Why does @tot");
+    await rows(page).filter({ hasText: "CartTotal.tsx" }).click();
+    await expect(box(page)).toHaveValue("Why does src/components/CartTotal.tsx ");
+    await expect(box(page)).toBeFocused();
+    await box(page).fill("");
+    await box(page).pressSequentially("npm install @car");
+    await page.waitForTimeout(400);
+    await expect(list(page)).toHaveCount(0);
+  });
+
   test("what Codex says can be read as well", async () => {
     await open();
     await start(page, "codex");

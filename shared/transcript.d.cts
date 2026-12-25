@@ -1,3 +1,5 @@
+import type { AgentCommand } from "./agentCommands.cjs";
+
 /** The programs of its terminal are looked through for an agent. */
 interface Shell {
   pid: number;
@@ -70,8 +72,10 @@ export interface Answer extends Have {
 export function readBefore(file: string, end: number, language: Language): Promise<Omit<Answer, "key" | "cwd">>;
 export function readAfter(file: string, from: number, language: Language): Promise<Pick<Answer, "to" | "said">>;
 export class Transcripts {
-  constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>);
+  constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>, folderOf?: (sessionId: string) => string | null | undefined | Promise<string | null | undefined>);
   openIn(sessionIds: string[]): Promise<Map<string, string>>;
+  commands(sessionId: string): Promise<AgentCommand[] | null>;
+  files(sessionId: string, wanted?: string): Promise<string[]>;
   said(sessionId: string, have?: Have | null, earlier?: boolean): Promise<Answer | null>;
   picture(sessionId: string, at: string): Promise<SaidPicture | null>;
 }

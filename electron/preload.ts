@@ -19,6 +19,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "terminal.readHistory",
   "terminal.said",
   "terminal.saidPicture",
+  "terminal.agentWords",
   "terminal.conversations",
   "terminal.clearHistory",
   "terminal.setHistory",

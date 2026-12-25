@@ -11,7 +11,7 @@ import { inShort, readThread, type ThreadItem } from "../features/agent/threadMo
 const load = createRequire(import.meta.url);
 const transcript: typeof import("../../shared/transcript.cjs") = load("../../shared/transcript.cjs");
 const claudeSays: Language = load("../../shared/claudeSays.cjs");
-const codexSays: Language & { conversationAmong(reports: { pid: number; words: string[] }[]): Promise<{ id: string; file: string | null } | null> } = load("../../shared/codexSays.cjs");
+const codexSays: Language & { conversationAmong(reports: { pid: number; words: string[] }[]): Promise<{ id: string; file: string | null; home: string } | null> } = load("../../shared/codexSays.cjs");
 const { readLine } = claudeSays;
 const readBefore = (file: string, end: number) => transcript.readBefore(file, end, claudeSays);
 const readAfter = (file: string, from: number) => transcript.readAfter(file, from, claudeSays);
@@ -400,7 +400,7 @@ describe("what stands in the file of Codex", () => {
     const before = process.env.CODEX_HOME;
     process.env.CODEX_HOME = folder;
     try {
-      expect(await codexSays.conversationAmong([{ pid: 1, words: ["/usr/local/bin/codex", "resume", id, "--no-daemon"] }, { pid: 2, words: ["vim", "notes.md"] }])).toEqual({ id, file: path.join(at, `rollout-2027-01-03T23-59-00-${id}.jsonl`) });
+      expect(await codexSays.conversationAmong([{ pid: 1, words: ["/usr/local/bin/codex", "resume", id, "--no-daemon"] }, { pid: 2, words: ["vim", "notes.md"] }])).toEqual({ id, file: path.join(at, `rollout-2027-01-03T23-59-00-${id}.jsonl`), home: folder });
       expect(await codexSays.conversationAmong([{ pid: 2, words: ["vim", "notes.md"] }])).toBeNull();
     } finally {
       if (before === undefined) delete process.env.CODEX_HOME;

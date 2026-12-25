@@ -436,9 +436,10 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 const transcripts = new Transcripts((id) => {
   const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
   return pid ? { pid, ptsName, reports: comebacks.reports(id) } : null;
-});
+}, (id) => folders.get(id)?.get());
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const saidPicture = (id: string, at: string) => transcripts.picture(id, at).catch(() => null);
+export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */

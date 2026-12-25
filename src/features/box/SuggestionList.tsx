@@ -21,7 +21,7 @@ export function SuggestionList({ id, items, at, searching, onPick }: SuggestionL
     <div ref={list} id={id} className="suggestions" role="listbox" aria-label={searching ? "Earlier commands" : "Suggestions"} data-testid="suggestions">
       {items.map((item, i) => (
         <button
-          key={item.line}
+          key={item.shown ? `${item.note}${item.shown}` : item.line}
           type="button"
           id={`${id}-${i}`}
           role="option"
@@ -29,8 +29,10 @@ export function SuggestionList({ id, items, at, searching, onPick }: SuggestionL
           aria-selected={i === at}
           onPointerDown={keepFocus}
           onClick={() => onPick(item)}
+          data-kind={item.kind}
+          title={item.kind && `${item.shown} ${item.hint ?? ""}\n${item.note}`}
         >
-          <code>{item.line}</code>
+          <code>{item.shown ?? item.line}{item.hint && <span> {item.hint}</span>}</code>
           {item.note && <small>{item.note}</small>}
         </button>
       ))}

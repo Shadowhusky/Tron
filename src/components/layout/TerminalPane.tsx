@@ -161,6 +161,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   useEffect(() => {
     if (words.isLooking && hasWords) showWords();
   }, [words.isLooking, hasWords, showWords]);
+  const toScreen = useHandler(() => single && setOpen(false));
   const terminalX = useTransform(at, (v) => (v ? `${-v * 100}%` : "0%"));
   const threadX = useTransform(at, (v) => (v === 1 ? "0%" : `${(1 - v) * 100}%`));
 
@@ -663,6 +664,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onLeave={leaveBox}
         onAway={putAway}
         onShowThread={openThread}
+        onShowTerminal={toScreen}
         onNew={startOver}
       />
       <PaneMenu sessionId={sessionId} asked={asked} onClose={() => setAsked(null)} onSelectText={() => setSelecting(readViewportText(sessionId))} />

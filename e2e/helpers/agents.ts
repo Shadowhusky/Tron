@@ -319,6 +319,13 @@ export class Agents {
     return id;
   }
 
+  /** Gives Claude Code a skill, of its own or of a project. */
+  knows(name: string, about: string, hint?: string, folder = this.home) {
+    const at = path.join(folder, ".claude", "skills", name);
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, "SKILL.md"), `---\nname: ${name}\ndescription: ${about}\n${hint ? `argument-hint: "${hint}"\n` : ""}---\n\n# ${name}\n`);
+  }
+
   /** What Claude Code does for a request that says exactly this. */
   turns(steps: Record<string, Turn[]>) {
     fs.writeFileSync(path.join(this.home, "turns.json"), JSON.stringify(steps));

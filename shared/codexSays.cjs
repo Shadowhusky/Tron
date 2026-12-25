@@ -130,14 +130,16 @@ const files = new Map();
 async function conversationAmong(reports) {
   const { words: [, , id] = [] } = reports.filter(({ words: [program, does, id = ""] }) => isCodex(program) && does === "resume" && ID.test(id)).at(-1) ?? {};
   if (!id) return null;
-  let file = files.get(id) ?? (await fileOf(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), id));
+  let home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+  let file = files.get(id) ?? (await fileOf(home, id));
   if (!file) {
     // Somebody may have given it another folder in the files of their shell.
     const { CODEX_HOME: moved } = await loginVariables();
     file = moved ? await fileOf(moved, id) : null;
+    if (file) home = moved;
   }
   if (file) files.set(id, file);
-  return { id, file };
+  return { id, file, home };
 }
 
 module.exports = { conversationAmong, isOfUse, picturesIn, readLine };

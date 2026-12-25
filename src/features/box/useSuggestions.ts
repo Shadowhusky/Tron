@@ -9,6 +9,8 @@ interface State {
   items: Suggestion[];
   /** The list is open: the row that is picked, if any, and what was typed before a search began. */
   open: { at: number; search?: { before: string } } | null;
+  /** From elsewhere, and all of them fit. */
+  isGiven?: boolean;
 }
 
 const NONE: State = { items: [], open: null };
@@ -30,12 +32,12 @@ export function useSuggestions(sessionId: string, machine: string, text: string)
   }, []);
 
   const search = state.open?.search;
-  const items = search ? state.items : stillFitting(text, state.items);
+  const items = search || state.isGiven ? state.items : stillFitting(text, state.items);
   const at = state.open ? Math.min(state.open.at, items.length - 1) : -1;
   const open = !!search || (!!state.open && items.length > 0);
   const first = items[0];
   // Names of programs turn up while a question is being typed too, so those only show in the list.
-  const ghost = !search && at < 0 && first && (first.from !== "program" || text.includes(" ")) ? first.line.slice(text.length) : "";
+  const ghost = !search && at < 0 && first && (first.from !== "program" || text.includes(" ")) && (!state.isGiven || (text.length > 1 && first.line.startsWith(text))) ? first.line.slice(text.length) : "";
 
   const settle = () => {
     turn.current++;
@@ -101,6 +103,12 @@ export function useSuggestions(sessionId: string, machine: string, text: string)
     move,
     find,
     clear,
-    close: () => setState((was) => ({ ...was, open: null })),
+    /** Shows these, and nothing else. */
+    offer: (given: Suggestion[]) => {
+      settle();
+      setState(given.length ? { items: given, open: { at: -1 }, isGiven: true } : NONE);
+    },
+    isGiven: !!state.isGiven,
+    close: () => setState((was) => (was.isGiven ? NONE : { ...was, open: null })),
   };
 }

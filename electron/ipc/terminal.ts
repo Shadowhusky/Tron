@@ -117,9 +117,11 @@ export const host = new ShellHost(historyFolder, (ended) => {
 });
 
 /** What an agent in a terminal of this computer and somebody have said. */
-const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null));
+const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null), (id) => host.call("cwd", id));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const saidPicture = (id: string, at: string) => transcripts.picture(id, at).catch(() => null);
+/** What somebody can write to that agent: its commands, or the files where it works that are called like `wanted`. */
+export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */
@@ -425,6 +427,7 @@ export function registerTerminalHandlers(
   });
 
   ipcMain.handle("terminal.said", (_event, { sessionId, have, earlier }: { sessionId: string; have?: Have; earlier?: boolean }) => saidIn(sessionId, have, earlier));
+  ipcMain.handle("terminal.agentWords", (_event, { sessionId, wanted }: { sessionId: string; wanted?: string }) => agentWords(sessionId, wanted));
   ipcMain.handle("terminal.saidPicture", (_event, { sessionId, at }: { sessionId: string; at: string }) => saidPicture(sessionId, at));
 
   ipcMain.handle("terminal.conversations", (_event, about?: { words?: string }) => findConversations(about?.words));

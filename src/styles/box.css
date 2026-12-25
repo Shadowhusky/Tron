@@ -159,6 +159,10 @@
 .suggestions > button[aria-selected="true"] { background: var(--press); }
 .suggestions code { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
 .suggestions small { flex-shrink: 0; color: var(--ink-3); font-size: 13px; }
+/* What an agent knows by its name, with what can follow it, and what it does as far as there is room. */
+.suggestions > button[data-kind] > code { flex: none; max-width: 64%; }
+.suggestions > button[data-kind] > code > span { color: var(--ink-3); }
+.suggestions > button[data-kind] > small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suggestions > p { padding: 6px var(--text); color: var(--ink-2); font-size: 13.5px; }
 
 .queue-head { display: flex; align-items: center; gap: 18px; height: 40px; padding: 10px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; }
@@ -310,6 +314,9 @@
   .text-button { height: 40px; }
   .suggestions > button, .queue-row { height: 44px; }
   .suggestions code { font-size: 14.5px; }
+  .suggestions > button[data-kind] { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; height: 56px; }
+  .suggestions > button[data-kind] > code { max-width: 100%; }
+  .suggestions > button[data-kind] > small { flex: none; }
   .queue-grip { opacity: 1; }
   .queue-text, .queue-row > input { font-size: 16px; }
   .attachment { height: 40px; }
