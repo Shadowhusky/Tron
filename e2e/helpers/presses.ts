@@ -51,6 +51,8 @@ interface Robot {
 export async function pressEverything(page: Page, screens: Screens, { again, did = async () => [], touch }: Robot) {
   const silent: string[] = [];
   let pressed = 0;
+  // A page with a working agent asks before it reloads. Tron answers that itself, and may have done so already.
+  page.on("dialog", (dialog) => void dialog.accept().catch(() => {}));
   const note = (what: string) => (silent.push(what), console.log(`SILENT ${what}`));
   for (const [screen, open] of Object.entries(screens)) {
     const fresh = async () => {
