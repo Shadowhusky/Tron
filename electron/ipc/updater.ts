@@ -80,6 +80,9 @@ const load = () => (loaded ??= import("electron-updater").then(({ autoUpdater })
 
 async function check(asked: boolean) {
   const updater = await load();
+  if (asked && !updater.isUpdaterActive()) {
+    return set({ status: "error", failed: "checking", lastError: "This copy of Tron cannot update itself. Get a new one from where you got it." });
+  }
   unasked = !asked;
   await updater.checkForUpdates().finally(() => {
     unasked = false;
