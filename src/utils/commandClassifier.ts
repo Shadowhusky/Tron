@@ -310,6 +310,10 @@ function hasCommandSyntax(input: string, words: string[]): boolean {
 const WENT_WRONG =
   /command not found|no such file or directory|permission denied|connection refused|fatal error|syntax error|uncaught exception|traceback \(most recent call last\)|error:|fatal:|exception:|stack trace:|npm (?:ERR!|error)/i;
 
+/** `2>/dev/null`, `&&`, `--flag`, `$HOME`: no sentence has these. A lone `>`, `|` or `;` can stand in one. */
+const SURELY_SHELL = /(?:^|\s)\d?>{1,2}\s*(?:&\d|["']?[~.\w-]*[/.])|&&|\|\||\s--?[A-Za-z][\w-]*(?=[\s=]|$)|\$[\w({]/;
+const leadsToProgram = (input: string) => [...input.matchAll(/[|;]\s*([\w./~-]+)/g)].some(([, word]) => isProgram(word));
+
 /** A pasted error. In the line of a program and in quotes such words are what somebody looks for or writes down. */
 function isErrorPaste(input: string): boolean {
   const lines = withoutQuotes(input).split("\n");
@@ -634,8 +638,10 @@ export function isCommand(input: string): boolean {
   // "Find json file under /path" contain paths but are clearly NL requests.
   if (hasNaturalLanguagePattern(trimmed)) return false;
 
-  // Explicit command syntax (pipes, redirects, flags, paths). "header > nav" would write a file, so the program has to be known.
-  if (isProgram(firstWord) && hasCommandSyntax(trimmed, words)) return true;
+  // Explicit command syntax (pipes, redirects, flags, paths). In "header > nav overlaps" it is none, and a shell would write a file.
+  // A program can also be unknown because it belongs to a shell inside of this one.
+  const isSure = isProgram(firstWord) || SURELY_SHELL.test(withoutQuotes(trimmed)) || leadsToProgram(withoutQuotes(trimmed));
+  if (isSure && hasCommandSyntax(trimmed, words)) return true;
 
   if (isKnownExecutable(firstWord)) {
     // Special handling for ambiguous words that are technically commands but often used as natural language

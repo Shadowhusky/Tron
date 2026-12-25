@@ -145,6 +145,12 @@ docker logs app 2>&1 | grep -i "connection refused"
 tail -f app.log | grep error:
 echo "error: no input" >&2
 npm run error
+bind 'set enable-bracketed-paste off' 2>/dev/null; echo off
+kestrel --version
+kestrel list | less
+kestrel list; date
+kestrel build && kestrel run
+kestrel > out.txt
 Rscript plot.R
 go test
 go mod tidy
@@ -260,6 +266,8 @@ make: *** [all] Error 2
 Fix: the header - it overlaps
 Header - too large
 header > nav overlaps
+logo | menu overlap
+price > cost
 `;
 
 const lines = (text: string) => text.trim().split("\n");
