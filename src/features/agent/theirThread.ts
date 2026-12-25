@@ -16,7 +16,14 @@ type Uses = NonNullable<Said["uses"]>;
 type Got = NonNullable<Said["got"]>[number];
 
 const textOf = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-const named = ({ text, pictures }: { text: string; pictures: number }) => text || (pictures > 1 ? `${pictures} pictures` : "A picture");
+/** Both agents put `[Image #1]` or the like where a picture was pasted. */
+const PLACE = /\[Image(?: #\d+)?\]\s*/g;
+const sayPictures = (count: number) => (count > 1 ? `${count} pictures` : "a picture");
+/** What somebody has sent, and what went along. */
+function readWords({ text, pictures }: NonNullable<Said["asks"]>) {
+  const words = pictures ? text.replace(PLACE, "").trim() : text;
+  return words ? { words, along: pictures ? `With ${sayPictures(pictures)}` : "" } : { words: pictures > 1 ? sayPictures(pictures) : "A picture", along: "" };
+}
 const isSpoken = ({ step }: AgentStep) => step === "separator" || step === "message" || step === "done";
 const todosIn = ({ todos }: Input) => (Array.isArray(todos) ? (todos as AgentTodo[]).filter((todo) => typeof todo?.content === "string") : []);
 const questionsIn = ({ questions }: Input) => (Array.isArray(questions) ? (questions as Input[]).map(({ question }) => textOf(question)).filter(Boolean) : []);
@@ -75,12 +82,13 @@ export class TheirThread {
     // Somebody went back and asked something else there. What came after that does not count any more.
     const from = after === null ? undefined : this.#after.get(after);
     this.#before = from !== undefined && steps.slice(from).some(isSpoken) ? steps.slice(0, from) : steps;
-    this.#run = [{ step: "separator", output: named(asks!), payload: { startedAt: at, id } }];
+    const { words, along } = readWords(asks!);
+    this.#run = [{ step: "separator", output: words, payload: { startedAt: at, id } }, ...(along ? [{ step: "system", output: along }] : [])];
   }
 
   #with({ at, asks, adds = asks, says, ends, thinks, fails, uses, got, ran, note }: Said): AgentStep[] {
     const run = this.#run;
-    if (adds) return [...run, { step: "steered", output: named(adds) }];
+    if (adds) return [...run, { step: "steered", output: readWords(adds).words }];
     if (says !== undefined) {
       const spoken = applyCliEvent(run, { type: "text", text: says });
       return ends ? [...spoken.slice(0, -1), { ...spoken.at(-1)!, step: "done", payload: { finishedAt: at } }] : spoken;

@@ -92,6 +92,13 @@ describe("what stands in the file of Claude Code", () => {
     ]);
   });
 
+  it("says that pictures went along, without the places that they have in the text", () => {
+    const asks = (text: string, pictures: number) => shown(new TheirThread(readLine(user([{ type: "text", text }, ...Array.from({ length: pictures }, () => ({ type: "image" }))]))).steps);
+    expect(asks("[Image #1] This date is cut off", 1)).toEqual(["separator: This date is cut off", "system: With a picture"]);
+    expect(asks("[Image #1] [Image #2]", 2)).toEqual(["separator: 2 pictures"]);
+    expect(asks("What does [Image #1] mean in a log?", 0)).toEqual(["separator: What does [Image #1] mean in a log?"]);
+  });
+
   it("goes back where somebody went back", () => {
     const thread = new TheirThread();
     const add = (one: string) => thread.add(readLine(one));
@@ -214,7 +221,7 @@ describe("what stands in the file of Codex", () => {
       event({ type: "user_message", message: "<environment_context>\n</environment_context>" }), event({ type: "user_message", message: "Fix the total", images: [], local_images: ["/tmp/a.png"] }),
       event({ type: "agent_message", message: "I look first." }), event({ type: "agent_message", message: "It was off by one." }), event({ type: "task_complete", last_agent_message: "It was off by one." }),
     );
-    expect(shown(steps)).toEqual(["separator: Fix the total", "message: I look first.", "done: It was off by one."]);
+    expect(shown(steps)).toEqual(["separator: Fix the total", "system: With a picture", "message: I look first.", "done: It was off by one."]);
   });
 
   it("leaves out what is only for Codex", () => {
