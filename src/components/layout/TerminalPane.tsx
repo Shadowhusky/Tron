@@ -150,7 +150,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   });
   const swipe = useSwipe(at, open, single, choose, words.isUnseen);
   const showWords = useHandler(() => {
-    words.found();
+    words.settle();
     setOpen(true);
   });
   useEffect(() => {
@@ -426,6 +426,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   }, ".terminal-area");
 
   const focusPane = () => {
+    words.settle();
     setFocusedSession(sessionId);
     if (!active) focusSession(sessionId);
   };

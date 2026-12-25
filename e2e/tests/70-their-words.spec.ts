@@ -22,7 +22,7 @@ const TURNS: Record<string, Turn[]> = {
   "Fix the total in the cart": [
     { says: "I look at the cart and its tests first." },
     { uses: ["Read", { file_path: "/srv/shop/src/cart.ts" }], got: "1\texport const total = 1" },
-    { uses: ["Bash", { command: "npm test -- --reporter=dot --run src/cart.test.ts 2>&1 | tail -40", description: "Run the tests of the cart" }], got: "2 failed", failed: true, takes: 1500 },
+    { uses: ["Bash", { command: "npm test -- --reporter=dot --run src/cart.test.ts 2>&1 | tail -40", description: "Run the tests of the cart" }], got: "2 failed", failed: true, takes: 4000 },
     { uses: ["AskUserQuestion", { questions: [{ question: "Round each item, or the sum?" }] }], got: 'Your questions have been answered: "Round each item, or the sum?"="The sum". You can now continue with these answers in mind.' },
     { uses: ["Bash", { command: "npm test", description: "Run the tests" }], got: "14 passed", asks: true },
     { ends: "The **discount** was taken twice.\n\n| Case | After |\n|---|---|\n| One item | 10.00 |\n\nIt is in `src/cart.ts`." },

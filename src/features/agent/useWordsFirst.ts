@@ -9,7 +9,8 @@ const UNSEEN_MS = 800;
 
 /**
  * On a phone a session opens with the words of its agent, for they are hard to read in a terminal that narrow. Whoever
- * goes back to the terminal finds the next ones there too, until they choose the words again.
+ * goes back to the terminal finds the next ones there too, until they choose the words again. Once somebody has touched
+ * what they see, it stays.
  */
 export function useWordsFirst(isInFront: boolean) {
   const [looks, setLooks] = useState(() => isTouchDevice() && localStorage.getItem(STORAGE_KEYS.TERMINAL_FIRST) !== "true");
@@ -25,7 +26,7 @@ export function useWordsFirst(isInFront: boolean) {
     isLooking,
     /** It was opened a moment ago, so the sheet can stand there instead of sliding in. */
     isUnseen: () => Date.now() - since.current < UNSEEN_MS,
-    found: () => setLooks(false),
+    settle: () => setLooks(false),
     choose: (words: boolean) => localStorage.setItem(STORAGE_KEYS.TERMINAL_FIRST, String(!words)),
   };
 }
