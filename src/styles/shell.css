@@ -19,7 +19,8 @@
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  /* What is only hidden can be scrolled to, by a focus or a selection. A box that has stepped aside stands below the edge. */
+  overflow: clip;
   background: var(--side);
   color: var(--ink);
 }

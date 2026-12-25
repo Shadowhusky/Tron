@@ -42,6 +42,8 @@ test("the box makes room for a program with a place to type of its own, and is b
   await expect(box(page)).toBeHidden();
   await expect(page.locator(terminal).first()).toBeFocused();
   expect(await high(page)).toBeGreaterThan(before + 60);
+  // It stands below the edge now, and nothing can pull the window down to it.
+  expect(await page.locator(".app").evaluate((el) => ((el.scrollTop = 50), el.scrollTop))).toBe(0);
   await page.keyboard.type("abc");
   await expectScreen(screen(page)).toContain("says> abc");
 
