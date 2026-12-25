@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { createRequire } from "node:module";
+import { cleanContextForAI } from "../utils/contextCleaner";
 
-const { cleanExecCapture, endsInsideSentinel, stripOscSequences, stripSentinels, withoutPromptPadding }: typeof import("../../shared/execOutput.cjs") =
+const { cleanExecCapture, endsInsideSentinel, readableHistory, stripOscSequences, stripSentinels, withoutPromptPadding }: typeof import("../../shared/execOutput.cjs") =
   createRequire(import.meta.url)("../../shared/execOutput.cjs");
 
 const SENTINEL = "__TRON_DONE_abc123__";
@@ -42,7 +43,7 @@ describe("cleanExecCapture", () => {
       `${WRAPPED}\r\n` + // echo survives intact on line 1
       `line one\r\nline two\r\n` +
       `\r\n${SENTINEL}0\r\n`;
-    expect(cleanExecCapture(raw, SENTINEL)).toBe("line one\r\nline two");
+    expect(cleanExecCapture(raw, SENTINEL)).toBe("line one\nline two");
   });
 
   it("keeps output on the stall path (no sentinel printed yet)", () => {
@@ -130,5 +131,19 @@ describe("withoutPromptPadding", () => {
   it("leaves spaces alone that do not come right before a prompt", () => {
     const progress = `50%${" ".repeat(10)}\r${" ".repeat(3)}\rdone\r\n${END}`;
     expect(withoutPromptPadding(progress)).toBe(progress);
+  });
+});
+
+describe("a spinner", () => {
+  // As npm 11 draws it: the first column, erase, a sign, and that again and again.
+  const step = (sign: string) => `\x1b[1G\x1b[0K${sign}`;
+  const GONE = "\x1b[1G\x1b[0K";
+
+  it("leaves nothing behind, in the output and in the history", () => {
+    const printed = `${step("⠙")}${GONE}\r\n> harbor@1.2.0 test\r\n${step("⠙")}${step("⠹")}${GONE} Tests  24 passed\r\n${step("⠙")}${GONE}`;
+    expect(readableHistory(printed)).toBe("> harbor@1.2.0 test\n Tests  24 passed");
+    expect(cleanContextForAI(printed)).toBe("harbor@1.2.0 test\n Tests  24 passed");
+    expect(readableHistory("downloading 10%\r\x1b[Kdownloading 90%\r\x1b[2Kdone\r\n")).toBe("done");
+    expect(readableHistory("kept\x1b[1G\r\nnext")).toBe("kept\nnext");
   });
 });

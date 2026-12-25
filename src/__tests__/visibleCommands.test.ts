@@ -192,12 +192,12 @@ describe("VisibleCommands", () => {
 describe("readableHistory", () => {
   it("keeps the last lines as plain text, without colours, markers or overwritten progress", () => {
     const history = "one\r\n\x1b[32mtwo\x1b[0m\r\n10%\r50%\r100%\r\nls; printf '\\n__TRON_DONE_ab12__%d\\n' $?\r\n\n__TRON_DONE_ab12__0\r\nthree\r\n";
-    expect(readableHistory(history, 3)).toBe("100%\r\nls\r\nthree\r");
+    expect(readableHistory(history, 3)).toBe("100%\nls\nthree");
   });
 
   it("keeps a last line without a newline, which zsh moves out of the prompt's way", () => {
     const history = `lost${" ".repeat(80)}\r\r\x1b]1337;TronBlockEnd;1;1;0;%2F\x07\x1b]1337;TronPrompt\x07\r\x1b[J~ ❯ `;
-    expect(readableHistory(history)).toBe("lost\r\n~ ❯ ");
+    expect(readableHistory(history)).toBe("lost\n~ ❯ ");
   });
 
   it("says when there is nothing", () => {

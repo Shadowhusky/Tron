@@ -62,6 +62,8 @@ function emulateTerminal(text: string): string {
         // Cursor Back
         const count = params[0] || 1;
         cursorX = Math.max(0, cursorX - count);
+      } else if (type === "G") {
+        cursorX = Math.max(0, (params[0] || 1) - 1);
       } else if (type === "A") {
         // Cursor Up
         const count = params[0] || 1;

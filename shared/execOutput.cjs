@@ -86,8 +86,13 @@ function cleanExecCapture(output, sentinel) {
 /** The text of an output as somebody reads it: no colours, and only the last state of a line that was drawn over. */
 function withoutControls(output) {
   return stripOscSequences(output)
+    // Spinners go back to the first column and erase themselves.
+    .replace(/\x1B\[1?G/g, "\r")
+    .replace(/[^\n]*(?:\r\x1B\[0?K|\x1B\[2K)/g, "")
     .replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|[ -/]*[0-~])/g, "")
-    .replace(/[^\n]*\r(?!\n)/g, "");
+    // A return alone takes nothing away. What is printed after it does.
+    .replace(/\r+(?=\n|$)/g, "")
+    .replace(/[^\n]*\r/g, "");
 }
 
 function forModel(text) {
