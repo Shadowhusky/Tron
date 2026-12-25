@@ -1,4 +1,5 @@
 import { asksForYes, detectAgentBrand, spinnerIn } from "../../utils/externalAgentStatus";
+import { choicesIn } from "./choices";
 import { agentIn } from "./waiting";
 
 /** What can be seen of a terminal whose program says nothing about itself. */
@@ -16,7 +17,7 @@ export interface Guess {
   /** An agent runs there. */
   agent: boolean;
   works: boolean;
-  /** Somebody has to say yes to something. */
+  /** Somebody has to say yes to something, or to choose. */
   asks: boolean;
   /** For so long it works, if it says so. */
   seconds?: number;
@@ -40,5 +41,5 @@ export function guessAgent({ command, title, rows, now }: Sight, was?: Guess): G
   const movedAt = was && line && line !== was.line ? now : (was?.movedAt ?? 0);
   const lives = now - Math.max(movedAt, title.at) < SIGN_OF_LIFE_MS;
   const works = lives && (title.does ? title.does === "working" : !!line);
-  return { agent, works, asks: !works && asksForYes(rows, agent), line, movedAt, ...(works && { seconds }) };
+  return { agent, works, asks: !works && (asksForYes(rows, agent) || (agent && !!choicesIn(rows))), line, movedAt, ...(works && { seconds }) };
 }

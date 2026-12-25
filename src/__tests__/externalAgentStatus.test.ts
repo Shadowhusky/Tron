@@ -116,6 +116,13 @@ describe("whether an agent works, when it does not say so", () => {
     expect(watch([{ command: "ssh build" }, { command: "ssh build", rows: "✻ Brewing… " }])).toMatchObject({ works: false });
   });
 
+  it("asks also when it offers a choice that is no yes or no", () => {
+    const menu = lines("Which library should we use?", "", "❯ 1. date-fns", "  2. dayjs", "", "Enter to select · Esc to cancel");
+    expect(see({ rows: menu })).toMatchObject({ works: false, asks: true });
+    expect(see({ command: "npm create vite", rows: menu })).toMatchObject({ asks: false });
+    expect(see({ rows: lines("You can use one of these:", "  1. date-fns", "  2. dayjs", "", "❯ ") })).toMatchObject({ asks: false });
+  });
+
   it("asks or works, never both", () => {
     const question = lines("Do you want to proceed?", "❯ 1. Yes", "  2. No");
     expect(see({ rows: question })).toMatchObject({ works: false, asks: true });

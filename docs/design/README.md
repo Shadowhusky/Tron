@@ -144,6 +144,7 @@ Claude Code starts a server and wants to go on. With the `tron` command it opens
 Claude Code runs on the computer, and somebody looks after it from the sofa.
 
 - **The box writes to it.** With an agent in the terminal, "What you type goes to Claude Code" stands in the box, with everything a phone offers for writing: dictation, corrections, a line that can be edited. The menu of the key still leads to Tron's own agent.
+- **What it asks can be pressed.** When Claude Code or Codex offers numbered answers, the question stands in the box with those answers below it, in their own words. The terminal above shows what it is about. A press counts after half a second, like every yes, and only while the same question is still there. Whoever begins to write is left alone.
 - **Pictures go along.** A photo or a screenshot of the phone becomes a file on the computer, and the agent gets its path the way it expects one. It stays in the box until it has arrived.
 - **While nothing is typed, the row holds the keys a phone lacks**: esc, tab, ctrl, the arrows and Return. With ctrl held it has ⇧tab and the letters that agents name on the screen. The plus stays where it is.
 - **Return in an empty box does nothing**, since it could say yes to a question that has just come up. The key in the row does it.

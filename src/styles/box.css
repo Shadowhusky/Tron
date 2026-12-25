@@ -197,6 +197,14 @@
 .decision-reason { margin-top: 9px; color: var(--ink-2); font-size: 13.5px; }
 .decision > .text-button { margin: 6px 0 0 -7px; }
 .decision-row { margin-top: 12px; }
+/* The answers of an agent in the terminal. Its own field stays below them. */
+.choices { padding-bottom: 2px; }
+.choices > h3 { margin-bottom: 10px; }
+.choice { display: flex; gap: 11px; width: calc(100% + var(--text)); min-height: 46px; margin: 6px 0 0 calc(-1 * var(--text)); padding: 12px var(--text); border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink-3); font-size: 15px; line-height: 22px; text-align: left; overflow-wrap: anywhere; transition: color .12s, background-color .12s; }
+.choice[data-counts] { color: var(--ink); }
+.choice[data-counts]:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.choice > b { flex-shrink: 0; color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.choice > span > small { display: block; color: var(--ink-2); font-size: 13.5px; line-height: 19px; }
 .decision-row > .box-machine { padding-left: 0; }
 .decision-row > .box-end { gap: 4px; }
 
@@ -253,6 +261,7 @@
 }
 /* Between the plus and "Add a model" there is only room for its colour. */
 @container box (max-width: 400px) {
+  .terminal-keys { gap: 4px; }
   .terminal-keys > button { font-size: 13px; }
   .box-row:not(:has(.context-ring)) > .box-add + .box-machine > span { display: none; }
   .box-row:not(:has(.context-ring)) > .box-add + .box-machine { padding-inline: 16px; }

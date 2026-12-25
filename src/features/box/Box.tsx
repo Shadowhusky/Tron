@@ -28,6 +28,7 @@ import { Attachments } from "./Attachments";
 import { BoxNote } from "./BoxNote";
 import { Composer } from "./Composer";
 import { ContextRing } from "./ContextRing";
+import { AgentChoices } from "./AgentChoices";
 import { Decision, useDecision, type Answer } from "./Decision";
 import { atEnd, onFirstLine, onLastLine, replaceText, shellEditing } from "./editing";
 import { whyRequest } from "./fix";
@@ -614,6 +615,7 @@ export const Box = memo(function Box(props: BoxProps) {
       <div ref={inner} className="box-inner">
         {trouble}
         {approval && <Decision approval={approval} machine={approval.here ? thisComputer : machine} decision={decision} />}
+        {!approval && talks && !text && !along && !short && <AgentChoices sessionId={sessionId} />}
         {!approval && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
         {!approval && lines.open && !chips.length && (
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={(item) => accept(item.line)} />

@@ -5,7 +5,7 @@ import type { Approval } from "./approval";
 export type Answer = "allow" | "always" | "deny";
 
 /** Nobody reads a question in less. Keys pressed sooner were meant for something else. */
-const READING = 500;
+export const READING = 500;
 
 /** One answer per question. Risky ones are asked twice, and a key pressed while typing never counts. */
 export function useDecision(approval: Approval | null, onAnswer: (answer: Answer) => void) {
