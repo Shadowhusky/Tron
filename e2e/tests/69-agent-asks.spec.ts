@@ -16,7 +16,8 @@ const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (
 
 /**
  * Asks as Claude Code does. The arrows move its mark and Return takes the answer that has it. A number does the same as
- * Return, as it once did there, so nobody may rely on it. After the first answer it asks something else.
+ * Return, as it once did there, so nobody may rely on it. After the first answer it asks something else, and what it has
+ * drawn before stays above as a copy. Windows does that whenever a program clears its screen.
  */
 const ASKS = String.raw`
 const say = (...rows) => process.stdout.write(rows.join("\r\n") + "\r\n");
@@ -27,7 +28,7 @@ const QUESTIONS = [
 let [asked, mark, chose] = [0, 0, ""];
 function draw() {
   const now = QUESTIONS[asked];
-  process.stdout.write("\x1b[2J\x1b[H");
+  if (!chose) process.stdout.write("\x1b[2J\x1b[H");
   if (chose) say(chose, "");
   if (now) say(...now.above, ...now.answers.map((text, i) => (i === mark ? " ❯ " : "   ") + (i + 1) + ". " + text), "", now.below);
   else say("Thank you.");

@@ -66,3 +66,21 @@ describe("the choices that an agent offers", () => {
     expect(choicesIn(lines(...rows))).toBeNull();
   });
 });
+
+it("is the same question wherever its mark is, also below the copies that a console leaves above", () => {
+  const draw = (mark: number) => `chose 2
+
+Which library should we use?
+
+ ${mark ? " " : "❯"} 1. date-fns
+      One function at a time
+ ${mark ? "❯" : " "} 2. dayjs
+      Looks like Moment
+
+ Enter to select · Esc to cancel
+`;
+  const first = choicesIn(draw(0))!;
+  expect(first).toMatchObject({ question: "Which library should we use?", about: "", marked: 0 });
+  expect(choicesIn(draw(0) + draw(1))).toEqual({ ...first, marked: 1 });
+  expect(choicesIn(draw(0) + draw(1) + draw(1))).toEqual({ ...first, marked: 1 });
+});

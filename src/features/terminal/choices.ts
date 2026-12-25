@@ -53,8 +53,8 @@ export function choicesIn(screen: string): Choices | null {
   const parts = above.slice(line + 1).map((row) => row.trim()).join("\n").split(/\n{2,}/).map((part) => part.trim().replaceAll("\n", " ")).filter(Boolean);
   const question = parts.filter((part) => part.endsWith("?")).at(-1) ?? parts.at(-1);
   if (!question || question.length > MOST_LETTERS) return null;
-  // Without a line above it, nobody knows where the question begins.
-  const at = parts.indexOf(question);
+  // Without a line above it, nobody knows where the question begins. Copies of it can stand further up, from before it was drawn again.
+  const at = parts.lastIndexOf(question);
   const about = [...(line < 0 ? [] : parts.slice(0, at)), ...parts.slice(at + 1)].join(": ");
   return { question, about: about.length > MOST_LETTERS ? `${about.slice(0, MOST_LETTERS)}…` : about, answers, marked: menu.findIndex(({ mark }) => mark) };
 }
