@@ -6,9 +6,10 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { formatHotkey } from "../../hooks/useHotkey";
+import { useInTheApp } from "../../hooks/useInTheApp";
 import { useLongPress } from "../../hooks/useLongPress";
 import { isSshOnly } from "../../services/mode";
-import { leaves, PAGES } from "../../utils/machines";
+import { leaves, LOCAL_MACHINE, PAGES } from "../../utils/machines";
 import { isElectronApp, isMacOS } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
 import { InTheApp, InTheAppAlone } from "./InTheApp";
@@ -33,11 +34,13 @@ interface SidebarProps {
 
 interface MachineProps extends TabActions {
   group: MachineGroup;
+  /** What the app has open there and this page does not. */
+  inTheApp?: ReactNode;
   roomy: boolean;
   onDone?: () => void;
 }
 
-function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
+function Machine({ group, roomy, inTheApp, onDone, ...actions }: MachineProps) {
   const { tabs, reorderTabs, createTabOnMachineOf, openBrowserTab } = useLayout();
   const names = useSessionNames();
   const [menu, setMenu] = useState<MenuPoint | null>(null);
@@ -113,7 +116,7 @@ function Machine({ group, roomy, onDone, ...actions }: MachineProps) {
           })}
         </AnimatePresence>
       </Reorder.Group>
-      {group.kind === "local" && <InTheApp onDone={onDone} />}
+      {inTheApp}
       <Menu label={`${group.name} options`} point={menu} onOpenChange={(open) => !open && setMenu(null)}>
         <MenuItem icon={Plus} onSelect={() => void openAnother()}>New session here</MenuItem>
         <MenuRule />
@@ -127,6 +130,9 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
   const { tabs, createTab, closeTabs, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
+  const inTheApp = useInTheApp();
+  const alone = [...inTheApp].filter(([key]) => !groups.some((group) => group.key === key));
+  const showAlone = ([key, machine]: (typeof alone)[number]) => <InTheAppAlone key={key} {...machine} onDone={onDone} />;
   const { hotkeys } = useConfig();
   const key = (action: string) => formatHotkey(hotkeys[action] ?? "");
 
@@ -197,10 +203,12 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
         </Menu>
       </div>
       <motion.div className="sidebar-list" layoutScroll>
-        {!groups.some((group) => group.kind === "local") && <InTheAppAlone onDone={onDone} />}
-        {groups.map((group) => (
-          <Machine key={group.key} group={group} roomy={roomy} onDone={onDone} {...actions} />
-        ))}
+        {alone.filter(([key]) => key === LOCAL_MACHINE).map(showAlone)}
+        {groups.map((group) => {
+          const more = inTheApp.get(group.key);
+          return <Machine key={group.key} group={group} inTheApp={more && <InTheApp {...more} onDone={onDone} />} roomy={roomy} onDone={onDone} {...actions} />;
+        })}
+        {alone.filter(([key]) => key !== LOCAL_MACHINE).map(showAlone)}
       </motion.div>
       {cover}
       {notices}

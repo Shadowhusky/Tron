@@ -276,6 +276,8 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
 - A device that came in is ready. It uses the models that are set up on the computer, without seeing a key, and follows when somebody chooses another one there. What is chosen on the device itself stays its own.
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
+- The app's sessions on other machines stand under the names and in the colours those have in the app. One more terminal there is one of the app too, and whoever opened it closes it. While a machine cannot be reached, the device says so and waits: the app is the one that connects again.
+- A session of the app has the name on every device that it has in the app, unless somebody names it there.
 
 ## Calling somebody back
 

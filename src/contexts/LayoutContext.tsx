@@ -19,13 +19,15 @@ import { leftBy, putAbove } from "../services/sessionPicture";
 import { onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
+import { appSessions, isListed, showFromApp, watchAppSessions } from "../services/appSessions";
 import { connectSavedHost, signsInAlone, type ShellThere } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { showSection } from "../features/settings/currentSection";
 import { resolveSection } from "../features/settings/sections";
+import { useHandler } from "../hooks/useHandler";
 import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
-import { groupTabs, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
+import { groupTabs, isHere, isOverSsh, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
 import { dropDraft, unsavedChanges } from "../services/drafts";
 import { removePaneFromTree, splitBeside, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
@@ -126,7 +128,7 @@ interface LayoutContextType {
   toggleMaximizePane: (sessionId?: string) => void;
   renameTab: (sessionId: string, title: string, opts?: { force?: boolean }) => void;
   /** A new session in a folder on the machine of another, in a tab right after its own. A title is kept for good. */
-  openFolder: (besideId: string, cwd: string, title?: string, way?: "there" | "below" | "beside") => Promise<string>;
+  openFolder: (besideId: string, cwd?: string, title?: string, way?: "there" | "below" | "beside") => Promise<string>;
   /** Whether that works on the machine of this session without asking for a password. */
   canOpenBelow: (sessionId: string) => Promise<boolean>;
   showBeside: (besideId: string, what: { file: string } | { url: string }) => void;
@@ -292,6 +294,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           dirty: false, // Reset on app restart — user hasn't interacted yet this session
           sshProfileId: (parsed.sessionSSHProfileIds || {})[id],
           remoteUrl: (parsed.sessionRemoteUrls || {})[id],
+          appMachine: (parsed.sessionAppMachines || {})[id],
         });
       } else if (node.children) {
         node.children.forEach(collectSessions);
@@ -458,12 +461,17 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               const summaryConstant = (parsed.sessionSummaries || {})[oldId];
               const sshProfileId = (parsed.sessionSSHProfileIds || {})[oldId];
               const remoteUrl = (parsed.sessionRemoteUrls || {})[oldId];
+              const appMachine = (parsed.sessionAppMachines || {})[oldId];
               const titleLocked = (parsed.sessionTitleLocked || {})[oldId] ?? false;
 
               let newId: string;
               let disconnected: TerminalSession["disconnected"];
 
-              if (remoteUrl || sshProfileId) {
+              if (appMachine) {
+                // Closed in the app meanwhile, it is gone here too.
+                if (!(await showFromApp(oldId).then(() => true, () => false))) return null;
+                newId = oldId;
+              } else if (remoteUrl || sshProfileId) {
                 // Opens at once with its last output, and connects while everything else is already in use
                 newId = oldId;
                 disconnected = { connecting: true };
@@ -491,12 +499,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 dirty: false, // Reset on reconnect — user hasn't interacted yet
                 sshProfileId,
                 remoteUrl,
+                appMachine,
                 disconnected,
                 // Mark as reconnected only if we reattached to a live PTY
                 // (server confirmed the PTY was still alive). This avoids false
                 // positives when a fresh PTY is created with the same session ID
                 // after the grace period expired (e.g. mobile OS killed the page).
-                reconnected: livePtyReconnectsRef.current.has(newId),
+                reconnected: !!appMachine || livePtyReconnectsRef.current.has(newId),
               });
               return { ...node, sessionId: newId };
             } else {
@@ -617,6 +626,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           continue;
         }
 
+        if (session.appMachine) {
+          await showFromApp(sessionId).catch(() => updateSession(sessionId, { exited: 0 }));
+          continue;
+        }
+
         if (session.sshProfileId) {
           if (session.disconnected) continue;
           try {
@@ -708,49 +722,49 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     show(newTabId);
   };
 
+  /** One more shell on the computer that a session is on. */
+  const shellBeside = async (besideId: string, cwd?: string): Promise<Pick<TerminalSession, "id" | "title" | "remoteUrl" | "sshProfileId" | "appMachine">> => {
+    const { remoteUrl, sshProfileId, appMachine, title = "Remote" } = sessionsRef.current.get(besideId) ?? {};
+    if (appMachine) {
+      const { sessionId: id } = (await window.electron!.ipcRenderer.invoke(IPC.APP_ANOTHER, { sessionId: besideId, cwd })) as { sessionId: string };
+      return { id, title: "Terminal", appMachine };
+    }
+    if (sshProfileId) {
+      const made = await connectSavedHost(sshProfileId, undefined, cwd);
+      return { id: made.sessionId, title: made.title, sshProfileId };
+    }
+    if (!remoteUrl) return { id: await createPTY(cwd), title: "Terminal" };
+    const connection = getRemoteConnectionId(besideId);
+    if (!connection) throw new Error("This machine cannot be reached now.");
+    return { id: (await createRemotePTY(connection, cwd)).sessionId, title, remoteUrl };
+  };
+
   const createTabOnMachineOf = async (sessionId: string) => {
     const source = sessions.get(sessionId);
-    if (!source?.sshProfileId && !source?.remoteUrl) return createTab();
+    if (!source || isHere(source)) return createTab();
     const show = arrival();
     try {
-      let opened: { sessionId: string; title: string };
-      if (source.sshProfileId) {
-        opened = await connectSavedHost(source.sshProfileId);
-      } else {
-        const connection = getRemoteConnectionId(sessionId);
-        if (!connection) return await createRemoteTab(source.remoteUrl!);
-        opened = { ...(await createRemotePTY(connection)), title: source.title };
-      }
-      const { sshProfileId, remoteUrl } = source;
-      setSessions((prev) =>
-        new Map(prev).set(opened.sessionId, {
-          id: opened.sessionId,
-          title: opened.title,
-          aiConfig: source.aiConfig || aiService.getConfig(),
-          ...(sshProfileId ? { sshProfileId } : { remoteUrl }),
-        }),
-      );
+      if (source.remoteUrl && !getRemoteConnectionId(sessionId)) return await createRemoteTab(source.remoteUrl);
+      const made = await shellBeside(sessionId);
+      setSessions((prev) => new Map(prev).set(made.id, { ...made, aiConfig: source.aiConfig || aiService.getConfig() }));
       const id = uuid();
-      setTabs((prev) => [
-        ...prev,
-        { id, title: opened.title, root: { type: "leaf", sessionId: opened.sessionId }, activeSessionId: opened.sessionId },
-      ]);
+      setTabs((prev) => [...prev, { id, title: made.title, root: { type: "leaf", sessionId: made.id }, activeSessionId: made.id }]);
       show(id);
     } catch (e) {
       toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
     }
   };
 
-  // Named here as everything else is, by its folder or its agent, like in the app.
   const openAppSession = async (id: string) => {
     try {
-      await window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId: id });
+      await showFromApp(id);
     } catch (error) {
       return toast(error instanceof Error ? error.message : String(error));
     }
-    setSessions((prev) => new Map(prev).set(id, { id, title: "Terminal", aiConfig: aiService.getConfig(), reconnected: true }));
+    const appMachine = appSessions().find((one) => one.id === id)?.machine;
+    setSessions((prev) => new Map(prev).set(id, { id, title: "Terminal", aiConfig: aiService.getConfig(), reconnected: true, appMachine }));
     const tabId = uuid();
-    setTabs((prev) => [...prev, { id: tabId, title: "Terminal", root: { type: "leaf", sessionId: id }, activeSessionId: id }]);
+    setTabs((prev) => [...prev, { id: tabId, title: "New Tab", root: { type: "leaf", sessionId: id }, activeSessionId: id }]);
     setActiveTabId(tabId);
   };
 
@@ -1141,78 +1155,31 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       if (freshCwd) cwd = freshCwd;
     } catch { /* fall back to cached cwd */ }
 
-    let newSessionId = "";
-    let newTitle = "Terminal";
-    // Session-kind metadata for the NEW pane (may differ from the current
-    // session when opts.kind overrides — mixed pane types in one tab).
-    let newRemoteUrl: string | undefined;
-    let newSshProfileId: string | undefined;
-
-    const connectSshProfile = async (profileId: string): Promise<boolean> => {
-      try {
-        ({ sessionId: newSessionId, title: newTitle } = await connectSavedHost(profileId));
-        newSshProfileId = profileId;
-        return true;
-      } catch (e) {
-        toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
-        return false;
+    const open = async (): Promise<Awaited<ReturnType<typeof shellBeside>> | null> => {
+      if (kind && typeof kind === "object" && "sshProfileId" in kind) {
+        const { sessionId: id, title } = await connectSavedHost(kind.sshProfileId);
+        return { id, title, sshProfileId: kind.sshProfileId };
       }
+      if (kind && typeof kind === "object" && "remoteConnectionId" in kind) {
+        const machine = getActiveRemoteConnections().find((c) => c.id === kind.remoteConnectionId);
+        if (!machine) throw new Error("That machine is no longer connected.");
+        const { sessionId: id } = await createRemotePTY(kind.remoteConnectionId);
+        return { id, title: new URL(machine.url).host || "Remote", remoteUrl: machine.url };
+      }
+      if ((kind === "local" || isHere(currentSession)) && isSshOnly()) return null; // Gateway mode: no local PTY
+      if (kind === "local") return { id: await createPTY(undefined), title: "Terminal" };
+      return shellBeside(tab.activeSessionId!, cwd);
     };
-
-    if (kind && typeof kind === "object" && "sshProfileId" in kind) {
-      // Explicit SSH pane (from the command palette) — regardless of the
-      // current pane's kind.
-      if (!(await connectSshProfile(kind.sshProfileId))) return;
-    } else if (kind && typeof kind === "object" && "remoteConnectionId" in kind) {
-      // Explicit remote-server pane on an already-connected remote.
-      const conns = getActiveRemoteConnections();
-      const conn = conns.find((c) => c.id === kind.remoteConnectionId);
-      if (!conn) {
-        toast("That machine is no longer connected");
-        return;
-      }
-      try {
-        const remoteResult = await createRemotePTY(kind.remoteConnectionId);
-        newSessionId = remoteResult.sessionId;
-        newTitle = new URL(conn.url).host || "Remote";
-        newRemoteUrl = conn.url;
-      } catch (e) {
-        toast(`Could not open a shell there: ${(e as Error).message}`);
-        return;
-      }
-    } else if (kind === "local") {
-      // Explicit local pane — e.g. a local terminal beside an SSH session.
-      if (isSshOnly()) return; // Gateway mode: no local PTY
-      newSessionId = await createPTY(undefined);
-      newTitle = "Terminal";
-    } else if (currentSession?.remoteUrl) {
-      // Remote server session — create a new PTY on the same remote server
-      const connId = getRemoteConnectionId(tab.activeSessionId);
-      if (!connId) return; // Connection lost
-      const remoteResult = await createRemotePTY(connId, cwd);
-      newSessionId = remoteResult.sessionId;
-      newTitle = currentSession.title || "Remote";
-      newRemoteUrl = currentSession.remoteUrl;
-    } else if (currentSession?.sshProfileId) {
-      // SSH session — clone: a new SSH connection to the same host
-      if (!(await connectSshProfile(currentSession.sshProfileId))) return;
-    } else {
-      // Local session
-      if (isSshOnly()) return; // Gateway mode: no local PTY
-      newSessionId = await createPTY(cwd);
+    let made: Awaited<ReturnType<typeof open>>;
+    try {
+      made = await open();
+    } catch (e) {
+      return toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
     }
-    if (!newSessionId) return;
+    if (!made) return;
+    const newSessionId = made.id;
 
-    setSessions((prev) =>
-      new Map(prev).set(newSessionId, {
-        id: newSessionId,
-        title: newTitle,
-        cwd: kind ? undefined : cwd,
-        aiConfig: sessionConfig,
-        ...(newRemoteUrl ? { remoteUrl: newRemoteUrl } : {}),
-        ...(newSshProfileId ? { sshProfileId: newSshProfileId } : {}),
-      }),
-    );
+    setSessions((prev) => new Map(prev).set(newSessionId, { ...made, cwd: kind ? undefined : cwd, aiConfig: sessionConfig }));
 
     setTabs((prev) =>
       prev.map((t) => {
@@ -1364,7 +1331,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
    *  appends. SSH panes have their own reconnect path. */
   const restartShell = async (sessionId: string) => {
     const session = sessions.get(sessionId);
-    if (!session || session.sshProfileId) return;
+    if (!session || isOverSsh(session)) return;
     try {
       const connId = session.remoteUrl ? getRemoteConnectionId(sessionId) : null;
       if (session.remoteUrl && !connId) return;
@@ -1401,15 +1368,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** `way`: whoever opens it goes there, or an agent has it below its own session or in a split beside it, and nobody is taken away. */
-  const openFolder = async (besideId: string, cwd: string, title?: string, way: "there" | "below" | "beside" = "there") => {
-    const source = sessions.get(besideId);
-    const connection = source?.remoteUrl ? getRemoteConnectionId(besideId) : null;
-    if (source?.remoteUrl && !connection) throw new Error("This machine cannot be reached now.");
-    const profile = source?.sshProfileId;
-    const sessionId = connection ? (await createRemotePTY(connection, cwd)).sessionId : profile ? (await connectSavedHost(profile, undefined, cwd)).sessionId : await createPTY(cwd);
+  const openFolder = async (besideId: string, cwd?: string, title?: string, way: "there" | "below" | "beside" = "there") => {
+    const made = await shellBeside(besideId, cwd);
+    const sessionId = made.id;
     const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
-    const machine = connection ? { remoteUrl: source!.remoteUrl } : profile ? { sshProfileId: profile } : {};
-    setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...machine }));
+    setSessions((prev) => new Map(prev).set(sessionId, { ...made, ...named, cwd, aiConfig: prev.get(besideId)?.aiConfig || aiService.getConfig() }));
     const root: LayoutNode = { type: "leaf", sessionId };
     if (way === "beside") {
       setTabs((prev) => prev.map((t) => (subtreeContainsSession(t.root, besideId) ? { ...t, root: splitBeside(t.root, besideId, root) } : t)));
@@ -1427,7 +1390,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const canOpenBelow = async (sessionId: string) => {
-    const { remoteUrl, sshProfileId } = sessions.get(sessionId) ?? {};
+    const { remoteUrl, sshProfileId, appMachine } = sessions.get(sessionId) ?? {};
+    if (appMachine) return true;
     if (remoteUrl) return !!getRemoteConnectionId(sessionId);
     return sshProfileId ? signsInAlone(sshProfileId) : !isSshOnly();
   };
@@ -1540,9 +1504,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     // Helper: Clone a node tree, creating new sessions for leaf nodes
     const cloneNode = async (node: LayoutNode): Promise<LayoutNode> => {
       if (node.type === "leaf") {
-        if (node.contentType === "settings") {
-          return { ...node }; // Just duplicate the settings pointer
-        }
+        if (node.contentType === "settings") return { ...node };
+        if (node.contentType && node.contentType !== "terminal") return { ...node, sessionId: `${node.contentType}-${uuid()}` };
 
         const oldSessionId = node.sessionId;
         const oldSession = sessions.get(oldSessionId);
@@ -1554,33 +1517,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           if (freshCwd) cwd = freshCwd;
         } catch { /* fall back to cached cwd */ }
 
-        let newSessionId: string;
-        let newTitle = oldSession?.title || "Terminal";
-
-        if (oldSession?.remoteUrl) {
-          // Remote server session — create PTY on the same remote server
-          const connId = getRemoteConnectionId(oldSessionId);
-          if (!connId) return node; // Connection lost — keep original
-          const remoteResult = await createRemotePTY(connId, cwd);
-          newSessionId = remoteResult.sessionId;
-        } else if (oldSession?.sshProfileId) {
-          ({ sessionId: newSessionId, title: newTitle } = await connectSavedHost(oldSession.sshProfileId));
-        } else {
-          newSessionId = await createPTY(cwd);
-        }
-
+        const made = await shellBeside(oldSessionId, cwd);
+        const title = made.sshProfileId ? made.title : oldSession?.title || "Terminal";
         // Copy configs only — not terminal/agent history
-        setSessions((prev) =>
-          new Map(prev).set(newSessionId, {
-            id: newSessionId,
-            title: newTitle,
-            cwd,
-            aiConfig: oldSession?.aiConfig || aiService.getConfig(),
-            ...(oldSession?.remoteUrl ? { remoteUrl: oldSession.remoteUrl } : {}),
-            ...(oldSession?.sshProfileId ? { sshProfileId: oldSession.sshProfileId } : {}),
-          }),
-        );
-        return { ...node, sessionId: newSessionId };
+        setSessions((prev) => new Map(prev).set(made.id, { ...made, title, cwd, aiConfig: oldSession?.aiConfig || aiService.getConfig() }));
+        return { ...node, sessionId: made.id };
       } else {
         const newChildren = await Promise.all(node.children.map(cloneNode));
         return { ...node, children: newChildren };
@@ -1644,6 +1585,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const saveTab = async (tabId: string, name: string) => {
     const tab = tabsRef.current.find((t) => t.id === tabId);
     if (!tab) return;
+    if (leaves(tab.root).some(({ sessionId }) => sessionsRef.current.get(sessionId)?.appMachine)) throw new Error("This session belongs to the app. Save it there.");
     const entry = await snapshot(tab, name);
     await editSavedTabs((saved) => {
       const taken = new Set(saved.map((t) => t.name));
@@ -1803,6 +1745,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const session = sessionsRef.current.get(sessionId);
     const state = session?.disconnected;
     if (!state || reconnectInFlightRef.current.has(sessionId) || (state.manualOnly && !manual)) return;
+    // The app does that by itself.
+    if (session.appMachine) return manual ? window.electron!.ipcRenderer.invoke(IPC.APP_AGAIN, { sessionId }).then(() => {}, (error: Error) => toast(error.message)) : undefined;
     reconnectInFlightRef.current.add(sessionId);
     updateSession(sessionId, { disconnected: { ...state, connecting: true } });
     try {
@@ -1894,6 +1838,31 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       window.removeEventListener("online", onOnline);
     };
   }, [hasDisconnected, attemptReconnect]);
+
+  // What the app says of its sessions on other computers holds here too.
+  const followApp = useHandler(() => {
+    if (!isListed()) return;
+    const inApp = new Map(appSessions().map((one) => [one.id, one]));
+    for (const [id, shown] of sessionsRef.current) {
+      if (!shown.appMachine) continue;
+      const it = inApp.get(id);
+      const isOver = shown.exited != null;
+      if (!it) {
+        if (!isOver) updateSession(id, { exited: 0, disconnected: null });
+        continue;
+      }
+      const disconnected = it.away === undefined ? null : it.away ? { goesOn: true, manualOnly: true, error: it.away } : { goesOn: true, connecting: true };
+      if (JSON.stringify(shown.disconnected ?? null) !== JSON.stringify(disconnected)) updateSession(id, { disconnected });
+      if (!isOver) continue;
+      // The app has another shell there now, under the same name.
+      updateSession(id, { exited: null });
+      showFromApp(id).then(() => window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId: id } })), () => updateSession(id, { exited: 0 }));
+    }
+  });
+  useEffect(() => {
+    if (isHydrated) followApp();
+    return watchAppSessions(followApp);
+  }, [isHydrated, followApp]);
 
   /** Reconnect an SSH session using its stored profile (same session id). */
   const reconnectSSH = useCallback(async (sessionId: string) => {

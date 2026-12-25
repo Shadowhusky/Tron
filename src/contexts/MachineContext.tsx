@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { LineColour, Tab } from "../types";
+import { appSessions, watchAppSessions } from "../services/appSessions";
 import { getHostName } from "../services/mode";
 import { getRemoteHostName } from "../services/remote-bridge";
 import { useAgentStatuses, type AgentStatus } from "../hooks/useAgentStatuses";
@@ -71,7 +72,8 @@ const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNo
   const statuses = useAgentStatuses();
   const byId = useMemo(() => new Map(statuses.map((s) => [s.sessionId, s])), [statuses]);
   useAgentNames();
-  const latest = nameSessions(groups, sessions, readAgentName);
+  const inApp = useSyncExternalStore(watchAppSessions, appSessions);
+  const latest = nameSessions(groups, sessions, readAgentName, (id) => inApp.find((one) => one.id === id)?.name);
   const [names, setNames] = useState(latest);
   // What was just closed keeps the name it had.
   for (const { sessionId } of closed.flatMap(panesOf)) latest.set(sessionId, names.get(sessionId) ?? "");
@@ -88,12 +90,15 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const { config, updateConfig, isLoaded } = useConfig();
   const profileNames = useProfileNames();
 
+  /** Where the app is connected. They are called there what they are called here. */
+  const inApp = useMemo(() => new Map([...sessions.values()].flatMap(({ appMachine }) => (appMachine ? [[appMachine.key, appMachine] as const] : []))), [sessions]);
+
   const machines = useMemo(() => {
     const found = new Map<string, Machine>();
     const add = (key: string, fallback: string) => {
       if (found.has(key)) return;
       const kind = key === LOCAL_MACHINE ? "local" : key === PAGES ? "pages" : key.startsWith("ssh:") ? "ssh" : "remote";
-      const name = kind === "local" ? localName() : kind === "pages" ? "Pages" : profileNames.get(key) || getRemoteHostName(key.replace(/^remote:/, "")) || fallback;
+      const name = kind === "local" ? localName() : kind === "pages" ? "Pages" : inApp.get(key)?.name || profileNames.get(key) || getRemoteHostName(key.replace(/^remote:/, "")) || fallback;
       found.set(key, { key, name, kind });
     };
     for (const tab of tabs) {
@@ -102,20 +107,20 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     for (const session of sessions.values()) add(machineKey(session), session.title);
     return found;
-  }, [tabs, sessions, profileNames]);
+  }, [tabs, sessions, profileNames, inApp]);
 
   const colours = useMemo(
-    () => assignColours([...machines.values()], config.machineColours),
-    [machines, config.machineColours],
+    () => assignColours([...machines.values()], { ...Object.fromEntries([...inApp].map(([key, { colour }]) => [key, colour])), ...config.machineColours }),
+    [machines, inApp, config.machineColours],
   );
 
   useEffect(() => {
     if (!isLoaded) return;
     const saved = config.machineColours ?? {};
-    const known = [...machines.values()].filter((m) => m.kind === "ssh" || m.kind === "remote");
+    const known = [...machines.values()].filter((m) => (m.kind === "ssh" || m.kind === "remote") && !inApp.has(m.key));
     if (known.every((m) => saved[m.key])) return;
     updateConfig({ machineColours: { ...saved, ...Object.fromEntries(known.map((m) => [m.key, colours[m.key]])) } });
-  }, [isLoaded, machines, colours, config.machineColours, updateConfig]);
+  }, [isLoaded, machines, inApp, colours, config.machineColours, updateConfig]);
 
   const groups = useMemo(
     () =>

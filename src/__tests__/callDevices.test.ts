@@ -14,7 +14,7 @@ beforeEach(async () => {
   isAtComputer = false;
   kept = undefined;
   service = await startPushService();
-  caller = callDevices({ file: file as never, host: "Studio Mac", ownerOf: (id) => owners[id], isSomebodyHere: async () => isAtComputer });
+  caller = callDevices({ file: file as never, host: "Studio Mac", elsewhere: (id) => (id === "there" ? "pi" : undefined), ownerOf: (id) => owners[id], isSomebodyHere: async () => isAtComputer });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 });
 afterEach(() => {
@@ -62,6 +62,18 @@ describe("a device", () => {
     await pass(4);
     expect(await calls(2)).toHaveLength(2);
     expect(phone.read(service.got[1].body)).toMatchObject({ notification: { body: "Has finished on Studio Mac" }, app_badge: "0" });
+  });
+
+  it("hears where an agent is that works on another computer", async () => {
+    const phone = service.browser("phone");
+    await caller.channels["calls.want"]({ ...phone.subscription, origin: ORIGIN }, "phone");
+    const there = (state: "working" | "waiting") => caller.heardApp([{ id: "there", name: "Move the queue", working: state === "working", needsYou: state === "waiting" }]);
+    there("working");
+    await pass(20);
+    there("waiting");
+    await pass(4);
+    expect(await calls(1)).toEqual(["phone"]);
+    expect(phone.read(service.got[0].body)).toMatchObject({ notification: { title: "Move the queue", body: "Needs you on pi" } });
   });
 
   it("is not called while somebody is at the computer, or can see it", async () => {

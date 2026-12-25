@@ -4,7 +4,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { isTextFile } from "../../features/files/fileText";
 import { requestEditorReveal } from "../../services/editorReveal";
 import { writeClipboardText } from "../../utils/clipboard";
-import { LOCAL_MACHINE, machineKey } from "../../utils/machines";
+import { isHere } from "../../utils/machines";
 import { openOutside } from "../../utils/openOutside";
 import { abbreviateHome, isElectronApp, isMacOS } from "../../utils/platform";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../ui/Menu";
@@ -59,7 +59,7 @@ export function FileMenu() {
     open(file!.filePath, file!.sourceSessionId);
   };
   const reveal = () => void openOutside(file!.filePath, file!.isDirectory ? "open" : "show");
-  const isHere = machineKey(sessions.get(file?.sourceSessionId ?? "")) === LOCAL_MACHINE;
+  const here = isHere(sessions.get(file?.sourceSessionId ?? ""));
   const position = [file?.line, file?.line && file.col].filter(Boolean).join(":");
 
   const near = commonFolder([file?.filePath ?? "", ...(file?.others ?? [])]);
@@ -87,7 +87,7 @@ export function FileMenu() {
           <MenuItem icon={Columns2} onSelect={edit(openEditorSplit)}>Edit beside this</MenuItem>
         </>
       )}
-      {isHere && isElectronApp() && (
+      {here && isElectronApp() && (
         <MenuItem icon={file?.isDirectory ? FolderOpen : Eye} onSelect={reveal}>
           {file?.isDirectory ? "Open folder" : isMacOS() ? "Show in Finder" : "Show in folder"}
         </MenuItem>

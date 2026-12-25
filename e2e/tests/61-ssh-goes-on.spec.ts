@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
+import { ipcOf, signedInBrowser } from "../helpers/appServer";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { freePort } from "../helpers/server";
 import { openSettings } from "../helpers/settings";
 import { onWindows, removeFolder } from "../helpers/shell";
 import { connectTo, startMachine } from "../helpers/ssh";
@@ -11,6 +13,7 @@ import { connectTo, startMachine } from "../helpers/ssh";
 /** A shell on a server does not end with its connection. */
 
 test.skip(onWindows, "The other computer runs on this one, and its shell needs a Unix.");
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 let profile: string;
 let app: ElectronApplication;
@@ -84,6 +87,33 @@ test("a restart of Tron leads back to the same shell, and closing it ends it", a
     await expect(page.locator(".machine")).toHaveCount(1, { timeout: 500 });
   }).toPass({ timeout: 15_000 });
   await expect.poll(machine.leftThere, { timeout: 30_000 }).toEqual([]);
+});
+
+test("a phone that shows it is back in the same shell too, after a restart of Tron", async ({ browser }) => {
+  await quitTron(app);
+  const port = await freePort();
+  const settings = path.join(profile, "tron.config.json");
+  fs.writeFileSync(settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, "utf8")), webServer: { enabled: true, port, expose: false } }));
+  await open();
+  // Nobody can type there until it is connected again.
+  await expect(async () => {
+    await run("name=kestrel; echo ready-$((40+2))");
+    await expectScreen(screen(), 2000).toContain("ready-42");
+  }).toPass({ timeout: 30_000 });
+  const phone = await signedInBrowser(browser, `http://127.0.0.1:${port}`, ipcOf(page), { viewport: { width: 1000, height: 620 } });
+  const theirs = phone.locator(".machine").filter({ hasText: "sam@127.0.0.1" });
+  await theirs.locator(".session-open").click({ timeout: 15_000 });
+  const there = phone.locator(".workspace-tab[data-active] .xterm-screen:visible");
+  await expectScreen(there).toContain("ready-42");
+  await quitTron(app);
+  await phone.waitForTimeout(1000);
+  await open();
+  await expect(phone.locator(".offline-bar")).toHaveCount(0, { timeout: 40_000 });
+  await there.click();
+  await phone.keyboard.type("echo $name-from-the-phone");
+  await phone.keyboard.press("Enter");
+  await expectScreen(there).toContain("kestrel-from-the-phone");
+  await expectScreen(screen()).toContain("kestrel-from-the-phone");
 });
 
 test("it says as much of its commands as a shell of this computer", async () => {

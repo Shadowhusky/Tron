@@ -223,6 +223,12 @@ export interface RemoteServerProfile {
 
 // --- Terminal & Layout Types ---
 
+export interface AppMachine {
+  key: string;
+  name: string;
+  colour: LineColour;
+}
+
 export interface TerminalSession {
   id: string; // PTY Session ID
   title: string;
@@ -234,6 +240,8 @@ export interface TerminalSession {
   contextSummarySourceLength?: number; // Length of the original text that was summarized
   sshProfileId?: string;  // If set, this is a remote SSH session
   remoteUrl?: string;     // If set, this session is on a remote Tron server
+  /** The app has this session on another computer, over SSH, and this page shows it. */
+  appMachine?: AppMachine;
   reconnected?: boolean; // true if session was reconnected to an existing PTY (page refresh)
   /** Exit code of a shell that died mid-session — pane shows a restart overlay. Cleared on restart. */
   exited?: number | null;

@@ -182,10 +182,10 @@ export function registerSSHHandlers(
         sessions.delete(sessionId);
         // History is kept: the pane outlives the drop, an in-place reconnect
         // continues it, and terminal.close clears it.
-        follow(sessionId, null);
         sshSessionIds.delete(sessionId);
         sshSessions.delete(sessionId);
         sshSessionProfiles.delete(sessionId);
+        follow(sessionId, null);
         applyRememberedForwards(config.id);
       });
     }

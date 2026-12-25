@@ -19,7 +19,7 @@ import { endThought, finalizeThinking, retractThought } from "../utils/agentThre
 import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
 import { sparingShell, withoutPager } from "../utils/commandText";
 import { classifyCommand } from "../utils/dangerousCommand";
-import { nameFromCommand } from "../utils/machines";
+import { isHere, isOverSsh, nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
 import { useAgentTerminals } from "../features/agent/useAgentTerminals";
 import { NAMELESS } from "../features/box/approval";
@@ -215,7 +215,7 @@ export function useAgentRunner(
       setAgentThread((prev) => [...closeOpenSteps(prev), { step: "error", output: message }]);
       finish();
     };
-    if (session?.sshProfileId || session?.remoteUrl) {
+    if (!isHere(session)) {
       fail(`${label} runs on this computer, so it can't work in a remote pane. Pick another provider for this pane, or use a local tab.`);
       return;
     }
@@ -363,7 +363,7 @@ export function useAgentRunner(
 
     const own = images ?? [];
     const pictures = own.length || abilities?.sees === false ? own : recentImages(agentThread);
-    const work = followRequest(!readOnly && !session?.sshProfileId ? sessionId : null, controller.signal);
+    const work = followRequest(!readOnly && !isOverSsh(session) ? sessionId : null, controller.signal);
     const payload = { mode, context: opts?.attachment?.label, attachment: opts?.attachment, images: own, cwd: session?.cwd, startedAt: Date.now(), request: work.id };
     setAgentThread((prev) => [...prev, { step: "separator", output: prompt, payload }]);
     const userPrompt = prompt;
@@ -462,7 +462,7 @@ export function useAgentRunner(
 
         if (window.electron) {
           const isRemote = !!session?.remoteUrl;
-          const isSSH = !!session?.sshProfileId;
+          const isSSH = isOverSsh(session);
 
           // For remote server tabs, fetch system paths from the remote server.
           // config.getSystemPaths is not session-routed, so we must invoke it
@@ -826,7 +826,7 @@ ${prompt}
         // A conversation that goes on holds the earlier ones already.
         currentContinuation ? own : pictures,
         {
-          isSSH: !!session?.sshProfileId,
+          isSSH: isOverSsh(session),
           sessionId,
           rawUserTask: prompt,
           terminals,

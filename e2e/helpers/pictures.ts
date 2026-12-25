@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { sel } from "./selectors";
 
 /** Pastes pictures made in the page, the way a screenshot arrives from the clipboard. */
-export const pastePictures = (page: Page, sizes: [number, number][], text = "") =>
-  page.locator(sel.boxText).locator("visible=true").first().evaluate(
+export const pastePictures = (page: Page, sizes: [number, number][], text = "", into: string = sel.boxText) =>
+  page.locator(into).locator("visible=true").first().evaluate(
     async (field, [sizes, text]) => {
       const data = new DataTransfer();
       for (const [width, height] of sizes) {

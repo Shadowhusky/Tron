@@ -7,6 +7,8 @@ import { partsOf } from "./pages.js";
 interface House {
   file: ConstructorParameters<typeof Calls>[0];
   host: string;
+  /** The name of another computer that a session is on. */
+  elsewhere: (session: string) => string | undefined;
   /** The page a session of this server belongs to. The app's belong to nobody, and every device can open them. */
   ownerOf: (session: string) => string | undefined;
   /** Whether somebody uses the computer itself. */
@@ -14,7 +16,7 @@ interface House {
 }
 type Agent = { working: boolean; needsYou: boolean; title: string } | null;
 
-export function callDevices({ file, host, ownerOf, isSomebodyHere }: House) {
+export function callDevices({ file, host, elsewhere, ownerOf, isSomebodyHere }: House) {
   const calls = new Calls(file);
   /** Pages that somebody can see, with when they were touched last. */
   const seen = new Map<string, number>();
@@ -32,7 +34,7 @@ export function callDevices({ file, host, ownerOf, isSomebodyHere }: House) {
     if ([...seen.values()].some((at) => Date.now() - at < LEFT) || (await isSomebodyHere())) return "here";
     await Promise.all(devices.map((device) => {
       const waiting = attention.waiting().filter((session) => mayKnow(session, device)).length;
-      return calls.call(device, event, { host, waiting });
+      return calls.call(device, event, { host: elsewhere(event.id) ?? host, waiting });
     }));
     return "told";
   });

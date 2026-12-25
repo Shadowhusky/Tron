@@ -37,7 +37,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, letGoAll, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -523,8 +523,8 @@ app.post("/api/keep", express.raw({ type: () => true, limit: "26mb" }), async (r
   const { device } = res.locals;
   if (keepsApart && !(device && mayReach(device, { sessionId }))) return void res.status(403).json({ error: "That belongs to another device." });
   try {
-    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    res.json({ path: await fileTools.keep({ sessionId, name, bytes }, ssh.sshSessions, sshOnly) });
+    const file = { sessionId, name, bytes: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) };
+    res.json({ path: await (keepInApp(file, (client) => !device || partsOf(client)[0] === device) ?? fileTools.keep(file, ssh.sshSessions, sshOnly)) });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
@@ -587,6 +587,7 @@ const arriving = new Map<WebSocket, string>();
 const caller = callDevices({
   file: keptFile("calls.json"),
   host: greeting.host ?? "",
+  elsewhere: machineOf,
   ownerOf: (session) => terminal.getSessionOwners().get(session),
   isSomebodyHere: () => (inApp ? askApp<boolean>("app.isSomebodyHere").catch(() => false) : Promise.resolve(false)),
 });
@@ -933,7 +934,7 @@ async function handleInvoke(
     }
   }
 
-  if (channel === "terminal.create" && data?.reconnectId && !terminal.sessionExists(data.reconnectId)) await appListed();
+  await appListed(data);
   const aboutApp = sshOnly ? undefined : askAboutApp(channel, data, clientId, pushEvent);
   if (aboutApp) return aboutApp;
   if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, data, ssh.sshSessions, sshOnly);

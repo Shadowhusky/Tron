@@ -20,6 +20,7 @@ export function savedLayout(tabs: Tab[], activeTabId: string, tabHistory: string
     sessionSummaries: each((s) => ({ summary: s.contextSummary, sourceLength: s.contextSummarySourceLength })),
     sessionSSHProfileIds: each((s) => s.sshProfileId || undefined),
     sessionRemoteUrls: each((s) => s.remoteUrl || undefined),
+    sessionAppMachines: each((s) => s.appMachine),
     sessionTitles: each((s) => s.title),
     sessionTitleLocked: each((s) => s.titleLocked || undefined),
   };

@@ -9,6 +9,7 @@ import { PortForwardsChip } from "../../features/ssh/components/PortForwardsChip
 import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
 import { typeLine } from "../../services/keys";
+import { isHere, isOverSsh } from "../../utils/machines";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
 import { shellPath } from "../../utils/shellPaths";
@@ -48,7 +49,7 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
       setTimeout(() => refreshCwd(sessionId), 300);
     }, SETTLE);
   const pick = async () => {
-    if (session?.remoteUrl || session?.sshProfileId || !isElectronApp()) return setPicking(true);
+    if (!isHere(session) || !isElectronApp()) return setPicking(true);
     const folder = await window.electron?.ipcRenderer?.selectFolder?.(cwd);
     if (folder) go(folder);
   };
@@ -58,7 +59,7 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
       <button type="button" className="pane-path" data-testid="cwd-display" title={`${cwd}\nGo to another folder`} onClick={pick}>
         <bdi>{copyOf ?? shown}</bdi>
       </button>
-      {session?.sshProfileId ? branch && <span title={`Branch ${branch}`}>{branch}</span> : <BranchMenu sessionId={sessionId} branch={branch} />}
+      {isOverSsh(session) ? branch && <span title={`Branch ${branch}`}>{branch}</span> : <BranchMenu sessionId={sessionId} branch={branch} />}
       <Once when={picking}>
         <FolderPickerModal
           show={picking}

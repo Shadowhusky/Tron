@@ -1,17 +1,13 @@
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
-import { useMachines } from "../../contexts/MachineContext";
-import { appSessions, watchAppSessions, type AppSession } from "../../services/appSessions";
+import type { OpenInTheApp } from "../../hooks/useInTheApp";
+import type { AppSession } from "../../services/appSessions";
 
-function useOnlyInTheApp() {
-  const list = useSyncExternalStore(watchAppSessions, appSessions);
-  const { sessions } = useLayout();
-  return list.filter(({ id }) => !sessions.has(id));
-}
+const noteOf = ({ needsYou, away }: AppSession) => (needsYou ? <span className="needs-you">Needs you</span> : away === undefined ? "In the app" : "Offline");
 
-function Rows({ list, onDone }: { list: AppSession[]; onDone?: () => void }) {
+/** A press opens the same shell. */
+export function InTheApp({ name, colour, list, onDone }: OpenInTheApp & { onDone?: () => void }) {
   const { openAppSession } = useLayout();
-  const { here } = useMachines();
   const [opening, setOpening] = useState("");
   const open = async (session: AppSession) => {
     if (opening) return;
@@ -20,17 +16,17 @@ function Rows({ list, onDone }: { list: AppSession[]; onDone?: () => void }) {
     onDone?.();
   };
   return (
-    <ul aria-label={`Open in the app on ${here.name}`}>
+    <ul aria-label={`Open in the app on ${name}`}>
       {list.map((session) => (
         <li key={session.id} className="session">
-          <div className="session-row" data-line={here.colour} data-elsewhere>
+          <div className="session-row" data-line={colour} data-elsewhere data-lost={session.away !== undefined || undefined}>
             <span className="session-state" aria-hidden>
               {(opening === session.id || session.working) && <i className="spinner" />}
             </span>
             <button type="button" className="session-open" title={session.name} onClick={() => void open(session)}>
               <span>{session.name}</span>
             </button>
-            <span className="session-note">{session.needsYou ? <span className="needs-you">Needs you</span> : "In the app"}</span>
+            <span className="session-note">{noteOf(session)}</span>
           </div>
         </li>
       ))}
@@ -38,24 +34,15 @@ function Rows({ list, onDone }: { list: AppSession[]; onDone?: () => void }) {
   );
 }
 
-/** The terminals that are open in the app on this computer and not here. A press opens the same shell. */
-export function InTheApp({ onDone }: { onDone?: () => void }) {
-  const list = useOnlyInTheApp();
-  return list.length ? <Rows list={list} onDone={onDone} /> : null;
-}
-
-/** The same under the computer's name, for a page that has no session of its own there. */
-export function InTheAppAlone({ onDone }: { onDone?: () => void }) {
-  const list = useOnlyInTheApp();
-  const { here } = useMachines();
-  if (!list.length) return null;
+/** The same under the name of its machine, for a page that has no session of its own there. */
+export function InTheAppAlone(props: OpenInTheApp & { onDone?: () => void }) {
   return (
-    <section className="machine" data-line={here.colour} aria-label={here.name}>
+    <section className="machine" data-line={props.colour} aria-label={props.name}>
       <header>
         <i className="dot" aria-hidden />
-        <h2>{here.name}</h2>
+        <h2>{props.name}</h2>
       </header>
-      <Rows list={list} onDone={onDone} />
+      <InTheApp {...props} />
     </section>
   );
 }

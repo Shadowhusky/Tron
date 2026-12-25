@@ -126,6 +126,7 @@ const ALLOWED_SEND_CHANNELS = [
   "app.waiting",
   "trouble.note",
   "app.names",
+  "app.wishDone",
   "command.answer",
   "command.done",
 ] as const;
@@ -135,6 +136,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "terminal.exit",
   "menu.createTab",
   "app.openFolders",
+  "app.wishes",
   "menu.closeTab",
   "menu.bringBack",
   "menu.size",

@@ -29,8 +29,11 @@ export type Order =
   | { type: "close"; id: string }
   | ({ type: "command"; step: Step } & CommandAnswer);
 
+/** What a screen hears of a session. */
+export type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; answer?: unknown };
+
 type Answer = { resolve(value: unknown): void; reject(error: Error): void };
-type Heard =
+type Told =
   | { type: "answer"; n: number; value?: unknown; error?: string }
   | { type: "ended"; id: string }
   | { type: "commandEnded"; id: string; command: Ended }
@@ -168,7 +171,7 @@ export class ShellHost {
     this.child = child;
     this.startedAt = Date.now();
     child.postMessage({ type: "start", folder: this.folder() });
-    child.on("message", (heard: Heard) => this.heard(heard));
+    child.on("message", (told: Told) => this.heard(told));
     child.once("exit", () => this.ended(child));
     // Pages that knew an earlier host.
     for (const [owner, { page }] of [...this.pages]) if (!page.isDestroyed()) this.givePort(owner, page, child);
@@ -176,7 +179,7 @@ export class ShellHost {
     return child;
   }
 
-  private heard(heard: Heard) {
+  private heard(heard: Told) {
     if (heard.type === "ended") return void this.sessions.delete(heard.id);
     if (heard.type === "commandEnded") return this.onCommandEnded(heard.id, heard.command);
     if (heard.type === "command") return this.onCommand(heard.step, heard.ask);

@@ -27,11 +27,20 @@ function origin(url: string): string {
   }
 }
 
-export function machineKey(session?: Pick<TerminalSession, "sshProfileId" | "remoteUrl">): string {
+type Where = Pick<TerminalSession, "sshProfileId" | "remoteUrl" | "appMachine">;
+
+/** Its files and programs are at the other end of an SSH connection, of this page or of the app. */
+export const isOverSsh = (session?: Where) => !!(session?.sshProfileId || session?.appMachine);
+
+export function machineKey(session?: Where): string {
   if (session?.sshProfileId) return `ssh:${session.sshProfileId}`;
+  if (session?.appMachine) return session.appMachine.key;
   if (session?.remoteUrl) return `remote:${origin(session.remoteUrl)}`;
   return LOCAL_MACHINE;
 }
+
+/** On the computer that this page comes from. */
+export const isHere = (session?: Where) => machineKey(session) === LOCAL_MACHINE;
 
 /** Keeps every saved colour and gives new machines the next one nobody uses. */
 export function assignColours(
@@ -131,11 +140,12 @@ function host(url = ""): string {
   }
 }
 
-/** A name for every pane, numbered where two on one machine would read the same. */
+/** A name for every pane, numbered where two on one machine would read the same. `inApp`: what the app calls one of its own. */
 export function nameSessions(
   groups: { name: string; tabs: Tab[] }[],
   sessions: Map<string, TerminalSession>,
   agentTitle: (sessionId: string) => string | null,
+  inApp: (sessionId: string) => string | undefined = () => undefined,
 ): Map<string, string> {
   const names = new Map<string, string>();
   for (const group of groups) {
@@ -151,7 +161,7 @@ export function nameSessions(
         if (pane.contentType === "editor" && pane.editorPath) name = extractFilename(pane.editorPath);
         else if (pane.contentType === "browser") name = locked ? tab.title : host(pane.url) || "Web page";
         else {
-          name = sessionName(session, isNamed ? session!.title : i === 0 ? tab.title : "Terminal", {
+          name = (!locked && inApp(id)) || sessionName(session, isNamed ? session!.title : i === 0 ? tab.title : "Terminal", {
             locked,
             agentTitle: agentTitle(id),
             machineName: group.name,

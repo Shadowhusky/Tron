@@ -1,13 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useLayout } from "../contexts/LayoutContext";
 import { aiService } from "../services/ai";
+import { getRecentCompletedBlocks, runningCommand } from "../services/blocks";
 import { readScreenBuffer } from "../services/terminalBuffer";
 import { stripAnsi } from "../utils/contextCleaner";
 import { nameFromCommand } from "../utils/machines";
 import { useHandler } from "./useHandler";
 
 const UNNAMED = "Terminal";
-const PROMPT = /^(?:\$|%|#|>|PS [^>]*>|[A-Z]:\\[^>]*>)\s*/;
+/** A line of a shell that says nothing of its commands. */
+const TYPED = /^.*?[$%#>❯]\s+(\S.*)$/;
 const ECHO = 200;
 const ENOUGH_TO_GO_ON = 60_000;
 
@@ -24,7 +26,8 @@ export function useSessionNaming(sessionId: string) {
     if (named.current || !unnamed()) return;
     setTimeout(() => {
       const last = readScreenBuffer(sessionId, 5)?.split("\n").filter((line) => line.trim()).at(-1);
-      const name = nameFromCommand(last?.trim().replace(PROMPT, "") ?? "");
+      const typed = runningCommand(sessionId) ?? getRecentCompletedBlocks(sessionId, 1)[0]?.command ?? TYPED.exec(last ?? "")?.[1];
+      const name = nameFromCommand(typed ?? "");
       if (!name) return;
       named.current = true;
       renameTab(sessionId, name);

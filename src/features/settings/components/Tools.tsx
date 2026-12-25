@@ -7,7 +7,7 @@ import { isSshOnly } from "../../../services/mode";
 import { addTool, listTools, onToolsChanged, removeTool, retryTool, signInTool, signOutTool, switchTool, type ToolServer } from "../../../services/mcp";
 import { getFocusedSession } from "../../../services/panelFocus";
 import { openUrlExternally } from "../../../services/portForwards";
-import { LOCAL_MACHINE, machineKey } from "../../../utils/machines";
+import { isHere } from "../../../utils/machines";
 import { isElectronApp } from "../../../utils/platform";
 import { forwardOpensLocally } from "../../../utils/portForward";
 import { hereName } from "../providers";
@@ -37,7 +37,7 @@ function useProjectFolder() {
   const { sessions } = useLayout();
   const id = getFocusedSession();
   const session = id ? sessions.get(id) : undefined;
-  const local = !!session && machineKey(session) === LOCAL_MACHINE;
+  const local = !!session && isHere(session);
   const started = session?.cwd;
   const [folder, setFolder] = useState<string>();
   useEffect(() => {

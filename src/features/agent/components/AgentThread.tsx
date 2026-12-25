@@ -7,6 +7,7 @@ import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
 import { giveKeysBack } from "../../../services/keys";
+import { isOverSsh } from "../../../utils/machines";
 import { whenIdle } from "../../../utils/whenIdle";
 import type { AgentStep } from "../../../types";
 import type { AssistantMode, Attachment } from "../assistant";
@@ -79,8 +80,9 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
   const { agentThread, isAgentRunning, pendingCommand, pendingKind, scrollPosition, setScrollPosition } = useAgent(sessionId);
   const { sessions } = useLayout();
   const { colour } = useMachines().machineOf(sessionId);
-  const { cwd, sshProfileId } = sessions.get(sessionId) ?? {};
-  const isSsh = !!sshProfileId;
+  const session = sessions.get(sessionId);
+  const cwd = session?.cwd;
+  const isSsh = isOverSsh(session);
 
   const [read] = useState(keepReading);
   const count = useMemo(() => countSections(agentThread, isAgentRunning), [agentThread, isAgentRunning]);

@@ -1,15 +1,17 @@
 // Sessions of this computer, elsewhere: devices signed in to the web server open the app's terminals. The same shell,
 // not a copy: each device is one more screen of it at the shells' host, relayed by this process to the server.
-import { ipcMain, powerMonitor } from "electron";
+import { ipcMain, powerMonitor, type BrowserWindow } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { readSettings } from "./config";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
-import { host, onDevices } from "./terminal";
+import type { Heard, Order } from "./shells";
+import { far, host, onDevices } from "./terminal";
 import { serveFromApp } from "./web-server";
 
-type Heard = { type: string; id: string; data?: string; at?: number; exitCode?: number; n?: number; answer?: unknown };
-type Named = { id: string; name: string; working: boolean; needsYou: boolean };
+type Machine = { key: string; name: string; colour: string };
+/** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; machine?: Machine; away?: string };
 type Asked = { id: string; client: string };
 
 /** This process's own screen at the host. It is there only while a device shows one of the shells. */
@@ -24,7 +26,17 @@ const questions = new Map<number, (answer: unknown) => void>();
 let asked = 0;
 let tellServer: ((what: string, data?: unknown) => void) | null = null;
 
-const open = () => named && named.filter(({ id }) => host.sessions.has(id));
+const isHere = (id: string) => host.sessions.has(id);
+/** One on another computer stays open while that cannot be reached. */
+const isThere = (id: string) => far.has(id) || !!named?.some((one) => one.id === id && one.away !== undefined);
+const open = () => named && named.filter(({ id }) => isHere(id) || isThere(id));
+const tell = (order: Order) => (isHere(order.id) ? host.tell(order) : far.tell(order));
+type Method = keyof typeof far.calls;
+/** Asks for something of a session where it is. */
+const call = (method: Method, id: string, ...more: unknown[]): unknown => {
+  const args = [id, ...more] as never;
+  return isHere(id) ? host.call(method, ...args) : (far.calls[method] as (...args: never) => unknown)(...args);
+};
 
 function heard(message: Heard) {
   if (message.type === "asked") {
@@ -42,18 +54,19 @@ function heard(message: Heard) {
 }
 
 function relayWhileWatched() {
+  far.hear = watched.size ? heard : null;
   if (watched.size) host.watch(RELAY, heard as (message: unknown) => void);
   else host.unwatch(RELAY);
 }
 
 function attach({ id, client }: Asked) {
-  if (!host.sessions.has(id)) throw new Error("That terminal is closed in the app.");
+  if (!isHere(id) && !isThere(id)) throw new Error("That terminal is closed in the app.");
   watched.set(id, (watched.get(id) ?? new Set()).add(screenOf(client)));
   relayWhileWatched();
 }
 
 /** Nobody sees it there now: no shell waits for it, and its size counts no more. */
-const rest = (id: string, screen: string) => host.tell({ type: "left", id, screen });
+const rest = (id: string, screen: string) => tell({ type: "left", id, screen });
 
 function detach({ id, client }: Asked) {
   const screens = watched.get(id);
@@ -65,6 +78,7 @@ function detach({ id, client }: Asked) {
 
 /** Asked at the screen, the answer comes after the output that is still on its way: nothing arrives twice. */
 function ask(type: "terminal.getHistory" | "terminal.getPicture", id: string, above?: number): Promise<unknown> {
+  if (!isHere(id)) return Promise.resolve(call(type === "terminal.getHistory" ? "history" : "picture", id, above));
   const n = ++asked;
   return new Promise((resolve) => {
     questions.set(n, resolve);
@@ -85,6 +99,28 @@ function opened(asked: Asked) {
 /** After so many seconds without a key or the mouse somebody has left the computer. */
 const LEFT = 60;
 
+/** Connecting to another computer takes a while. */
+const PATIENCE = 30_000;
+let page: () => BrowserWindow | null = () => null;
+const wishes = new Map<number, (done: { id?: string; error?: string }) => void>();
+/** What only the page of the app can do: open one more terminal beside a session, close one, or try again to reach its machine. */
+function wish(what: "another" | "again" | "close", sessionId: string, cwd?: string) {
+  const n = ++asked;
+  return new Promise<string | undefined>((resolve, reject) => {
+    const late = setTimeout(() => settle({ error: "The app did not answer." }), PATIENCE);
+    const settle = ({ id, error }: { id?: string; error?: string }) => {
+      clearTimeout(late);
+      wishes.delete(n);
+      if (error) reject(new Error(error));
+      else resolve(id);
+    };
+    wishes.set(n, settle);
+    const contents = page()?.webContents;
+    if (contents) contents.send("app.wishes", { n, what, sessionId, cwd });
+    else settle({ error: "The window of the app is closed." });
+  });
+}
+
 const answers = {
   /** Then a notice there is enough, and no phone has to ring. */
   "app.isSomebodyHere": () => !process.env.TRON_TEST_AWAY && powerMonitor.getSystemIdleState(LEFT) === "active",
@@ -96,17 +132,24 @@ const answers = {
   "app.detach": detach,
   "app.history": (asked: Asked) => (opened(asked), ask("terminal.getHistory", asked.id)),
   "app.picture": (asked: Asked & { above?: number }) => (opened(asked), ask("terminal.getPicture", asked.id, asked.above)),
-  "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), host.call("missed", asked.id, asked.at)),
-  "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), host.call("readHistory", asked.id, asked.lines)),
-  "app.cwd": (asked: Asked) => (opened(asked), host.call("cwd", asked.id)),
-  "app.foreground": (asked: Asked) => (opened(asked), host.call("foreground", asked.id)),
-  "app.atPrompt": (asked: Asked) => (opened(asked), host.call("atPrompt", asked.id)),
-  "app.run": (asked: Asked & { command: string }) => (opened(asked), host.call("run", asked.id, String(asked.command))),
+  "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), call("missed", asked.id, asked.at)),
+  "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), call("readHistory", asked.id, asked.lines)),
+  "app.cwd": (asked: Asked) => (opened(asked), call("cwd", asked.id)),
+  "app.foreground": (asked: Asked) => (opened(asked), call("foreground", asked.id)),
+  "app.atPrompt": (asked: Asked) => (opened(asked), call("atPrompt", asked.id)),
+  "app.run": (asked: Asked & { command: string }) => (opened(asked), call("run", asked.id, String(asked.command))),
+  "app.another": ({ cwd, ...asked }: Asked & { cwd?: string }) => (opened(asked), wish("another", asked.id, cwd)),
+  "app.again": (asked: Asked) => (opened(asked), wish("again", asked.id)),
+  "app.close": (asked: Asked) => {
+    if (shows(asked)) wish("close", asked.id).catch(() => {});
+  },
+  /** Whatever else a page wants to know of the machine that such a session is on. */
+  "app.far": ({ channel, data, ...asked }: Asked & { channel: string; data: object }) => (opened(asked), far.ask(asked.id, channel, data)),
   "app.write": (asked: Asked & { data: string }) => {
-    if (shows(asked)) host.tell({ type: "write", id: asked.id, data: String(asked.data), screen: screenOf(asked.client) });
+    if (shows(asked)) tell({ type: "write", id: asked.id, data: String(asked.data), screen: screenOf(asked.client) });
   },
   "app.resize": ({ cols, rows, ...asked }: Asked & { cols: number; rows: number }) => {
-    if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) host.tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
+    if (shows(asked) && isSize(cols, 1000) && isSize(rows, 500)) tell({ type: "resize", id: asked.id, cols, rows, screen: screenOf(asked.client) });
   },
   /** A yes or no to what an agent there wants, see shared/tronCommand.cjs. */
   "app.commandAnswer": ({ client, id, n, answer }: Asked & CommandAnswer) => {
@@ -115,7 +158,7 @@ const answers = {
   "app.drawn": ({ at, ...asked }: Asked & { at: number | null }) => {
     if (!shows(asked)) return;
     if (at === null) rest(asked.id, screenOf(asked.client));
-    else host.drawn(screenOf(asked.client), asked.id, at);
+    else (isHere(asked.id) ? host : far).drawn(screenOf(asked.client), asked.id, at);
   },
   /** Its connection is gone for now, and it keeps what it has open. */
   "app.away": (client: string) => {
@@ -132,9 +175,12 @@ function serveDevices(tell: typeof tellServer) {
   relayWhileWatched();
 }
 
-export function registerElsewhereHandlers() {
+export function registerElsewhereHandlers(window: typeof page) {
+  page = window;
   serveFromApp(answers, serveDevices);
-  host.onCommandEnded = (id, command) => tellServer?.("app.commandEnded", { id, command });
+  ipcMain.on("app.wishDone", (_event, { n, ...done }: { n: number; id?: string; error?: string }) => wishes.get(n)?.(done));
+  far.changed = () => tellServer?.("app.sessionsChanged", open());
+  host.onCommandEnded = far.onCommandEnded = (id, command) => tellServer?.("app.commandEnded", { id, command });
   onDevices.tell = (step, ask) => {
     if (!tellServer || !watched.has(ask.id)) return false;
     tellServer("app.command", { step, ask });
@@ -143,7 +189,11 @@ export function registerElsewhereHandlers() {
   ipcMain.on("app.names", (_event, names: unknown) => {
     named = (Array.isArray(names) ? names : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou }) => ({ id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true }));
+      .map(({ id, name, working, needsYou, machine, away }) => ({
+        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true,
+        ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
+        ...(typeof away === "string" && { away: away.slice(0, 400) }),
+      }));
     tellServer?.("app.sessionsChanged", open());
   });
 }

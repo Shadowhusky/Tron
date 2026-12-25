@@ -9,6 +9,7 @@ import { disconnectRemote, getActiveRemoteConnections } from "../services/remote
 import type { SSHConnectionConfig } from "../types";
 import { openOutside } from "../utils/openOutside";
 import type { FocusDirection } from "../utils/paneNav";
+import { isHere } from "../utils/machines";
 import { extractFilename, isElectronApp } from "../utils/platform";
 import { formatHotkey } from "./useHotkey";
 
@@ -54,7 +55,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
     const remotes = getActiveRemoteConnections().map((c) => ({ id: c.id, host: new URL(c.url).host }));
     const session = activeSessionId ? sessions.get(activeSessionId) : undefined;
     const onTerminal = !!activeSessionId && !!session && !activeSessionId.startsWith("ssh-connect");
-    const local = !session?.sshProfileId && !session?.remoteUrl;
+    const local = isHere(session);
 
     const splits = [
       ...(isSshOnly() ? [] : [{ key: "local", name: "this computer", kind: "local" as const }]),

@@ -6,6 +6,7 @@ import { aiService, isProviderUsable } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { normalizeProvider, providerDraft } from "../../services/ai/providerSetup";
 import type { AIConfig, AIProvider, TerminalSession, TronConfig } from "../../types";
+import { isHere } from "../../utils/machines";
 
 type Saved = NonNullable<TronConfig["providerConfigs"]>;
 export type Connection = Partial<Pick<AIConfig, "model" | "apiKey" | "baseUrl" | "cliMode">>;
@@ -18,7 +19,7 @@ const follows = (session: AIConfig | undefined, ai: AIConfig) =>
 
 /** Claude Code and Codex work on files on this computer, so a session on another one cannot ask them. */
 const canAsk = (session: TerminalSession, ai: AIConfig) =>
-  !isCliAgentProvider(ai.provider) || !(session.sshProfileId || session.remoteUrl);
+  !isCliAgentProvider(ai.provider) || isHere(session);
 
 const entry = ({ model, apiKey, baseUrl, cliMode }: AIConfig) => ({ model, apiKey, baseUrl, cliMode });
 

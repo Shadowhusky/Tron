@@ -16,6 +16,7 @@ import { withCommand, writeCommand } from "../../shared/commandFile.cjs";
 import { ShellFolder } from "../../shared/shellFolder.cjs";
 import { atPrompt } from "../../shared/shellStart.cjs";
 import type { SSHSession } from "../../shared/sshSession.cjs";
+import project from "../../shared/project.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
@@ -24,7 +25,8 @@ import { finishBeforeQuit } from "../quitting";
 import { readSettings } from "./config";
 import { Outputs } from "./outputs";
 import { pageOwner } from "./pageOwner";
-import { ShellHost } from "./shells";
+import { ShellHost, type Heard, type Order } from "./shells";
+import { Sizes } from "./sizes";
 
 /** SSH sessions. This computer's shells run in `host`. */
 const sessions = new Map<string, IPty>();
@@ -32,12 +34,73 @@ const historyFolder = () => path.join(app.getPath("userData"), "terminal-history
 const histories = new HistoryStore(historyFolder);
 /** What shells on other computers say of their prompt and their folder. */
 const folders = new Map<string, ShellFolder>();
-const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text));
+const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text), (id, command) => far.onCommandEnded(id, command));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
   return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
 });
 let getWindow: () => BrowserWindow | null = () => null;
+/** The sizes that screens want for them. */
+const sizes = new Sizes((id, cols, rows) => outputs.resize(id, cols, rows));
+
+/** At the other end of an SSH connection. What runs on this computer runs in the open. */
+async function execThere(sessionId: string, command: string) {
+  const session = sshSessions.get(sessionId);
+  if (!session) return { stdout: "", stderr: "SSH session not found", exitCode: 1 };
+  return session.exec(command).catch((error: Error) => ({ stdout: "", stderr: error.message, exitCode: 1 }));
+}
+
+/** What `host` does for the shells of this computer, for those on others. They live in this process, beside the page that opened them. */
+export const far = {
+  has: (id: string) => sshSessionIds.has(id),
+  /** Gets what a page gets, for the devices that show one of them. */
+  hear: null as ((message: Heard) => void) | null,
+  /** One has begun or ended. */
+  changed: () => {},
+  ended(id: string) {
+    sizes.ended(id);
+    far.hear?.({ type: "exit", id, exitCode: 0 });
+  },
+  onCommandEnded: (() => {}) as ShellHost["onCommandEnded"],
+  tell(order: Order) {
+    if (order.type === "write") typeInto(order.id, order.data, order.screen);
+    else if (order.type === "resize") sizes.sized(order.id, order.screen ?? "app", order.cols, order.rows);
+    else if (order.type === "left") {
+      outputs.confirm(order.screen, order.id, null);
+      sizes.left(order.screen, order.id);
+    }
+  },
+  drawn: (screen: string, id: string, at: number | null) => outputs.confirm(screen, id, at),
+  calls: {
+    history: (id: string) => outputs.history(id),
+    picture: (id: string, above?: number) => outputs.draw(id, above),
+    missed: (id: string, at: number | null) => outputs.missed(id, at),
+    readHistory: (id: string, lines?: number) => readableHistory(histories.text(id), lines),
+    cwd: (id: string) => getCwd(id),
+    foreground: () => null,
+    atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
+    run: (id: string, command: string) => commands.run(id, command),
+  },
+  /** Questions about its machine: files, words, rules. */
+  ask(id: string, channel: string, data: object): unknown {
+    const session = sshSessions.get(id);
+    if (!session) throw new Error("That session is closed in the app.");
+    const about = { ...data, sessionId: id };
+    if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, about, sshSessions);
+    const over = (command: string) => session.exec(command, 5000);
+    const { prefix = "", command = "" } = data as { prefix?: string; command?: string };
+    switch (channel) {
+      case "file.saveTempImage": return fileTools.keep(about as fileTools.Pasted, sshSessions);
+      case "terminal.getSystemInfo": return session.getSystemInfo();
+      case "terminal.getCompletions": return session.getCompletions(prefix);
+      case "terminal.checkCommand": return session.checkCommand(command);
+      case "terminal.exec": return execThere(id, command);
+      case "project.files": return project.listFilesOver(over);
+      case "rules.read": return project.readRulesOver(over);
+      default: throw new Error(`Only the app can do that: ${channel}`);
+    }
+  },
+};
 
 export const host = new ShellHost(historyFolder, (ended) => {
   const page = getWindow()?.webContents;
@@ -60,7 +123,10 @@ export function openOutput(
   shell: Pausable & Resizable & { onData(listener: (data: string) => void): unknown },
   send: (data: string, at: number) => void,
 ) {
-  return outputs.open(sessionId, shell, send);
+  return outputs.open(sessionId, shell, (data, at) => {
+    send(data, at);
+    far.hear?.({ type: "data", id: sessionId, data, at });
+  });
 }
 
 /** Listens to what a shell on another computer says of itself, when it is one that Tron has started there. Null when it has ended. */
@@ -68,6 +134,8 @@ export function follow(sessionId: string, session: SSHSession | null) {
   const shell = session?.shellThere;
   if (shell) folders.set(sessionId, new ShellFolder(shell.pid, () => session!.getCwd(), { tells: shell.tells }));
   else folders.delete(sessionId);
+  if (!session) far.ended(sessionId);
+  far.changed();
 }
 
 /** Nothing that a session has shown counts any more. */
@@ -91,6 +159,7 @@ async function comesBack() {
 /** `screen` is who typed, when it was a person: the size follows the screen where somebody is. */
 function typeInto(sessionId: string, data: string, screen?: string) {
   if (host.sessions.has(sessionId)) return host.tell({ type: "write", id: sessionId, data, screen });
+  if (screen) sizes.used(sessionId, screen);
   if (!data) return;
   if (screen) outputs.get(sessionId)?.says.typed(data);
   folders.get(sessionId)?.typed(data);
@@ -236,7 +305,7 @@ export function registerTerminalHandlers(
 
   ipcMain.on("terminal.resize", (_event, { id, cols, rows }) => {
     if (host.sessions.has(id)) host.tell({ type: "resize", id, cols, rows });
-    else outputs.resize(id, cols, rows);
+    else sizes.sized(id, "app", cols, rows);
   });
 
   // For SSH sessions. Pages tell this computer's shells through their port.
@@ -252,6 +321,7 @@ export function registerTerminalHandlers(
     const session = sessions.get(id);
     outputs.close(id);
     folders.delete(id);
+    far.ended(id);
     if (session) {
       session.kill();
       sessions.delete(id);
@@ -269,12 +339,7 @@ export function registerTerminalHandlers(
     return shellWords.exists(command);
   });
 
-  // At the other end of an SSH connection. What runs on this computer runs in the open.
-  ipcMain.handle("terminal.exec", async (_event, { sessionId, command }: { sessionId: string; command: string }) => {
-    const session = sshSessions.get(sessionId);
-    if (!session) return { stdout: "", stderr: "SSH session not found", exitCode: 1 };
-    return session.exec(command).catch((error: Error) => ({ stdout: "", stderr: error.message, exitCode: 1 }));
-  });
+  ipcMain.handle("terminal.exec", (_event, { sessionId, command }: { sessionId: string; command: string }) => execThere(sessionId, command));
 
   ipcMain.handle("terminal.getCwd", (_event, sessionId: string) => getCwd(sessionId));
 

@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { TerminalSession } from "../types";
+import { isHere } from "../utils/machines";
 import { abbreviateHome } from "../utils/platform";
 
 // The shell may use a custom home directory, e.g. on a mounted volume.
 // Keep the absolute path in session state for the terminal and agent.
 export function useDisplayCwd(session?: TerminalSession) {
-  const local = !session?.remoteUrl && !session?.sshProfileId;
+  const local = isHere(session);
   const { data: home } = useQuery({
     queryKey: ["local-home-directory"],
     enabled: local,

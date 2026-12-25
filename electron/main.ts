@@ -362,7 +362,7 @@ registerSystemHandlers();
 registerAIHandlers();
 registerConfigHandlers();
 registerWebServerHandlers();
-registerElsewhereHandlers();
+registerElsewhereHandlers(() => mainWindow);
 registerWebHandlers();
 registerSkillsHandlers();
 registerAgentSessionHandlers();

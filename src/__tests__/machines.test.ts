@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LayoutNode, Tab, TerminalSession } from "../types";
-import { assignColours, groupTabs, LOCAL_MACHINE, nameFromCommand, nameSessions } from "../utils/machines";
+import { assignColours, groupTabs, isHere, isOverSsh, LOCAL_MACHINE, machineKey, nameFromCommand, nameSessions } from "../utils/machines";
 
 const leaf = (sessionId: string, more: Partial<Extract<LayoutNode, { type: "leaf" }>> = {}): LayoutNode => ({ type: "leaf", sessionId, ...more });
 const tab = (id: string, root: LayoutNode, title = "Terminal"): Tab => ({ id, title, root, activeSessionId: null });
@@ -42,6 +42,14 @@ describe("groupTabs", () => {
   });
 });
 
+describe("a session that the app has on another computer", () => {
+  it("is on that one, whoever shows it", () => {
+    const there = { appMachine: { key: "ssh:9", name: "pi", colour: "pink" as const } };
+    expect([machineKey(there), isOverSsh(there), isHere(there)]).toEqual(["ssh:9", true, false]);
+    expect([machineKey({}), isOverSsh({}), isHere({})]).toEqual([LOCAL_MACHINE, false, true]);
+  });
+});
+
 describe("names", () => {
   it("numbers sessions on one machine that would read the same", () => {
     const sessions = new Map([session("a"), session("b"), session("c", { cwd: "/Users/sam" })]);
@@ -49,6 +57,13 @@ describe("names", () => {
     expect([...names.values()]).toEqual(["atlas", "atlas 2", "home"]);
     const far = new Map([session("r", { remoteUrl: "http://10.0.0.5:3888" })]);
     expect([...nameSessions([{ name: "build-box", tabs: [tab("1", leaf("r"), "10.0.0.5:3888")] }], far, () => null).values()]).toEqual(["atlas"]);
+  });
+
+  it("calls a session of the app what the app calls it, unless somebody has named it here", () => {
+    const sessions = new Map([session("a"), session("b"), session("c")]);
+    const tabs = [tab("1", leaf("a")), { ...tab("2", leaf("b"), "Release"), titleLocked: true }, tab("3", leaf("c"))];
+    const inApp = (id: string) => (id === "c" ? undefined : `${id} in the app`);
+    expect([...nameSessions([{ name: "pi", tabs }], sessions, () => null, inApp).values()]).toEqual(["a in the app", "Release", "atlas"]);
   });
 
   it("leaves looking around out of the name", () => {

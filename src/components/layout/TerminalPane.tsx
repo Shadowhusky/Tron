@@ -35,7 +35,7 @@ import { getTerminalSelection, readViewportText } from "../../services/terminalB
 import { useTerminalLink } from "../../services/terminalLink";
 import { reconnectNow } from "../../services/ws-bridge";
 import { asCommand } from "../../utils/commandText";
-import { LOCAL_MACHINE } from "../../utils/machines";
+import { isOverSsh, LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { atShell } from "../../utils/droppedFiles";
 import { onDemand } from "../../utils/onDemand";
@@ -349,7 +349,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
 
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
   const revive = () => {
-    const isOver = session?.exited != null && online;
+    const isOver = session?.exited != null && online && !session.appMachine;
     if (isOver) void layoutState.restartShell(sessionId);
     else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
     else retry();
@@ -363,6 +363,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       onReconnect={() => void layoutState.reconnectSession(sessionId)}
       onReconnectAll={layoutState.reconnectAll}
     />
+  ) : session?.exited != null && session.appMachine && !serverDisconnected ? (
+    <PaneState action={{ label: "Close", run: () => void layoutState.closePane(sessionId, true) }}>This session has ended.</PaneState>
   ) : session?.exited != null && !serverDisconnected ? (
     <PaneState action={{ label: "Start it again", run: () => void layoutState.restartShell(sessionId) }}>
       The shell has ended{session.exited ? ` with code ${session.exited}` : ""}.
@@ -404,7 +406,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
             </>
           }
         >
-          {!session?.sshProfileId && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
+          {!isOverSsh(session) && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
           {place.away && (
             <button
@@ -460,7 +462,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               onScrolledUpChange={setScrolledUp}
               onReading={setReading}
               selectionMode={selecting !== null}
-              onWindows={!session?.sshProfileId && isWindowsPath(session?.cwd ?? "")}
+              onWindows={!isOverSsh(session) && isWindowsPath(session?.cwd ?? "")}
               shell={shell}
             />
             {selecting !== null && (

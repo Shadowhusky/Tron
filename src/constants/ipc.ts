@@ -167,6 +167,12 @@ export const IPC = {
   APP_SESSIONS: "app.sessions",
   APP_OPEN: "app.open",
   APP_SESSIONS_CHANGED: "app.sessionsChanged",
+  /** On another computer that the app is connected to: one more terminal there, and another try to reach it. */
+  APP_ANOTHER: "app.another",
+  APP_AGAIN: "app.again",
+  /** The same for the page of the app, which does it. */
+  APP_WISHES: "app.wishes",
+  APP_WISH_DONE: "app.wishDone",
 
   // Updater — invoke
   UPDATER_CHECK: "updater.checkForUpdates",
