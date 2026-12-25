@@ -20,16 +20,23 @@ export const isSame = (a: Choices | null, b: Choices | null) => JSON.stringify({
  * instead. False when the mark does not get there, or the question has gone.
  */
 export async function answerMenu(sessionId: string, asked: Choices, wanted: number): Promise<boolean> {
+  /** The question with its mark. At every key an agent draws it again, row by row, so for a moment only a part of it is there. */
+  const seen = async (isRight: (marked: number) => boolean) => {
+    for (const until = Date.now() + MOVES_MS; ; await new Promise((resolve) => setTimeout(resolve, LOOK_MS))) {
+      const now = readChoices(sessionId);
+      if (now && isSame(now, asked) && isRight(now.marked)) return now.marked;
+      if (Date.now() > until) return null;
+    }
+  };
   for (let tries = 0; tries < TRIES; tries++) {
-    let now = readChoices(sessionId);
-    if (!now || !isSame(now, asked)) return false;
-    const away = wanted - now.marked;
-    if (!away) {
+    const marked = await seen(() => true);
+    if (marked === null) return false;
+    if (marked === wanted) {
       pressKeys(sessionId, "\r");
       return true;
     }
-    for (let n = Math.abs(away); n > 0; n--) pressKeys(sessionId, away > 0 ? DOWN : UP);
-    for (const until = Date.now() + MOVES_MS; now?.marked !== wanted && Date.now() < until; now = readChoices(sessionId)) await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+    for (let n = Math.abs(wanted - marked); n > 0; n--) pressKeys(sessionId, wanted > marked ? DOWN : UP);
+    await seen((now) => now === wanted);
   }
   return false;
 }

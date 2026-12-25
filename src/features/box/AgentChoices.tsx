@@ -6,6 +6,8 @@ import { READING } from "./Decision";
 import { keepFocus } from "./Key";
 
 const LOOK_MS = 300;
+/** An agent draws its question row by row. What is there still after so long is whole. */
+const DRAWN_MS = 60;
 /** Until then the agent has taken the answer and shows something else. */
 const TAKES_MS = 3_000;
 const KNOWN = ["Claude Code", "Codex"];
@@ -15,8 +17,14 @@ function useQuestion(sessionId: string) {
   const [asked, setAsked] = useState<Choices | null>(null);
   const answered = useRef<{ choices: Choices; at: number } | null>(null);
   useEffect(() => {
+    let last: Choices | null = null;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       const now = KNOWN.includes(agentThere(sessionId) ?? "") ? readChoices(sessionId) : null;
+      const isWhole = isSame(now, last);
+      last = now;
+      clearTimeout(again);
+      if (!isWhole) return void (again = setTimeout(look, DRAWN_MS));
       const { choices, at } = answered.current ?? {};
       if (choices && isSame(choices, now) && Date.now() - at! < TAKES_MS) return;
       answered.current = null;
@@ -24,7 +32,10 @@ function useQuestion(sessionId: string) {
     };
     look();
     const timer = setInterval(look, LOOK_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(again);
+    };
   }, [sessionId]);
   const done = () => {
     answered.current = asked && { choices: asked, at: Date.now() };
