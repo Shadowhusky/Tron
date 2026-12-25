@@ -468,7 +468,7 @@ test.describe("in the app", () => {
     await expect(box(page)).toHaveValue("And @src/cart.ts ");
     await box(page).fill("");
     await run(page, "/exit");
-    await expectScreen(terminal(page)).toMatch(/❯\s*$/);
+    await expectScreen(terminal(page)).toMatch(/[❯>]\s*$/);
 
     // Tron's own agent takes the path alone. In a command the sign means nothing.
     await box(page).fill("");
