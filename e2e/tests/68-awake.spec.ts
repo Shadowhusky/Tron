@@ -19,14 +19,21 @@ const thread = (page: Page) => page.locator(".workspace-tab[data-active] [data-s
 
 /** An agent that thinks until it is told to answer. */
 async function agentThatThinks(page: Page) {
-  let answer = () => {};
+  const waiting: (() => void)[] = [];
   const model = await startModel(["far-model"], async (asked) => {
     if (!isAgentRequest(asked)) return "Orchard";
-    await new Promise<void>((done) => (answer = done));
+    await new Promise<void>((done) => waiting.push(done));
     return JSON.stringify({ tool: "final_answer", content: "The pears are picked." });
   });
   await asksServer(page, model.address, "far-model");
-  return { answer: () => answer(), stop: () => model.stop() };
+  return {
+    /** Tron is at work a moment before the model hears of it. */
+    answer: async () => {
+      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      waiting.pop()!();
+    },
+    stop: () => model.stop(),
+  };
 }
 
 test("the computer stays awake and the window at its pace until the agent is done", async ({ electronApp, page }) => {
@@ -35,7 +42,7 @@ test("the computer stays awake and the window at its pace until the agent is don
     expect(await both(electronApp)).toEqual({ awake: false, slowed: true });
     await submit(page, "Pick the pears.");
     await expect.poll(() => both(electronApp)).toEqual({ awake: true, slowed: false });
-    agent.answer();
+    await agent.answer();
     await expect(thread(page)).toContainText("The pears are picked.");
     await expect.poll(() => both(electronApp)).toEqual({ awake: false, slowed: true });
 
@@ -47,7 +54,7 @@ test("the computer stays awake and the window at its pace until the agent is don
     await submit(page, "Pick them again.");
     // It keeps its pace all the same.
     await expect.poll(() => both(electronApp)).toEqual({ awake: false, slowed: false });
-    agent.answer();
+    await agent.answer();
   } finally {
     agent.stop();
   }

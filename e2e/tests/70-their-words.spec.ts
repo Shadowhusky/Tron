@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents, type Turn } from "../helpers/agents";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
@@ -38,6 +38,14 @@ const who = (page: Page) => talk(page).getByTestId("thread-who");
 const toggle = (page: Page) => page.locator(sel.toggleConversation).locator("visible=true");
 const box = (page: Page) => page.locator(sel.boxText).locator("visible=true");
 const key = (page: Page) => page.locator(sel.key).locator("visible=true");
+/** Lets go of the end with the wheel. From there on it goes up at once, for the wheel of a slow computer comes late and would look like a jump. */
+async function letGo(page: Page, scroller: Locator) {
+  await scroller.hover();
+  await page.mouse.wheel(0, -200);
+  await expect(talk(page).getByLabel("Go to the newest line")).toBeVisible();
+  await page.waitForTimeout(500);
+}
+const goUp = (scroller: Locator, by: number) => scroller.evaluate((el, by) => el.scrollBy(0, -by), by);
 async function run(page: Page, line: string) {
   await terminal(page).click();
   await page.keyboard.type(line);
@@ -132,9 +140,9 @@ test.describe("in the app", () => {
         return { text: part.querySelector("h3")!.textContent, y: part.getBoundingClientRect().top };
       });
     const begins = talk(page).getByText("The conversation begins here.");
-    await scroller.hover();
+    await letGo(page, scroller);
     for (let i = 0; i < 300 && !((await begins.count()) && (await scroller.evaluate((el) => !el.scrollTop))); i++) {
-      await page.mouse.wheel(0, -4_000);
+      await goUp(scroller, 4_000);
       await page.waitForTimeout(60);
       const was = await first();
       await page.waitForTimeout(200);
@@ -185,7 +193,7 @@ test.describe("in the app", () => {
     };
     await rows.nth(20).locator("button").click();
     await expect(rows.nth(20)).toHaveAttribute("data-open");
-    await scroller.hover();
+    await letGo(page, scroller);
     const begins = talk(page).getByText("The conversation begins here.");
     let presses = 0;
     for (let i = 0; i < 400 && !((await begins.count()) && (await scroller.evaluate((el) => !el.scrollTop))); i++) {
@@ -194,9 +202,8 @@ test.describe("in the app", () => {
         await fold.locator("button").click();
         await stays(was);
         presses++;
-        await scroller.hover();
       }
-      await page.mouse.wheel(0, -1_500);
+      await goUp(scroller, 1_500);
       await page.waitForTimeout(80);
       const was = await seen();
       await page.waitForTimeout(150);
