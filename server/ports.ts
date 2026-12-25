@@ -27,8 +27,14 @@ const ANSWER_MS = 2_000;
 const KEEP_MS = 65_000;
 /** Nobody has asked for the page any more. */
 const UNUSED_MS = 24 * 3_600_000;
-/** The same program gets the same port again, also after a restart, unless something else has it. */
-const usual = (port: number) => 40_000 + (port % 10_000);
+/**
+ * The same program gets the same port again, also after a restart, unless something else has it. Never its own number:
+ * that may be free on another address of this computer, and once the program has ended localhost would lead to Tron.
+ */
+const usual = (port: number) => {
+  const its = 40_000 + (port % 10_000);
+  return its === port ? 0 : its;
+};
 
 const secret = () => randomBytes(24).toString("base64url");
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?)$/;

@@ -75,6 +75,23 @@ describe("a page of this computer, on another device", () => {
     expect(await sentTo("/.//evil.com")).toBe("/evil.com");
   });
 
+  it("has a port that says which one it is for, and never the number of the program", async () => {
+    const listen = async (from: number) => {
+      const server = http.createServer((_req, res) => res.end("here"));
+      for (let port = from; ; port++) {
+        const isFree = await new Promise((done) => server.once("error", () => done(false)).listen(port, "::1", () => done(true)));
+        if (!isFree) continue;
+        servers.push(server);
+        return port;
+      }
+    };
+    const ports = new Ports("127.0.0.1");
+    const low = await listen(23_871);
+    expect(String((await ports.open(placeOf(`http://[::1]:${low}`)!, "phone")).port)).toBe(`4${String(low).slice(1)}`);
+    const same = await listen(43_871);
+    expect((await ports.open(placeOf(`http://[::1]:${same}`)!, "phone")).port).not.toBe(same);
+  });
+
   it("goes on for a device that comes again, and ends for one that was removed", async () => {
     const site = await serve((_req, res) => res.end("here"));
     const ports = new Ports("127.0.0.1");
