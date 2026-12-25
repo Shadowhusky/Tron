@@ -123,6 +123,13 @@ describe("whether an agent works, when it does not say so", () => {
     expect(see({ rows: lines("You can use one of these:", "  1. date-fns", "  2. dayjs", "", "❯ ") })).toMatchObject({ asks: false });
   });
 
+  it("asks also while its title still says that it works", () => {
+    const menu = lines("Do you want to proceed?", "❯ 1. Yes", "  2. No", "", "Esc to cancel");
+    expect(see({ title: title("working"), rows: menu })).toMatchObject({ works: false, asks: true });
+    expect(see({ title: title("working"), rows: lines(menu, spinner(3)) })).toMatchObject({ works: true, asks: false });
+    expect(see({ title: title("working"), rows: lines("These are left:", "  1. The cart", "  2. The checkout") })).toMatchObject({ works: true, asks: false });
+  });
+
   it("asks or works, never both", () => {
     const question = lines("Do you want to proceed?", "❯ 1. Yes", "  2. No");
     expect(see({ rows: question })).toMatchObject({ works: false, asks: true });

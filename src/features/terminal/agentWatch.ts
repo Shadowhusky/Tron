@@ -40,6 +40,8 @@ export function guessAgent({ command, title, rows, now }: Sight, was?: Guess): G
   const { line, seconds } = (agent && spinnerIn(rows)) || {};
   const movedAt = was && line && line !== was.line ? now : (was?.movedAt ?? 0);
   const lives = now - Math.max(movedAt, title.at) < SIGN_OF_LIFE_MS;
-  const works = lives && (title.does ? title.does === "working" : !!line);
-  return { agent, works, asks: !works && (asksForYes(rows, agent) || (agent && !!choicesIn(rows))), line, movedAt, ...(works && { seconds }) };
+  const menu = agent && !!choicesIn(rows);
+  // Its title goes on when something else still runs. Below a question that has its answer there is a line that moves.
+  const works = lives && !(menu && !line) && (title.does ? title.does === "working" : !!line);
+  return { agent, works, asks: !works && (menu || asksForYes(rows, agent)), line, movedAt, ...(works && { seconds }) };
 }
