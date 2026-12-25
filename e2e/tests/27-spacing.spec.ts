@@ -150,7 +150,7 @@ test("pictures, thoughts, a program without the box, notices and links", async (
 
     await agent(page, { agentThread: [asked("Why does it fail?"), { step: "thinking", output: THOUGHT }], isAgentRunning: true, isOverlayVisible: true });
     const live = page.locator('.step[data-state="running"]');
-    await expect(live.locator(".step-subtitle")).toContainText("An early return");
+    await expect(live.locator(".step-subtitle:not(.ghost)")).toContainText("An early return");
     await expectTidy(page, at("a thought, one sentence at a time"));
     await live.locator("button").first().click();
     await expect(live.locator(".step-thought")).toBeVisible();

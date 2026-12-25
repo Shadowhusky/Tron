@@ -87,7 +87,7 @@ test("whoever opens a thought while it grows reads along, also the next one", as
 test("an answer without tools shows what the model thinks as well", async ({ page }) => {
   await useServer(page, await startAnswers([{ think: LAST, say: "It is enough to **return early**." }]), NAME);
   const conversation = await submit(page, "What would you do?", "ask");
-  await expect(conversation.locator('.step[data-state="running"] .step-subtitle')).toContainText("An early return is enough here.");
+  await expect(conversation.locator('.step[data-state="running"] .step-subtitle:not(.ghost)')).toContainText("An early return is enough here.");
   await expect(conversation.locator(".answer")).toContainText("It is enough to return early.");
   await expect(conversation.locator(".step", { hasText: /^Thought/ })).toHaveCount(1);
 });

@@ -123,12 +123,12 @@ test.describe("in the app", () => {
     const count = () => talk(page).locator(".thread-part").count();
     const before = await count();
     expect(before).toBeLessThan(400);
-    /** Where the first heading on the screen stands, and which one it is. */
+    /** Which request is the first on the screen, and where it begins. */
     const first = () =>
       scroller.evaluate((el) => {
-        const { top, bottom } = el.getBoundingClientRect();
-        const answer = [...el.querySelectorAll(".answer")].find((one) => one.getBoundingClientRect().top > top + 60 && one.getBoundingClientRect().top < bottom)!;
-        return { text: answer.textContent!.slice(0, 12), y: answer.getBoundingClientRect().top };
+        const { top } = el.getBoundingClientRect();
+        const part = [...el.querySelectorAll(".thread-part")].find((one) => one.getBoundingClientRect().bottom > top + 1)!;
+        return { text: part.querySelector("h3")!.textContent, y: part.getBoundingClientRect().top };
       });
     const begins = talk(page).getByText("The conversation begins here.");
     await scroller.hover();
