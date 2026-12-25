@@ -796,6 +796,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
     const handleReattached = (e: Event) => {
       const { sessionId: id, isNew, shell } = (e as CustomEvent<{ sessionId: string; isNew?: boolean; shell?: ShellThere }>).detail;
       if (id !== sessionId) return;
+      // Another shell has yet to read its startup files.
+      if (!shell?.goesOn) [marked, started] = [false, undefined];
       window.electron?.ipcRenderer?.send(IPC.TERMINAL_RESIZE, { id: sessionId, cols: term.cols, rows: term.rows });
       // Another Tron went on meanwhile or has a new shell there. A shell over SSH went on too, unless it is a new one.
       if (isNew || shell?.goesOn || isRemoteSession(sessionId)) void intake.fill();

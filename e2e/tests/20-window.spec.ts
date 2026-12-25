@@ -223,6 +223,15 @@ test("when the shells' own process ends, the window stays and a new shell starts
   await shell(page, "echo second-shell\r");
   await screen(page).toContain("second-shell");
   expect(await host()).not.toBe(pid);
+
+  // What is sent starts the next one by itself, and is not lost.
+  await shell(page, "exit\r");
+  await expect(page.getByText("The shell has ended.")).toBeVisible();
+  await page.locator(sel.boxText).fill("echo third-$((40+2))");
+  await page.locator(sel.boxText).press("Enter");
+  await screen(page).toContain("third-42");
+  await expect(page.getByText("The shell has ended.")).toBeHidden();
+  await expect(page.locator(sel.boxText)).toHaveValue("");
 });
 
 test("the window opens without waiting for a machine that does not answer", async ({ page }) => {

@@ -347,6 +347,14 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     offerMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
+  const revive = () => {
+    const isOver = session?.exited != null && online;
+    if (isOver) void layoutState.restartShell(sessionId);
+    else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
+    else retry();
+    return isOver;
+  };
   const trouble = session?.disconnected && !serverDisconnected ? (
     <DisconnectedBanner
       state={session.disconnected}
@@ -360,7 +368,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       The shell has ended{session.exited ? ` with code ${session.exited}` : ""}.
     </PaneState>
   ) : !online ? (
-    <PaneState busy action={{ label: "Try now", run: () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow()) }}>
+    <PaneState busy action={{ label: "Try now", run: retry }}>
       Reconnecting. Your text is kept.
     </PaneState>
   ) : null;
@@ -526,6 +534,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         working={working}
         replying={runner.awaitingAnswer}
         online={online && session?.exited == null}
+        onRevive={revive}
         trouble={trouble}
         abilities={abilities}
         offered={files.over}

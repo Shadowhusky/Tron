@@ -105,6 +105,8 @@ interface BoxProps {
   /** The agent asked something and waits for the answer. */
   replying: boolean;
   online: boolean;
+  /** Something is sent while nothing can take it: tries again to reach it. True when a new shell starts for it. */
+  onRevive: () => boolean;
   /** What happened to the connection or the shell, with what to do about it. */
   trouble: ReactNode;
   /** What the model can do besides text. */
@@ -163,7 +165,8 @@ export const Box = memo(function Box(props: BoxProps) {
   const shell = atShell(sessionId, machine);
   const images = useImages(shell, (places) => (field.current ? replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, places) : setText((now) => now + places)), setProblem);
   /** What was sent while a picture was still made ready. */
-  const held = useRef<{ forced?: Act; steer: boolean } | null>(null);
+  /** Sent already, and waiting for its pictures or for a shell that starts. */
+  const held = useRef<{ forced?: Act; steer: boolean; starts?: boolean } | null>(null);
   const telling = useRef(false);
   const [copying, setCopying] = useState(false);
   const lookup = useLookup(sessionId, sessions.get(sessionId)?.aiConfig);
@@ -337,7 +340,10 @@ export const Box = memo(function Box(props: BoxProps) {
     }
     if (notes.waiting && online && (!value || (forced ?? settle(value)) !== "run")) return void notes.send(value, (prompt) => ask(prompt, "agent", steer, value), empty);
     if (!value && !pictured) return asked && online ? typeLine(sessionId, "") : field.current?.focus();
-    if (!online) return;
+    if (!online) {
+      if (props.onRevive()) held.current = { forced, steer, starts: true };
+      return;
+    }
     if (!talks && (value === "/clear" || value === "/log")) {
       empty();
       return onSlash(value === "/clear" ? "clear" : "log");
@@ -356,10 +362,10 @@ export const Box = memo(function Box(props: BoxProps) {
   const sendLater = useHandler(send);
   useEffect(() => {
     const was = held.current;
-    if (images.busy || !was) return;
+    if (images.busy || !was || (was.starts && !online)) return;
     held.current = null;
     sendLater(was.forced, was.steer);
-  }, [images.busy, sendLater]);
+  }, [images.busy, online, sendLater]);
 
   const onPaste = (e: ClipboardEvent) => {
     if (images.paste(e)) return e.preventDefault();
