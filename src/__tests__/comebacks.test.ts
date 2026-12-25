@@ -115,7 +115,7 @@ class Place {
     });
     this.term = term;
     this.comebacks = comebacks;
-    return { comebacks, prompt, session: here.session };
+    return { comebacks, prompt, session: here.session, said: () => said };
   }
 
   async close() {
@@ -170,18 +170,38 @@ for (const kind of KINDS) {
   });
 }
 
-describe.skipIf(windows || !shellsOf("pwsh").length)("PowerShell that draws its prompt long before it reads", () => {
-  it("starts the program all the same, and once", { timeout: 60_000 }, async () => {
-    const place = new Place("slow");
-    const profile = path.join(place.home, ".config", "powershell", "profile.ps1");
-    fs.mkdirSync(path.dirname(profile), { recursive: true });
-    fs.writeFileSync(profile, "$Global:Reads = $function:PSConsoleHostReadLine\nfunction Global:PSConsoleHostReadLine { Start-Sleep -Milliseconds 1200; $Global:Reads.Invoke() }\n");
-    place.leave({ words: [process.execPath, place.program, "--open"] });
-    const { comebacks, prompt } = place.open(shellsOf("pwsh")[0], "pwsh");
-    await expect.poll(() => prompt.atPrompt, { timeout: 30_000 }).toBe(true);
-    comebacks.seen("one");
-    await expect.poll(() => place.starts.length, { timeout: 20_000 }).toBe(1);
-    await place.close();
+describe.skipIf(!shellsOf("pwsh").length)("PowerShell that has just drawn its prompt", () => {
+  const [shell] = shellsOf("pwsh");
+  /** Each of them types the line into a new shell, so long after the prompt is there. */
+  const each = async (name: string, delays: number[], send: (session: NonNullable<Session>, line: string) => unknown) => {
+    const tries = delays.map((delay, n) => async () => {
+      const place = new Place(`${name} ${n}`);
+      const { prompt, session, said } = place.open(shell, "pwsh");
+      await expect.poll(() => prompt.atPrompt, { timeout: 30_000, interval: 5 }).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      await send(session!, `& '${process.execPath}' '${place.program}' '--open' 'it''s' '日本 語' '*'`);
+      for (const until = Date.now() + 15_000; !place.starts.length && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 50));
+      const { starts } = place;
+      const screen = JSON.stringify(said().slice(-600));
+      await place.close();
+      return { delay, starts: starts.map(({ args }) => args), ...(starts.length !== 1 && { screen }) };
+    });
+    const found: Awaited<ReturnType<(typeof tries)[number]>>[] = [];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let next = tries.shift(); next; next = tries.shift()) found.push(await next());
+    }));
+    return found.sort((a, b) => a.delay - b.delay);
+  };
+  const DELAYS = [0, 0, 2, 5, 10, 15, 20, 30, 40, 60, 80, 100, 130, 160, 200, 250, 300, 400, 500, 700];
+
+  it("runs what Tron types there, and once", { timeout: 200_000 }, async () => {
+    for (const { delay, ...found } of await each("typed", DELAYS, typeAtPrompt)) expect(found, `${delay} ms`).toEqual({ starts: [["--open", "it's", "日本 語", "*"]] });
+  });
+
+  it("tells what becomes of a line that is typed without waiting", { timeout: 200_000 }, async () => {
+    const found = await each("raw", DELAYS, (session, line) => session.type(`${line}\r`));
+    for (const one of found.filter(({ screen }) => screen)) console.log("PROBE", JSON.stringify(one));
+    console.log("PROBE", found.filter(({ starts }) => starts.length === 1).length, "of", found.length, "ran");
   });
 });
 
