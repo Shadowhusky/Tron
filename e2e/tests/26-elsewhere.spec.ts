@@ -30,7 +30,7 @@ test("a browser opens a terminal of the app: the same shell, let go when closed"
   await servingFromApp(page, async (url, ipc) => {
     await run(page, "echo from-the-app-$((6*7))", "from-the-app-42");
     await page.getByTestId("tab-create").click();
-    await run(page, "cd /tmp && echo in-front-$((6*7))", "in-front-42");
+    await run(page, "mkdir orchard; cd orchard; echo in-front-$((6*7))", "in-front-42");
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 1000, height: 460 } });
 
     // What is in front there is on the screen already.

@@ -48,7 +48,7 @@ test("a phone shows what is in front on the computer, and what it begins is ther
     await look(phone, "begun-first");
 
     await begin(phone);
-    await run(phone, "cd /tmp && echo from-the-phone-$((6*7))", "from-the-phone-42");
+    await run(phone, "mkdir orchard; cd orchard; echo from-the-phone-$((6*7))", "from-the-phone-42");
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).last().locator(".session-note")).toHaveText("On iPhone");
     // Nobody at the computer was taken anywhere.
@@ -61,7 +61,7 @@ test("a phone shows what is in front on the computer, and what it begins is ther
     await phone.keyboard.press("Escape");
 
     // Closed where it was begun, it is gone in both places.
-    await close(phone, "tmp");
+    await close(phone, "orchard");
     await expect(rows(phone)).toHaveCount(1);
     await expect(rows(page)).toHaveCount(1, { timeout: 20_000 });
     await expectScreen(shell(phone)).toContain("from-the-app-42");
@@ -72,12 +72,12 @@ test("once somebody has opened it at the computer, the phone only lets go of it"
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, PHONE);
     await begin(phone);
-    await run(phone, "cd /tmp && echo from-the-phone-$((6*7))", "from-the-phone-42");
+    await run(phone, "mkdir orchard; cd orchard; echo from-the-phone-$((6*7))", "from-the-phone-42");
     await rows(page).last().locator(".session-open").click();
     await expectScreen(shell(page)).toContain("from-the-phone-42");
     await expect(rows(page).last().locator(".session-note")).toHaveText("");
-    await close(phone, "tmp");
-    const theirs = phone.locator(".session-row[data-elsewhere]", { hasText: "tmp" });
+    await close(phone, "orchard");
+    const theirs = phone.locator(".session-row[data-elsewhere]", { hasText: "orchard" });
     await expect(theirs.locator(".session-note")).toHaveText("In the app", { timeout: 20_000 });
     await run(page, "echo still-here-$((6*7))", "still-here-42");
     await theirs.locator(".session-open").tap();
