@@ -9,6 +9,7 @@ import { AgentThread } from "../../features/agent/components/AgentThread";
 import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../features/agent/assistant";
 import { describeApproval } from "../../features/box/approval";
 import { ChangeCount } from "../../features/changes/components/ChangeCount";
+import { PageChip } from "../../features/pages/PageChip";
 import { useChangesSheet } from "../../features/changes/useChangesSheet";
 import { Box, type AskOptions, type BoxHandle } from "../../features/box/Box";
 import type { Answer } from "../../features/box/Decision";
@@ -406,6 +407,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
             </>
           }
         >
+          <PageChip sessionId={sessionId} />
           {!isOverSsh(session) && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
           <PaneLinks sessionId={sessionId} />
           {place.away && (

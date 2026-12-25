@@ -4,7 +4,7 @@ import os from "os";
 import fs from "fs";
 import path from "path";
 import { randomUUID, randomBytes } from "crypto";
-import { sshSessionIds, sshSessions } from "./ssh";
+import { addForward, sshSessionIds, sshSessions } from "./ssh";
 import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
@@ -97,6 +97,7 @@ export const far = {
       case "terminal.exec": return execThere(id, command);
       case "project.files": return project.listFilesOver(over);
       case "rules.read": return project.readRulesOver(over);
+      case "ssh.forward.add": return addForward(about);
       default: throw new Error(`Only the app can do that: ${channel}`);
     }
   },

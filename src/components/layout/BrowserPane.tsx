@@ -12,17 +12,20 @@ import { PaneHead } from "./PaneHead";
 interface BrowserPaneProps {
   sessionId: string;
   initialUrl: string;
+  /** Where it was opened from. */
+  sourceSessionId?: string;
 }
 
 /** The address of a pane that was opened without one. It cannot be shown in a frame anyway. */
 const NO_PAGE = "https://www.google.com";
 
-export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps) {
-  const { closePane, focusSession } = useLayout();
+export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: BrowserPaneProps) {
+  const { sessions, closePane, focusSession } = useLayout();
   const frame = useRef<HTMLIFrameElement>(null);
-  const page = usePage(sessionId, initialUrl === NO_PAGE ? "" : initialUrl, frame);
+  const page = usePage(sessionId, initialUrl === NO_PAGE ? "" : initialUrl, frame, sessions.get(sourceSessionId ?? ""));
   const colour = usePageColour(sessionId);
   const { url, outcome } = page;
+  const address = (outcome && "address" in outcome && outcome.address) || url;
 
   // A click inside the page only reaches this window as the loss of its focus.
   useEffect(() => {
@@ -34,7 +37,7 @@ export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps)
   });
 
   const outside = isElectronApp() ? "Open in browser" : "Open in a new tab";
-  const openOutside = () => openUrlExternally(url);
+  const openOutside = () => openUrlExternally(address);
   const problem = outcome?.is === "failed" ? outcome.problem : null;
 
   const ways = [
@@ -90,7 +93,7 @@ export default function BrowserPane({ sessionId, initialUrl }: BrowserPaneProps)
           <iframe
             key={page.key}
             ref={frame}
-            src={url}
+            src={address}
             title={url}
             data-loading={page.loading || undefined}
             onLoad={page.onLoad}

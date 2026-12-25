@@ -36,7 +36,7 @@ interface ContentProps {
 const Content = memo(function Content({ leaf, layout, short, tall, tight }: ContentProps) {
   switch (leaf.contentType) {
     case "browser":
-      return <BrowserPane sessionId={leaf.sessionId} initialUrl={leaf.url || "https://www.google.com"} />;
+      return <BrowserPane sessionId={leaf.sessionId} initialUrl={leaf.url || "https://www.google.com"} sourceSessionId={leaf.sourceSessionId} />;
     case "editor":
       return (
         <Suspense fallback={<div className="pane" />}>

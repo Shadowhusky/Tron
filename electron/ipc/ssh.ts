@@ -69,6 +69,20 @@ const sshSessionProfiles = new Map<string, string>();
 let emitForwards: (sessionId: string, forwards: ForwardRecord[]) => void = () => {};
 const forwardManager = new ForwardManager((sessionId, forwards) => emitForwards(sessionId, forwards));
 
+type AskedForward = { sessionId: string; persist?: boolean } & Record<string, unknown>;
+export async function addForward(data: AskedForward): Promise<ForwardRecord> {
+  const session = sshSessions.get(data?.sessionId);
+  if (!session) throw new Error("Not an active SSH session");
+  const spec = validateForwardSpec(data);
+  if (typeof spec === "string") throw new Error(spec);
+  const record = await forwardManager.add(data.sessionId, session.sshClient, spec, { persist: data.persist });
+  if (data.persist && record.status === "active") {
+    const saved = toPersistedSpec(record);
+    updateProfileForwards(data.sessionId, (list) => [...list.filter((f) => !sameForwardSpec(f, saved)), saved]);
+  }
+  return record;
+}
+
 // --- Profile Persistence ---
 
 let file: ReturnType<typeof keptFile<SSHProfile[]>> | undefined;
@@ -220,18 +234,7 @@ export function registerSSHHandlers(
     return { sessionId, isNew, goesOn };
   });
 
-  ipcMain.handle("ssh.forward.add", async (_event, data: { sessionId: string; persist?: boolean } & Record<string, unknown>) => {
-    const session = sshSessions.get(data?.sessionId);
-    if (!session) throw new Error("Not an active SSH session");
-    const spec = validateForwardSpec(data);
-    if (typeof spec === "string") throw new Error(spec);
-    const record = await forwardManager.add(data.sessionId, session.sshClient, spec, { persist: data.persist });
-    if (data.persist && record.status === "active") {
-      const saved = toPersistedSpec(record);
-      updateProfileForwards(data.sessionId, (list) => [...list.filter((f) => !sameForwardSpec(f, saved)), saved]);
-    }
-    return record;
-  });
+  ipcMain.handle("ssh.forward.add", (_event, data: AskedForward) => addForward(data));
 
   ipcMain.handle("ssh.forward.remove", (_event, data: { sessionId: string; id: string }) => {
     const record = forwardManager.list(data?.sessionId).find((f) => f.id === data?.id);

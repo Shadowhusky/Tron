@@ -141,6 +141,10 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   return undefined;
 }
 
+/** Brings a port of the computer that a session of the app is on to this one. Undefined for every other session. */
+export const forwardInApp = (id: string, client: string, to: object): Promise<{ localPort: number; error?: string }> | undefined =>
+  far.has(id) ? askApp("app.far", { id, client, channel: "ssh.forward.add", data: to }) : undefined;
+
 /** Keeps what was pasted for a session on another computer over there. Undefined for every other session. */
 export function keepInApp({ sessionId: id = "", name, bytes }: { sessionId?: string; name?: string; bytes: Buffer }, isTheirs: (client: string) => boolean): Promise<string> | undefined {
   if (!far.has(id)) return undefined;

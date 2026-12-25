@@ -75,6 +75,8 @@ export type SplitOptions = {
   kind?: "local" | "browser" | { sshProfileId: string } | { remoteConnectionId: string };
   /** Initial URL for a browser pane (kind: "browser") — e.g. a link clicked in the terminal. */
   url?: string;
+  /** The session it comes from, whose computer an address like localhost means. */
+  sourceSessionId?: string;
 };
 
 interface LayoutContextType {
@@ -110,7 +112,7 @@ interface LayoutContextType {
   updateSplitSizes: (path: number[], sizes: number[]) => void;
   openSettingsTab: (section?: string) => void;
   /** Leave the address out for an empty page. */
-  openBrowserTab: (url?: string) => void;
+  openBrowserTab: (url?: string, sourceSessionId?: string) => void;
   /** Remembers where a web page pane went, for its name and the next start. */
   setPaneUrl: (sessionId: string, url: string) => void;
   openEditorTab: (filePath: string, sourceSessionId?: string) => void;
@@ -908,13 +910,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   };
 
-  const openBrowserTab = (url = "") => {
+  const openBrowserTab = (url = "", sourceSessionId?: string) => {
     const newTabId = uuid();
     const sessionId = `browser-${newTabId}`;
     const newTab: Tab = {
       id: newTabId,
       title: "Web page",
-      root: { type: "leaf", sessionId, contentType: "browser", url },
+      root: { type: "leaf", sessionId, contentType: "browser", url, sourceSessionId },
       activeSessionId: sessionId,
     };
     insertTabAfterActive(newTab);
@@ -1130,7 +1132,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (opts?.kind === "browser") {
       const browserId = `browser-${uuid()}`;
       const targetId = tab.activeSessionId;
-      const page: LayoutNode = { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "" };
+      const page: LayoutNode = { type: "leaf", sessionId: browserId, contentType: "browser", url: opts?.url ?? "", sourceSessionId: opts?.sourceSessionId };
       setTabs((prev) =>
         prev.map((t) =>
           t.id === tab.id

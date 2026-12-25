@@ -278,6 +278,8 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
 - The app's sessions on other machines stand under the names and in the colours those have in the app. One more terminal there is one of the app too, and whoever opened it closes it. While a machine cannot be reached, the device says so and waits: the app is the one that connects again.
 - A session of the app has the name on every device that it has in the app, unless somebody names it there.
+- While a program serves a page on localhost, its address stands at the right end of the head, and a press offers the ways to open it. It goes when the program ends. Agents only write about such pages, so they have none.
+- An address like `localhost:5173` means the computer that printed it, on every device. The menu of the link says on which one the page runs, and that Tron opens it for this device only.
 
 ## Calling somebody back
 

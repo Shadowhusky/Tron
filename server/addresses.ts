@@ -3,7 +3,7 @@ import { isIP } from "net";
 import os from "os";
 
 /** In a container the addresses belong to the computer around it, which only the reader knows. */
-const inContainer = () => fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv");
+export const inContainer = () => fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv");
 
 /** Networks that a program made for its virtual machines or containers. No other device is in them. */
 const WITHIN = /^(?:bridge1\d\d|vmnet|vboxnet|docker|br-|veth|virbr|lxc|cni|podman|vEthernet \((?:WSL|Default Switch))/;

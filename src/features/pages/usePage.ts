@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
+import { useHandler } from "../../hooks/useHandler";
+import type { TerminalSession } from "../../types";
 import { httpFallback, normalizeBrowserInput } from "../../utils/browserUrl";
 import { checkPage, type Outcome } from "./checkPage";
 import { newSteps } from "./frameSteps";
@@ -32,7 +34,8 @@ interface Steps {
 
 const NO_STEPS: Steps = { back: 0, ahead: 0 };
 
-export function usePage(sessionId: string, initialUrl: string, frame: RefObject<HTMLIFrameElement | null>) {
+/** `source` is the session that it was opened from. */
+export function usePage(sessionId: string, initialUrl: string, frame: RefObject<HTMLIFrameElement | null>, source?: TerminalSession) {
   const { setPaneUrl } = useLayout();
   const stepping = useRef(false);
   const [trail, setTrail] = useState<Trail>({
@@ -56,10 +59,11 @@ export function usePage(sessionId: string, initialUrl: string, frame: RefObject<
   const replace = (next: Visit) =>
     setTrail((t) => ({ visits: t.visits.map((v, i) => (i === t.at ? next : v)), at: t.at, load: t.load + 1 }));
 
+  const check = useHandler((url: string, guessed: boolean) => checkPage(url, guessed, source));
   useEffect(() => {
     if (!url) return;
     let here = true;
-    void checkPage(url, guessed).then((result) => {
+    void check(url, guessed).then((result) => {
       if (!here) return;
       if (result.is === "retry") replace({ url: result.url, guessed: false });
       else setDone({ load, outcome: result });
@@ -67,7 +71,7 @@ export function usePage(sessionId: string, initialUrl: string, frame: RefObject<
     return () => {
       here = false;
     };
-  }, [url, guessed, load]);
+  }, [url, guessed, load, check]);
 
   useEffect(() => {
     if (!loading) return;
@@ -94,7 +98,7 @@ export function usePage(sessionId: string, initialUrl: string, frame: RefObject<
 
   const onLoad = () => {
     const added = newSteps();
-    if (outcome?.is !== "loaded") setDone({ load, outcome: { is: "loaded" } });
+    if (outcome?.is !== "loaded") setDone({ load, outcome: { ...outcome, is: "loaded" } });
     else if (stepping.current) stepping.current = false;
     else {
       const hidden = !added && (steps.ahead > 0 || window.history.length >= LONGEST_HISTORY);

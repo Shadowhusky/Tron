@@ -663,6 +663,7 @@ const SESSION_AS_DATA_CHANNELS = new Set([
 /** Channels where data is an object with a sessionId field. */
 const SESSION_IN_OBJECT_CHANNELS = new Set([
   "changes",
+  "ports.open",
   "ssh.forward.add",
   "ssh.forward.remove",
   "terminal.create",

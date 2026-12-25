@@ -37,7 +37,7 @@ export async function startComputer({ password, keeps = false, onShell = () => {
     );
     // A forwarded port ends at whatever answers under that address on this computer.
     client.on("tcpip", (accept, reject, { destIP, destPort }) => {
-      const there = net.connect(destPort, destIP === "localhost" ? "127.0.0.1" : destIP);
+      const there = net.connect(destPort, destIP);
       let open = false;
       there.once("connect", () => {
         open = true;

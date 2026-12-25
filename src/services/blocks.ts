@@ -14,6 +14,7 @@
  * drilling. State is in-memory only; blocks are evicted on PTY close.
  */
 import { useSyncExternalStore } from "react";
+import { ServedPage } from "../utils/servedPage";
 
 export interface Block {
   /** Stable ID composed of (PTY pid, sequence). Unique within a session. */
@@ -39,6 +40,8 @@ type Listener = (sessionId: string, blocks: Block[]) => void;
 const sessionBlocks = new Map<string, Block[]>();
 /** The currently-open block per session — output appended here until end. */
 const openBlock = new Map<string, Block>();
+/** Finds the page that the running command serves, like a dev server does. */
+const served = new Map<string, ServedPage>();
 const listeners = new Set<Listener>();
 
 /** Cap to keep memory bounded on long-running terminals. ~500 commands is
@@ -81,6 +84,7 @@ export function startBlock(
   while (list.length > MAX_BLOCKS_PER_SESSION) list.shift();
   sessionBlocks.set(sessionId, list);
   openBlock.set(sessionId, block);
+  served.set(sessionId, new ServedPage());
   notify(sessionId);
   return block;
 }
@@ -88,6 +92,7 @@ export function startBlock(
 export function appendBlockOutput(sessionId: string, chunk: string): void {
   const block = openBlock.get(sessionId);
   if (!block || !block.open) return;
+  if (served.get(sessionId)?.hear(chunk)) notify(sessionId);
   if (block.output.length >= MAX_OUTPUT_BYTES) return;
   const remaining = MAX_OUTPUT_BYTES - block.output.length;
   if (chunk.length > remaining) {
@@ -178,6 +183,17 @@ export const runningId = (sessionId: string): string | null => openBlock.get(ses
 /** Since when it runs, or null. */
 export const runningSince = (sessionId: string) => openBlock.get(sessionId)?.startedAt ?? null;
 
+/** The page that the running command serves on its own computer, as far as it has said. */
+export const runningPage = (sessionId: string): string | null => (openBlock.has(sessionId) && served.get(sessionId)?.url) || null;
+
+/** For a screen that was not there when the command said it: what stands in the terminal since then. */
+export function lookForPage(sessionId: string, shown: string): void {
+  const command = runningCommand(sessionId);
+  if (command === null || runningPage(sessionId)) return;
+  const begun = shown.lastIndexOf(command.split("\n")[0].slice(0, 40));
+  if (served.get(sessionId)?.hear(`${shown.slice(Math.max(0, begun))}\n`)) notify(sessionId);
+}
+
 /** A shell that shows its prompt again, or has ended, runs nothing, also when it did not say how the command went. */
 export function forgetRunning(sessionId: string): void {
   const block = openBlock.get(sessionId);
@@ -216,6 +232,7 @@ const useRunning = <T,>(sessionId: string, read: (sessionId: string) => T): T =>
     () => read(sessionId),
   );
 export const useRunningCommand = (sessionId: string) => useRunning(sessionId, runningCommand);
+export const useRunningPage = (sessionId: string) => useRunning(sessionId, runningPage);
 /** Tells two runs of the same command apart. */
 export const runningBlock = (sessionId: string) => openBlock.get(sessionId)?.id ?? null;
 export const useRunningBlock = (sessionId: string) => useRunning(sessionId, runningBlock);

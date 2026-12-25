@@ -188,6 +188,7 @@ environment:
 - However much a program prints, the window keeps up and `⌃C` works at once
 - Completions from your shell, earlier commands, and a suggestion from the model while the box is empty
 - Failed commands get a red mark beside the scrollbar. `⌘↑` and `⌘↓` jump between commands
+- While a dev server runs, its address stands at the top of its terminal. A press opens the page in your browser, in Tron or beside the terminal
 - Built-in editor for the files you open from the terminal
 - Pictures in the terminal, from programs that draw them with sixel or the iTerm protocol (`imgcat`)
 - The session list shows whether Claude Code, Codex and other agents work, wait for you or are done. Programs can say so themselves (OSC 7501)
@@ -250,6 +251,7 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - Devices sign in once, with a QR code or a code you type. See [Signing in](#signing-in)
 - The terminals open in the app are there too, marked "In the app". Opening one shows the same shell
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer
+- A link to `localhost` opens on the phone, also when the dev server only listens on the computer itself or on a server behind it. Tron gives each such page a port of its own, usually 40000 and the last four digits, and lets in only the device that pressed the link. Changes arrive live, as at the computer. This does not work behind a reverse proxy or in a container, where only Tron's own port can be reached
 - After sleep, terminals on other machines are checked at once and reconnect in place
 
 ### Reconnecting in a browser

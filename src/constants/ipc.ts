@@ -43,6 +43,8 @@ export const IPC = {
   SYSTEM_SELECT_FOLDER: "system.selectFolder",
   SHELL_OPEN_EXTERNAL: "shell.openExternal",
   BROWSER_PROBE: "browser.probe",
+  /** A page that a program shows to its own computer only, for the device that asks. */
+  PORTS_OPEN: "ports.open",
   SHELL_OPEN_PATH: "shell.openPath",
   SHELL_SHOW_ITEM: "shell.showItemInFolder",
 

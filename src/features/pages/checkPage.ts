@@ -1,5 +1,8 @@
 import { IPC } from "../../constants/ipc";
+import { isOutOfReach, reach } from "../../services/reach";
+import type { TerminalSession } from "../../types";
 import { httpFallback, isMixedContentBlocked } from "../../utils/browserUrl";
+import { isHere } from "../../utils/machines";
 
 export interface Problem {
   title: string;
@@ -8,7 +11,8 @@ export interface Problem {
   best: "again" | "http" | "outside";
 }
 
-export type Outcome = { is: "loading" } | { is: "loaded" } | { is: "retry"; url: string } | { is: "failed"; problem: Problem };
+/** `address`: where this device finds the page, when the page's own address means another computer. */
+export type Outcome = { is: "loading"; address?: string } | { is: "loaded"; address?: string } | { is: "retry"; url: string } | { is: "failed"; problem: Problem };
 
 type Probe =
   | { ok: true; embeddable: boolean; status: number }
@@ -39,7 +43,18 @@ function problemOf(kind: string, url: string, message: string): Problem {
 }
 
 /** A frame stays blank when its page fails, so the page is fetched once beforehand to learn why. */
-export async function checkPage(url: string, guessed: boolean): Promise<Outcome> {
+export async function checkPage(url: string, guessed: boolean, source?: TerminalSession): Promise<Outcome> {
+  if (!isOutOfReach(url, source)) return check(url, guessed);
+  // The computer that Tron runs on can try it itself.
+  const tried = isHere(source) ? await check(url, guessed) : null;
+  if (tried && tried.is !== "loading") return tried;
+  return reach(url, source).then(
+    (address) => ({ is: "loading", address }),
+    (error: Error) => ({ is: "failed", problem: { title: "This page could not be opened", text: error.message, best: "again" } }),
+  );
+}
+
+async function check(url: string, guessed: boolean): Promise<Outcome> {
   if (isMixedContentBlocked(window.location.protocol, url))
     return {
       is: "failed",

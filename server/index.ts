@@ -24,12 +24,13 @@ import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { createChanges } from "./handlers/changes.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
-import { addressesOf, invitation } from "./addresses.js";
+import { addressesOf, inContainer, invitation } from "./addresses.js";
 import { callDevices } from "./callDevices.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
 import { openDoor } from "./door.js";
 import { settingsWith, settingsWithout, withItsKey, withKey } from "./lent.js";
+import { placeOf, Ports } from "./ports.js";
 import { certificateSource, keepCertificate, openFront } from "./secure.js";
 import { mayConnect } from "./origin.js";
 import { areSessionIds, claim, isOwn, letGo, mayReach } from "./owners.js";
@@ -37,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, forwardInApp, keepInApp, letGoAll, machineOf, serveAppSessions, tellAboutApp } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -611,6 +612,21 @@ power.on("wake", (within: number) => {
   for (const ws of wss.clients) void answers(ws, within).then((here) => here || ws.terminate());
 });
 
+const ports = new Ports(HOST);
+/** Those that came through another server, which leads to no other port of this one. */
+const behind = new WeakSet<WebSocket>();
+/** Lets a device see a page that a program shows to its own computer only: this one, or the one that the session is on. */
+async function openPort({ sessionId = "", url }: { sessionId?: string; url?: string }, clientId: string, pushEvent: terminal.EventPusher) {
+  const place = placeOf(String(url));
+  if (!place) throw new Error("That is not a page of this computer.");
+  if (inContainer()) throw new Error("Tron runs in a container here, and only its own port can be reached.");
+  if (behind.has(activeConnections.get(clientId)!)) throw new Error("Tron is behind another server here, which knows no other address of this computer.");
+  const to = { type: "local", remoteHost: place.host, remotePort: place.port };
+  const brought = await (forwardInApp(sessionId, clientId, to) ?? (ssh.sshSessionIds.has(sessionId) ? ssh.addForward({ sessionId, ...to }, pushEvent) : null));
+  if (brought?.error) throw new Error(brought.error);
+  return ports.open(brought ? { ...place, host: "127.0.0.1", port: brought.localPort } : place, partsOf(clientId)[0]);
+}
+
 const lines = new WeakMap<WebSocket, Socket>();
 /** Those that have not answered yet, and how much had come from them by then. Whoever sends something large answers late. */
 const silent = new WeakMap<WebSocket, number>();
@@ -629,6 +645,7 @@ setInterval(() => {
 
 wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   lines.set(ws, req.socket);
+  if (["x-forwarded-for", "x-forwarded-host", "forwarded"].some((header) => req.headers[header])) behind.add(ws);
   ws.on("error", () => ws.terminate());
   await ready;
   const guest = await door.letIn(ws, req).catch((error: Error) => {
@@ -781,6 +798,7 @@ async function putOut(device: string) {
     if (partsOf(owner)[0] === device) terminal.closeSession(sessionId);
   }
   letGoAll((client) => partsOf(client)[0] === device);
+  ports.putOut(device);
   for (const [clientId, timer] of [...pendingCleanups]) {
     if (partsOf(clientId)[0] !== device) continue;
     clearTimeout(timer);
@@ -793,7 +811,7 @@ async function putOut(device: string) {
 }
 
 const certificate = findCertificate && front
-  ? keepCertificate(findCertificate, front.install, ({ state, name, trouble, detail }) => {
+  ? keepCertificate(findCertificate, (found) => [front, ports].forEach((one) => one.install(found)), ({ state, name, trouble, detail }) => {
       if (state === "on") console.log(`[Tron Web] With HTTPS at https://${name}:${PORT}`);
       if (state === "failed") console.log(`[Tron Web] No certificate for HTTPS (${trouble}). ${detail ?? ""}`);
       tellDevices();
@@ -845,6 +863,7 @@ answerApp({
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
+  "ports.open",
   // Fetches arbitrary URLs from the gateway host — would reach its internal network.
   "browser.probe",
   "terminal.scanCommands",
@@ -1153,6 +1172,8 @@ async function handleInvoke(
     }
     case "system.selectFolder":
       return null; // Not available in web mode
+    case "ports.open":
+      return openPort(data ?? {}, clientId, pushEvent);
     case "browser.probe":
       return probeBrowserUrl(String(data));
     case "shell.openExternal":

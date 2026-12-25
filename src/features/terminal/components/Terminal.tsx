@@ -21,11 +21,11 @@ import { agentThere } from "../../../services/agentActivity";
 import type { CommandAsk } from "../../../../shared/tronCommand.cjs";
 import { setAsks } from "../../command/asks";
 import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
-import { readScreenBuffer, setAlternateBuffer } from "../../../services/terminalBuffer";
+import { readAllLines, readScreenBuffer, setAlternateBuffer } from "../../../services/terminalBuffer";
 import { classifyTerminalOutput } from "../../../utils/terminalState";
 import { detectResumableAgent, extractResumeFragments, buildResumeCommand } from "../../../utils/agentRecovery";
 import type { ExternalAgentBrand } from "../../../utils/externalAgentStatus";
-import { createBlockCapture, clearBlocks, forgetRunning, runningCommand, type Block } from "../../../services/blocks";
+import { createBlockCapture, clearBlocks, forgetRunning, lookForPage, runningCommand, type Block } from "../../../services/blocks";
 import { fileUrlToPath, isElectronApp, isMacOS, isWindows, isTouchDevice } from "../../../utils/platform";
 import { getRemoteConnection, isRemoteSession } from "../../../services/remote-bridge";
 import { smartUnwrapSelection } from "../../../utils/textUnwrap";
@@ -1036,6 +1036,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
           refit();
           if (!picture && reconnecting) redrawProgram();
           setIsThere(true);
+          if (runningCommand(sessionId) !== null) lookForPage(sessionId, readAllLines(sessionId).join("\n"));
           // In another size the program draws again, and nobody has to see it in the old one.
           if (!picture || `${term.cols} ${term.rows}` === before || runningCommand(sessionId) === null) return setLoading(false);
           const from = performance.now();
