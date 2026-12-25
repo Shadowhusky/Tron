@@ -316,7 +316,7 @@ export class Agents {
   /** What Claude Code got back from the commands that it has run itself: a line beginning with "!". */
   get used(): { command: string; out: string; err: string; code: number }[] {
     const log = path.join(this.home, "used.log");
-    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
   }
 
   /** Claude Code has put its things away so many times. */
@@ -328,6 +328,6 @@ export class Agents {
   /** How they were started, one after the other. */
   get starts(): { name: string; args: string[]; cwd: string }[] {
     const log = path.join(this.home, "starts.log");
-    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
   }
 }

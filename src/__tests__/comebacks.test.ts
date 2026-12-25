@@ -78,7 +78,7 @@ class Place {
 
   get starts(): { args: string[]; cwd: string }[] {
     const log = path.join(this.home, "starts.log");
-    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+    return fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
   }
 
   get kept(): object | undefined {

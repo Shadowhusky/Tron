@@ -44,7 +44,7 @@ describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_0
   it("ends with its session, also when many are closed at once", async () => {
     computer = await startComputer({ keeps: true });
     const all = await Promise.all(Array.from({ length: 12 }, () => connect(newName())));
-    expect(computer.leftThere()).toHaveLength(12);
+    await expect.poll(computer.leftThere, { timeout: 10_000 }).toHaveLength(12);
     for (const { session } of all) session.kill();
     await expect.poll(computer.leftThere, { timeout: 10_000 }).toEqual([]);
   });

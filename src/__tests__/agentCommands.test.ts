@@ -5,6 +5,7 @@ import path from "node:path";
 import * as pty from "node-pty";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { SessionHistory } from "../../shared/sessionHistory.cjs";
+import { SessionOutput } from "../../shared/sessionOutput.cjs";
 import { ShellFolder } from "../../shared/shellFolder.cjs";
 import { startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -44,10 +45,15 @@ async function open(shell: string, env: Record<string, string> = {}) {
   const term = startShell(pty, shell, started.args, { cols: 100, rows: 30, cwd: home, env: started.env });
   const folder = new ShellFolder(term.pid, async () => null, { tells: started.tells, powershell: shellIntegration.isPowerShell(shell) });
   const history = new SessionHistory();
+  // With it Tron notices when PowerShell has lost a Return.
+  const output = new SessionOutput(term, () => {});
   const seen = { out: "", typed: "" };
   term.onData((data) => {
     seen.out += data;
-    folder.printed(history.add(data));
+    const complete = history.add(data);
+    folder.printed(complete);
+    output.says.hear(complete);
+    output.push(data);
     // xterm.js answers these; fish waits for the first, PowerShell for the second.
     if (/\x1b\[0?c/.test(data)) term.write("\x1b[?62;22c"); // eslint-disable-line no-control-regex
     if (path.basename(shell).startsWith("p") && data.includes("\x1b[6n")) term.write("\x1b[1;1R");
@@ -56,7 +62,7 @@ async function open(shell: string, env: Record<string, string> = {}) {
     seen.typed += data;
     term.write(data);
   };
-  const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder }));
+  const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder, output }));
   if (started.tells) await expect.poll(() => folder.atPrompt, { timeout: 60_000 }).toBe(true);
   const run = async (command: string) => {
     const { stdout, ...how } = await commands.run("a", command);
