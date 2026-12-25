@@ -19,3 +19,36 @@ export function asCommand(line: string): string {
   const home = /^~[/\\]/.exec(folder)?.[0] ?? "";
   return `${cd}${home}"${folder.slice(home.length)}"`;
 }
+
+/** `exit` as a command of its own, behind `&&` and inside of a condition too. */
+const LEAVES = /(?:^|[\n;&|({]|\b(?:then|do|else)\b)\s*(?:exit|logout)\b/;
+
+/** The same command, where `exit` ends only itself and not the shell that somebody works in. */
+export function sparingShell(command: string, shell: string): string {
+  const bare = command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "_");
+  if (!LEAVES.test(bare)) return command;
+  // Behind a comment or the end of a text the bracket needs a line of its own. An old bash does not say of a line that
+  // begins with one how it went.
+  if (/^(?:zsh|bash|sh|dash|ksh)$/.test(shell)) return `${shell === "bash" ? "true && " : ""}(${command}${/[\n#]/.test(bare) ? "\n" : ""})`;
+  if (shell === "fish") return `fish -c '${command.replace(/[\\']/g, "\\$&")}'`;
+  if (/^(?:pwsh|powershell)$/.test(shell)) return `${shell} -NoProfile -Command '${command.replaceAll("'", "''")}'`;
+  return command;
+}
+
+const START = String.raw`(?:^|[\n;&|({])\s*(?:sudo\s+)?`;
+/** Programs that show their output page by page, and what turns that off, in front of them or behind. */
+const PAGES: { program: RegExp; before?: string; behind?: string }[] = [
+  { program: new RegExp(String.raw`${START}git(?=(?:\s+-[cC]\s+\S+)*\s+(?:log|diff|show|branch|tag|blame|annotate|reflog|stash|grep|shortlog|whatchanged|config|help|range-diff)\b)`, "g"), behind: " --no-pager" },
+  { program: new RegExp(String.raw`${START}(?:systemctl|journalctl|loginctl|networkctl|coredumpctl)(?!\S)(?!.*--no-pager)`, "g"), behind: " --no-pager" },
+  { program: new RegExp(String.raw`${START}aws(?=\s)(?!.*--no-cli-pager)`, "g"), behind: " --no-cli-pager" },
+  { program: new RegExp(String.raw`${START}(?=(?:man|gh)\s)`, "g"), before: "PAGER=cat " },
+];
+
+/** The same command, which prints everything at once. A pager would wait for somebody who turns the pages. */
+export function withoutPager(command: string, shell: string): string {
+  // Texts in quotes are no commands.
+  const bare = command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, (text) => "_".repeat(text.length));
+  const isPosix = !/^(?:pwsh|powershell|cmd)$/.test(shell);
+  const added = PAGES.flatMap(({ program, before = "", behind = "" }) => (before && !isPosix ? [] : [...bare.matchAll(program)].map((found) => ({ at: found.index + found[0].length, text: before || behind }))));
+  return added.sort((a, b) => b.at - a.at).reduce((text, { at, text: more }) => text.slice(0, at) + more + text.slice(at), command);
+}

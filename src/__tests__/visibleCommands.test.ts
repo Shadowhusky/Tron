@@ -9,9 +9,11 @@ function fakeSession() {
   const listeners = new Set<(data: string) => void>();
   const typed: string[] = [];
   const hidden: boolean[] = [];
+  const watchers = new Set<(how: { exitCode: number }) => void>();
   return {
     typed,
     hidden,
+    end: (exitCode: number) => watchers.forEach((watcher) => watcher({ exitCode })),
     print: (data: string) => listeners.forEach((listener) => listener(data)),
     marker: () => typed.join("").match(/__TRON_DONE_[a-z0-9]+__/)?.[0] ?? "",
     session: {
@@ -19,6 +21,10 @@ function fakeSession() {
         onData(listener: (data: string) => void) {
           listeners.add(listener);
           return { dispose: () => listeners.delete(listener) };
+        },
+        onExit(watcher: (how: { exitCode: number }) => void) {
+          watchers.add(watcher);
+          return { dispose: () => watchers.delete(watcher) };
         },
       },
       type: (data: string) => typed.push(data),
@@ -53,6 +59,15 @@ describe("VisibleCommands", () => {
     void commands.run("a", "ls");
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.typed.at(-1)).toBe("\x03");
+  });
+
+  it("is over at once when the command ends the shell", async () => {
+    const fake = fakeSession();
+    const running = new VisibleCommands(() => fake.session).run("a", "exec nothing");
+    await vi.advanceTimersByTimeAsync(100);
+    fake.print("exec: nothing: not found");
+    fake.end(127);
+    await expect(running).resolves.toMatchObject({ exitCode: 127, running: false });
   });
 
   it("keeps waiting while a command prints nothing at all, up to two minutes", async () => {

@@ -172,6 +172,9 @@ export function runningCommand(sessionId: string): string | null {
   return openBlock.get(sessionId)?.command ?? null;
 }
 
+/** The number of that command, which it keeps once it has ended. */
+export const runningId = (sessionId: string): string | null => openBlock.get(sessionId)?.id ?? null;
+
 /** Since when it runs, or null. */
 export const runningSince = (sessionId: string) => openBlock.get(sessionId)?.startedAt ?? null;
 

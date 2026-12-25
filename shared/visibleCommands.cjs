@@ -3,10 +3,14 @@
 // At the prompt of a shell that prints Tron's markers it types nothing but the command. Anywhere else, like over SSH,
 // it adds a marker of its own behind it, which the screen does not show.
 const { BlockCapture, ExecCapture, WAITS } = require("./execOutput.cjs");
+const { programsOn } = require("./programsOn.cjs");
 const { calm, whenStarted } = require("./shellStart.cjs");
 
 /** Without new output for this long the program waits for input, and the agent can answer it. */
 const QUIET_MS = 8_000;
+/** Without any for this long it may be a pager that waits for somebody who turns the pages. */
+const PAGE_MS = 1_000;
+const PAGERS = /^(?:\S*\/)?(less|more|most|bat|batcat|moar|ov)(?:\s|$)/;
 const LONGEST_MS = 120_000;
 
 const INTERRUPT = "\x03";
@@ -28,6 +32,12 @@ function marked(command, sentinel, { powershell, speaks, atPrompt } = {}) {
   return `${command}${next}${speaks && !atPrompt ? inside : own}`.replace(/\r?\n/g, "\r");
 }
 
+/** The pager that has a terminal, by its name. */
+async function pagerOn(shell) {
+  const front = (await programsOn(shell))?.filter(({ isInFront }) => isInFront) ?? [];
+  return front.map(({ started }) => PAGERS.exec(started ?? "")?.[1]).find(Boolean);
+}
+
 class VisibleCommands {
   /** Sessions where an earlier command still runs. */
   #occupied = new Set();
@@ -38,7 +48,7 @@ class VisibleCommands {
     this.#find = find;
   }
 
-  /** `running`: the command goes on, or waits for input. */
+  /** `running`: the command goes on, or waits for input. `pager`: it opened this one, which was closed after its first page. */
   async run(sessionId, command) {
     const session = this.#find(sessionId);
     if (!session) return { stdout: "", exitCode: 1, running: false, error: "No PTY session found" };
@@ -68,27 +78,44 @@ class VisibleCommands {
       const capture = plain ? new BlockCapture() : new ExecCapture(sentinel);
       let done = false;
       let quiet = null;
+      let pager;
       const finish = (exitCode, running) => {
         if (done) return;
         done = true;
         listener.dispose();
+        end.dispose();
         clearTimeout(quiet);
         clearTimeout(longest);
         if (running) this.#occupied.add(sessionId);
         else this.#occupied.delete(sessionId);
         if (!plain) this.#find(sessionId)?.output?.hideMarkers(false);
         if (capture.leftBehind) type(INTERRUPT);
-        resolve({ stdout: capture.output, exitCode, running });
+        resolve({ stdout: capture.output, exitCode, running, ...(pager && { pager }) });
       };
+      const giveUp = () => capture.text && finish(WAITS, true);
+      const look = async () => {
+        const from = Date.now();
+        const opened = !pager && (await pagerOn(shell));
+        if (done || Date.now() - heardAt < PAGE_MS) return;
+        if (opened) {
+          pager = opened;
+          type("q");
+        }
+        quiet = setTimeout(giveUp, QUIET_MS - PAGE_MS - (Date.now() - from));
+      };
+      let heardAt = 0;
       const listenQuietly = () => {
         clearTimeout(quiet);
-        quiet = setTimeout(() => capture.text && finish(WAITS, true), QUIET_MS);
+        heardAt = Date.now();
+        quiet = setTimeout(look, PAGE_MS);
       };
       const listener = shell.onData((data) => {
         const exitCode = capture.add(data);
         listenQuietly();
         if (exitCode !== null) finish(exitCode, !!capture.waits);
       });
+      // It can take the shell along, and then nothing more comes.
+      const end = shell.onExit(({ exitCode }) => finish(exitCode, false));
       const longest = setTimeout(() => finish(WAITS, true), LONGEST_MS);
       if (plain) type(`${lines ? pasted(text) : text}\r`);
       else type(`${marked(text, sentinel, prompt)}\r`);

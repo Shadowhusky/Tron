@@ -25,7 +25,7 @@ async function read(sessionId: string, lines: number): Promise<string> {
 
 function last(sessionId: string): Ended | null {
   const [block] = getRecentCompletedBlocks(sessionId, 1);
-  return block ? { command: block.command, code: block.exitCode, output: printedText(sessionId, block) } : null;
+  return block ? { id: block.id, code: block.exitCode, output: printedText(sessionId, block) } : null;
 }
 
 /** The terminals that the agent of a session works in. */
@@ -42,10 +42,11 @@ export function useAgentTerminals(sessionId: string): AgentTerminals {
   const rename = useHandler((id: string, name: string) => renameTab(id, name, { force: true }));
   const close = useHandler((id: string) => void closePane(id, true));
   const isThere = useHandler((id: string) => sessions.has(id));
+  const hasEnded = useHandler((id: string) => sessions.get(id)?.exited != null);
   const isInFront = useHandler((id: string) => tabs.some((tab) => tab.id === activeTabId && leaves(tab.root).some((pane) => pane.sessionId === id)));
 
   const [terminals] = useState(() => new AgentTerminals(sessionId, {
-    open, canOpen, rename, close, isThere, isInFront, asks: readWait, last, read,
+    open, canOpen, rename, close, isThere, hasEnded, isInFront, asks: readWait, last, read,
     // A shell inside of ssh or docker takes commands as well.
     waits: async (id) => {
       const waits = await atPrompt(id);

@@ -17,6 +17,7 @@ import { cleanContextForAI, endOf } from "../utils/contextCleaner";
 import { buildOlderConversation } from "../utils/agentContext";
 import { endThought, finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
+import { sparingShell, withoutPager } from "../utils/commandText";
 import { classifyCommand } from "../utils/dangerousCommand";
 import { nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
@@ -106,6 +107,8 @@ export function useAgentRunner(
 
   // Persisted agent state for resuming after ask_question
   const continuationRef = useRef<AgentContinuation | null>(null);
+  /** The name of the shell, as soon as the agent has asked for it. */
+  const shell = useRef("");
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -498,6 +501,7 @@ System Paths:
           }
 
           if (sysInfo) {
+            shell.current = sysInfo.shell;
             const platformNames: Record<string, string> = {
               darwin: "macOS", win32: "Windows", linux: "Linux",
             };
@@ -655,7 +659,8 @@ ${prompt}
       assertLive();
       const finalAnswer = await aiService.runAgent(
         finalPrompt,
-        async (cmd) => {
+        async (command) => {
+          const cmd = sparingShell(withoutPager(command, shell.current), shell.current);
           // Helper: Check Permissions — use ref for latest value
           // Dangerous commands always require confirmation, even with auto-exec on
           await requestPermission(cmd, terminals.number > 1 ? "beside" : "command");
@@ -693,11 +698,14 @@ ${prompt}
           }
 
           // Success
-          return result.stdout || "(Command executed successfully with no output)";
+          const printed = result.stdout || "(Command executed successfully with no output)";
+          return result.pager
+            ? `${printed}\n\n(This is only the first page. The command opened the pager ${result.pager}, which was closed. For all of it run the command again with \`| cat\` behind it.)`
+            : printed;
         },
         async (text, how, terminal) => {
-          const command = text.replace(/\r$/, "").trim();
           const isCommand = how === "command";
+          const command = sparingShell(text.trim(), shell.current);
           if (isCommand) await requestPermission(command, terminals.number > 1 ? "beside" : "command");
           else if (how !== "allowed") await requestPermission(nameKeys(text), "keys", terminals.nameOf(terminal));
           assertLive();

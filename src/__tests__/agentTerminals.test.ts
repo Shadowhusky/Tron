@@ -10,6 +10,7 @@ interface Shell {
   shows: string;
   asks?: Wait | null;
   last?: Ended;
+  hasEnded?: boolean;
 }
 
 /** A page with terminals. Each one is at its prompt, or runs something. */
@@ -32,6 +33,7 @@ function page() {
     rename: (id: string, name: string) => void calls.push(`rename ${id} ${name}`),
     close: (id: string) => void (calls.push(`close ${id}`), all.delete(id)),
     isThere: (id: string) => all.has(id),
+    hasEnded: (id: string) => !!all.get(id)?.hasEnded,
     isInFront: (id: string) => id === "main",
     waits: async (id: string) => all.get(id)!.waits,
     read: async (id: string) => all.get(id)!.shows,
@@ -56,7 +58,7 @@ describe("the terminals of the agent", () => {
   it("leaves alone what runs, and opens another one with the first command that is allowed", async () => {
     const { terminals, runs, calls } = here;
     runs("main", "npm run dev", "ready in 275 ms");
-    expect(await terminals.stepAside("npm test")).toEqual({ from: 1, to: 2, running: "npm run dev", isNew: true });
+    expect(await terminals.stepAside("npm test")).toEqual({ from: 1, to: 2, running: "npm run dev", isNew: true, hasEnded: false });
     expect([terminals.id, terminals.number, await terminals.waits(), await terminals.read(20), calls]).toEqual([null, 2, true, "", []]);
     expect(await terminals.ready()).toBe("new1");
     expect(await terminals.ready()).toBe("new1");
@@ -64,9 +66,20 @@ describe("the terminals of the agent", () => {
     expect([terminals.nameOf(1), terminals.nameOf(), terminals.find(1), terminals.find(7)]).toEqual(["npm run dev", "Agent’s terminal", "main", null]);
   });
 
+  it("goes on beside a shell that has ended, and opens one again that somebody has closed", async () => {
+    const { terminals, all, calls } = here;
+    all.get("main")!.hasEnded = true;
+    expect(await terminals.stepAside("ls")).toMatchObject({ running: null, hasEnded: true, to: 2 });
+    all.delete(await terminals.ready());
+    expect(await terminals.ready()).toBe("new1");
+    expect(calls).toEqual(["open Agent’s terminal", "open Agent’s terminal"]);
+  });
+
   it("starts the same command again in its place", async () => {
     here.runs("main", "npm run dev");
     expect(await here.terminals.stepAside(" npm  run dev ")).toBeNull();
+    here.runs("main", "true && (npm start || exit 1\n)");
+    expect(await here.terminals.stepAside("npm start || exit 1")).toBeNull();
   });
 
   it("goes to a terminal that is free before it opens one", async () => {
@@ -79,7 +92,7 @@ describe("the terminals of the agent", () => {
     const third = await terminals.ready();
     runs(third, "npm test");
     runs("main", null);
-    expect(await terminals.stepAside("ls")).toEqual({ from: 3, to: 1, running: "npm test", isNew: false });
+    expect(await terminals.stepAside("ls")).toEqual({ from: 3, to: 1, running: "npm test", isNew: false, hasEnded: false });
     expect(await terminals.ready()).toBe("main");
     expect(calls).toEqual(["open npm run api", "open Agent’s terminal"]);
     // The next request begins in the terminal of the session, and knows of what still runs.
@@ -249,7 +262,7 @@ describe("a command while something runs in the terminal", () => {
         here.runs("main", command, `harbor ❯ ${command}\n> tsc`);
         setTimeout(() => {
           here.runs("main", null, "error TS2304\nharbor ❯");
-          here.all.get("main")!.last = { command, code: 2, output: "> tsc\nerror TS2304" };
+          here.all.get("main")!.last = { id: "main-1", code: 2, output: "> tsc\nerror TS2304" };
         }, 90_000);
         return "__TIMEOUT__(Command is still running)\n> tsc";
       },

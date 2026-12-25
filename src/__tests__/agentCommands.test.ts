@@ -8,6 +8,7 @@ import { SessionHistory } from "../../shared/sessionHistory.cjs";
 import { ShellFolder } from "../../shared/shellFolder.cjs";
 import { startShell } from "../../shared/startShell.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
+import { sparingShell } from "../utils/commandText";
 
 // The agent's commands in real shells, each with a home of its own.
 
@@ -60,6 +61,35 @@ async function open(shell: string, env: Record<string, string> = {}) {
 for (const shell of FOUND) {
   const powershell = shellIntegration.isPowerShell(shell);
   describe(`the agent in ${shell}`, { timeout: 120_000 }, () => {
+    it.skipIf(windows)("closes a pager, and says so", async () => {
+      const t = await open(shell);
+      try {
+        const began = Date.now();
+        const { stdout, ...how } = await t.run("seq 1 500 | less");
+        expect(how, t.seen.out).toMatchObject({ running: false, pager: "less" });
+        expect(stdout).toMatch(/^1\r?\n2\r?\n3\r?\n/);
+        expect(Date.now() - began).toBeLessThan(6_000);
+        expect(await t.run("echo after"), t.seen.out).toEqual({ stdout: "after", exitCode: 0, running: false });
+      } finally {
+        t.close();
+      }
+    });
+
+    it("lets exit end the command, and not the shell of somebody", async () => {
+      const t = await open(shell);
+      try {
+        const name = path.basename(shell).replace(/\.exe$/i, "");
+        for (const command of ["echo before; exit 4", "echo 'it''s' # exit\necho before\nexit 4"]) {
+          expect(await t.run(sparingShell(command, name)), t.seen.out).toMatchObject({ stdout: expect.stringContaining("before"), exitCode: 4, running: false });
+        }
+        expect(await t.run("echo alive"), t.seen.out).toMatchObject({ stdout: "alive", exitCode: 0 });
+        // Without that the shell goes, and the agent knows.
+        expect(await t.run("exit 5"), t.seen.out).toMatchObject({ exitCode: 5, running: false });
+      } finally {
+        t.close();
+      }
+    });
+
     it("types nothing but its command, and gets what it printed with its exit code", async () => {
       const t = await open(shell);
       try {

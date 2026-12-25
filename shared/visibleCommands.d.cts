@@ -7,5 +7,5 @@ export interface VisibleSession {
 }
 export class VisibleCommands {
   constructor(find: (sessionId: string) => VisibleSession | undefined);
-  run(sessionId: string, command: string): Promise<{ stdout: string; exitCode: number; running: boolean; error?: string }>;
+  run(sessionId: string, command: string): Promise<{ stdout: string; exitCode: number; running: boolean; pager?: string; error?: string }>;
 }

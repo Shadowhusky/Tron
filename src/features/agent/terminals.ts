@@ -1,4 +1,4 @@
-import { runningCommand } from "../../services/blocks";
+import { runningCommand, runningId } from "../../services/blocks";
 import { nameFromCommand } from "../../utils/machines";
 import type { Wait } from "../terminal/waiting";
 
@@ -15,12 +15,14 @@ export interface Move {
   to: number;
   /** As far as the shell says. */
   running: string | null;
+  /** The shell itself is gone there. */
+  hasEnded: boolean;
   isNew: boolean;
 }
 
-/** A command that is over. */
+/** A command that is over, by the number that it had while it ran. */
 export interface Ended {
-  command: string;
+  id: string;
   code: number;
   output: string;
 }
@@ -34,6 +36,8 @@ export interface Means {
   rename: (id: string, name: string) => void;
   close: (id: string) => void;
   isThere: (id: string) => boolean;
+  /** Its shell has ended, and what it showed is still there. */
+  hasEnded: (id: string) => boolean;
   /** Somebody looks at it now. */
   isInFront: (id: string) => boolean;
   /** Whether a shell waits at its prompt. Null when it does not say. */
@@ -48,8 +52,9 @@ export interface Means {
 const NAME = "Agent’s terminal";
 const nameOf = (command: string) => nameFromCommand(command) ?? command.trim().split("\n")[0];
 const NEWS_LINES = 20;
-const plain = (command: string) => command.trim().replace(/\s+/g, " ");
-export const isSameCommand = (one: string, other: string) => plain(one) === plain(other);
+/** Without the brackets that keep its `exit` from the shell, see `sparingShell`. */
+const plain = (command: string) => command.trim().replace(/\s+/g, " ").replace(/^(?:true && )?\((.*?) ?\)$/, "$1");
+const isSameCommand = (one: string, other: string) => plain(one) === plain(other);
 
 /**
  * Where the agent works: in the terminal of its session, and beside it while something goes on there that nobody has
@@ -83,6 +88,9 @@ export class AgentTerminals {
     return this.#here.id && runningCommand(this.#here.id);
   }
 
+  get runningId() {
+    return this.#here.id && runningId(this.#here.id);
+  }
   get asks() {
     return this.#here.id && this.#means.asks(this.#here.id);
   }
@@ -110,7 +118,11 @@ export class AgentTerminals {
     this.#seen.clear();
   }
 
-  waits = async () => (this.#here.id === null ? true : this.#means.waits(this.#here.id));
+  waits = async () => {
+    const { id } = this.#here;
+    if (id === null) return true;
+    return this.#means.hasEnded(id) ? false : this.#means.waits(id);
+  };
 
   /**
    * Leaves alone what goes on here, and goes where `command` can run. Null when nothing is known to go on, when it is
@@ -119,10 +131,11 @@ export class AgentTerminals {
   async stepAside(command: string): Promise<Move | null> {
     const from = this.#here;
     if (from.id === null || (await this.waits()) !== false) return null;
-    const { running } = this;
+    const hasEnded = this.#means.hasEnded(from.id);
+    const running = hasEnded ? null : this.running;
     if (running && isSameCommand(running, command)) return null;
     let to: Place | undefined;
-    for (const place of this.#others()) if (!to && (await this.#means.waits(place.id))) to = place;
+    for (const place of this.#others()) if (!to && !this.#means.hasEnded(place.id) && (await this.#means.waits(place.id))) to = place;
     const isNew = !to;
     if (!to) {
       if (this.#failed || !(await this.#means.canOpen())) return null;
@@ -131,14 +144,14 @@ export class AgentTerminals {
     }
     this.#seen.set(from.n, (await this.#means.read(from.id, NEWS_LINES)).trim());
     this.#here = to;
-    return { from: from.n, to: to.n, running, isNew };
+    return { from: from.n, to: to.n, running, isNew, hasEnded };
   }
 
   /** The terminal for the next command, opened if need be. One beside the session is called after `lasting`, what goes on in it. */
   async ready(lasting?: string): Promise<string> {
     const here = this.#here;
     try {
-      if (here.id === null) here.id = await this.#means.open(lasting ? nameOf(lasting) : NAME);
+      if (here.id === null || (here.n > 1 && !this.#means.isThere(here.id))) here.id = await this.#means.open(lasting ? nameOf(lasting) : NAME);
       else if (lasting && here.n > 1) this.#means.rename(here.id, nameOf(lasting));
       return here.id;
     } catch (error) {
@@ -174,7 +187,7 @@ export class AgentTerminals {
   async end() {
     this.#isWorking = false;
     for (const { n, id } of this.#open()) {
-      if (n === 1 || this.#means.isInFront(id) || !(await this.#means.waits(id))) continue;
+      if (n === 1 || this.#means.isInFront(id) || !(this.#means.hasEnded(id) || (await this.#means.waits(id)))) continue;
       if (this.#isWorking) return;
       this.#places = this.#places.filter((place) => place.id !== id);
       this.#means.close(id);

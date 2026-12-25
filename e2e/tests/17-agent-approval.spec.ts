@@ -56,6 +56,27 @@ test("a command that takes long is followed to its end, and its row says how tha
   expect(heard).toMatch(/two errors[^]*The command has FAILED with exit code 3/);
 });
 
+test("a command that ends with exit leaves the shell to whoever works in it", async ({ page }) => {
+  let heard = "";
+  let turns = 0;
+  model = await startModel(["exits"], (asked) => {
+    if (!isAgentRequest(asked)) return "Exit";
+    heard = asked;
+    return JSON.stringify([{ tool: "execute_command", command: "echo first-$((40+1)); exit 3" }, { tool: "execute_command", command: "echo second-$((40+2))" }, { tool: "final_answer", content: "The check fails." }][turns++]);
+  });
+  await useServer(page, model.address, "exits");
+  const conversation = await submit(page, "Run the check.");
+  for (const command of ["exit 3", "echo second-"]) {
+    await expect(page.locator(sel.approval)).toContainText(command, { timeout: 15_000 });
+    await page.waitForTimeout(600); // a press right after the question came up does not count
+    await page.locator(sel.approvalAllow).click();
+  }
+  await expect(conversation).toContainText("The check fails.", { timeout: 15_000 });
+  expect(heard).toMatch(/Exit Code 3[^]*first-41[^]*second-42/);
+  await expectScreen(page.locator(".xterm-screen:visible").first()).toContain("second-42");
+  expect(await screenText(page.locator(".xterm-screen:visible").first())).not.toContain("Process exited");
+});
+
 test("a password is typed by whoever knows it, and the agent goes on by itself", async ({ page }) => {
   let heard = "";
   let turns = 0;

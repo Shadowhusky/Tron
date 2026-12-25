@@ -53,7 +53,7 @@ import { holdsNativeCall } from "./agent/nativeCalls";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { keep, keptBy } from "./agent/kept";
 import { reminder } from "./agent/reminder";
-import { isSameCommand, type AgentTerminals } from "../../features/agent/terminals";
+import type { AgentTerminals } from "../../features/agent/terminals";
 import { printedText } from "../../features/terminal/printedText";
 import { hasOwnPlace, programIn } from "../../features/terminal/waiting";
 import { makeRoom } from "./agent/room";
@@ -1842,22 +1842,22 @@ ${rulesPrompt(rules)}`,
       consecutiveBusy = 0;
       identicalReadCount = 0;
       lastReadTerminalOutput = "";
-      onUpdate("beside", `Beside ${options!.terminals!.nameOf(move.from)}`);
+      if (!move.hasEnded) onUpdate("beside", `Beside ${options!.terminals!.nameOf(move.from)}`);
       history.push({
         role: "user",
-        content: `(${move.running ? `\`${move.running}\`` : "A program"} goes on in terminal ${move.from} and is not stopped. Your commands now run in terminal ${move.to}${move.isNew ? ", a fresh shell in the same folder, without the variables and virtual environments of the other one" : ""}. read_terminal and send_text mean terminal ${move.to}. To read or type in another one add its number, like "terminal":${move.from}.)`,
+        content: `(${move.hasEnded ? `The shell in terminal ${move.from} has ended.` : `${move.running ? `\`${move.running}\`` : "A program"} goes on in terminal ${move.from} and is not stopped.`} Your commands now run in terminal ${move.to}${move.isNew ? ", a fresh shell in the same folder, without the variables and virtual environments of the other one" : ""}. read_terminal and send_text mean terminal ${move.to}. To read or type in another one add its number, like "terminal":${move.from}.)`,
       });
       return true;
     };
 
     /** A command that the agent waits for, since it took too long for one step. */
-    let unfinished: { command: string; action: any } | null = null;
+    let unfinished: { id: string | null; command: string; action: any } | null = null;
     /** That command is over. Its row in the conversation says how it went, and so does this. */
     const endedWith = (): string => {
       const last = unfinished && options?.terminals?.last;
-      const { command = "", action } = unfinished ?? {};
+      const { id, command = "", action } = unfinished ?? {};
       unfinished = null;
-      if (!last || !isSameCommand(last.command, command)) return "The terminal process has finished.";
+      if (!last || last.id !== id) return "The terminal process has finished.";
       onUpdate("ended", `${command}\n---\n${last.code ? `Exit Code ${last.code}: ` : ""}${last.output}`, { ...action, code: last.code });
       return last.code ? `The command has FAILED with exit code ${last.code}.` : "The command has finished with exit code 0.";
     };
@@ -4263,7 +4263,7 @@ ${rulesPrompt(rules)}`,
           if (output && output.startsWith("__TIMEOUT__")) {
             output = output.slice("__TIMEOUT__".length);
             terminalBusy = true;
-            unfinished = { command: cmd, action };
+            unfinished = { id: options?.terminals?.runningId ?? null, command: cmd, action };
             onUpdate("executed", cmd + "\n---\n" + output, action);
             history.push({
               role: "user",
