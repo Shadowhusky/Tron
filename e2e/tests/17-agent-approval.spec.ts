@@ -155,9 +155,11 @@ test("the key of a risky command is red, also under the pointer and when it asks
   const id = await firstSession(page);
   await page.evaluate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (id) => (window as any).__agentStore.updateState(id, { isAgentRunning: true, pendingCommand: "rm -rf ./build", pendingKind: "command", permissionResolve: () => {} }),
+    (id) => (window as any).__agentStore.updateState(id, { isAgentRunning: true, pendingCommand: "rm -rf ./build", pendingKind: "command", permissionResolve: (said: boolean) => ((window as any).said = said) }),
     id,
   );
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const said = () => page.evaluate(() => (window as any).said ?? null);
   const key = page.locator(sel.approvalAllow);
   const isRed = () =>
     key.evaluate((el) => {
@@ -171,8 +173,12 @@ test("the key of a risky command is red, also under the pointer and when it asks
   await key.hover();
   await page.waitForTimeout(600);
   expect(await isRed()).toBe(true);
-  await key.click();
+  // The second press of a double click does not count. The key has its colour once one does.
+  await key.dblclick();
   await expect(key).toHaveText("Yes, run");
-  await page.waitForTimeout(200);
-  expect(await isRed()).toBe(true);
+  await expect(page.locator(".key[data-danger]")).toHaveAttribute("data-strong");
+  await expect.poll(isRed).toBe(true);
+  expect(await said()).toBeNull();
+  await key.click();
+  expect(await said()).toBe(true);
 });
