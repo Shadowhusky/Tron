@@ -44,6 +44,8 @@ interface Situation {
   replying: boolean;
   looking: boolean;
   taken: Taken | null;
+  /** The box is a field for a password. */
+  hiding: boolean;
 }
 
 function aboutProgram({ name, here, waits }: Taken): string | null {
@@ -68,7 +70,7 @@ function useLastBlock(sessionId: string) {
 }
 
 /** What the empty box says. An offer can be taken with Tab. */
-export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying, looking, taken }: Situation): { text: string; offer: Offer | null } {
+export function usePlaceholder({ sessionId, config, choice, empty, active, working, replying, looking, taken, hiding }: Situation): { text: string; offer: Offer | null } {
   const { aiBehavior } = useConfig();
   const { models, current, label } = useCurrentModel(sessionId);
   const block = useLastBlock(sessionId);
@@ -99,6 +101,7 @@ export function usePlaceholder({ sessionId, config, choice, empty, active, worki
     };
   }, [aiBehavior.ghostText, block, config, free, sessionId]);
 
+  if (hiding && taken) return { text: aboutProgram(taken)!, offer: null };
   if (replying) return { text: "Type your answer", offer: null };
   if (working) return { text: "Add something for when it’s done", offer: null };
   if (choice) return { text: FIXED[choice], offer: null };

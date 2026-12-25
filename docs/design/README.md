@@ -136,6 +136,8 @@ Claude Code starts a server and wants to go on. With the `tron` command it opens
 - **It gets a name that says what runs**, the agent's own or that of the command.
 - Agents only know the command after somebody has turned that on, since it means a file in the folder of another program.
 - **Tron's own agent does the same by itself.** What runs in the terminal of its session goes on, and its commands go to a terminal below, which opens with the first one that is allowed: "Run this in a terminal of its own?" When the agent is done that terminal is gone, unless something still runs there or somebody is looking at it. A program is only stopped for its own command, to start it again, and that is one question: "Stop this program?"
+- **Stop means everything it is doing.** The command that it waits for ends too. A server that it has started stays.
+- **A password is between the person and the program.** When something the agent runs asks for one, its row says so and waits, the session needs somebody, and the box is a field for the password. Then the agent goes on by itself, without a word to it.
 
 ## An agent on a phone
 

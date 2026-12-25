@@ -48,7 +48,7 @@ export function useAgentStatuses(): AgentStatus[] {
     const own = store?.getSessionSnapshot(id);
     if (own?.isAgentRunning || own?.pendingCommand != null) {
       watched.current.delete(id);
-      return { sessionId: id, active: true, permission: own.pendingCommand != null };
+      return { sessionId: id, active: true, permission: own.pendingCommand != null || readWait(id) === "secret" };
     }
 
     // It waits for a yes to something it wants from Tron, whatever it says of itself.

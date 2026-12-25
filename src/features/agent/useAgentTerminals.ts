@@ -5,7 +5,9 @@ import { useHandler } from "../../hooks/useHandler";
 import { whenMounted } from "../../services/keys";
 import { readScreenBuffer, readWait } from "../../services/terminalBuffer";
 import { leaves } from "../../utils/machines";
-import { AgentTerminals } from "./terminals";
+import { getRecentCompletedBlocks } from "../../services/blocks";
+import { printedText } from "../terminal/printedText";
+import { AgentTerminals, type Ended } from "./terminals";
 
 const invoke = (channel: string, data: unknown) => window.electron!.ipcRenderer.invoke(channel, data);
 const atPrompt = (id: string): Promise<boolean | null> => invoke(IPC.TERMINAL_AT_PROMPT, id).catch(() => null);
@@ -19,6 +21,11 @@ async function read(sessionId: string, lines: number): Promise<string> {
   } catch (error) {
     return `(Read terminal error: ${(error as Error).message})`;
   }
+}
+
+function last(sessionId: string): Ended | null {
+  const [block] = getRecentCompletedBlocks(sessionId, 1);
+  return block ? { command: block.command, code: block.exitCode, output: printedText(sessionId, block) } : null;
 }
 
 /** The terminals that the agent of a session works in. */
@@ -38,7 +45,7 @@ export function useAgentTerminals(sessionId: string): AgentTerminals {
   const isInFront = useHandler((id: string) => tabs.some((tab) => tab.id === activeTabId && leaves(tab.root).some((pane) => pane.sessionId === id)));
 
   const [terminals] = useState(() => new AgentTerminals(sessionId, {
-    open, canOpen, rename, close, isThere, isInFront, read,
+    open, canOpen, rename, close, isThere, isInFront, asks: readWait, last, read,
     // A shell inside of ssh or docker takes commands as well.
     waits: async (id) => {
       const waits = await atPrompt(id);

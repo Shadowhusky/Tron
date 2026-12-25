@@ -1,5 +1,6 @@
 import { runningCommand } from "../../services/blocks";
 import { nameFromCommand } from "../../utils/machines";
+import type { Wait } from "../terminal/waiting";
 
 interface Place {
   n: number;
@@ -17,6 +18,13 @@ export interface Move {
   isNew: boolean;
 }
 
+/** A command that is over. */
+export interface Ended {
+  command: string;
+  code: number;
+  output: string;
+}
+
 /** What the terminals of a session need from the page. */
 export interface Means {
   /** Opens a terminal below the session, in its folder. Settles once the shell waits at its prompt. */
@@ -30,6 +38,10 @@ export interface Means {
   isInFront: (id: string) => boolean;
   /** Whether a shell waits at its prompt. Null when it does not say. */
   waits: (id: string) => Promise<boolean | null>;
+  /** What the program in front waits for. */
+  asks: (id: string) => Wait | null;
+  /** The last command that has ended, as far as the shell says. */
+  last: (id: string) => Ended | null;
   read: (id: string, lines: number) => Promise<string>;
 }
 
@@ -37,6 +49,7 @@ const NAME = "Agent’s terminal";
 const nameOf = (command: string) => nameFromCommand(command) ?? command.trim().split("\n")[0];
 const NEWS_LINES = 20;
 const plain = (command: string) => command.trim().replace(/\s+/g, " ");
+export const isSameCommand = (one: string, other: string) => plain(one) === plain(other);
 
 /**
  * Where the agent works: in the terminal of its session, and beside it while something goes on there that nobody has
@@ -70,6 +83,13 @@ export class AgentTerminals {
     return this.#here.id && runningCommand(this.#here.id);
   }
 
+  get asks() {
+    return this.#here.id && this.#means.asks(this.#here.id);
+  }
+  get last() {
+    return this.#here.id && this.#means.last(this.#here.id);
+  }
+
   #open = () => this.#places.filter(({ id }) => id !== null && this.#means.isThere(id)) as Open[];
   #others = () => this.#open().filter((place) => place !== this.#here);
   find = (n: number) => this.#open().find((place) => place.n === n)?.id ?? null;
@@ -100,7 +120,7 @@ export class AgentTerminals {
     const from = this.#here;
     if (from.id === null || (await this.waits()) !== false) return null;
     const { running } = this;
-    if (running && plain(running) === plain(command)) return null;
+    if (running && isSameCommand(running, command)) return null;
     let to: Place | undefined;
     for (const place of this.#others()) if (!to && (await this.#means.waits(place.id))) to = place;
     const isNew = !to;

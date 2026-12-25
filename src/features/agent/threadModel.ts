@@ -275,6 +275,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         thought += (thought && "\n\n") + output;
         thoughtMs += Math.max(0, payload?.finishedAt - payload?.startedAt || 0);
         return;
+      case "asks":
       case "silent":
         return;
       case "streaming": {
@@ -346,7 +347,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
     }
   });
 
-  const quiet = steps.at(-1)?.step === "silent" ? steps.at(-1) : undefined;
+  const quiet = /^(?:silent|asks)$/.test(steps.at(-1)?.step ?? "") ? steps.at(-1) : undefined;
   if (now?.running) addLive(at, items, steps.at(quiet ? -2 : -1), thought, since, now, quiet);
   return items;
 }
@@ -359,7 +360,9 @@ function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, 
   const running = items.filter((item): item is StepRow => item.kind === "step" && item.state === "running");
   const said = items.at(-1)?.kind === "ending" || (items.at(-1)?.kind === "answer" && streaming);
 
-  if (pending && running.length) {
+  if (quiet?.step === "asks") {
+    items.push(ownRow(key, "waiting", { kind: "say", subject: quiet.output }, thought, { result: "Waiting for you" }, at.cwd));
+  } else if (pending && running.length) {
     const row = running.find((r) => pending.includes(r.deed.subject)) ?? running.at(-1)!;
     items[items.indexOf(row)] = stepRow(at, row.key, row.source!, "waiting", row.thought);
   } else if (pending) {

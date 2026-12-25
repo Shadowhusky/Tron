@@ -58,9 +58,14 @@ const TUI_MENU_PATTERNS = [
   /[●○]\s/,              // Radio button markers (clack, prompts) — most reliable signal
   /◆\s+\S/,             // Active prompt marker only (◆ = awaiting input, ◇ = completed — skip ◇)
   /[■□]\s+\S/,          // Checkbox markers
-  /[❯►]\s+\S/,          // Selection cursor indicators (not > which is too common)
   /[❯►]\s*\d+\.\s/,     // Numbered option with selection cursor (Claude Code: ❯ 1. Yes)
 ];
+/** The row that is chosen in a menu. Many prompts begin with the same sign, but no menu has a single row. */
+const CHOSEN = /^\s*(?:[│┃|]\s*)?[❯►]\s+\S/;
+const OTHER_ROW = /^\s*(?:[│┃|]\s*)?\s{2,}\S/;
+const showsMenu = (lines: string[]) =>
+  TUI_MENU_PATTERNS.some((pattern) => pattern.test(lines.join("\n"))) ||
+  lines.some((line, i) => CHOSEN.test(line) && [lines[i - 1], lines[i + 1]].some((row) => !!row && OTHER_ROW.test(row)));
 
 /**
  * Full-screen TUI program detection.
@@ -229,11 +234,22 @@ export function detectTuiProgram(output: string): string | null {
   return null;
 }
 
-/** What a terminal shows from its last line with this command on. A narrow one breaks that line. */
+/** The last place where a terminal shows this command. A narrow one breaks its line. */
+function find(screen: string, command: string) {
+  const letters = [...command.trim().split("\n")[0]].slice(0, 400).map((letter) => (/\s/.test(letter) ? "\\s+" : letter.replace(/[.*+?^${}()|[\]\\]/, "\\$&")));
+  return letters.length ? [...screen.matchAll(new RegExp(letters.join("\\n?"), "g"))].at(-1) : undefined;
+}
+/** What a terminal shows from the line with this command on. */
 export function shownSince(screen: string, command: string): string {
-  const letters = [...command.trim().split("\n")[0].slice(0, 80)].map((letter) => (letter === " " ? "\\s+" : letter.replace(/[.*+?^${}()|[\]\\]/, "\\$&")));
-  const line = [...screen.matchAll(new RegExp(letters.join("\\n?"), "g"))].at(-1);
+  const line = find(screen, command);
   return line ? screen.slice(screen.lastIndexOf("\n", line.index) + 1) : screen;
+}
+/** What it shows below that line, or all of it when the line has gone. */
+export function printedBy(screen: string, command: string): string {
+  const line = find(screen, command);
+  if (!line) return screen;
+  const end = screen.indexOf("\n", line.index + line[0].length);
+  return end < 0 ? "" : screen.slice(end + 1);
 }
 
 /** The last line of a shell that waits, where it ends in none of the usual signs. */
@@ -280,10 +296,22 @@ export function classifyTerminalOutput(output: string): TerminalState {
   if (/localhost:\d+|127\.0\.0\.1:\d+|ready in|listening on|VITE.*ready|press h.*enter|Registered tunnel connection|tunnel.*running|Starting.*server|vite\/dist\/node|webpack.*compiled|next.*ready on/i.test(serverWindow)) return "server";
   // TUI menu detection — interactive selection menus (npm create, inquirer, clack, etc.)
   // Check across the last 5 lines since TUI menus span multiple lines
-  const tuiWindow = lines.slice(-5).join("\n");
-  if (TUI_MENU_PATTERNS.some((p) => p.test(tuiWindow))) return "input_needed";
+  if (showsMenu(lines.slice(-5))) return "input_needed";
   // Otherwise still busy (installing, building, resolving, etc.)
   return "busy";
+}
+
+/**
+ * The keys in what a model wrote: `\r`, `\x1B[B` and the like. A path keeps its backslashes, `C:\new\x64`, up to the
+ * Return that ends the text. Return is what Enter sends, never a new line.
+ */
+export function keysIn(text: string): string {
+  return text
+    .replace(/\\[rn]$/, "\r")
+    .replace(/\b[A-Za-z]:\\[^\s"']*|\\(?:[rn]|t|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})/g, (part) => {
+      if (part[0] !== "\\") return part;
+      return part[1] === "t" ? "\t" : /[xu]/.test(part[1]) ? String.fromCharCode(parseInt(part.slice(2), 16)) : "\r";
+    });
 }
 
 /**

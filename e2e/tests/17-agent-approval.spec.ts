@@ -6,7 +6,7 @@ import { isAgentRequest, startModel } from "../helpers/model";
 import { expectScreen, firstSession, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
-import { onWindows } from "../helpers/shell";
+import { onWindows, runsNode } from "../helpers/shell";
 
 let model: Awaited<ReturnType<typeof startModel>> | undefined;
 test.afterEach(() => model?.stop());
@@ -33,6 +33,54 @@ test("the agent waits for a yes and runs exactly one command in an idle shell", 
   // Nothing but the command, so nothing else gets into the history of the shell.
   const printed = await page.evaluate((id) => window.electron!.ipcRenderer.getHistory(id), await firstSession(page));
   expect(printed).toMatch(/TronBlockStart;\d+;\d+;pwd\x07/); // eslint-disable-line no-control-regex
+});
+
+test("a command that takes long is followed to its end, and its row says how that was", async ({ page }) => {
+  let heard = "";
+  let turns = 0;
+  const build = runsNode(test.info().outputDir, 'console.log("compiling"); setTimeout(() => { console.log("two errors"); process.exit(3); }, 14000);');
+  model = await startModel(["long-build"], (asked) => {
+    if (!isAgentRequest(asked)) return "Build";
+    heard = asked;
+    return JSON.stringify([{ tool: "execute_command", command: build }, { tool: "read_terminal" }, { tool: "final_answer", content: "It has two errors." }][turns++]);
+  });
+  await useServer(page, model.address, "long-build");
+  const conversation = await submit(page, "Build it.");
+  await expect(page.locator(sel.approval)).toBeVisible();
+  await page.waitForTimeout(600); // a press right after the question came up does not count
+  await page.locator(sel.approvalAllow).click();
+  await expect(conversation).toContainText("Still running", { timeout: 20_000 });
+  await expect(conversation).toContainText("exit 3", { timeout: 30_000 });
+  await expect(conversation).toContainText("It has two errors.");
+  await expect(conversation).not.toContainText("Still running");
+  expect(heard).toMatch(/two errors[^]*The command has FAILED with exit code 3/);
+});
+
+test("a password is typed by whoever knows it, and the agent goes on by itself", async ({ page }) => {
+  let heard = "";
+  let turns = 0;
+  const asks = runsNode(test.info().outputDir, `
+process.stdout.write("Password: ");
+process.stdin.setRawMode(true).once("data", (typed) => { console.log("\\nlet in with " + String(typed).trim().length + " letters"); process.exit(); });`);
+  model = await startModel(["password"], (asked) => {
+    if (!isAgentRequest(asked)) return "Install";
+    heard += asked;
+    return JSON.stringify([{ tool: "run_in_terminal", command: asks }, { tool: "read_terminal" }, { tool: "final_answer", content: "It is installed." }][turns++]);
+  });
+  await useServer(page, model.address, "password");
+  const conversation = await submit(page, "Install it.");
+  await expect(page.locator(sel.approval)).toBeVisible();
+  await page.waitForTimeout(600); // a press right after the question came up does not count
+  await page.locator(sel.approvalAllow).click();
+  await expect(conversation).toContainText("asks for a password", { timeout: 15_000 });
+  await expect(conversation).toContainText("Waiting for you");
+  await expect(page.locator(".session-row").first()).toContainText("Needs you");
+  await page.getByTestId("box-secret").fill("opensesame");
+  await page.getByTestId("box-secret").press("Enter");
+  await expect(conversation).toContainText("It is installed.", { timeout: 15_000 });
+  await expect(conversation).not.toContainText("asks for a password");
+  expect(heard).toContain("let in with");
+  expect(heard).not.toContain("opensesame");
 });
 
 test.describe("a shell of the person's own", () => {

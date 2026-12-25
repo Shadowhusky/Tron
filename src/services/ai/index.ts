@@ -13,8 +13,10 @@ import {
   classifyTerminalOutput,
   detectTuiProgram,
   describeKeys as describeKeysUtil,
+  keysIn,
   autoCdCommand,
   attemptTuiExit,
+  printedBy,
   shownSince,
   type TerminalState,
 } from "../../utils/terminalState";
@@ -51,7 +53,9 @@ import { holdsNativeCall } from "./agent/nativeCalls";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { keep, keptBy } from "./agent/kept";
 import { reminder } from "./agent/reminder";
-import type { AgentTerminals } from "../../features/agent/terminals";
+import { isSameCommand, type AgentTerminals } from "../../features/agent/terminals";
+import { printedText } from "../../features/terminal/printedText";
+import { hasOwnPlace, programIn } from "../../features/terminal/waiting";
 import { makeRoom } from "./agent/room";
 import { claudeOf, claudeRequest, type Block, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
@@ -71,6 +75,8 @@ import {
   isAlternatingRepeat,
   isSemanticRepeat,
 } from "./agent/guards";
+
+const LOOK_MS = 200;
 
 /** Every tool the agent protocol accepts; used for dispatch validation. */
 const TOOL_NAMES = new Set(AGENT_TOOL_NAMES);
@@ -1725,7 +1731,7 @@ tag with the failure reason — both must be read carefully.
 - If the user denies a permission, STOP and final_answer.
 - FILE OPS: prefer read_file/list_dir/search_dir/edit_file/write_file over
   cat/grep/ls/heredoc/printf via the terminal.
-- Start dev servers ONLY as the LAST step, after all code/deps/config done.
+- Start dev servers once code/deps/config are in place. They go on while you work.
 - SCAFFOLDING: let scaffolders create their own dirs (don't mkdir first).
   Use non-interactive flags (--yes). If a target dir exists and conflicts,
   clean it first.
@@ -1757,9 +1763,17 @@ ${rulesPrompt(rules)}`,
     const stateOf = async (output: string): Promise<TerminalState> => {
       const waits = await options?.atPrompt?.();
       if (waits) return "idle";
-      const looks = classifyTerminalOutput(output);
+      const { asks, running } = options?.terminals ?? {};
+      if (asks === "answer" || asks === "secret") return "input_needed";
+      // The line of the command itself can look like the chosen row of a menu.
+      const looks = classifyTerminalOutput(running ? printedBy(output, running) : output);
       // "Downloading 45%" ends like a prompt does.
       return waits === false && looks === "idle" ? "busy" : looks;
+    };
+    /** The full-screen program in front. The shell knows what it has started. Without its word the screen has to tell. */
+    const tuiIn = (output: string): string | null => {
+      const running = options?.terminals?.running;
+      return running ? (hasOwnPlace(running) ? programIn(running) : null) : detectTuiProgram(output);
     };
     const lookAtTerminal = async (lines: number) => stateOf((await readTerminal(lines)) || "");
 
@@ -1801,6 +1815,12 @@ ${rulesPrompt(rules)}`,
       return false;
     };
 
+    /** Waits so long, or until the shell says that its command is over. */
+    const pauseWhileItRuns = async (ms: number) => {
+      if (!options?.terminals?.running) return pause(ms, signal);
+      for (const until = Date.now() + ms; options.terminals.running && Date.now() < until; ) await pause(LOOK_MS, signal);
+    };
+
     /** The number of the terminal that the agent asked for, when it is not the one it works in. */
     const otherTerminal = (asked: unknown): number | undefined => {
       const { terminals } = options ?? {};
@@ -1830,6 +1850,27 @@ ${rulesPrompt(rules)}`,
       return true;
     };
 
+    /** A command that the agent waits for, since it took too long for one step. */
+    let unfinished: { command: string; action: any } | null = null;
+    /** That command is over. Its row in the conversation says how it went, and so does this. */
+    const endedWith = (): string => {
+      const last = unfinished && options?.terminals?.last;
+      const { command = "", action } = unfinished ?? {};
+      unfinished = null;
+      if (!last || !isSameCommand(last.command, command)) return "The terminal process has finished.";
+      onUpdate("ended", `${command}\n---\n${last.code ? `Exit Code ${last.code}: ` : ""}${last.output}`, { ...action, code: last.code });
+      return last.code ? `The command has FAILED with exit code ${last.code}.` : "The command has finished with exit code 0.";
+    };
+
+    /** A password is typed by whoever knows it, and no model hears of it. Settles once no program asks for one. */
+    const secretTyped = async () => {
+      const { terminals } = options ?? {};
+      if (terminals?.asks !== "secret") return;
+      onUpdate("asks", `${programIn(terminals.running ?? "", "secret") ?? "A program"} asks for a password`);
+      while (terminals.asks === "secret") await pause(LOOK_MS, signal);
+      onUpdate("asks", "");
+    };
+
     const NOT_ALLOWED = "User denied command execution.";
     const DENIED = `User DENIED this command. Do NOT retry it. Either:\n1. Use ask_question to ask the user why they denied it and what they'd prefer\n2. Try a completely different approach\n3. Use final_answer to report that you cannot proceed without this command`;
 
@@ -1842,6 +1883,7 @@ ${rulesPrompt(rules)}`,
       };
       const isFull = () => options?.isAlternateBuffer?.() ?? false;
 
+      if (terminalBusy) await secretTyped();
       const state = terminalBusy ? await detectTerminalState() : await lookAtTerminal(30);
       if (terminalBusy) {
         if (state === "idle") {
@@ -1850,12 +1892,12 @@ ${rulesPrompt(rules)}`,
           const nudge = runState().usedScaffold && !runState().wroteFiles
             ? `\nThe scaffold/install is complete. Now use write_file to implement the user's requested features. Do NOT run ls, mkdir, or any scaffold commands.`
             : "";
-          history.push({ role: "user", content: `(Previous terminal process finished. Output:\n${await readTerminal(15)}\n)${nudge}` });
+          history.push({ role: "user", content: `(${endedWith()} Output:\n${await readTerminal(15)}\n)${nudge}` });
           return true;
         }
         if (state === "input_needed") {
           consecutiveBusy = 0;
-          return turnAway("Terminal waiting for input", `(Command NOT executed — terminal is waiting for input.)\n${await readTerminal(15)}\n\nUse send_text to answer and hit Enter (\\r). For prompts like "yes/no" or "framework", guess the best option. For a password or another secret use ask_question. The user may also type directly in the terminal.`);
+          return turnAway("Terminal waiting for input", `(Command NOT executed — terminal is waiting for input.)\n${await readTerminal(15)}\n\nUse send_text to answer and hit Enter (\\r). For prompts like "yes/no" or "framework", guess the best option. Never ask the user for a password: they type it in the terminal themselves.`);
         }
       } else {
         if (state === "idle" && !isFull()) return true;
@@ -1870,7 +1912,7 @@ ${rulesPrompt(rules)}`,
         }
       }
 
-      const tui = state === "server" ? null : detectTuiProgram((await readTerminal(30)) || "");
+      const tui = state === "server" ? null : tuiIn((await readTerminal(30)) || "");
       if (tui) {
         consecutiveBusy = 0;
         onUpdate("executed", `Exiting TUI "${tui}"…`, action);
@@ -1891,12 +1933,12 @@ ${rulesPrompt(rules)}`,
       // An install or a build of the agent itself has to end first.
       if (terminalBusy && state !== "server") {
         consecutiveBusy++;
-        await pause(Math.min(2000 * consecutiveBusy, 8000), signal);
+        await pauseWhileItRuns(Math.min(2000 * consecutiveBusy, 8000));
         const output = await readTerminal(15);
         if ((await detectTerminalState()) === "idle") {
           terminalBusy = false;
           consecutiveBusy = 0;
-          history.push({ role: "user", content: `(Previous terminal process finished. Output:\n${output}\n)` });
+          history.push({ role: "user", content: `(${endedWith()} Output:\n${output}\n)` });
           return true;
         }
         if (consecutiveBusy < 10) {
@@ -2978,9 +3020,8 @@ ${rulesPrompt(rules)}`,
           } else {
             const formatted = blocks
               .map((b, i) => {
-                const truncOut = b.output.slice(0, 4000);
-                const tail = b.output.length > 4000 ? "\n[...truncated]" : "";
-                return `BLOCK ${i + 1}/${blocks.length}\ncmd: ${b.command}\nexit: ${b.exitCode}\ncwd: ${b.cwd}\noutput:\n${truncOut}${tail}`;
+                const printed = printedText(sid, b);
+                return `BLOCK ${i + 1}/${blocks.length}\ncmd: ${b.command}\nexit: ${b.exitCode}\ncwd: ${b.cwd}\noutput:\n${printed && excerpt(printed, { room: 4000 })}`;
               })
               .join("\n\n---\n\n");
             onUpdate("executed", `Read ${blocks.length} recent block${blocks.length === 1 ? "" : "s"}`, {
@@ -3395,6 +3436,7 @@ ${rulesPrompt(rules)}`,
           // Auto-prepend cd if agent wrote files to a project dir but forgot to cd
           runCmd = autoCdCommand(runCmd, runState().lastWriteDir);
           terminalBusy = true; // Set BEFORE await — reset in catch if it fails
+          unfinished = null;
           consecutiveBusy = 0; // Successfully dispatched a command
           consecutiveGuardBlocks = 0;
           breakerTrips = 0;
@@ -3456,18 +3498,7 @@ ${rulesPrompt(rules)}`,
             continue;
           }
 
-          // Map \n to \r (PTY Enter = carriage return 0x0D, not newline 0x0A)
-          processedText = processedText.replace(/\\n/g, "\r");
-          processedText = processedText.replace(/\\r/g, "\r");
-          processedText = processedText.replace(/\\t/g, "\t");
-          processedText = processedText.replace(
-            /\\x([0-9a-fA-F]{2})/g,
-            (_: string, hex: string) => String.fromCharCode(parseInt(hex, 16)),
-          );
-          processedText = processedText.replace(
-            /\\u([0-9a-fA-F]{4})/g,
-            (_: string, hex: string) => String.fromCharCode(parseInt(hex, 16)),
-          );
+          processedText = keysIn(processedText);
 
           // Guard: reject if no characters at all (but allow control chars like \r, \x1B[B etc.)
           if (!processedText || processedText.length === 0) {
@@ -3543,6 +3574,7 @@ ${rulesPrompt(rules)}`,
           while (true) {
             if (signal?.aborted) throw new Error("Agent aborted by user.");
 
+            await secretTyped();
             output = await readTerminal(lines);
 
             // Check if user clicked "Continue"
@@ -3571,14 +3603,16 @@ ${rulesPrompt(rules)}`,
             // If alternate buffer is active, a TUI is definitely running
             const inAltBuffer = options?.isAlternateBuffer?.() ?? false;
             if (inAltBuffer && termState === "idle") termState = "busy";
-            tuiProgram = (termState !== "idle" || inAltBuffer) ? detectTuiProgram(output || "") : null;
+            tuiProgram = (termState !== "idle" || inAltBuffer) ? tuiIn(output || "") : null;
             // If alternate buffer but heuristics didn't match, treat as generic TUI
             if (inAltBuffer && !tuiProgram) tuiProgram = "tui-app";
 
             // If terminal is busy (process running) and we came from run_in_terminal,
             // poll internally instead of returning to the LLM
-            // Break on 3+ identical reads — process is idle/stalled, not actively busy
-            const shouldPollInternally = terminalBusy && termState === "busy" && !tuiProgram && busyPolls < MAX_BUSY_POLLS && identicalReadCount < 3;
+            // Break on 3+ identical reads — process is idle/stalled, not actively busy. A command that has to end is
+            // followed until then: the silence of a build says nothing.
+            const mustEnd = !!unfinished && !!options?.terminals?.running && !options.terminals.asks;
+            const shouldPollInternally = terminalBusy && termState === "busy" && !tuiProgram && busyPolls < MAX_BUSY_POLLS && (identicalReadCount < 3 || mustEnd);
 
             // Smart backoff: 2s → 3s → 5s → 8s → 10s (capped)
             const backoffMs = Math.min(2000 + 1000 * busyPolls, 10000);
@@ -3596,7 +3630,7 @@ ${rulesPrompt(rules)}`,
 
             if (!shouldPollInternally) break; // Terminal done or special state — return to LLM
 
-            await pause(backoffMs, signal);
+            await pauseWhileItRuns(backoffMs);
           }
 
           // Already handled by "Continue" button above
@@ -3631,12 +3665,12 @@ ${rulesPrompt(rules)}`,
             } else if (identicalReadCount >= 3) {
               history.push({
                 role: "user",
-                content: `${output}\n\n⚠️ IMPORTANT: Terminal has been waiting for user input for ${identicalReadCount} consecutive checks with NO CHANGE. The user needs to take action (e.g. complete a login flow in the browser, enter a password, etc.). You MUST use ask_question NOW to tell the user what you're waiting for and ask them to confirm when they're done. Do NOT call read_terminal again until the user responds.`,
+                content: `${output}\n\n⚠️ IMPORTANT: Terminal has been waiting for user input for ${identicalReadCount} consecutive checks with NO CHANGE. The user needs to take action (e.g. complete a login flow in the browser). You MUST use ask_question NOW to tell the user what you're waiting for and ask them to confirm when they're done. Do NOT call read_terminal again until the user responds.`,
               });
             } else {
               history.push({
                 role: "user",
-                content: `${output}\n\n⚠️ The terminal is waiting for user input (password, confirmation, etc.). Use ask_question to ask the user what to enter, then use send_text to type their response. The user may also type directly in the terminal — if so, read_terminal again to see the result.`,
+                content: `${output}\n\n⚠️ The terminal is waiting for input. Answer it with send_text when the task or a default says how. Otherwise use ask_question, but never for a password: the user types it in the terminal. If they type there, read_terminal again to see the result.`,
               });
             }
           } else if (termState === "server" && identicalReadCount >= 1) {
@@ -3650,18 +3684,13 @@ ${rulesPrompt(rules)}`,
             } else {
               history.push({
                 role: "user",
-                content: `${output}\n\n✅ A server/daemon process is running successfully with NO errors. Ignore any previous error messages in the conversation — they are from an older server run and no longer relevant. You MUST use final_answer NOW to report the result to the user. Do NOT write more files, do NOT call read_terminal again — the server is running and the task is COMPLETE.`,
+                content: `${output}\n\n✅ A server/daemon process is running successfully with NO errors. Ignore any previous error messages in the conversation — they are from an older server run and no longer relevant. The server goes on by itself, and picks up files that you change. Do NOT call read_terminal again without a reason. If something of the task is left, go on with it. If not, use final_answer NOW.`,
               });
             }
           } else if (termState === "idle") {
             // Process finished — clear busy flag and return output
             terminalBusy = false;
-            history.push({
-              role: "user",
-              content: output
-                ? `${output}\n\n✅ The terminal process has finished (terminal is idle). Review the output above and proceed.`
-                : "(Process finished with no output)",
-            });
+            history.push({ role: "user", content: `${output || "(No output)"}\n\n${endedWith()} The terminal is idle. Review the output above and proceed.` });
           } else if (identicalReadCount >= 3) {
             // Stable output — likely a server/daemon with static error output, or a stalled process
             terminalBusy = false;
@@ -3728,16 +3757,6 @@ ${rulesPrompt(rules)}`,
       if (action.tool === "write_file") {
         const filePath = action.path;
         const content = action.content;
-
-        // Guard: block rewrites after server is running with files already written
-        if (terminalBusy && runState().wroteFiles && identicalReadCount >= 1) {
-          history.push({
-            role: "user",
-            content: `STOP: A dev server is already running and you have already written code. The task is COMPLETE — the server will hot-reload your changes automatically. Do NOT rewrite files. Use final_answer NOW to report success.`,
-          });
-          consecutiveGuardBlocks++;
-          continue;
-        }
 
         // Silently retry if AI sent malformed write_file (missing path/content) — don't show error to user
         if (!filePath || typeof content !== "string") {
@@ -4244,6 +4263,7 @@ ${rulesPrompt(rules)}`,
           if (output && output.startsWith("__TIMEOUT__")) {
             output = output.slice("__TIMEOUT__".length);
             terminalBusy = true;
+            unfinished = { command: cmd, action };
             onUpdate("executed", cmd + "\n---\n" + output, action);
             history.push({
               role: "user",

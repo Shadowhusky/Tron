@@ -26,6 +26,7 @@ import { getRemoteConnection } from "../services/remote-bridge";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode, type CliAgentProvider } from "../services/ai/cliAgent/providers";
 import { describePermission, runCliAgent, type CliPermissionRequest } from "../services/ai/cliAgent/runner";
 import { restartClock, stampTimes } from "../features/agent/stampTimes";
+import { SPLIT } from "../features/agent/stepText";
 import { applyCliEvent, closeOpenSteps } from "../services/ai/cliAgent/thread";
 import type { CliAgentEvent } from "../services/ai/cliAgent/normalize";
 import { followRequest } from "../features/changes/requests";
@@ -34,7 +35,9 @@ import { recentImages } from "../features/agent/threadModel";
 /** So long a command may take to end after Ctrl+C. */
 const STOPS_MS = 500;
 
-const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
+/** What is only true now: that the model says nothing, or that a program asks for a password. */
+const isPassing = ({ step }: AgentStep) => step === "silent" || step === "asks";
+const withoutPassing = (thread: AgentStep[]) => (thread.some(isPassing) ? thread.filter((s) => !isPassing(s)) : thread);
 
 const KEYS: Record<string, string> = {
   "\x03": "Ctrl+C", "\x04": "Ctrl+D", "\x15": "Ctrl+U", "\x1b": "Esc", "\r": "Enter", "\n": "Enter", "\t": "Tab", "\x7f": "Backspace",
@@ -738,9 +741,17 @@ ${prompt}
           } else if (step === "following") {
             // Said once, and again only when the files changed since.
             setAgentThread((prev) => prev.filter((s) => s.step === step).at(-1)?.output === output ? prev : [...prev, { step, output }]);
-          } else if (step === "silent") {
-            // Said while the model sends nothing, taken back when it does.
-            setAgentThread((prev) => [...withoutSilence(prev), ...(output ? [{ step, output, payload }] : [])]);
+          } else if (step === "ended") {
+            // The command took longer than one step, and its row said that it is still running.
+            const head = output.slice(0, output.indexOf(SPLIT) + SPLIT.length);
+            setAgentThread((prev) => {
+              const at = prev.map((s) => s.step === "executed" && s.output.startsWith(`${head}(Command is`)).lastIndexOf(true);
+              const { code, ...rest } = payload;
+              const ended = (was: AgentStep) => ({ step: code ? "failed" : "executed", output, payload: { ...rest, startedAt: was.payload?.startedAt, finishedAt: Date.now() } });
+              return at < 0 ? prev : prev.map((s, i) => (i === at ? ended(s) : s));
+            });
+          } else if (step === "silent" || step === "asks") {
+            setAgentThread((prev) => [...withoutPassing(prev), ...(output ? [{ step, output, payload }] : [])]);
           } else if (step === "clear_streaming") {
             // Remove leftover streaming entries (e.g. from guard-rejected responses)
             setAgentThread((prev) => {
@@ -851,7 +862,7 @@ ${prompt}
       setAgentThread((prev) => {
         // Remove leftover streaming entries and convert unfinished "thinking"
         // steps to "thought" so the fade animation triggers in AgentOverlay.
-        const cleaned = withoutSilence(prev)
+        const cleaned = withoutPassing(prev)
           .filter(s => s.step !== "streaming" && s.step !== "streaming_response")
           .map(s => s.step === "thinking" ? { ...s, step: "thought" as const } : s);
         return [...cleaned, { step: finalStep, output: finalOutput, payload: finalAnswer.payload }];
@@ -882,7 +893,7 @@ ${prompt}
       }
     } catch (error: any) {
       if (controller.signal.aborted) {
-        setAgentThread(withoutSilence);
+        setAgentThread(withoutPassing);
         return true;
       }
       // Clear streaming buffer (don't flush stale data on error/abort)
@@ -894,7 +905,7 @@ ${prompt}
         // Abort is handled by stopAgent() which already adds a "stopped" step.
         console.error(error);
         setAgentThread((prev) => [
-          ...withoutSilence(prev)
+          ...withoutPassing(prev)
             .filter(s => s.step !== "streaming" && s.step !== "streaming_response")
             .map(s => s.step === "thinking" ? { ...s, step: "thought" as const } : s),
           { step: "error", output: `Error: ${error.message}` },

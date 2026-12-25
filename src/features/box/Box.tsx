@@ -205,7 +205,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const decision = useDecision(approval, props.onAnswer);
   const said = usePlaceholder({
     sessionId, config, choice, empty: !filled, active, working, replying, looking: lookup.busy,
-    taken: taken || wait ? { name: program, here: terminalFocused || talks, waits: hiding ? "secret" : wait } : null,
+    taken: taken || wait ? { name: program, here: terminalFocused || talks, waits: wait } : null, hiding,
   });
   const about = offered ? "Drop it here" : along ? (pictured ? (images.shown.length > 1 ? "Ask about them, or just send them" : "Ask about it, or just send it") : "Say what to do with it") : null;
   const placeholder = notes.hint ?? about ?? said.text;

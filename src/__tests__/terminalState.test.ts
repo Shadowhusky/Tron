@@ -5,6 +5,8 @@ import {
   autoCdCommand,
   isDuplicateScaffold,
   PROJECT_CMD_RE,
+  keysIn,
+  printedBy,
   shownSince,
 } from "../utils/terminalState";
 
@@ -13,6 +15,28 @@ it("shows a command and what came after it, also where its line is broken", () =
   expect(shownSince(`${before}harbor ❯ npm run api\nlistening`, "npm run api")).toBe("harbor ❯ npm run api\nlistening");
   expect(shownSince(`${before}harbor ❯ node (a) [b]\n--por\nt 80\nlistening`, "node (a) [b] --port 80")).toBe("harbor ❯ node (a) [b]\n--por\nt 80\nlistening");
   expect(shownSince(before, "npm start")).toBe(before);
+  expect(printedBy(`${before}harbor ❯ npm run api\nlistening`, "npm run api")).toBe("listening");
+  expect(printedBy(`${before}harbor ❯ npm ru\nn api`, "npm run api")).toBe("");
+  expect(printedBy("only output", "npm run api")).toBe("only output");
+});
+
+it("finds the keys in what a model wrote, and leaves paths alone", () => {
+  expect(keysIn(String.raw`y\r`)).toBe("y\r");
+  expect(keysIn(String.raw`\x1B[B\x1B[B\n`)).toBe("\x1b[B\x1b[B\r");
+  expect(keysIn(String.raw`\u0003`)).toBe("\x03");
+  expect(keysIn(String.raw`cd "C:\new\x64\table"\r`)).toBe('cd "C:\\new\\x64\\table"\r');
+  expect(keysIn(String.raw`C:\new\r`)).toBe("C:\\new\r");
+  expect(keysIn("plain")).toBe("plain");
+});
+
+it("does not take the sign of a prompt for the chosen row of a menu", () => {
+  for (const prompt of ["harbor ❯ ", "❯ ", "~/harbor main ❯ "]) {
+    expect(classifyTerminalOutput(`${prompt}npm run build`)).toBe("busy");
+    expect(classifyTerminalOutput(`${prompt}npm run build\n\n> harbor@1.2.0 build\n> tsc`)).toBe("busy");
+  }
+  for (const menu of ["? Pick one (Use arrow keys)\n❯ npm\n  yarn\n  pnpm", "? Select a framework:\n    Vanilla\n❯   Vue\n    React", "◆  Which one?\n│  ● npm\n│  ○ yarn"]) {
+    expect([menu, classifyTerminalOutput(menu)]).toEqual([menu, "input_needed"]);
+  }
 });
 
 // =============================================================================

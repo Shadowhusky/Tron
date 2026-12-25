@@ -1,12 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentTerminals, type Means } from "../features/agent/terminals";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentTerminals, type Ended, type Means } from "../features/agent/terminals";
+import type { Wait } from "../features/terminal/waiting";
 import { aiService } from "../services/ai";
 import { clearBlocks, endBlock, startBlock } from "../services/blocks";
 import type { AIConfig } from "../types";
 
+interface Shell {
+  waits: boolean | null;
+  shows: string;
+  asks?: Wait | null;
+  last?: Ended;
+}
+
 /** A page with terminals. Each one is at its prompt, or runs something. */
 function page() {
-  const all = new Map([["main", { waits: true as boolean | null, shows: "" }]]);
+  const all = new Map<string, Shell>([["main", { waits: true, shows: "" }]]);
   const calls: string[] = [];
   const runs = (id: string, command: string | null, shows = "") => {
     clearBlocks(id);
@@ -27,6 +35,8 @@ function page() {
     isInFront: (id: string) => id === "main",
     waits: async (id: string) => all.get(id)!.waits,
     read: async (id: string) => all.get(id)!.shows,
+    asks: (id: string) => all.get(id)!.asks ?? null,
+    last: (id: string) => all.get(id)!.last ?? null,
   } satisfies Means;
   return { all, calls, runs, means, terminals: new AgentTerminals("main", means) };
 }
@@ -130,9 +140,31 @@ describe("a command while something runs in the terminal", () => {
   const say = (action: object) => JSON.stringify(action);
   const DONE = say({ tool: "final_answer", content: "The tests pass: 24 of 24." });
 
-  async function ask(actions: string[], how: { shows?: string; waits?: boolean | null; beside?: boolean; askToStop?: () => Promise<void> } = {}) {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  interface How {
+    /** What runs before the agent comes. Null for nothing. */
+    runs?: string | null;
+    shows?: string;
+    waits?: boolean | null;
+    beside?: boolean;
+    askToStop?: () => Promise<void>;
+    /** Runs a command in place of one that ends at once. */
+    run?: (command: string, here: ReturnType<typeof page>) => string;
+    /** What becomes of a command that is typed into the terminal. */
+    starts?: (here: ReturnType<typeof page>) => void;
+  }
+  async function ask(actions: string[], how: How = {}) {
+    const work = play(actions, how);
+    let isOver = false;
+    void work.finally(() => (isOver = true)).catch(() => {});
+    while (!isOver) await vi.advanceTimersByTimeAsync(500);
+    return work;
+  }
+  async function play(actions: string[], how: How) {
     const here = page();
-    here.runs("main", "npm run dev", how.shows ?? SERVER);
+    here.runs("main", how.runs === undefined ? "npm run dev" : how.runs, how.shows ?? (how.runs === null ? "$" : SERVER));
     if (how.waits !== undefined) here.all.get("main")!.waits = how.waits;
     if (how.beside === false) here.means.canOpen.mockResolvedValue(false);
     const { terminals } = here;
@@ -149,13 +181,17 @@ describe("a command while something runs in the terminal", () => {
     };
     const result = await aiService.runAgent(
       "Run the tests",
-      async (command) => (ran.push(`${await terminals.ready()}: ${command}`), "24 passed"),
+      async (command) => (ran.push(`${await terminals.ready()}: ${command}`), how.run?.(command, here) ?? "24 passed"),
       async (text, by, terminal) => {
         typed.push(`${terminal ?? terminals.number}${by ? ` ${by}` : ""}: ${text}`);
         if (text === "\x03") here.runs("main", null, "$");
+        if (by === "command" && how.starts) {
+          here.runs(terminals.id!, text);
+          how.starts(here);
+        }
       },
       terminals.read,
-      (step, output) => void steps.push(`${step}: ${output.split("\n")[0]}`),
+      (step, output) => void steps.push(`${step}: ${step === "ended" ? output : output.split("\n")[0]}`),
       config, undefined, false, undefined, undefined,
       { rawUserTask: "Run the tests", terminals, atPrompt: terminals.waits, askToStop: how.askToStop },
     );
@@ -203,6 +239,51 @@ describe("a command while something runs in the terminal", () => {
     const askToStop = vi.fn(async () => {});
     const { typed } = await ask([say({ tool: "run_in_terminal", command: "npm run dev" }), DONE], { askToStop });
     expect(typed).toEqual(["1 allowed: \x03", "1 command: npm run dev"]);
+  });
+
+  it("follows a long command to its end, however silent it is, and says how that was", async () => {
+    const began = Date.now();
+    const { heard, steps, ran } = await ask([say({ tool: "execute_command", command: "npm run build" }), say({ tool: "read_terminal" }), DONE], {
+      runs: null,
+      run: (command, here) => {
+        here.runs("main", command, `harbor ❯ ${command}\n> tsc`);
+        setTimeout(() => {
+          here.runs("main", null, "error TS2304\nharbor ❯");
+          here.all.get("main")!.last = { command, code: 2, output: "> tsc\nerror TS2304" };
+        }, 90_000);
+        return "__TIMEOUT__(Command is still running)\n> tsc";
+      },
+    });
+    expect(ran).toEqual(["main: npm run build"]);
+    // It looks every ten seconds by then, and does not wait for that when the command is over.
+    expect(Date.now() - began).toBeLessThan(91_000);
+    expect(steps).toContain("ended: npm run build\n---\nExit Code 2: > tsc\nerror TS2304");
+    expect(heard.at(-1)).toContain("The command has FAILED with exit code 2. The terminal is idle.");
+    expect(heard.join("\n")).not.toMatch(/waiting for input|unchanged for/);
+  });
+
+  it("waits while somebody types a password, and the model hears nothing of it", async () => {
+    const { heard, steps, typed } = await ask([say({ tool: "run_in_terminal", command: "sudo make install" }), say({ tool: "read_terminal" }), DONE], {
+      runs: null,
+      starts: (here) => {
+        here.all.get("main")!.shows = "harbor ❯ sudo make install\nPassword:";
+        here.all.get("main")!.asks = "secret";
+        setTimeout(() => here.runs("main", null, "Password:\ninstalled\nharbor ❯"), 60_000);
+      },
+    });
+    expect(typed).toEqual(["1 command: sudo make install"]);
+    expect(steps.filter((step) => step.startsWith("asks"))).toEqual(["asks: sudo asks for a password", "asks: "]);
+    expect(heard.at(-1)).toContain("installed");
+    expect(heard.join("\n")).not.toContain("terminal is waiting for input");
+  });
+
+  it("goes on after a server has started", async () => {
+    const { heard, ran, typed } = await ask([
+      say({ tool: "run_in_terminal", command: "npm run api" }), say({ tool: "read_terminal" }), say({ tool: "read_terminal" }),
+      say({ tool: "execute_command", command: "npm test" }), DONE,
+    ]);
+    expect([typed, ran]).toEqual([["2 command: npm run api"], ["new1: npm test"]]);
+    expect(heard.join("\n")).not.toContain("the task is COMPLETE");
   });
 
   it("takes a no for an answer", async () => {
