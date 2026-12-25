@@ -12,6 +12,9 @@ test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 const staysAwake = (app: ElectronApplication) =>
   app.evaluate(({ powerSaveBlocker }) => Array.from({ length: 100 }, (_, id) => id).some((id) => powerSaveBlocker.isStarted(id)));
+/** A window that nobody can see gets its timers once a minute in the end. Here every page counts as seen, so only the switch tells. */
+const isSlowed = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.backgroundThrottling);
+const both = async (app: ElectronApplication) => ({ awake: await staysAwake(app), slowed: await isSlowed(app) });
 const thread = (page: Page) => page.locator(".workspace-tab[data-active] [data-sheet='thread']");
 
 /** An agent that thinks until it is told to answer. */
@@ -26,15 +29,15 @@ async function agentThatThinks(page: Page) {
   return { answer: () => answer(), stop: () => model.stop() };
 }
 
-test("the computer does not fall asleep before the agent is done, unless somebody wants that", async ({ electronApp, page }) => {
+test("the computer stays awake and the window at its pace until the agent is done", async ({ electronApp, page }) => {
   const agent = await agentThatThinks(page);
   try {
-    expect(await staysAwake(electronApp)).toBe(false);
+    expect(await both(electronApp)).toEqual({ awake: false, slowed: true });
     await submit(page, "Pick the pears.");
-    await expect.poll(() => staysAwake(electronApp)).toBe(true);
+    await expect.poll(() => both(electronApp)).toEqual({ awake: true, slowed: false });
     agent.answer();
     await expect(thread(page)).toContainText("The pears are picked.");
-    await expect.poll(() => staysAwake(electronApp)).toBe(false);
+    await expect.poll(() => both(electronApp)).toEqual({ awake: false, slowed: true });
 
     await openSettings(page, "agent");
     const row = page.getByTestId("toggle-staysAwake");
@@ -42,9 +45,8 @@ test("the computer does not fall asleep before the agent is done, unless somebod
     await row.click();
     await closeSettings(page);
     await submit(page, "Pick them again.");
-    await expect(thread(page)).toContainText("Pick them again.");
-    await page.waitForTimeout(1500);
-    expect(await staysAwake(electronApp)).toBe(false);
+    // It keeps its pace all the same.
+    await expect.poll(() => both(electronApp)).toEqual({ awake: false, slowed: false });
     agent.answer();
   } finally {
     agent.stop();
@@ -57,34 +59,6 @@ test("a phone that uses it keeps it awake", async ({ electronApp, page, browser 
     expect(await staysAwake(electronApp)).toBe(false);
     const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await expectScreen(phone.locator(".xterm-screen:visible").first(), 15_000).toMatch(/\S/);
-    await expect.poll(() => staysAwake(electronApp)).toBe(true);
+    await expect.poll(() => both(electronApp)).toEqual({ awake: true, slowed: false });
   });
-});
-
-test("a window that nobody sees keeps its pace while the agent works", async ({ electronApp, page }) => {
-  test.skip(process.env.SHOW_UI !== "true", "Without a screen no window is ever hidden.");
-  const agent = await agentThatThinks(page);
-  const ticksInThreeSeconds = async () => {
-    await page.evaluate(() => {
-      const counting = window as unknown as { ticks: number; counts?: ReturnType<typeof setInterval> };
-      clearInterval(counting.counts);
-      counting.ticks = 0;
-      counting.counts = setInterval(() => counting.ticks++, 50);
-    });
-    await new Promise((done) => setTimeout(done, 3000));
-    return page.evaluate(() => (window as unknown as { ticks: number }).ticks);
-  };
-  try {
-    await submit(page, "Pick the pears.");
-    await expect.poll(() => staysAwake(electronApp)).toBe(true);
-    await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-    expect(await ticksInThreeSeconds()).toBeGreaterThan(20);
-    agent.answer();
-    await expect(thread(page)).toContainText("The pears are picked.");
-    // Now it rests, as every hidden page does.
-    await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe("hidden");
-    expect(await ticksInThreeSeconds()).toBeLessThan(10);
-  } finally {
-    agent.stop();
-  }
 });
