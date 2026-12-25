@@ -14,11 +14,14 @@ const load = async (page: Page, up: number, heading: string) =>
           { step: "executed", output: `npm test\n---\n${"a line of output\n".repeat(5 + (i % 7))}`, payload: { tool: "execute_command", command: "npm test" } },
           { step: "done", output: `The answer to request ${i + 1}, in **${(i % 5) + 1}** parts.\n\n${"- one more part\n".repeat((i % 5) + 1)}` },
         ]).flat();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (window as any).__agentStore.updateState(id, { agentThread: thread, isOverlayVisible: true });
         const parts = () => document.querySelectorAll(".thread-part").length;
         const find = () => [...document.querySelectorAll(".thread-head")].find((el) => el.textContent?.trim() === heading);
+        // A window that nobody sees draws rarely, so frames would not tell what came first.
         let first = 0;
+        const watch = new MutationObserver(() => find() && ((first = parts()), watch.disconnect()));
+        watch.observe(document.body, { childList: true, subtree: true });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__agentStore.updateState(id, { agentThread: thread, isOverlayVisible: true });
         let start: number | undefined;
         let moved = 0;
         let frames = 0;
@@ -26,7 +29,6 @@ const load = async (page: Page, up: number, heading: string) =>
           const el = find();
           if (el) {
             if (start === undefined) {
-              first = parts();
               if (up) document.querySelector(".thread-scroll")!.dispatchEvent(new WheelEvent("wheel", { deltaY: -(up as number), bubbles: true }));
               document.querySelector(".thread-scroll")!.scrollTop -= up as number;
               start = el.parentElement!.getBoundingClientRect().top;
