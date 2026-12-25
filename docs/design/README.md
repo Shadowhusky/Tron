@@ -169,11 +169,13 @@ Claude Code and Codex keep what was said on the disk of the computer where they 
 - **A row names what was run, not what prepared it.** `export …; cd app && npm test` reads "Ran npm test". The whole line stands below once the row is opened, and before a yes nothing is left out. A tool has the name that somebody would say, and no numbers.
 - **Where it covers the terminal, the box writes to the agent**, on a phone and in a narrow window. The keys of a terminal have no use there. While the agent works and nothing is typed the key says "Stop", and does what Esc does there.
 - **When the agent has ended, its words stay** until the sheet is closed.
+- **What the agent has seen can be seen.** A picture that somebody has sent stands above the steps. One that a step has brought opens below its row, as wide as the column, for it is what the step was about. It has its room before it is there, so nothing moves when it comes.
+- **Who only reads changes nothing.** While a phone shows the words, the terminal keeps the size that it has at the computer. It gets that of the phone the moment the phone pulls it into sight, and draws again before the first strip of it can be seen.
 - **Nothing that was said is lost.** The palette finds every conversation with Claude Code or Codex by its name, its folder or the words of any request, while somebody types. A press goes on with it in a session of its own, in its folder, and a phone opens it with its words. One that is open already is shown instead of opened twice, for both would write to it. Where another program has it open, going on makes a copy, and the row says so. The list has only what somebody has begun, and only what can go on.
 
 ## Pictures and long texts
 
-- **Paste, drop or choose.** A picture stands above the text in its own proportions, 64 px high and 72 px on touch. A press lifts it to full size from where it stands and puts it back there. Arrows lead to the next one, and dragging it away closes it.
+- **Paste, drop or choose.** A picture stands above the text in its own proportions, 64 px high and 72 px on touch. A press lifts it to full size from where it stands and puts it back there. Arrows lead to the next one, and dragging it away closes it. Two fingers make it larger around the point between them, or a pinch on a trackpad. Then one finger moves it, it never leaves the window, and a tap brings all of it back.
 - **A picture is never dropped without a word.** When the model of the session cannot look at pictures, one line says so by name and offers a model that can. When that only turns out after sending, the answer says it, and "Try again" sends the text and the picture once more.
 - **It goes along.** The agent keeps its tools while it looks at a picture, and a follow-up still sees it.
 - **A pasted text of 20 lines or more** becomes a chip that goes along with the request, instead of filling the box. A press on it puts the text into the box after all.

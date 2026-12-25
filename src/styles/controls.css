@@ -227,9 +227,11 @@
 .picture:is(:hover, :focus-within) > .picture-remove { opacity: 1; }
 .picture-remove svg { width: 12px; height: 12px; stroke-width: 2.25; }
 .picture-remove::before { content: ""; position: absolute; inset: -4px; }
-.picture-whole { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; outline: none; }
+.picture-whole { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; outline: none; touch-action: none; }
 .picture-scrim { position: absolute; inset: 0; background: rgb(8 9 10 / .82); }
-.picture-whole > img { max-width: none; cursor: zoom-out; user-select: none; touch-action: none; }
+.picture-zoom { position: relative; display: grid; }
+.picture-zoom > img { grid-area: 1 / 1; max-width: none; cursor: zoom-out; user-select: none; touch-action: none; }
+.picture-zoom > img[data-large] { cursor: grab; }
 @media (pointer: coarse) {
   .pictures { --high: 72px; }
   .picture-remove { width: 26px; height: 26px; opacity: 1; }

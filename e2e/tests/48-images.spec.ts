@@ -3,9 +3,14 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { isAgentRequest, startModel, type Answer } from "../helpers/model";
+import { openPhone } from "../helpers/phone";
 import { pastePictures } from "../helpers/pictures";
 import { sel } from "../helpers/selectors";
+import { TestServer } from "../helpers/server";
 import { useServer } from "../helpers/settings";
+import { onWindows } from "../helpers/shell";
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 const box = (page: Page) => page.locator(sel.boxText).locator("visible=true").first();
 const picture = (page: Page) => page.locator(`${sel.box} .picture`);
@@ -103,6 +108,64 @@ test("a press shows a picture in full, and it goes back into its row", async ({ 
   await picture(page).first().hover();
   await picture(page).first().getByRole("button", { name: /^Remove/ }).click();
   await expect(picture(page)).toHaveCount(1);
+});
+
+test("two fingers make a picture larger, one moves it, and a tap brings all of it back", async ({ browser }) => {
+  test.skip(onWindows, "The server's own shell needs a Unix home folder here");
+  const tron = await TestServer.start();
+  const { page, context } = await openPhone(browser, { width: 393, height: 760 });
+  try {
+    await page.goto(await tron.invite());
+    await box(page).tap();
+    await pastePictures(page, [[1600, 900]]);
+    await picture(page).locator("button").first().tap();
+    const whole = page.locator(".picture-whole img");
+    const settled = async () => {
+      let last = "";
+      await expect.poll(async () => { const now = JSON.stringify(await whole.boundingBox()); const is = now === last; last = now; return is; }, { intervals: [150] }).toBe(true);
+      return (await whole.boundingBox())!;
+    };
+    const small = await settled();
+    const cdp = await context.newCDPSession(page);
+    /** Fingers that go from their first places to their last ones. */
+    const move = async (from: number[][], to: number[][], steps = 12) => {
+      const at = (i: number) => from.map(([x, y], id) => ({ id, x: x + ((to[id][0] - x) * i) / steps, y: y + ((to[id][1] - y) * i) / steps }));
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let i = 1; i <= steps; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+      await page.waitForTimeout(100);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(steps) });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const { y } = small;
+    const row = y + small.height / 2;
+    await move([[170, row], [220, row]], [[45, row], [345, row]]);
+    const large = await settled();
+    expect(large.width / small.width).toBeGreaterThan(5);
+    expect(large.width / small.width).toBeLessThan(7);
+    await move([[300, row]], [[100, row - 40]]);
+    const moved = await settled();
+    expect(moved.width).toBeCloseTo(large.width, 0);
+    expect(moved.x).toBeCloseTo(large.x - 200, -1);
+    expect(moved.y).toBeCloseTo(large.y - 40, -1);
+    // It never leaves the window.
+    for (let i = 0; i < 6; i++) await move([[380, row]], [[10, row]], 4);
+    expect((await settled()).x + large.width).toBeCloseTo(393, 0);
+
+    await page.touchscreen.tap(200, row);
+    expect(await settled()).toEqual(small);
+    // Too small, it comes back by itself. Then a tap puts it into its row, and so does a pull.
+    await move([[100, row], [300, row]], [[180, row], [220, row]]);
+    expect(await settled()).toEqual(small);
+    await page.touchscreen.tap(200, row);
+    await expect(whole).toHaveCount(0);
+    await picture(page).locator("button").first().tap();
+    await settled();
+    await move([[200, row]], [[200, row + 220]]);
+    await expect(whole).toHaveCount(0);
+  } finally {
+    await context.close();
+    await tron.end();
+  }
 });
 
 test("a long text goes along as one piece, and a press puts it into the box", async ({ page }) => {
