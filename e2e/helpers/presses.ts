@@ -13,22 +13,33 @@ const look = (page: Page) =>
   });
 
 const BUTTONS = "button, a[href], [role=button], [role=option], [role^=menuitem], [role=switch], summary";
-/** Every button that can be seen, pressed near its right end, with a name to find it by. */
-const buttons = (page: Page) =>
-  page.evaluate((all) => {
+/** What leads to where one is already, or chooses what is chosen, has nowhere to go. */
+const SETTLED = "[aria-current], [aria-checked=true]:not([role=switch], [role=menuitemcheckbox])";
+/**
+ * Every button that can be seen, pressed near its right end, with a name to find it by. An open dialog has the page for
+ * itself. The one that is `wanted` comes into view if a list hides it.
+ */
+const buttons = (page: Page, wanted = "") =>
+  page.evaluate(([all, settled, wanted]) => {
     const names = new Map<string, number>();
+    const dialog = [...document.querySelectorAll<HTMLElement>("[aria-modal=true]")].filter((el) => el.checkVisibility()).at(-1);
     return [...document.querySelectorAll<HTMLElement>(all)].flatMap((el) => {
-      if (el.closest(".xterm, [inert]") || (el as HTMLButtonElement).disabled || !el.checkVisibility({ opacityProperty: false, visibilityProperty: true })) return [];
-      const box = el.getBoundingClientRect();
+      if (el.closest(`.xterm, [inert], ${settled}`) || (dialog && !dialog.contains(el)) || (el as HTMLButtonElement).disabled || !el.checkVisibility({ opacityProperty: false, visibilityProperty: true })) return [];
+      let box = el.getBoundingClientRect();
       if (box.width < 4 || box.height < 4) return [];
-      const [x, y] = [box.right - Math.min(12, box.width / 4), box.top + box.height / 2];
-      const hit = document.elementFromPoint(x, y);
       const label = `${el.className || el.tagName.toLowerCase()} | ${(el.getAttribute("aria-label") || el.innerText || el.title || "").replace(/\s+/g, " ").trim().slice(0, 50)}`;
       const n = names.get(label) ?? 0;
       names.set(label, n + 1);
-      return [{ name: `${label} #${n}`, x, y, own: !!hit && (el.contains(hit) || hit.closest(all) === el), seen: y < innerHeight && y > 0 && x > 0 && x < innerWidth }];
+      const name = `${label} #${n}`;
+      if (name === wanted) {
+        el.scrollIntoView({ block: "nearest" });
+        box = el.getBoundingClientRect();
+      }
+      const [x, y] = [box.right - Math.min(12, box.width / 4), box.top + box.height / 2];
+      const hit = document.elementFromPoint(x, y);
+      return [{ name, x, y, own: !!hit && (el.contains(hit) || hit.closest(all) === el), seen: y < innerHeight && y > 0 && x > 0 && x < innerWidth }];
     });
-  }, BUTTONS);
+  }, [BUTTONS, SETTLED, wanted] as const);
 
 /**
  * The robot presses whatever it finds, also what stops the program at a port or opens other programs. That is fine on a
@@ -75,7 +86,7 @@ export async function pressEverything(page: Page, screens: Screens, { again, did
       if (/^window-|Quit|Restart now/.test(name)) continue;
       if (isUsed) await fresh().catch(() => fresh());
       isUsed = false;
-      const at = (await buttons(page)).find((one) => one.name === name);
+      const at = (await buttons(page, name)).find((one) => one.name === name);
       if (!at) {
         isUsed = true;
         continue;
