@@ -30,6 +30,7 @@ export class SSHSession {
   readonly connected: boolean;
   readonly isAway: boolean;
   readonly shellThere: { pid: number; tells: boolean } | null;
+  readonly loginShell: string | null;
   readonly sshClient: Client;
   connect(
     config: SSHConfig,

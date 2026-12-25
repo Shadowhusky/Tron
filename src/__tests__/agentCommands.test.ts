@@ -55,8 +55,21 @@ async function open(shell: string, env: Record<string, string> = {}) {
   };
   const commands = new VisibleCommands(() => ({ shell: term, type, prompt: folder }));
   if (started.tells) await expect.poll(() => folder.atPrompt, { timeout: 60_000 }).toBe(true);
-  return { home, folder, seen, run: (command: string) => commands.run("a", command), close: () => term.kill() };
+  return { home, folder, seen, type, run: (command: string) => commands.run("a", command), close: () => term.kill() };
 }
+
+const fish = FOUND.find((file) => path.basename(file) === "fish");
+it.skipIf(!fish)("understands fish inside of another shell", { timeout: 60_000 }, async () => {
+  const t = await open(FOUND.find((file) => /(zsh|bash)$/.test(file))!);
+  try {
+    t.type(`${fish}\r`);
+    await expect.poll(() => t.seen.out, { timeout: 30_000 }).toMatch(/friendly interactive shell[^]*\x1b\[\?2004h/); // eslint-disable-line no-control-regex
+    expect(await t.run("echo hello; sh -c 'exit 3'"), t.seen.out).toEqual({ stdout: "hello", exitCode: 3, running: false });
+    expect(await t.run("echo hello\nsh -c 'exit 4'"), t.seen.out).toMatchObject({ exitCode: 4, running: false });
+  } finally {
+    t.close();
+  }
+});
 
 for (const shell of FOUND) {
   const powershell = shellIntegration.isPowerShell(shell);

@@ -95,6 +95,16 @@ describe("VisibleCommands", () => {
     await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 0, running: false });
   });
 
+  it("types one that fish understands on a computer where that is the shell", async () => {
+    const fake = fakeSession();
+    const shell = { ...fake.session.shell, loginShell: "fish" };
+    const running = new VisibleCommands(() => ({ ...fake.session, shell })).run("a", "ls");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.typed.at(-1)).toMatch(/^ls; printf '\\n__TRON_DONE_[a-z0-9]+__%d\\n' \$status\r$/);
+    fake.print(`ls; printf '\\n${fake.marker()}%d\\n' $status\r\nfile.txt\r\n\r\n${fake.marker()}3\r\n`);
+    await expect(running).resolves.toEqual({ stdout: "file.txt", exitCode: 3, running: false });
+  });
+
   it("types nothing into a shell that still reads its startup files", async () => {
     const fake = fakeSession();
     const output = { ...fake.session.output, openedAt: Date.now(), printedAt: 0 };
@@ -150,8 +160,16 @@ describe("VisibleCommands", () => {
       expect(t.typed.at(-1)).toBe("\x1b[200~cat <<EOF\rone[201~\rEOF\x1b[201~\r");
       const old = atPrompt({ takesPastes: false });
       void old.commands.run("a", "cat <<EOF\none\nEOF");
-      await vi.advanceTimersByTimeAsync(100);
+      await vi.advanceTimersByTimeAsync(700);
       expect(old.typed.at(-1)).toMatch(/^cat <<EOF\none\nEOF\nprintf '\\n__TRON_DONE_[a-z0-9]+__%d\\n' \$\?\r$/);
+      // The prompt has just come, and says so a moment later.
+      const slow = atPrompt({ takesPastes: false });
+      void slow.commands.run("a", "echo one\necho two");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(slow.typed).toEqual([]);
+      slow.prompt.takesPastes = true;
+      await vi.advanceTimersByTimeAsync(150);
+      expect(slow.typed.at(-1)).toBe("\x1b[200~echo one\recho two\x1b[201~\r");
     });
 
     it("stops a program that still runs before the next command, but not one that has ended meanwhile", async () => {

@@ -112,6 +112,10 @@ class SSHSession {
   get shellThere() {
     return this.#there;
   }
+  /** Its name, once somebody has asked for the system. */
+  get loginShell() {
+    return this.#info?.shell ?? null;
+  }
   /** The connection is gone and the shell is not. */
   get isAway() {
     return this.#outlives && !this.#shell;

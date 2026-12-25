@@ -70,6 +70,7 @@ describe("stripSentinels", () => {
   it("removes the echoed marker and the marker's own output", () => {
     expect(stripSentinels(`echo hello${MARKER}\r\nhello\r\n\n__TRON_DONE_ab12cd34__0\r\n$ `)).toBe("echo hello\r\nhello\r\n\r\n$ ");
     expect(stripSentinels(`ls\x1b[32m; \x1b[33mprintf\x1b[0m '\\n__TRON_DONE_ab12cd34__%d\\n' $?`)).toBe("ls\x1b[32m");
+    expect(stripSentinels(`ls${MARKER.replace("$?", "$status")}\r\nfile.txt`)).toBe("ls\r\nfile.txt");
   });
 
   it("removes the two for PowerShell and for what runs inside of it", () => {

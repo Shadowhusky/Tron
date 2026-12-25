@@ -18,7 +18,7 @@ const literal = (text) =>
   [...text].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + GAP).join("");
 
 const ECHOED = new RegExp(
-  `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $?")}`,
+  `(?:;${GAP})?(?: ${GAP})?${literal("printf '\\n__TRON_DONE_")}(?:[a-z0-9]${GAP})+${literal("__%d\\n' $")}(?:${literal("?")}|${literal("status")})`,
   "g",
 );
 const POWERSHELL_ECHOED = new RegExp(`(?:;${GAP})?(?: ${GAP})?${literal("Write-Host")}(?: ${GAP})+"${GAP}${literal("__TRON_DONE_")}(?:${GAP}[^"\\r\\n\\x1B])*${GAP}"`, "g");
