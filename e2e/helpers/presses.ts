@@ -108,6 +108,8 @@ export async function keepQuiet(app: ElectronApplication) {
     const note = (what: string, answer: unknown) => async (...args: unknown[]) => (did.push(`${what} ${String(args[0]).slice(0, 80)}`), answer);
     Object.assign(shell, { openExternal: note("opens", undefined), openPath: note("opens", ""), showItemInFolder: note("shows", undefined) });
     Object.assign(dialog, { showOpenDialog: note("asks for a file", { canceled: true, filePaths: [] }), showSaveDialog: note("asks where to save", { canceled: true }), showMessageBox: note("asks", { response: 0 }) });
+    // "Reload Tron?" while an agent works. Nobody is there to answer, and everything would wait for that.
+    dialog.showMessageBoxSync = () => 0;
     clipboard.writeText = async (text: string) => void did.push(`copies ${text.slice(0, 40)}`);
   });
   return () => app.evaluate(() => ((globalThis as { did?: string[] }).did ?? []).splice(0));
