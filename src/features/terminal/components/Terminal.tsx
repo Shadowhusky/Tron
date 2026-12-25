@@ -515,6 +515,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isActive, is
 
     // Custom key handling — intercept configurable hotkeys before xterm
     term.attachCustomKeyEventHandler((e) => {
+      // Something over the terminal has taken it, like a menu that Escape closes.
+      if (e.type === "keydown" && e.defaultPrevented) return false;
       const keys = hotkeysRef.current;
       if (e.type === "keydown" && matchesHotkey(e, keys.clearTerminal)) {
         term.clear();

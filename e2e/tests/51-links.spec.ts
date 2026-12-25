@@ -78,6 +78,22 @@ test("a path is one link however it is wrapped, framed or cut", async ({ page, e
   await project.clean();
 });
 
+test("Escape closes a menu, and the program below hears nothing of it", async ({ page }) => {
+  test.skip(onWindows, "cat -v shows the keys, and is there on a Mac and on Linux");
+  await expectScreen(screen(page)).toMatch(/\S/);
+  await run(page, "clear; echo Docs at https://vite.dev; cat -v");
+  await expectScreen(screen(page)).toMatch(/^Docs at/m);
+  await press(page, "vite.dev");
+  const links = page.getByRole("menu", { name: "Link" });
+  await expect(links).toBeVisible();
+  // On a busy computer the keys are still in the terminal when the menu is there already.
+  await page.locator(".xterm-helper-textarea").first().evaluate((el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true })));
+  await expect(links).toBeHidden();
+  await run(page, "after");
+  await expectScreen(screen(page)).toMatch(/^after$/m);
+  await expectScreen(screen(page)).not.toContain("^[");
+});
+
 test("where several files fit, somebody chooses, and what is no file is no link", async ({ page }) => {
   const project = makeProject();
   for (const file of ["web/pages/index.ts", "web/server/index.ts"]) project.write(file, "x\n");

@@ -212,6 +212,7 @@ environment:
 - Press the button at the top right of the terminal. On a phone a session with Claude Code or Codex opens with its words, and the terminal is one swipe away
 - Below its words the box writes to the agent, answers its questions and stops it
 - A conversation of any length is there at once. Scroll up for what was said earlier, or search it with `⌘F`
+- **Find any past conversation** with `⌘P` (`Ctrl+Shift+P` elsewhere), by its name, its folder or the words of any request, and press Enter to go on with it. "Past conversations" in the `+` menu lists them all, on a phone too. One that is open already is shown instead of opened twice. Claude Code deletes its conversations after 30 days, unless you set another time there
 - Tron reads the files that Claude Code and Codex keep on the computer they run on. It works for agents on this computer, and on another one where Tron runs. It does not work for an agent that you start over SSH
 
 ### Agents that open terminals
