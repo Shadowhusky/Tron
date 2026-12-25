@@ -105,13 +105,13 @@ test("remote access waits until it is turned on, then stays on", async () => {
       // The list shows it, so no notice says it again.
       await expect(page.locator(".notice", { hasText: "Can use this computer now" })).toHaveCount(0);
 
-      // It has a terminal open here, so removing it asks first. Then it is out at once.
+      // Its terminal belongs to the app and goes on there, so nothing is lost. It is out at once.
+      await expect(page.locator(".session")).toHaveCount(2);
       await device.getByRole("button", { name: /^Remove/ }).click();
-      await expect(page.getByText("Its terminal on this computer closes, and it needs a new code to come back.")).toBeVisible();
-      await page.getByTestId("remove-device").click();
       await expect(browser.wait((m) => m.type === "refused")).resolves.toMatchObject({ why: "removed" });
       expect(await browser.untilClosed()).toBe(true);
       await expect(page.getByText("No device can use this computer yet.")).toBeVisible();
+      await expect(page.locator(".session")).toHaveCount(2);
     } finally {
       browser.ws.terminate();
     }
