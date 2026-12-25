@@ -15,6 +15,8 @@ export const VERSION = versionIn(process.env.TRON_TEST_PACKAGE ? "package.json" 
 type AppFixture = {
   /** More environment for the app, e.g. `test.use({ appEnv: { SHELL: "/bin/bash" } })`. */
   appEnv: Record<string, string>;
+  /** Settings that are there from the first start on. */
+  appConfig: Record<string, unknown>;
   electronApp: ElectronApplication;
   page: Page;
 };
@@ -66,6 +68,8 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
 /** Dirty shells ask before they are discarded. Only the isolated test profile can skip that. */
 export async function quitTron(app: ElectronApplication): Promise<void> {
   if (app.process().exitCode !== null) return;
+  const { status, expectedStatus } = base.info();
+  if (status !== expectedStatus) for (const page of app.windows()) await tellWhatItShows(page);
   const profile = await app.evaluate(({ app, BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.destroy();
     return app.getPath("userData");
@@ -76,8 +80,9 @@ export async function quitTron(app: ElectronApplication): Promise<void> {
 
 export const test = base.extend<AppFixture>({
   appEnv: [{}, { option: true }],
+  appConfig: [{}, { option: true }],
 
-  electronApp: async ({ appEnv }, use) => {
+  electronApp: async ({ appEnv, appConfig }, use) => {
     // Isolate test data from the user's real application data
     const profilePath = fs.mkdtempSync(path.join(__dirname, "../.test-profile-"));
 
@@ -87,6 +92,7 @@ export const test = base.extend<AppFixture>({
     fs.writeFileSync(path.join(profilePath, "tron.config.json"), JSON.stringify({
       webServer: { enabled: false }, desktopNotifications: false, theme: "dark", viewMode: "terminal", lastVersion: VERSION,
       ...(provider && aiConfig ? { ai: aiConfig, providerConfigs: { [provider]: aiConfig } } : {}),
+      ...appConfig,
     }));
 
     const app = await launchTron(profilePath, appEnv);
@@ -99,7 +105,7 @@ export const test = base.extend<AppFixture>({
     }
   },
 
-  page: async ({ electronApp }, use, testInfo) => {
+  page: async ({ electronApp }, use) => {
     const page = await electronApp.firstWindow();
 
     // Debug logging to catch hidden React crashes
@@ -132,14 +138,16 @@ export const test = base.extend<AppFixture>({
     }
 
     await use(page);
-    if (testInfo.status !== testInfo.expectedStatus) {
-      console.log(await terminalsOf(page).catch(String));
-      console.log(`The page says:\n${await page.locator("body").ariaSnapshot({ timeout: 5_000 }).catch(String)}`);
-    }
   },
 });
 
-/** What every terminal shows and how its output ends, for a failure on a machine that nobody can look at. */
+/** For a failure on a machine that nobody can look at. */
+async function tellWhatItShows(page: Page) {
+  console.log(await terminalsOf(page).catch(String));
+  console.log(`The page says:\n${await page.locator("body").ariaSnapshot({ timeout: 5_000 }).catch(String)}`);
+}
+
+/** What every terminal shows and how its output ends. */
 const terminalsOf = (page: Page) =>
   page.evaluate(async () => {
     const ids = [...document.querySelectorAll<HTMLElement>("[data-pane-session]")].map((el) => el.dataset.paneSession!);

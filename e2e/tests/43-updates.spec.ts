@@ -14,10 +14,14 @@ const NOTES = "Read what an agent changed.\n\n## New\n\n- **Changes.** Mark line
 /** Stands in for the part that talks to GitHub and to the installer. */
 async function pretend(app: ElectronApplication, notes = NOTES) {
   const none = { status: "idle", updateInfo: { version: "9.9.0", releaseNotes: notes }, downloadProgress: null, failed: null, lastError: null };
-  await app.evaluate(({ ipcMain }, { notes, none }) => {
+  await app.evaluate(({ BrowserWindow, ipcMain }, { notes, none }) => {
     const asked: string[] = [];
     const now = { asked, told: none, isFree: false };
     Object.assign(globalThis, { now });
+    // A finished package looks for new versions by itself, and what it hears has no place here.
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    const send = webContents.send.bind(webContents);
+    webContents.send = (channel, ...about) => void ((channel === "updater.status" && about[0] !== now.told) || send(channel, ...about));
     ipcMain.removeHandler("updater.isFree");
     ipcMain.handle("updater.isFree", () => now.isFree);
     ipcMain.removeHandler("updater.getStatus");
