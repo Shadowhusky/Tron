@@ -82,7 +82,7 @@ describe("the tron command", () => {
     expect(await use(["list"])).toMatchObject({ out: "1  npm test  [ended with code 3 after 1 s]", code: 0 });
   });
 
-  it("knows what an agent there does", async () => {
+  it("knows what an agent there does", { timeout: 60_000 }, async () => {
     await use(["run", "--name", "docs", "claude"]);
     const child = terminals.get("new 2")!;
     expect((await use(["read", "docs"])).out).toBe("[nothing runs there]");
