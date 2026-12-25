@@ -68,6 +68,45 @@ test("a conversation is found by what was asked in it, and goes on in its folder
   expect(agents.starts).toHaveLength(1);
 });
 
+test("Enter means the first hit for the words, also before that is there", async () => {
+  await page.keyboard.press(PALETTE);
+  const input = page.getByTestId("command-palette-input");
+  await expect(input).toBeFocused();
+  // Nothing has this name, so at first only a question to Tron is there.
+  await input.fill("five cents");
+  await input.press("Enter");
+  await expect(page.locator(".session-row")).toHaveCount(2);
+  await expect.poll(() => agents.starts.at(-1)?.cwd, { timeout: 20_000 }).toBe(shop);
+
+  // The list shows the newest ones, and goes on doing that until those with the words are there.
+  await page.locator(".session-row").first().click();
+  await page.getByTestId("tab-create-dropdown").click();
+  await page.getByTestId("open-past").click();
+  await expect(page.getByRole("option")).toHaveCount(2);
+  const words = page.getByTestId("conversations-input");
+  await words.fill("whole list");
+  await words.press("Enter");
+  await expect(page.getByTestId("past-thread").locator("h3")).toHaveText("Why is the login page so slow?");
+  await page.keyboard.press("Escape");
+  await words.fill("cart");
+  await words.press("Enter");
+  await expect(page.getByTestId("past-thread")).toBeHidden();
+  await expect(page.locator(".session-row")).toHaveCount(2);
+  await expectScreen(terminal(page)).toContain("Done, in all three places.");
+  expect(agents.starts).toHaveLength(1);
+
+  // Whoever wants to ask something does not wait for conversations that never come.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("terminal.conversations");
+    ipcMain.handle("terminal.conversations", () => new Promise(() => {}));
+  });
+  await page.keyboard.press(PALETTE);
+  await input.fill("how does all of this work");
+  await input.press("Enter");
+  await expect(page.getByTestId("command-palette")).toBeHidden({ timeout: 8_000 });
+  await expect(page.locator(".session-row")).toHaveCount(2);
+});
+
 test("on a phone it goes on in the app, and opens with its words", async ({ browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, PHONE);
@@ -186,8 +225,8 @@ test.describe("what an agent has said", () => {
   test("shows the place also where the words cannot be seen, and starts nothing while a key is held", async () => {
     await page.getByTestId("tab-create-dropdown").click();
     await page.getByTestId("open-past").click();
-    await page.getByTestId("conversations-input").fill("example.com/coins");
     await expect(row(page, FRANCS)).toBeVisible();
+    await page.getByTestId("conversations-input").fill("example.com/coins");
     await page.keyboard.down("Enter");
     const link = past(page).getByRole("link", { name: "the rules of the bank" });
     await expect(link).toBeInViewport();

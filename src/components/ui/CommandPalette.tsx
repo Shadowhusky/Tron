@@ -48,6 +48,8 @@ interface Row {
   line?: LineColour;
   /** It leads to something else in here. */
   isInside?: boolean;
+  /** It takes a moment to find. As long as not everything is there, others may still come in above it. */
+  isLate?: boolean;
   run: () => void;
 }
 
@@ -66,6 +68,8 @@ const FEW = 5;
 /** For whoever types on, and before the files of all conversations are read. */
 const PAUSE = 120;
 const LONG_PAUSE = 300;
+/** So long Enter waits for past conversations. Nobody has to wait for them who only wants to ask something. */
+const PATIENCE = 1_000;
 
 interface Place {
   id: string;
@@ -154,6 +158,9 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
   const [query, setQuery] = useState(initialQuery);
   const search = query.trim();
   const [at, setAt] = useState(0);
+  // Somebody went to a row themselves. Otherwise Enter means the first hit for the words, also when that is still to come.
+  const [isChosen, setChosen] = useState(false);
+  const [waits, setWaits] = useState<false | number>(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const moved = useRealMove();
@@ -216,6 +223,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
         label: one.title,
         when,
         isSaid: true,
+        isLate: true,
         detail: hit ? <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</> : `${one.agent} in ${extractFilename(one.folder) || one.folder}${one.isElsewhere ? ", open in another program. This makes a copy" : ""}`,
         run: () => void goOnWith(one),
         // Whoever looks for something that was said wants to read it first.
@@ -243,7 +251,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
             revealSession(p.id);
             window.dispatchEvent(new CustomEvent("tron:find", { detail: { sessionId: p.id, place, query: search } }));
           };
-          found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section, run, isSaid: kind === "said" });
+          found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section, run, isSaid: kind === "said", isLate: true });
         }
       };
       inside("Printed in", "printed", "terminal");
@@ -251,10 +259,10 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
     }
     if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) found.push(...talks.slice(0, FEW));
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
-      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(search) });
+      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", isLate: true, run: () => onAsk(search) });
     }
     if (!sessionsOnly && !isSshOnly() && search.length >= MIN_CONTENT_QUERY) {
-      found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, run: () => (setLooking("conversations"), setAt(0)) });
+      found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, isLate: true, run: () => (setLooking("conversations"), setAt(0), setChosen(false)) });
     }
     return found;
   }, [places, texts, past, inside, search, sessionsOnly, isPast, activeSessionId, actions, revealSession, goOnWith, onAsk]);
@@ -263,6 +271,10 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
   useEffect(() => {
     list.current?.querySelector(`[data-at="${current}"]`)?.scrollIntoView({ block: "nearest" });
   }, [current, reading]);
+  const isUpToDate = past?.search === search;
+  const isSettled = isPast ? isUpToDate : search.length < MIN_CONTENT_QUERY || (!!texts && (sessionsOnly || isUpToDate));
+  // More may come, but only below what is there already.
+  const isLooking = isPast && !!search && !(inside?.search === search && inside.isAll);
 
   const run = (row: Row | undefined) => {
     if (!row) return;
@@ -271,6 +283,22 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
     flushSync(onClose);
     row.run();
   };
+  const choose = (i: number) => {
+    setAt(i);
+    setChosen(true);
+    setWaits(false);
+  };
+  useEffect(() => {
+    if (!waits) return;
+    const isThere = isSettled && (rows.length > 0 || !isLooking);
+    if (isPast && !isThere) return;
+    const timer = setTimeout(() => {
+      setWaits(false);
+      // Those that are still shown for the words before are not meant.
+      run(isThere ? rows[0] : rows.find(({ section }) => section !== "Past conversations"));
+    }, isThere ? 0 : waits + PATIENCE - Date.now());
+    return () => clearTimeout(timer);
+  });
 
   const dialog = { variants: slideDown, className: "palette", role: "dialog", inert: !present, "aria-modal": true, "aria-label": reading?.past.title ?? "Search", "data-testid": sessionsOnly ? "tab-search-palette" : HINT[looking].testId };
   if (reading) {
@@ -285,8 +313,6 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
       </motion.div>
     );
   }
-  // More may come, but only below what is there already.
-  const isLooking = isPast && !!search && !(inside?.search === search && inside.isAll);
   return (
     <motion.div {...dialog}>
       <input
@@ -303,15 +329,19 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
         onChange={(e) => {
           setQuery(e.target.value);
           setAt(0);
+          setChosen(false);
+          setWaits(false);
         }}
         onKeyDown={(e) => {
           const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
           if (step) {
             e.preventDefault();
-            setAt((current + step + rows.length) % Math.max(1, rows.length));
+            choose((current + step + rows.length) % Math.max(1, rows.length));
           } else if (e.key === "Enter") {
             e.preventDefault();
-            run(rows[current]);
+            const row = rows[current];
+            if (!isChosen && (row ? row.isLate && !isSettled : !isSettled || isLooking)) setWaits(Date.now());
+            else run(row);
           } else if (e.key === "Escape") {
             e.preventDefault();
             onClose();
@@ -333,7 +363,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
               aria-selected={i === current}
               data-at={i}
               data-line={row.line}
-              onPointerMove={(e) => moved(e) && setAt(i)}
+              onPointerMove={(e) => moved(e) && choose(i)}
               onClick={() => run(row)}
             >
               {row.line && <i className="dot" aria-hidden />}
