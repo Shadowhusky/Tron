@@ -6,7 +6,7 @@ import { useRow } from "../../changes/requests";
 import { headingOf } from "../../changes/rows";
 import { Pictures } from "../../../components/ui/Pictures";
 import { useAddresses } from "../../box/pictures";
-import { countSteps, type EndingItem, type PlanItem, type Section, type StepRow, type TextItem, type ThreadItem } from "../threadModel";
+import { countSteps, inShort, type EndingItem, type PlanItem, type Section, type StepRow, type TextItem, type ThreadItem } from "../threadModel";
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
 import { useInSight } from "../useInSight";
@@ -134,8 +134,6 @@ function joinEnding(items: ThreadItem[]): ThreadItem[] {
   return joins ? items.slice(0, -1) : items;
 }
 
-const stays = (item: ThreadItem) => item.kind === "answer" || item.kind === "ending";
-
 function timeTaken({ source }: Section): string {
   const from = source[0]?.payload?.startedAt;
   const until = source.map((s) => s.payload?.finishedAt).filter(Boolean).at(-1);
@@ -186,7 +184,7 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds,
   const pinned = useScrolledPast(planBox, head, running && !!plan);
 
   const rows = joinEnding(items);
-  const inSight = isClosed ? items.filter(stays) : from ? rows.filter((item, i) => i >= from || stays(item) || item.kind === "plan") : rows;
+  const inSight = isClosed ? inShort(items) : from ? rows.filter((item, i) => i >= from || item.kind === "plan") : rows;
   const held = hides ? countSteps(items.slice(0, from)) : steps;
   const stoppedAt = last && !running && rows !== items ? rows.at(-1) : undefined;
   const goAgain = () => ask(CONTINUE);

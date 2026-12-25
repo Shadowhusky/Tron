@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
 import type { Language } from "../../shared/transcript.cjs";
 import { TheirThread } from "../features/agent/theirThread";
-import { readThread, type ThreadItem } from "../features/agent/threadModel";
+import { inShort, readThread, type ThreadItem } from "../features/agent/threadModel";
 
 const load = createRequire(import.meta.url);
 const transcript: typeof import("../../shared/transcript.cjs") = load("../../shared/transcript.cjs");
@@ -108,6 +108,14 @@ describe("what stands in the file of Claude Code", () => {
     expect(shown(steps)).toEqual(["separator: Sort the mail", "system: Begun on schedule"]);
     expect(readLine(JSON.stringify({ type: "last-prompt", lastPrompt: `${task.slice(0, 60)}…` }))[0].was).toBe("Sort the mail");
     expect(readLine(user('<pasted_content id="3f0a">\nError: 404\n</pasted_content id="3f0a">\nWhy is that?'))[0].asks?.text).toBe("Error: 404\nWhy is that?");
+  });
+
+  it("goes on by itself when something has ended, and the last answer is the one that counts", () => {
+    const lines = [user("Watch the build"), text("It runs.", true), user("<task-notification>ended</task-notification>"), uses("t1", "Bash", { command: "npm test" }), got("t1", "ok"), text("It has passed.", true)];
+    const [{ items }, ...others] = readThread(new TheirThread(lines.flatMap(readLine)).steps, { running: false, pending: null });
+    expect(others).toEqual([]);
+    expect(items.map(({ kind }) => kind)).toEqual(["answer", "note", "step", "answer"]);
+    expect(inShort(items)).toMatchObject([{ kind: "answer", text: "It has passed." }]);
   });
 
   it("quotes what went wrong, for Tron's own advice is about its own models", () => {

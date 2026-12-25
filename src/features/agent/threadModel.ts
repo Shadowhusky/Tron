@@ -421,6 +421,12 @@ function keep<T extends object>(before: T | undefined, next: T): T {
 export const countSteps = (items: ThreadItem[]) =>
   items.filter((item) => item.kind === "step" && !item.thinks && !/^(?:following|beside)$/.test(item.source?.step ?? "")).length;
 
+/** What is left of a request whose steps are folded. An agent that goes on by itself says something at the end of every turn, and the last words count. */
+export function inShort(items: ThreadItem[]): ThreadItem[] {
+  const answer = items.map(({ kind }) => kind).lastIndexOf("answer");
+  return items.filter(({ kind }, i) => i === answer || kind === "ending");
+}
+
 const partsOf = (steps: AgentStep[], running: boolean) => {
   const parts = split(steps);
   return !parts.length && running ? [[]] : parts;
