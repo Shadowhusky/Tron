@@ -81,18 +81,31 @@ function AnswerTools({ text, plan }: { text: string; plan: boolean }) {
   );
 }
 
-export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd, made }: { item: AnswerItem; cwd?: string; made?: Row | null }) {
+/** What an agent says, with its formatting, its code, and links to the pages and files that it names. */
+function Said({ text, growing = false, cwd }: { text: string; growing?: boolean; cwd?: string }) {
   const { sessionId, isSsh } = useThread();
-  const answer = useRef<HTMLDivElement>(null);
-  const { text, growing, plan } = item;
-  useFileLinks(answer, { text, growing, sessionId, isSsh, cwd });
-  const tools = !growing && <AnswerTools text={text} plan={plan} />;
+  const words = useRef<HTMLDivElement>(null);
+  useFileLinks(words, { text, growing, sessionId, isSsh, cwd });
   const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : text), [text, growing]);
   return (
+    <div ref={words} className="answer-text" onClick={(e) => followLink(e, { sessionId, isSsh, cwd })}>
+      {blocks.map((block, i) => <AnswerBlock key={i} block={block} links={links} growing={growing} />)}
+    </div>
+  );
+}
+
+/** What it says between two steps. */
+export const ThreadMessage = memo(function ThreadMessage({ text, cwd }: { text: string; cwd?: string }) {
+  return <div className="thread-message"><Said text={text} cwd={cwd} /></div>;
+});
+
+export const ThreadAnswer = memo(function ThreadAnswer({ item, cwd, made }: { item: AnswerItem; cwd?: string; made?: Row | null }) {
+  const { sessionId } = useThread();
+  const { text, growing, plan } = item;
+  const tools = !growing && <AnswerTools text={text} plan={plan} />;
+  return (
     <div className="answer" data-growing={growing || undefined}>
-      <div ref={answer} className="answer-text" onClick={(e) => followLink(e, { sessionId, isSsh, cwd })}>
-        {blocks.map((block, i) => <AnswerBlock key={i} block={block} links={links} growing={growing} />)}
-      </div>
+      <Said text={text} growing={growing} cwd={cwd} />
       {made && !growing ? <MadeLine sessionId={sessionId} row={made}>{tools}</MadeLine> : tools}
     </div>
   );

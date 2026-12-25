@@ -20,7 +20,7 @@ const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (
 
 const TURNS: Record<string, Turn[]> = {
   "Fix the total in the cart": [
-    { says: "I look at the cart and its tests first." },
+    { says: "I look at `src/cart.ts` and its tests first. Two things can go wrong there:\n\n- the **discount**, which is taken for each item\n- the rounding" },
     { uses: ["Read", { file_path: "/srv/shop/src/cart.ts" }], got: "1\texport const total = 1" },
     { uses: ["Bash", { command: "npm test -- --reporter=dot --run src/cart.test.ts 2>&1 | tail -40", description: "Run the tests of the cart" }], got: "2 failed", failed: true, takes: 4000 },
     { uses: ["AskUserQuestion", { questions: [{ question: "Round each item, or the sum?" }] }], got: 'Your questions have been answered: "Round each item, or the sum?"="The sum". You can now continue with these answers in mind.' },
@@ -82,6 +82,7 @@ test.describe("in the app", () => {
     // Sent while it works.
     await run(page, "Leave the discount as it is");
     await expectScreen(terminal(page)).toContain("Do you want to proceed?");
+    await expect(talk(page).locator(".thread-message li strong")).toHaveText("discount");
     await expect(steps(page)).toHaveText(["Read src/cart.ts", /^Run the tests of the cart2 failed$/, "Leave the discount as it isAdded", "The sumYour answer", "Run npm testWaiting for you"]);
     await expect(page.locator(".session-row")).toContainText("Needs you");
     await expectTidy(page, "a question in the conversation of Claude Code");

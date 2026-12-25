@@ -149,10 +149,6 @@ button.step-line > * { pointer-events: none; }
   line-height: 1.55;
 }
 .step-none { padding: 2px 0 2px 24px; color: var(--ink-3); font-size: 13.5px; line-height: 20px; }
-.step-thought > .answer-text { overflow-wrap: anywhere; }
-.step-thought > .answer-text > * + * { margin-top: 8px; }
-.step-thought > .answer-text :is(h1, h2, h3, h4, h5, h6) { padding-top: 2px; font-size: inherit; }
-.step-thought > .answer-text strong { color: var(--ink); }
 
 .code-field { position: relative; border-radius: 8px; background: var(--field); }
 .code-field pre {
@@ -238,7 +234,7 @@ button.step-line > * { pointer-events: none; }
 }
 .plan-pop:focus { outline: none; }
 
-.thread-message { padding: 6px 0; color: var(--ink-2); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+.thread-message { padding: 6px 0; color: var(--ink-2); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 
 .answer { position: relative; padding-top: 10px; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .thread-body > .answer:first-child { padding-top: 2px; }
@@ -265,6 +261,11 @@ button.step-line > * { pointer-events: none; }
 .answer-text :is(th, td):first-child { text-align: left; }
 .answer-text tr:last-child > td { border-bottom: 0; }
 .answer-text th { color: var(--ink-3); font-weight: 500; }
+/* What stands between the steps is quieter than the answer. */
+:is(.step-thought, .thread-message) > .answer-text { overflow-wrap: anywhere; }
+:is(.step-thought, .thread-message) > .answer-text > * + * { margin-top: 8px; }
+:is(.step-thought, .thread-message) > .answer-text :is(h1, h2, h3, h4, h5, h6) { padding-top: 2px; font-size: inherit; }
+:is(.step-thought, .thread-message) > .answer-text strong { color: var(--ink); }
 
 .answer-tools { position: absolute; top: calc(100% + 6px); left: -10px; display: flex; }
 .answer-tools:not([data-plan]), .code-tools { opacity: 0; }

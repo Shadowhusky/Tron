@@ -10,7 +10,7 @@ import { countSteps, inShort, type EndingItem, type PlanItem, type Section, type
 import { formatTime } from "../stepText";
 import { useThread } from "../threadContext";
 import { useInSight } from "../useInSight";
-import { ThreadAnswer } from "./ThreadAnswer";
+import { ThreadAnswer, ThreadMessage } from "./ThreadAnswer";
 import { Field, Mark } from "./ThreadParts";
 import { PinnedPlan, PlanRows } from "./ThreadPlan";
 import { ThreadStep } from "./ThreadStep";
@@ -83,7 +83,6 @@ function Ending({ item, section: { prompt, along, isCut }, last }: { item: Endin
 }
 
 function Line({ item }: { item: TextItem }) {
-  if (item.kind === "message") return <p className="thread-message">{item.text}</p>;
   return (
     <div className="step" data-kind={item.kind}>
       <div className="step-row">
@@ -198,6 +197,8 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds,
         return <div key={item.key} ref={planBox} className="thread-plan"><PlanRows todos={item.todos} /></div>;
       case "ending":
         return <Ending key={item.key} item={item} section={section} last={last && !running} />;
+      case "message":
+        return <ThreadMessage key={item.key} text={item.text} cwd={cwd} />;
       default:
         return <Line key={item.key} item={item} />;
     }
