@@ -139,7 +139,7 @@ class SSHSession {
     const size = { cols: this.cols, rows: this.rows };
     const canKeep = !!keepAs && !onlyShells.has(where);
     await this.#signIn(config, profiles);
-    const kept = canKeep ? await openKept(this.#client, { id: keepAs, seen: isBack ? this.#seen : null, ...size }) : null;
+    const kept = canKeep ? await openKept(this.#client, { id: keepAs, seen: isBack ? this.#seen : null, cwd: config.cwd, ...size }) : null;
     const plain = () => openPlain(this.#client, size);
     const shell = kept ?? (await plain().catch(async (error) => {
       if (!canKeep || this.#abandoned || !(await isOver(this.#client))) throw error;

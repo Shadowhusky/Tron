@@ -47,7 +47,7 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
   const long = said.length > LONG.characters || lines > LONG.lines;
   const [whole, setWhole] = useState(false);
   const codeId = useId();
-  const no = yes === "Run" ? "Don’t run" : yes === "Start" ? "Not yet" : "Don’t allow";
+  const no = { Run: "Don’t run", Start: "Not yet", Stop: "Let it run", Allow: "Don’t allow" }[yes];
 
   return (
     <div className="decision" role="alertdialog" aria-label={title} aria-describedby={code || facts ? codeId : undefined} data-testid="approval">

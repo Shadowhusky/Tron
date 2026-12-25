@@ -36,8 +36,13 @@ export const emptyLine = async (sessionId: string) => typists.get(sessionId)?.em
 export const pasteInto = (sessionId: string, text: string) => typists.get(sessionId)?.paste(text);
 
 /** Types a line in the terminal, for the shell or for the program that has it, and Return. */
-export function typeLine(sessionId: string, text: string) {
+export async function typeLine(sessionId: string, text: string) {
   // An agent would take the Return for a part of the text.
   if (readAgentTitle(sessionId) || opensAgent(runningCommand(sessionId) ?? "")) return sendAsPaste(sessionId, text);
-  void typists.get(sessionId)?.type(text);
+  await typists.get(sessionId)?.type(text);
+}
+
+/** Settles once a terminal that was just opened is on the page. */
+export async function whenMounted(sessionId: string, patience = 5_000) {
+  for (const until = Date.now() + patience; !typists.has(sessionId) && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 20));
 }

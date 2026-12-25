@@ -28,6 +28,8 @@ interface AgentState {
   isThinking: boolean;
   pendingCommand: string | null;
   pendingKind?: ApprovalKind;
+  /** The name of the terminal that it is about, where there are several. */
+  pendingPlace?: string;
   permissionResolve: ((allowed: boolean) => void) | null;
   alwaysAllowSession: boolean;
   isOverlayVisible: boolean;
@@ -544,7 +546,7 @@ export const useAgent = (sessionId: string) => {
     setAgentThread: (thread: AgentStep[] | ((prev: AgentStep[]) => AgentStep[])) => store.setAgentThread(sessionId, thread),
     setIsAgentRunning: (isRunning: boolean) => store.updateState(sessionId, { isAgentRunning: isRunning }),
     setIsThinking: (isThinking: boolean) => store.updateState(sessionId, { isThinking }),
-    setPendingCommand: (cmd: string | null, kind?: ApprovalKind) => store.updateState(sessionId, { pendingCommand: cmd, pendingKind: kind }),
+    setPendingCommand: (cmd: string | null, kind?: ApprovalKind, place?: string) => store.updateState(sessionId, { pendingCommand: cmd, pendingKind: kind, pendingPlace: place }),
     setPermissionResolve: (resolve: ((allowed: boolean) => void) | null) => store.updateState(sessionId, { permissionResolve: resolve }),
     setAlwaysAllowSession: (allow: boolean) => store.updateState(sessionId, { alwaysAllowSession: allow }),
     isOverlayVisible: state.isOverlayVisible,

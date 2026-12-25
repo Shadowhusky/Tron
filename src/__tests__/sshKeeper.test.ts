@@ -18,9 +18,9 @@ const MARKS = /\x1b\]1337;[^\x07]*\x07/g;
 let count = 0;
 const newName = () => `ssh-test-${process.pid}-${++count}`;
 /** Opens the shell with this name there, and listens like the app. */
-async function connect(name: string | undefined, session = new SSHSession(), size = [100, 30]) {
+async function connect(name: string | undefined, session = new SSHSession(), size = [100, 30], cwd?: string) {
   const { port, fingerprint } = computer;
-  const shell = await session.connect({ host: "127.0.0.1", port, username: "sam", authMethod: "password", password: "x", fingerprint }, size[0], size[1], { keepAs: name });
+  const shell = await session.connect({ host: "127.0.0.1", port, username: "sam", authMethod: "password", password: "x", fingerprint, cwd }, size[0], size[1], { keepAs: name });
   return Object.assign(listenTo(session), shell);
 }
 function listenTo(session: SSHSession) {
@@ -40,6 +40,16 @@ function listenTo(session: SSHSession) {
 }
 
 describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_000 }, () => {
+  it("begins in the folder that it is told, or at home where that is not there", async () => {
+    computer = await startComputer({ keeps: true });
+    const first = await connect(newName());
+    await first.run("mkdir -p 'my work/a'; echo made-$((40+2))", "made-42");
+    const second = await connect(newName(), undefined, undefined, `${computer.home}/my work/a`);
+    await second.run('echo "in ${PWD##*/}"', /^in a$/m);
+    const third = await connect(newName(), undefined, undefined, "/nowhere/at/all");
+    await third.run('[ "$PWD" -ef ~ ] && echo "at home-$((40+2))"', "at home-42");
+  });
+
   it("goes on where it was, to the letter, and nothing that was printed meanwhile is missing", async () => {
     computer = await startComputer({ keeps: true });
     const here = await connect(newName());

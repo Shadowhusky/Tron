@@ -38,6 +38,7 @@ interface SSHConnectionConfig {
   cols?: number;
   rows?: number;
   sessionId?: string;
+  cwd?: string;
 }
 
 interface SSHProfile {

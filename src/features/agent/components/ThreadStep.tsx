@@ -4,6 +4,7 @@ import { useUnfold } from "../../../hooks/useUnfold";
 import { fadeAway } from "../../../utils/glide";
 import { openFile, openPage } from "../links";
 import { copyText, readOutput } from "../stepOutput";
+import { isCommand } from "../stepText";
 import { useThread } from "../threadContext";
 import type { StepRow } from "../threadModel";
 import { Countdown, CopyIcon, Elapsed, Field, Mark } from "./ThreadParts";
@@ -81,7 +82,7 @@ function Output({ row, cut, cwd }: { row: StepRow; cut: boolean; cwd?: string })
   }
   if (!output.text && !output.command) return null;
   return (
-    <Field tools={tools} end={deed.kind === "run"}>
+    <Field tools={tools} end={isCommand(deed)}>
       {output.command && <b>{output.command}{output.text && "\n\n"}</b>}
       {output.text}
     </Field>

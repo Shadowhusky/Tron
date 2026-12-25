@@ -55,6 +55,7 @@ describe("names", () => {
     expect(nameFromCommand("npm run dev")).toBe("npm run dev");
     for (const glance of ["cd ~/work", "ls", "git status", " clear "]) expect(nameFromCommand(glance)).toBeNull();
     expect(nameFromCommand("lsof -i :3000")).toBe("lsof -i :3000");
+    expect(nameFromCommand(`PATH=/opt/bin:$PATH NAME="a b" npm start`)).toBe("npm start");
     expect(nameFromCommand(`docker compose ${"x".repeat(60)}`)).toHaveLength(33);
   });
 });

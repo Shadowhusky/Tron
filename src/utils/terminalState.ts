@@ -194,13 +194,13 @@ function isTuiExited(output: string): boolean {
  */
 export async function attemptTuiExit(
   tui: string,
-  writeToTerminal: (text: string, isRaw?: boolean) => Promise<void> | void,
+  writeToTerminal: (keys: string) => Promise<void> | void,
   readTerminal: (lines: number) => Promise<string>,
 ): Promise<{ exited: boolean; attempts: string[] }> {
   const seq = getTuiExitSequence(tui);
   const attempts: string[] = [];
   for (const step of seq) {
-    await writeToTerminal(step.keys, true);
+    await writeToTerminal(step.keys);
     attempts.push(step.desc);
     await new Promise(r => setTimeout(r, step.wait));
     const output = await readTerminal(30);
@@ -227,6 +227,13 @@ export function detectTuiProgram(output: string): string | null {
     if (matches >= 1 && patterns.length <= 2) return name;
   }
   return null;
+}
+
+/** What a terminal shows from its last line with this command on. A narrow one breaks that line. */
+export function shownSince(screen: string, command: string): string {
+  const letters = [...command.trim().split("\n")[0].slice(0, 80)].map((letter) => (letter === " " ? "\\s+" : letter.replace(/[.*+?^${}()|[\]\\]/, "\\$&")));
+  const line = [...screen.matchAll(new RegExp(letters.join("\\n?"), "g"))].at(-1);
+  return line ? screen.slice(screen.lastIndexOf("\n", line.index) + 1) : screen;
 }
 
 /** The last line of a shell that waits, where it ends in none of the usual signs. */

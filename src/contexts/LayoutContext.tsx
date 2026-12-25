@@ -19,7 +19,7 @@ import { leftBy, putAbove } from "../services/sessionPicture";
 import { onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
-import { connectSavedHost, type ShellThere } from "../services/savedHosts";
+import { connectSavedHost, signsInAlone, type ShellThere } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
 import { showSection } from "../features/settings/currentSection";
 import { resolveSection } from "../features/settings/sections";
@@ -127,6 +127,8 @@ interface LayoutContextType {
   renameTab: (sessionId: string, title: string, opts?: { force?: boolean }) => void;
   /** A new session in a folder on the machine of another, in a tab right after its own. A title is kept for good. */
   openFolder: (besideId: string, cwd: string, title?: string, way?: "there" | "below" | "beside") => Promise<string>;
+  /** Whether that works on the machine of this session without asking for a password. */
+  canOpenBelow: (sessionId: string) => Promise<boolean>;
   showBeside: (besideId: string, what: { file: string } | { url: string }) => void;
   /** Check whether the tab containing sessionId has its title locked (user-renamed or auto-named). */
   isTabTitleLocked: (sessionId: string) => boolean;
@@ -1403,9 +1405,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const source = sessions.get(besideId);
     const connection = source?.remoteUrl ? getRemoteConnectionId(besideId) : null;
     if (source?.remoteUrl && !connection) throw new Error("This machine cannot be reached now.");
-    const sessionId = connection ? (await createRemotePTY(connection, cwd)).sessionId : await createPTY(cwd);
+    const profile = source?.sshProfileId;
+    const sessionId = connection ? (await createRemotePTY(connection, cwd)).sessionId : profile ? (await connectSavedHost(profile, undefined, cwd)).sessionId : await createPTY(cwd);
     const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
-    setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...(connection && { remoteUrl: source!.remoteUrl }) }));
+    const machine = connection ? { remoteUrl: source!.remoteUrl } : profile ? { sshProfileId: profile } : {};
+    setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, ...named, cwd, aiConfig: source?.aiConfig || aiService.getConfig(), ...machine }));
     const root: LayoutNode = { type: "leaf", sessionId };
     if (way === "beside") {
       setTabs((prev) => prev.map((t) => (subtreeContainsSession(t.root, besideId) ? { ...t, root: splitBeside(t.root, besideId, root) } : t)));
@@ -1420,6 +1424,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     });
     if (way === "there") setActiveTabId(tab.id);
     return sessionId;
+  };
+
+  const canOpenBelow = async (sessionId: string) => {
+    const { remoteUrl, sshProfileId } = sessions.get(sessionId) ?? {};
+    if (remoteUrl) return !!getRemoteConnectionId(sessionId);
+    return sshProfileId ? signsInAlone(sshProfileId) : !isSshOnly();
   };
 
   /** Shows a file or a page beside a terminal, in the place of the one that was shown there before. Nobody loses the keys. */
@@ -2111,6 +2121,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         toggleMaximizePane,
         renameTab,
         openFolder,
+        canOpenBelow,
         showBeside,
         isTabTitleLocked,
         lockTabTitle,

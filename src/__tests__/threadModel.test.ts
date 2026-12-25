@@ -87,6 +87,21 @@ describe("readThread", () => {
     expect(only([], { ...busy, pending: "Write file: /home/sam/atlas/src/a.ts" })).toEqual(["waiting | Write src/a.ts | Waiting for you"]);
   });
 
+  it("says which keys, and what is to be stopped", () => {
+    const asks = (pending: string, kind: Now["kind"]) => only([], { ...busy, pending, kind });
+    expect(asks("[Ctrl+C][Enter]", "keys")).toEqual(["waiting | Press Ctrl+C, Enter | Waiting for you"]);
+    expect(asks("yes[Enter]", "keys")).toEqual(["waiting | Type yes[Enter] in the terminal | Waiting for you"]);
+    expect(asks("npm run dev", "stop")).toEqual(["waiting | Stop npm run dev | Waiting for you"]);
+    expect(asks("?", "stop")).toEqual(["waiting | Stop what runs in the terminal | Waiting for you"]);
+  });
+
+  it("tells what goes on from what has ended, and names the terminal it looked at", () => {
+    const starts: AgentStep = { step: "executed", output: "npm run api\n---\nlistening on 8080", payload: { tool: "run_in_terminal", command: "npm run api" } };
+    const beside: AgentStep = { step: "beside", output: "Beside npm run dev" };
+    const look: AgentStep = { step: "read_terminal", output: "Checking “npm run dev”: ready\n---\nready", payload: { tool: "read_terminal", terminal: 1 } };
+    expect(only([beside, starts, look])).toEqual(["quiet | Working beside npm run dev", "done | Started npm run api", "done | Checked npm run dev"]);
+  });
+
   it("reads steps that have no request, and typed commands after an answer", () => {
     expect(readThread([ran("ls")], idle)[0]).toMatchObject({ prompt: "", steps: 1 });
     const typed: AgentStep = { step: "executed", output: "git status\n---\nnothing to commit" };

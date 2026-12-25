@@ -101,8 +101,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const single = layout === "single";
 
   const own = useMemo(
-    () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd) : null),
-    [pendingCommand, agent.pendingKind, away, session?.cwd],
+    () => (pendingCommand ? describeApproval(pendingCommand, agent.pendingKind ?? "command", away, session?.cwd, agent.pendingPlace) : null),
+    [pendingCommand, agent.pendingKind, agent.pendingPlace, away, session?.cwd],
   );
   const wanted = useAsk(sessionId);
   const approval = own ?? wanted?.approval ?? null;

@@ -5,6 +5,7 @@ export const SPLIT = "\n---\n";
 
 const WORDS = {
   run: ["Running", "Ran", "Run"],
+  start: ["Starting", "Started", "Start"],
   read: ["Reading", "Read", "Read"],
   write: ["Writing", "Wrote", "Write"],
   edit: ["Editing", "Edited", "Edit"],
@@ -32,6 +33,9 @@ export interface Deed {
   /** Doing the same thing again updates the row instead of adding one. */
   repeats?: boolean;
 }
+
+/** A command, whether it has ended or goes on in a terminal. */
+export const isCommand = ({ kind }: Deed) => kind === "run" || kind === "start";
 
 export type Tense = "now" | "done" | "ask" | "failed" | "stopped";
 
@@ -89,6 +93,7 @@ const HEADS: [RegExp, Reader][] = [
     result: Number(p._checkCount) > 1 ? `${p._checkCount} times` : "",
     repeats: true,
   })],
+  [/^Checking “(.+?)”: /, ([name]) => ({ kind: "look", subject: name })],
   [/^\(Terminal busy — auto-read\)$/, () => said("Waited for the terminal")],
   [/^\(Terminal busy for/, () => said("Skipped a command, the terminal was busy", { outcome: "skipped" })],
   [/^Terminal waiting for input$/, () => said("The terminal is waiting for input")],
@@ -105,6 +110,7 @@ const HEADS: [RegExp, Reader][] = [
   [/^Recalled (\d+) earlier turns?/, ([n]) => said(`Read ${plural(+n, "earlier message")}`)],
   [/^No earlier (?:conversation|turns)/, () => said("Found no earlier messages")],
   [/^Following (.+)$/, ([files]) => said(`Following ${files}`)],
+  [/^Beside ([\s\S]+)$/, ([what]) => said(`Working beside ${what}`)],
   [/^Loaded skill: (.+)$/, ([name]) => said(`Loaded the ${name} skill`)],
 
   [/^Blocked: ([\s\S]+)$/, ([detail]) => said("Skipped a command", { outcome: "skipped", detail })],
@@ -120,7 +126,6 @@ const HEADS: [RegExp, Reader][] = [
   [/^Internal error running .+?: ([\s\S]*)$/, ([detail]) => said("Something went wrong in Tron", { outcome: "failed", detail })],
 ];
 
-const COMMANDS = new Set(["execute_command", "run_in_terminal"]);
 const FILE_FROM_HEREDOC = /^cat\b(?=[^\n]*<<)[^\n]*?>{1,2}\s*("[^"]+"|'[^']+'|[^\s<>]+)/;
 
 const COUNTS = {
@@ -163,7 +168,11 @@ export function readStep({ output, payload }: AgentStep): Deed {
     if (deed.kind === "use" && /^User denied/.test(rest)) return { ...deed, outcome: "declined" };
     return deed;
   }
-  if (!payload?.tool || COMMANDS.has(payload.tool)) return readCommand(head, rest);
+  if (!payload?.tool || payload.tool === "execute_command") return readCommand(head, rest);
+  if (payload.tool === "run_in_terminal") {
+    const deed = readCommand(head, rest);
+    return deed.kind === "run" ? { ...deed, kind: "start" } : deed;
+  }
   if (payload.tool === "send_text") return said(head);
   const tool = /^mcp__(.+?)__(.+)$/.exec(head.split(" ")[0]);
   return { kind: "use", subject: tool ? `${tool[2].replaceAll("_", " ")} (${tool[1]})` : head.replace(/ \{[\s\S]*$/, "") };
@@ -199,6 +208,7 @@ function subjectOf({ kind, subject, where }: Deed, cwd?: string): Omit<StepText,
   const plain = (name: string) => ({ folder: "", name, full: name === subject ? "" : subject });
   switch (kind) {
     case "run":
+    case "start":
       return plain(shortCommand(subject, cwd));
     case "read":
     case "write":
@@ -228,7 +238,7 @@ export function sayDeed(deed: Deed, tense: Tense, cwd?: string): StepText {
     : tense === "now" ? now
     : tense === "ask" ? ask
     : tense === "stopped" ? `Stopped ${lower(now)}`
-    : tense === "failed" && deed.kind !== "run" ? `Couldn't ${lower(ask)}`
+    : tense === "failed" && !isCommand(deed) ? `Couldn't ${lower(ask)}`
     : done;
   return { verb, ...subjectOf(deed, cwd) };
 }

@@ -11,6 +11,8 @@ export interface SSHConfig {
   privateKeyPath?: string;
   password?: string;
   passphrase?: string;
+  /** Where a new shell begins. Only some can: those that outlive their connection. */
+  cwd?: string;
   /** Is set to the one of the computer that has answered. */
   fingerprint?: string;
 }

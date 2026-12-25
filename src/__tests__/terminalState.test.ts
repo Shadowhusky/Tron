@@ -5,7 +5,15 @@ import {
   autoCdCommand,
   isDuplicateScaffold,
   PROJECT_CMD_RE,
+  shownSince,
 } from "../utils/terminalState";
+
+it("shows a command and what came after it, also where its line is broken", () => {
+  const before = "harbor ❯ npm test\n Tests  24 passed\n";
+  expect(shownSince(`${before}harbor ❯ npm run api\nlistening`, "npm run api")).toBe("harbor ❯ npm run api\nlistening");
+  expect(shownSince(`${before}harbor ❯ node (a) [b]\n--por\nt 80\nlistening`, "node (a) [b] --port 80")).toBe("harbor ❯ node (a) [b]\n--por\nt 80\nlistening");
+  expect(shownSince(before, "npm start")).toBe(before);
+});
 
 // =============================================================================
 // classifyTerminalOutput

@@ -15,6 +15,7 @@ import {
   describeKeys as describeKeysUtil,
   autoCdCommand,
   attemptTuiExit,
+  shownSince,
   type TerminalState,
 } from "../../utils/terminalState";
 import agentPrompt from "./agent.md?raw";
@@ -50,6 +51,7 @@ import { holdsNativeCall } from "./agent/nativeCalls";
 import { excerpt, listing, MOST_FETCHED, readingRoom } from "./agent/reading";
 import { keep, keptBy } from "./agent/kept";
 import { reminder } from "./agent/reminder";
+import type { AgentTerminals } from "../../features/agent/terminals";
 import { makeRoom } from "./agent/room";
 import { claudeOf, claudeRequest, type Block, type Message, type Thought } from "./claude";
 import { canSee, canThink, chatRequest, type Wanted } from "./dialects";
@@ -1431,12 +1433,9 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
   async runAgent(
     prompt: string,
     executeCommand: (cmd: string) => Promise<string>,
-    writeToTerminal: (
-      cmd: string,
-      isRawInput?: boolean,
-      checkPermission?: boolean,
-    ) => Promise<void> | void,
-    readTerminal: (lines: number) => Promise<string>,
+    /** Presses keys, or types a command and Return. Somebody is asked, unless that has been done. */
+    writeToTerminal: (text: string, how?: "command" | "allowed", terminal?: number) => Promise<void> | void,
+    readTerminal: (lines: number, terminal?: number) => Promise<string>,
     onUpdate: (step: string, output: string, payload?: any) => void,
     sessionConfig?: AIConfig,
     signal?: AbortSignal,
@@ -1448,8 +1447,12 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
       sessionId?: string;
       rawUserTask?: string;
       isAlternateBuffer?: () => boolean;
-      /** Whether the shell waits at its prompt, once it has started. Null when it does not say. */
+      /** Whether a shell waits at its prompt, once it has started. Null when it does not say. */
       atPrompt?: () => Promise<boolean | null>;
+      /** Where the agent works while something goes on in the terminal of its session. */
+      terminals?: AgentTerminals;
+      /** Asks before what runs in the terminal is stopped. Throws when the answer is no. */
+      askToStop?: () => Promise<void>;
       conversation?: Array<{ role: string; content: string }>;
       /** The folder the session was in when it was last seen. */
       lastFolder?: () => string | undefined;
@@ -1481,11 +1484,12 @@ NEVER wrap commands in backticks or quotes. NEVER use markdown. Keep TEXT under 
 
     /** Where the terminal is: asked now, or else what the shell reported last. */
     const sessionFolder = async (): Promise<string | undefined> => {
-      if (!options?.sessionId) return undefined;
+      const id = options?.terminals?.id ?? options?.sessionId;
+      if (!id) return undefined;
       const now = await globalThis.window?.electron?.ipcRenderer
-        .invoke("terminal.getCwd", options.sessionId)
+        .invoke("terminal.getCwd", id)
         .catch(() => undefined);
-      return now || getRecentCompletedBlocks(options.sessionId, 1)[0]?.cwd || options.lastFolder?.() || undefined;
+      return now || getRecentCompletedBlocks(id, 1)[0]?.cwd || options?.lastFolder?.() || undefined;
     };
 
     /** Files are where the session is. `ssh` keeps them from being looked for on this computer once its connection is gone. */
@@ -1557,8 +1561,8 @@ ${skillsBlock}${toolsPrompt(offered, windowChars(), away)}
 
 {"tool":"run_in_terminal","command":"..."}
   Long-running / interactive commands: dev servers, scaffolders, vim, REPLs.
-  Then call read_terminal repeatedly to monitor — DO NOT run another command while one is running.
-  Tron auto-stops a previous server when you start a new one.
+  Then call read_terminal repeatedly to monitor — DO NOT run another command while an install or a build is running.
+  A server goes on when you run something else, which gets a terminal of its own then. To restart it, run the same command again.
 
 {"tool":"read_terminal","lines":50}
   Read the last N lines of terminal output. Use after run_in_terminal to monitor progress
@@ -1750,16 +1754,19 @@ ${rulesPrompt(rules)}`,
      * What the terminal shows, and whether a command can go in. The shell itself knows best that it waits at its prompt,
      * whatever that looks like. The text is only a guess, for shells that say nothing and for one inside of another.
      */
-    const lookAtTerminal = async (lines: number): Promise<{ output: string; state: TerminalState }> => {
+    const stateOf = async (output: string): Promise<TerminalState> => {
       const waits = await options?.atPrompt?.();
-      const output = (await readTerminal(lines)) || "";
-      return { output, state: waits ? "idle" : classifyTerminalOutput(output) };
+      if (waits) return "idle";
+      const looks = classifyTerminalOutput(output);
+      // "Downloading 45%" ends like a prompt does.
+      return waits === false && looks === "idle" ? "busy" : looks;
     };
+    const lookAtTerminal = async (lines: number) => stateOf((await readTerminal(lines)) || "");
 
     // If terminal is in alternate buffer, a TUI app (Claude Code, vim, etc.)
     // is definitely running — classify as "busy" even if output looks idle-ish.
     const detectTerminalState = async (): Promise<TerminalState> => {
-      const { state } = await lookAtTerminal(20);
+      const state = await lookAtTerminal(20);
       if (state === "idle" && options?.isAlternateBuffer?.()) {
         // Alternate buffer active but output looks idle — TUI is running
         // (e.g. Claude Code waiting for input, vim in normal mode)
@@ -1768,12 +1775,9 @@ ${rulesPrompt(rules)}`,
       return state;
     };
 
-    /**
-     * Escalating strategy to stop a running process and return to idle shell.
-     * Tries multiple approaches: Ctrl+C, double Ctrl+C, Enter+Ctrl+C, "q"+Enter, Ctrl+D.
-     * Returns true if terminal reached idle state.
-     */
+    /** Stops what runs in the terminal, once somebody has allowed it. False when it still runs. */
     const smartStopProcess = async (): Promise<boolean> => {
+      await options?.askToStop?.();
       // Each strategy escalates a step. We deliberately exclude `q\r` and
       // bare `\x04` — they print literal characters into the shell input
       // buffer when the foreground process has already exited (the very
@@ -1788,22 +1792,136 @@ ${rulesPrompt(rules)}`,
         { keys: "\x03\x03\x03", label: "Ctrl+C x3", delay: 500 },
       ];
       for (const strategy of strategies) {
-        await writeToTerminal(strategy.keys, true);
+        await writeToTerminal(strategy.keys, options?.askToStop && "allowed");
         for (let check = 0; check < 3; check++) {
           await pause(strategy.delay, signal);
-          const { state } = await lookAtTerminal(10);
-          if (state === "idle") {
-            // Belt-and-suspenders: send Ctrl+U to wipe any partial input
-            // that the shell may still hold even when classifyTerminal-
-            // Output reads "idle" — the prompt redraws on \r before the
-            // input buffer is cleared.
-            await writeToTerminal("\x15", true);
-            await pause(50, signal);
-            return true;
-          }
+          if ((await lookAtTerminal(10)) === "idle") return true;
         }
       }
       return false;
+    };
+
+    /** The number of the terminal that the agent asked for, when it is not the one it works in. */
+    const otherTerminal = (asked: unknown): number | undefined => {
+      const { terminals } = options ?? {};
+      if (!terminals || !asked || Number(asked) === terminals.number) return undefined;
+      if (terminals.find(Number(asked))) return Number(asked);
+      throw new Error(`There is no terminal ${asked}. ${terminals.list().join(". ") || "There is only this one."}`);
+    };
+
+    const previewOf = (output: string) => {
+      const lines = output.split("\n").filter((line) => line.trim()).slice(-3);
+      return { first: lines[0]?.slice(0, 100) || "(No output)", rest: lines.join("\n").slice(0, 300) || "(No output)" };
+    };
+
+    /** What goes on in the terminal is left alone, and the agent works beside it. False where that is not possible. */
+    const workBeside = async (command: string): Promise<boolean> => {
+      const move = await options?.terminals?.stepAside(command);
+      if (!move) return false;
+      terminalBusy = false;
+      consecutiveBusy = 0;
+      identicalReadCount = 0;
+      lastReadTerminalOutput = "";
+      onUpdate("beside", `Beside ${options!.terminals!.nameOf(move.from)}`);
+      history.push({
+        role: "user",
+        content: `(${move.running ? `\`${move.running}\`` : "A program"} goes on in terminal ${move.from} and is not stopped. Your commands now run in terminal ${move.to}${move.isNew ? ", a fresh shell in the same folder, without the variables and virtual environments of the other one" : ""}. read_terminal and send_text mean terminal ${move.to}. To read or type in another one add its number, like "terminal":${move.from}.)`,
+      });
+      return true;
+    };
+
+    const NOT_ALLOWED = "User denied command execution.";
+    const DENIED = `User DENIED this command. Do NOT retry it. Either:\n1. Use ask_question to ask the user why they denied it and what they'd prefer\n2. Try a completely different approach\n3. Use final_answer to report that you cannot proceed without this command`;
+
+    /** Whether a command can run in the terminal now, or beside it. If not, the model has been told why. */
+    const canRunNow = async (action: any): Promise<boolean> => {
+      const turnAway = (shown: string, told: string, step = "executed") => {
+        onUpdate(step, shown, action);
+        history.push({ role: "user", content: told });
+        return false;
+      };
+      const isFull = () => options?.isAlternateBuffer?.() ?? false;
+
+      const state = terminalBusy ? await detectTerminalState() : await lookAtTerminal(30);
+      if (terminalBusy) {
+        if (state === "idle") {
+          consecutiveBusy = 0;
+          terminalBusy = false;
+          const nudge = runState().usedScaffold && !runState().wroteFiles
+            ? `\nThe scaffold/install is complete. Now use write_file to implement the user's requested features. Do NOT run ls, mkdir, or any scaffold commands.`
+            : "";
+          history.push({ role: "user", content: `(Previous terminal process finished. Output:\n${await readTerminal(15)}\n)${nudge}` });
+          return true;
+        }
+        if (state === "input_needed") {
+          consecutiveBusy = 0;
+          return turnAway("Terminal waiting for input", `(Command NOT executed — terminal is waiting for input.)\n${await readTerminal(15)}\n\nUse send_text to answer and hit Enter (\\r). For prompts like "yes/no" or "framework", guess the best option. For a password or another secret use ask_question. The user may also type directly in the terminal.`);
+        }
+      } else {
+        if (state === "idle" && !isFull()) return true;
+        // It was there before the agent.
+        if (await workBeside(action.command)) return true;
+        if (isFull()) {
+          consecutiveGuardBlocks++;
+          return turnAway("The terminal is in a full-screen program. Return to the shell before running a command.", "A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool.", "failed");
+        }
+        if (state === "input_needed") {
+          return turnAway("Terminal waiting for input", `(Command NOT executed — a program of the user waits for input in the terminal.)\n${await readTerminal(15)}\n\nUse ask_question to ask the user to finish it, or another tool.`);
+        }
+      }
+
+      const tui = state === "server" ? null : detectTuiProgram((await readTerminal(30)) || "");
+      if (tui) {
+        consecutiveBusy = 0;
+        onUpdate("executed", `Exiting TUI "${tui}"…`, action);
+        const { exited, attempts } = await attemptTuiExit(tui, writeToTerminal, readTerminal);
+        if (exited) {
+          onUpdate("executed", `Exited ${tui} (${attempts.join(" → ")})`, action);
+          terminalBusy = false;
+          tuiExitFailures = 0;
+          return true;
+        }
+        if (++tuiExitFailures >= 2) {
+          return turnAway(`Cannot exit TUI "${tui}" — asking user`, `(Auto-exit failed ${tuiExitFailures} times for TUI "${tui}". You MUST use ask_question NOW to tell the user to manually close the TUI program, then wait for their confirmation before retrying.)`);
+        }
+        history.push({ role: "user", content: `(Command NOT executed — TUI "${tui}" still running after exit attempts: ${attempts.join(" → ")}. Use send_text to exit manually, then read_terminal to confirm idle.)` });
+        return false;
+      }
+
+      // An install or a build of the agent itself has to end first.
+      if (terminalBusy && state !== "server") {
+        consecutiveBusy++;
+        await pause(Math.min(2000 * consecutiveBusy, 8000), signal);
+        const output = await readTerminal(15);
+        if ((await detectTerminalState()) === "idle") {
+          terminalBusy = false;
+          consecutiveBusy = 0;
+          history.push({ role: "user", content: `(Previous terminal process finished. Output:\n${output}\n)` });
+          return true;
+        }
+        if (consecutiveBusy < 10) {
+          return turnAway(`(Terminal busy — auto-read)\n---\n${output || "(no output)"}`, `(Command NOT executed — terminal is busy running a process. Use ONLY read_terminal to monitor progress. Do NOT use execute_command or run_in_terminal until the process finishes. Be patient — builds, installs, and docker operations can take several minutes.)\nCurrent output:\n${output}`);
+        }
+        if (await workBeside(action.command)) return true;
+        consecutiveGuardBlocks++;
+        return turnAway(`(Terminal busy for ${consecutiveBusy} checks — skipping command)`, `(Terminal has been busy for ${consecutiveBusy} consecutive checks. The process may be stalled or waiting for input. You should either:\n1. Use read_terminal one more time to check if there's a prompt or error\n2. Use send_text("\\x03") to Ctrl+C the process if it appears stuck\n3. Use send_text to provide input if the process is waiting for a response\n4. Use final_answer to report the current state\nDo NOT attempt more run_in_terminal or execute_command calls.)`);
+      }
+
+      if (terminalBusy && (await workBeside(action.command))) return true;
+      // Nothing is left but to end what runs, or it is the same command and starts again.
+      try {
+        if (await smartStopProcess()) {
+          terminalBusy = false;
+          consecutiveBusy = 0;
+          history.push({ role: "user", content: `(What ran in the terminal was stopped for this command. If it was a server that is still needed, start it again with run_in_terminal. All earlier terminal output and error messages are STALE — only trust output from commands after this point.)` });
+          return true;
+        }
+      } catch (error: any) {
+        if (error.message !== NOT_ALLOWED) throw error;
+        return turnAway(`${action.command}\n---\n${NOT_ALLOWED}`, DENIED, "failed");
+      }
+      consecutiveGuardBlocks++;
+      return turnAway("Server still running — command not executed", `(Command NOT executed — a process is running in the terminal and could not be stopped. You must stop it manually: try send_text("\\x03"), send_text("q\\r"), or send_text("\\x04"), then read_terminal to confirm idle, then retry.)`, "failed");
     };
 
     let parseFailures = 0;
@@ -3234,193 +3352,7 @@ ${rulesPrompt(rules)}`,
 
       if (action.tool === "run_in_terminal") {
         try {
-          // Pre-flight check — catch running servers/TUI programs before writing to terminal
-          if (!terminalBusy) {
-            const { output: pfOutput, state: pfState } = await lookAtTerminal(30);
-            if (options?.isAlternateBuffer?.()) {
-            onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
-            history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
-            consecutiveGuardBlocks++;
-            continue;
-          }
-            // Server/daemon or busy process — stop it first
-            if (pfState === "server" || pfState === "busy") {
-              onUpdate("executing", `Stopping ${pfState === "server" ? "server" : "process"} to run: ${(action.command || "").slice(0, 60)}…`, action);
-              const stopped = await smartStopProcess();
-              if (!stopped) {
-                if (pfState === "server") {
-                  onUpdate("failed", `Server still running — command not executed`, action);
-                  history.push({
-                    role: "user",
-                    content: `(Command NOT executed — a process is running in the terminal and could not be stopped. You must stop it manually: try send_text("\\x03"), send_text("q\\r"), or send_text("\\x04"), then read_terminal to confirm idle, then retry.)`,
-                  });
-                  continue;
-                }
-                terminalBusy = true;
-                // No UI event here — the next real "executed" step shows the
-                // command + output, and we don't want to clutter the agent
-                // overlay with a duplicate step for the pre-flight stop.
-              }
-              // No UI event when stop succeeded either — same reason. The
-              // serverNote appended to the command-output history.push tells
-              // the model "a dev server was stopped" so its reasoning still
-              // has the context.
-            }
-
-            // TUI detection
-            if (pfState !== "idle" && pfState !== "server") {
-              const tui = detectTuiProgram(pfOutput || "");
-              if (tui) {
-                onUpdate("executed", `Exiting TUI "${tui}"…`, action);
-                const result = await attemptTuiExit(tui, writeToTerminal, readTerminal);
-                if (result.exited) {
-                  onUpdate("executed", `Exited ${tui} (${result.attempts.join(" → ")})`, action);
-                  tuiExitFailures = 0;
-                } else {
-                  tuiExitFailures++;
-                  if (tuiExitFailures >= 2) {
-                    onUpdate("executed", `Cannot exit TUI "${tui}" — asking user`, action);
-                    history.push({
-                      role: "user",
-                      content: `(Auto-exit failed ${tuiExitFailures} times for TUI "${tui}". You MUST use ask_question NOW to tell the user to manually close the TUI program, then wait for their confirmation before retrying.)`,
-                    });
-                  } else {
-                    history.push({
-                      role: "user",
-                      content: `(Command NOT executed — TUI "${tui}" still running after exit attempts: ${result.attempts.join(" → ")}. Use send_text to exit manually, then read_terminal to confirm idle.)`,
-                    });
-                  }
-                  continue;
-                }
-              }
-            }
-          }
-          // If terminal has a running process, check its state first
-          if (terminalBusy) {
-            const state = await detectTerminalState();
-            if (state === "input_needed") {
-              // Process is waiting for user input — tell agent to ask
-              consecutiveBusy = 0;
-              const output = await readTerminal(15);
-              onUpdate("executed", `Terminal waiting for input`, action);
-              history.push({
-                role: "user",
-                content: `(Command NOT executed — terminal is waiting for user input.)\n${output}\n\nUse ask_question to ask the user what to enter, then send_text to type it. The user may also type directly in the terminal.`,
-              });
-              continue;
-            } else if (state === "busy") {
-              // Check if a TUI program is running instead of a build/install process
-              const tuiOutput = await readTerminal(30);
-              const tui = detectTuiProgram(tuiOutput);
-              if (tui) {
-                consecutiveBusy = 0;
-                onUpdate("executed", `Exiting TUI "${tui}"…`, action);
-                const result = await attemptTuiExit(tui, writeToTerminal, readTerminal);
-                if (result.exited) {
-                  onUpdate("executed", `Exited ${tui} (${result.attempts.join(" → ")})`, action);
-                  terminalBusy = false;
-                  tuiExitFailures = 0;
-                } else {
-                  tuiExitFailures++;
-                  if (tuiExitFailures >= 2) {
-                    onUpdate("executed", `Cannot exit TUI "${tui}" — asking user`, action);
-                    history.push({
-                      role: "user",
-                      content: `(Auto-exit failed ${tuiExitFailures} times for TUI "${tui}". You MUST use ask_question NOW to tell the user to manually close the TUI program, then wait for their confirmation before retrying.)`,
-                    });
-                  } else {
-                    history.push({
-                      role: "user",
-                      content: `(Command NOT executed — TUI "${tui}" still running after exit attempts: ${result.attempts.join(" → ")}. Use send_text to exit manually, then read_terminal to confirm idle.)`,
-                    });
-                  }
-                  continue;
-                }
-              }
-              if (!terminalBusy) {
-                // TUI was exited above — skip busy waiting, proceed to command
-              } else {
-                // Process still running (installing, building) — DON'T kill it, wait with backoff
-                consecutiveBusy++;
-                const waitMs = Math.min(2000 * consecutiveBusy, 8000);
-                await pause(waitMs, signal);
-                // Re-check after waiting — it may have finished
-                const freshState = await detectTerminalState();
-                if (freshState === "idle") {
-                  terminalBusy = false;
-                  consecutiveBusy = 0;
-                  const finishedOutput = await readTerminal(15);
-                  history.push({
-                    role: "user",
-                    content: `(Previous terminal process finished. Output:\n${finishedOutput}\n)`,
-                  });
-                  // Don't continue — let the original command execute
-                } else if (consecutiveBusy >= 10) {
-                  // Stuck for too long — stop polling and tell agent to change approach
-                  onUpdate(
-                    "executed",
-                    `(Terminal busy for ${consecutiveBusy} checks — skipping command)`,
-                    action
-                  );
-                  history.push({
-                    role: "user",
-                    content: `(Terminal has been busy for ${consecutiveBusy} consecutive checks. The process may be stalled or waiting for input. You should either:\n1. Use read_terminal one more time to check if there's a prompt or error\n2. Use send_text("\\x03") to Ctrl+C the process if it appears stuck\n3. Use send_text to provide input if the process is waiting for a response\n4. Use final_answer to report the current state\nDo NOT attempt more run_in_terminal or execute_command calls.)`,
-                  });
-                  consecutiveGuardBlocks++;
-                  continue;
-                } else {
-                  const output = await readTerminal(15);
-                  onUpdate(
-                    "executed",
-                    "(Terminal busy — auto-read)\n---\n" +
-                    (output || "(no output)"),
-                    action
-                  );
-                  history.push({
-                    role: "user",
-                    content: `(Command NOT executed — terminal is busy running a process. Use ONLY read_terminal to monitor progress. Do NOT use execute_command or run_in_terminal until the process finishes. Be patient — builds, installs, and docker operations can take several minutes.)\nCurrent output:\n${output}`,
-                  });
-                  continue;
-                }
-              }
-            } else if (state === "server") {
-              // Dev server running — auto-stop it so the command can execute
-              onUpdate("executing", `Stopping server to run: ${(action.command || "").slice(0, 60)}…`, action);
-              const stopped = await smartStopProcess();
-              if (stopped) {
-                terminalBusy = false;
-                consecutiveBusy = 0;
-                onUpdate("executed", `Stopped server`, action);
-                // Mark previous terminal output as stale
-                history.push({
-                  role: "user",
-                  content: `(Previous server stopped. All prior terminal output and error messages are STALE — only trust output from commands after this point.)`,
-                });
-                // Fall through to execute the command
-              } else {
-                onUpdate("failed", `Server could not be stopped`, action);
-                history.push({
-                  role: "user",
-                  content: `(Command NOT executed — process could not be stopped. You must stop it manually: try send_text("\\x03"), send_text("q\\r"), or send_text("\\x04"), then read_terminal to confirm idle, then retry.)`,
-                });
-                consecutiveGuardBlocks++;
-                continue;
-              }
-            } else {
-              // idle — process finished on its own; read output so agent knows what happened
-              consecutiveBusy = 0;
-              terminalBusy = false;
-              const finishedOutput = await readTerminal(15);
-              const nudge =
-                runState().usedScaffold && !runState().wroteFiles
-                  ? `\nThe scaffold/install is complete. Now use write_file to implement the user's requested features. Do NOT run ls, mkdir, or any scaffold commands.`
-                  : "";
-              history.push({
-                role: "user",
-                content: `(Previous terminal process finished. Output:\n${finishedOutput}\n)${nudge}`,
-              });
-            }
-          }
+          if (!(await canRunNow(action))) continue;
 
           let runCmd = action.command;
           runLog.append({ type: "command/executed", command: runCmd });
@@ -3462,16 +3394,14 @@ ${rulesPrompt(rules)}`,
 
           // Auto-prepend cd if agent wrote files to a project dir but forgot to cd
           runCmd = autoCdCommand(runCmd, runState().lastWriteDir);
-          // Use \r (carriage return) — that's what Enter sends in a PTY
-          // checkPermission=true so user is prompted before execution
           terminalBusy = true; // Set BEFORE await — reset in catch if it fails
           consecutiveBusy = 0; // Successfully dispatched a command
           consecutiveGuardBlocks = 0;
           breakerTrips = 0;
-          await writeToTerminal(runCmd + "\r", true, true);
+          await writeToTerminal(runCmd, "command");
           // Wait briefly for output to arrive, then snapshot the terminal
           await pause(1500, signal);
-          const snapshot = await readTerminal(15);
+          const snapshot = shownSince(await readTerminal(15), runCmd);
           // Only mark as scaffolded if the command didn't fail or get cancelled
           if (
             isScaffoldCmd &&
@@ -3492,14 +3422,11 @@ ${rulesPrompt(rules)}`,
           });
         } catch (err: any) {
           terminalBusy = false; // Reset — command never actually ran
-          const isDeny = err.message === "User denied command execution.";
+          const isDeny = err.message === NOT_ALLOWED;
           onUpdate("failed", action.command + "\n---\n" + err.message, action);
           if (isDeny) {
             // Permission denied is a hard stop — don't let agent retry the same command
-            history.push({
-              role: "user",
-              content: `User DENIED this command. Do NOT retry it. Either:\n1. Use ask_question to ask the user why they denied it and what they'd prefer\n2. Try a completely different approach\n3. Use final_answer to report that you cannot proceed without this command`,
-            });
+            history.push({ role: "user", content: DENIED });
           } else {
             history.push({
               role: "user",
@@ -3556,22 +3483,21 @@ ${rulesPrompt(rules)}`,
             continue;
           }
 
-          // Send processed text/keys — use raw mode to avoid Ctrl+C killing the process
-          await writeToTerminal(processedText, true);
+          const other = otherTerminal(action.terminal);
+          await writeToTerminal(processedText, undefined, other);
           // If Ctrl+C or Ctrl+D was sent, terminal is no longer busy
-          const stoppedProcess =
-            (processedText === "\x03" || processedText === "\x04") &&
-            terminalBusy;
-          if (processedText === "\x03" || processedText === "\x04") {
-            terminalBusy = false;
-          }
+          const ends = !other && (processedText === "\x03" || processedText === "\x04");
+          const stoppedProcess = ends && terminalBusy;
+          if (ends) terminalBusy = false;
           // Prefer LLM-provided description, fall back to key analysis
           const desc = action.description || describeKeysUtil(processedText);
           // Wait briefly for terminal to update, then snapshot
           await pause(1500, signal);
-          const snapshot = await readTerminal(10);
+          const snapshot = await readTerminal(10, other);
           onUpdate("executed", desc + "\n---\n" + (snapshot || "(no output)"), action);
-          if (stoppedProcess) {
+          if (other) {
+            history.push({ role: "user", content: `(Sent to terminal ${other}: "${action.text}". It shows now:)\n${snapshot}` });
+          } else if (stoppedProcess) {
             // Agent stopped a running process — remind it to continue, not restart
             history.push({
               role: "user",
@@ -3596,6 +3522,15 @@ ${rulesPrompt(rules)}`,
       if (action.tool === "read_terminal") {
         try {
           const lines = typeof action.lines === "number" ? action.lines : 50;
+
+          const other = otherTerminal(action.terminal);
+          if (other) {
+            const shown = (await readTerminal(lines, other)) || "(No output yet)";
+            const { first, rest } = previewOf(shown);
+            onUpdate("read_terminal", `Checking “${options!.terminals!.nameOf(other)}”: ${first}\n---\n${rest}`, action);
+            history.push({ role: "user", content: `[Terminal ${other} shows]\n${shown}` });
+            continue;
+          }
 
           // When terminal is busy, loop internally with backoff until idle/done.
           // This prevents the LLM from seeing partial output and firing new commands.
@@ -3632,7 +3567,7 @@ ${rulesPrompt(rules)}`,
               identicalReadCount = 0;
             }
 
-            termState = (await options?.atPrompt?.()) ? "idle" : classifyTerminalOutput(output || "");
+            termState = await stateOf(output || "");
             // If alternate buffer is active, a TUI is definitely running
             const inAltBuffer = options?.isAlternateBuffer?.() ?? false;
             if (inAltBuffer && termState === "idle") termState = "busy";
@@ -3651,15 +3586,11 @@ ${rulesPrompt(rules)}`,
             busyPolls++;
 
             // Update UI — single merged entry with countdown
-            const previewLines = output
-              ? output.split("\n").filter((l) => l.trim()).slice(-3)
-              : [];
-            const firstLine = previewLines[0]?.slice(0, 100) || "(No output)";
-            const fullPreview = previewLines.join("\n").slice(0, 300) || "(No output)";
+            const { first, rest } = previewOf(output);
             const suffix = readTerminalCount > 1 ? ` (${readTerminalCount}x)` : "";
             onUpdate(
               "read_terminal",
-              `Checking terminal${suffix}: ${firstLine}\n---\n${fullPreview}`,
+              `Checking terminal${suffix}: ${first}\n---\n${rest}`,
               { ...action, _nextCheckMs: shouldPollInternally ? backoffMs : 0, _checkCount: readTerminalCount }
             );
 
@@ -3679,7 +3610,7 @@ ${rulesPrompt(rules)}`,
           if (tuiProgram) {
             history.push({
               role: "user",
-              content: `${output}\n\n⚠️ A TUI program is running: **${tuiProgram}**. The terminal is NOT at a shell prompt.\n- If your current task is UNRELATED to ${tuiProgram}: use execute_command or run_in_terminal for your next command — the system will automatically exit the TUI first.\n- If your task IS related to ${tuiProgram}: interact directly using send_text with appropriate keystrokes, then read_terminal to verify.`,
+              content: `${output}\n\n⚠️ A TUI program is running: **${tuiProgram}**. The terminal is NOT at a shell prompt.\n- If your current task is UNRELATED to ${tuiProgram}: use execute_command or run_in_terminal for your next command — Tron makes room for it.\n- If your task IS related to ${tuiProgram}: interact directly using send_text with appropriate keystrokes, then read_terminal to verify.`,
             });
           } else if (termState === "input_needed") {
             // Shell continuation prompts mean an unclosed quote/brace/heredoc.
@@ -3736,7 +3667,7 @@ ${rulesPrompt(rules)}`,
             terminalBusy = false;
             history.push({
               role: "user",
-              content: `${output}\n\n⚠️ Terminal output has been unchanged for ${identicalReadCount} consecutive reads. A process is running but not producing new output (likely a dev server showing errors). You can now proceed: use execute_command or run_in_terminal for your next command — the system will stop the process automatically if needed. Or use final_answer if the task is complete.`,
+              content: `${output}\n\n⚠️ Terminal output has been unchanged for ${identicalReadCount} consecutive reads. A process is running but not producing new output (likely a dev server showing errors). You can now proceed: use execute_command or run_in_terminal for your next command — Tron makes room for it. Or use final_answer if the task is complete.`,
             });
           } else if (busyPolls >= MAX_BUSY_POLLS) {
             terminalBusy = false;
@@ -3750,11 +3681,13 @@ ${rulesPrompt(rules)}`,
               content: output || "(No output yet)",
             });
           }
+          const news = await options?.terminals?.news();
+          if (news) history.at(-1).content += `\n\n${news}`;
         } catch (err: any) {
           onUpdate("failed", "Read terminal failed: " + err.message, action);
           history.push({
             role: "user",
-            content: `<tool_use_error>read_file failed: ${err.message}</tool_use_error>`,
+            content: `<tool_use_error>read_terminal failed: ${err.message}</tool_use_error>`,
           });
         }
         // Throttle: when terminal is busy, delay before next LLM call to avoid rapid API calls
@@ -4186,185 +4119,7 @@ ${rulesPrompt(rules)}`,
           continue;
         }
 
-        // Pre-flight check — catch running servers/TUI programs before sentinel-based exec
-        let stoppedServerForExec = false;
-        if (!terminalBusy) {
-          const { output: pfOutput, state: pfState } = await lookAtTerminal(30);
-          if (options?.isAlternateBuffer?.()) {
-            onUpdate("failed", "The terminal is in a full-screen program. Return to the shell before running a command.", action);
-            history.push({role:"user", content:"A full-screen program owns this terminal. Do not interrupt it. Ask the user to return to a shell, or use another tool."});
-            consecutiveGuardBlocks++;
-            continue;
-          }
-          // Server/daemon or busy process — stop it first so the command can
-          // run in a shell. We deliberately do NOT emit any UI events for
-          // the pre-flight stop: when the actual command's "executed" step
-          // renders, it will already include the serverNote ("a dev server
-          // was automatically stopped") in its output, so the user gets the
-          // context without a duplicated step block per logical action.
-          if (pfState === "server" || pfState === "busy") {
-            const stopped = await smartStopProcess();
-            if (stopped) {
-              stoppedServerForExec = true;
-              terminalBusy = false;
-            } else if (pfState === "server") {
-              onUpdate("failed", `Server still running — command not executed`, action);
-              history.push({
-                role: "user",
-                content: `(Command NOT executed — a process is running in the terminal and could not be stopped. You must stop it manually: try send_text("\\x03"), send_text("q\\r"), or send_text("\\x04"), then read_terminal to confirm idle, then retry the command.)`,
-              });
-              continue;
-            } else {
-              terminalBusy = true;
-            }
-          }
-
-          // TUI detection — skip if idle (shell prompt means no TUI running)
-          if (pfState !== "idle" && pfState !== "server") {
-            const tui = detectTuiProgram(pfOutput || "");
-            if (tui) {
-              onUpdate("executed", `Exiting TUI "${tui}"…`, action);
-              const result = await attemptTuiExit(tui, writeToTerminal, readTerminal);
-              if (result.exited) {
-                onUpdate("executed", `Exited ${tui} (${result.attempts.join(" → ")})`, action);
-                tuiExitFailures = 0;
-              } else {
-                tuiExitFailures++;
-                if (tuiExitFailures >= 2) {
-                  onUpdate("executed", `Cannot exit TUI "${tui}" — asking user`, action);
-                  history.push({
-                    role: "user",
-                    content: `(Auto-exit failed ${tuiExitFailures} times for TUI "${tui}". You MUST use ask_question NOW to tell the user to manually close the TUI program, then wait for their confirmation before retrying.)`,
-                  });
-                } else {
-                  history.push({
-                    role: "user",
-                    content: `(Command NOT executed — TUI "${tui}" still running after exit attempts: ${result.attempts.join(" → ")}. Use send_text to exit manually, then read_terminal to confirm idle.)`,
-                  });
-                }
-                continue;
-              }
-            }
-          }
-        }
-        // execute_command uses sentinel-based exec — can't work with a foreground process
-        if (terminalBusy) {
-          const state = await detectTerminalState();
-          if (state === "input_needed") {
-            consecutiveBusy = 0;
-            const output = await readTerminal(15);
-            onUpdate("executed", `Terminal waiting for input`, action);
-            history.push({
-              role: "user",
-              content: `(Command NOT executed — terminal is waiting for user input.)\n${output}\n\nWARNING: The terminal is paused waiting for your response. Use send_text to type the answer and hit Enter (\\r). DO NOT ASK THE USER UNLESS CRITICAL. For scaffold/init prompts like "yes/no" or "framework", guess the best option and use send_text immediately.`,
-            });
-            continue;
-          } else if (state === "busy") {
-            // Check if a TUI program is running — auto-exit it
-            const tuiOutput = await readTerminal(30);
-            const tui = detectTuiProgram(tuiOutput);
-            if (tui) {
-              consecutiveBusy = 0;
-              onUpdate("executed", `Exiting TUI "${tui}"…`, action);
-              const result = await attemptTuiExit(tui, writeToTerminal, readTerminal);
-              if (result.exited) {
-                onUpdate("executed", `Exited ${tui} (${result.attempts.join(" → ")})`, action);
-                terminalBusy = false;
-                tuiExitFailures = 0;
-              } else {
-                tuiExitFailures++;
-                if (tuiExitFailures >= 2) {
-                  onUpdate("executed", `Cannot exit TUI "${tui}" — asking user`, action);
-                  history.push({
-                    role: "user",
-                    content: `(Auto-exit failed ${tuiExitFailures} times for TUI "${tui}". You MUST use ask_question NOW to tell the user to manually close the TUI program, then wait for their confirmation before retrying.)`,
-                  });
-                } else {
-                  history.push({
-                    role: "user",
-                    content: `(Command NOT executed — TUI "${tui}" still running after exit attempts: ${result.attempts.join(" → ")}. Use send_text to exit manually, then read_terminal to confirm idle.)`,
-                  });
-                }
-                continue;
-              }
-            }
-            if (!terminalBusy) {
-              // TUI was exited above — skip busy waiting, proceed to command
-            } else {
-              // Process still running (installing, building) — DON'T kill it, wait with backoff
-              consecutiveBusy++;
-              const waitMs = Math.min(2000 * consecutiveBusy, 8000);
-              await pause(waitMs, signal);
-              // Re-check after waiting
-              const freshState = await detectTerminalState();
-              if (freshState === "idle") {
-                terminalBusy = false;
-                consecutiveBusy = 0;
-                const finishedOutput = await readTerminal(15);
-                history.push({
-                  role: "user",
-                  content: `(Previous terminal process finished. Output:\n${finishedOutput}\n)`,
-                });
-                // Don't continue — let the original command execute
-              } else if (consecutiveBusy >= 10) {
-                onUpdate(
-                  "executed",
-                  `(Terminal busy for ${consecutiveBusy} checks — skipping command)`,
-                  action
-                );
-                history.push({
-                  role: "user",
-                  content: `(Terminal has been busy for ${consecutiveBusy} consecutive checks. The process may be stalled or waiting for input not detected as a prompt. You MUST either:\n1. Use send_text("\\x03") to Ctrl+C the process\n2. Use send_text to provide input\n3. Use final_answer to report the current state\nDo NOT attempt more run_in_terminal or execute_command calls.)`,
-                });
-                continue;
-              } else {
-                const output = await readTerminal(15);
-                onUpdate(
-                  "executed",
-                  "(Terminal busy — auto-read)\n---\n" +
-                  (output || "(no output)"),
-                  action
-                );
-                history.push({
-                  role: "user",
-                  content: `(Command NOT executed — terminal is busy running a process. Use ONLY read_terminal to monitor progress. Do NOT use execute_command or run_in_terminal until the process finishes. Be patient — builds, installs, and docker operations can take several minutes.)\nCurrent output:\n${output}`,
-                });
-                continue;
-              }
-            }
-          } else if (state === "server") {
-            // Dev server is running — auto-stop it so the command can execute
-            onUpdate("executing", `Stopping server to run: ${(action.command || "").slice(0, 60)}…`, action);
-            const stopped = await smartStopProcess();
-            if (stopped) {
-              terminalBusy = false;
-              stoppedServerForExec = true;
-              onUpdate("executed", `Stopped server`, action);
-              // Fall through to execute the command
-            } else {
-              onUpdate("failed", `Server could not be stopped`, action);
-              history.push({
-                role: "user",
-                content: `(Command NOT executed — process could not be stopped. You must stop it manually: try send_text("\\x03"), send_text("q\\r"), or send_text("\\x04"), then read_terminal to confirm idle, then retry.)`,
-              });
-              consecutiveGuardBlocks++;
-              continue;
-            }
-          } else {
-            // idle — process already finished; read output so agent knows what happened
-            consecutiveBusy = 0;
-            terminalBusy = false;
-            const finishedOutput = await readTerminal(15);
-            const nudge =
-              runState().usedScaffold && !runState().wroteFiles
-                ? `\nThe scaffold/install is complete. Now use write_file to implement the user's requested features. Do NOT run ls, mkdir, or any scaffold commands.`
-                : "";
-            history.push({
-              role: "user",
-              content: `(Previous terminal process finished. Output:\n${finishedOutput}\n)${nudge}`,
-            });
-          }
-        }
+        if (!(await canRunNow(action))) continue;
 
         // `cd /Volumes/Somebody's Disk` gets its quotes here. Models need several attempts at an apostrophe.
         const quotedCommand = asCommand(action.command);
@@ -4508,12 +4263,9 @@ ${rulesPrompt(rules)}`,
           const mkdirMatch = cmd.match(/\bmkdir\s+(?:-p\s+)?([^\s&;|]+)/);
           if (mkdirMatch) runLog.append({ type: "dir/created", dir: mkdirMatch[1] });
           onUpdate("executed", cmd + "\n---\n" + output, action);
-          const serverNote = stoppedServerForExec
-            ? "\n\n⚠️ NOTE: A dev server was automatically stopped to run this command. If you need the server running again, restart it with run_in_terminal.\n⚠️ IMPORTANT: All previous terminal output (including any error messages from the old server) is STALE. Only trust output from THIS command and future commands."
-            : "";
           history.push({
             role: "user",
-            content: `Command Output: \n${output}${serverNote}`,
+            content: `Command Output: \n${output}`,
           });
           // Search-before-reprobe bookkeeping: a non-zero exit (output
           // starts with "Exit Code N:") counts as a failure for this
@@ -4527,13 +4279,10 @@ ${rulesPrompt(rules)}`,
             binaryErrorCounts.delete(binaryKey);
           }
         } catch (err: any) {
-          const isDeny = err.message === "User denied command execution.";
+          const isDeny = err.message === NOT_ALLOWED;
           onUpdate("failed", cmd + "\n---\n" + err.message, action);
           if (isDeny) {
-            history.push({
-              role: "user",
-              content: `User DENIED this command. Do NOT retry it. Either:\n1. Use ask_question to ask the user why they denied it and what they'd prefer\n2. Try a completely different approach\n3. Use final_answer to report that you cannot proceed without this command`,
-            });
+            history.push({ role: "user", content: DENIED });
           } else {
             history.push({
               role: "user",

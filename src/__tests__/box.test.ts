@@ -57,6 +57,13 @@ describe("describeApproval", () => {
     expect(describeApproval("npm test", "command", "build-box").title).toBe("Run this on build-box?");
   });
 
+  it("says that a command goes beside what runs, or that this has to stop", () => {
+    expect(describeApproval("npm test", "beside", null)).toMatchObject({ title: "Run this in a terminal of its own?", code: "npm test", yes: "Run" });
+    expect(describeApproval("npm test", "beside", "build-box").title).toBe("Run this on build-box, in a terminal of its own?");
+    expect(describeApproval("npm run dev", "stop", null)).toMatchObject({ title: "Stop this program?", code: "npm run dev", yes: "Stop" });
+    expect(describeApproval("?", "stop", "build-box")).toMatchObject({ title: "Stop what runs in the terminal on build-box?", code: undefined });
+  });
+
   it("never offers to always allow something destructive", () => {
     for (const command of ["rm -rf /", "sudo rm -rf ~/work", "git push --force origin main"]) {
       const { danger, lasting } = describeApproval(command, "command", null);
@@ -71,6 +78,7 @@ describe("describeApproval", () => {
     for (const outside of ["/work/atlas/../secret", "/work/atlas-old/a.ts"])
       expect(describeApproval(`Write file: ${outside}`, "file", null, "/work/atlas").code).toBe(outside);
     expect(describeApproval("[Ctrl+C][Enter]", "keys", null).title).toBe("Press Ctrl+C, Enter in the terminal?");
+    expect(describeApproval("[Ctrl+C]", "keys", null, undefined, "npm run dev").title).toBe("Press Ctrl+C in “npm run dev”?");
   });
 });
 

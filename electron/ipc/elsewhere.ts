@@ -100,6 +100,7 @@ const answers = {
   "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), host.call("readHistory", asked.id, asked.lines)),
   "app.cwd": (asked: Asked) => (opened(asked), host.call("cwd", asked.id)),
   "app.foreground": (asked: Asked) => (opened(asked), host.call("foreground", asked.id)),
+  "app.atPrompt": (asked: Asked) => (opened(asked), host.call("atPrompt", asked.id)),
   "app.run": (asked: Asked & { command: string }) => (opened(asked), host.call("run", asked.id, String(asked.command))),
   "app.write": (asked: Asked & { data: string }) => {
     if (shows(asked)) host.tell({ type: "write", id: asked.id, data: String(asked.data), screen: screenOf(asked.client) });

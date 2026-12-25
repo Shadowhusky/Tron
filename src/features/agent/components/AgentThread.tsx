@@ -76,7 +76,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 export const AgentThread = (props: AgentThreadProps) => <Sheet key={props.sessionId} {...props} />;
 
 function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
-  const { agentThread, isAgentRunning, pendingCommand, scrollPosition, setScrollPosition } = useAgent(sessionId);
+  const { agentThread, isAgentRunning, pendingCommand, pendingKind, scrollPosition, setScrollPosition } = useAgent(sessionId);
   const { sessions } = useLayout();
   const { colour } = useMachines().machineOf(sessionId);
   const { cwd, sshProfileId } = sessions.get(sessionId) ?? {};
@@ -86,8 +86,8 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose }: AgentThreadProps) {
   const count = useMemo(() => countSections(agentThread, isAgentRunning), [agentThread, isAgentRunning]);
   const from = useFrom(count, typeof scrollPosition === "number");
   const sections = useMemo(
-    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, cwd }, from),
-    [read, agentThread, isAgentRunning, pendingCommand, cwd, from],
+    () => read(agentThread, { running: isAgentRunning, pending: pendingCommand, kind: pendingKind, cwd }, from),
+    [read, agentThread, isAgentRunning, pendingCommand, pendingKind, cwd, from],
   );
 
   // Earlier requests fold once the view has moved on, so nothing changes under someone's eyes.

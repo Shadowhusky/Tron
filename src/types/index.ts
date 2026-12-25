@@ -160,8 +160,11 @@ export interface TronConfig {
   boxStays?: boolean;
 }
 
-/** What an approval is about: a shell command, a file change, keys for a running program, a plan, or another tool. */
-export type ApprovalKind = "command" | "file" | "keys" | "plan" | "tool" | "use";
+/**
+ * What an approval is about: a shell command, in the terminal or beside it, the end of what runs there, a file change,
+ * keys for a running program, a plan, or another tool.
+ */
+export type ApprovalKind = "command" | "beside" | "stop" | "file" | "keys" | "plan" | "tool" | "use";
 
 // --- SSH Types ---
 

@@ -202,6 +202,7 @@ environment:
 - Waits up to five minutes for a local model that is still loading, and says so
 - **Queue and steer**: drag what is waiting into order, edit it in place, or tell the agent now. Stopping the agent pauses the queue instead of dropping it
 - Finds commands, reads and edits files, searches the web, watches running servers and answers prompts in the terminal
+- **Works beside what runs**: your dev server goes on, and the agent's commands get a terminal of their own below the session, until the agent is done. A second server it starts stays there
 - Repairs malformed tool calls from local models and gives up after a fixed number of tries instead of looping
 - Shows how much of the model's context is used and summarises before it is full. `/log` saves the conversation
 

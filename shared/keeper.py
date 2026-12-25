@@ -89,7 +89,10 @@ def shell(wanted):
     try:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
         os.chdir(os.path.expanduser("~"))
-        greet()
+        if wanted["cwd"] and os.path.isdir(wanted["cwd"]):
+            os.chdir(wanted["cwd"])
+        else:
+            greet()
         env = dict(os.environ, SHELL=path, SSH_TTY=os.ttyname(0), **dict(wanted["env"], **more))
         os.execve(path, words, env)
     finally:

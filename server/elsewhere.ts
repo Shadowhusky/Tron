@@ -105,6 +105,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
   if (channel === "terminal.foreground") return askApp("app.foreground", asked);
+  if (channel === "terminal.atPrompt") return askApp("app.atPrompt", asked);
   if (channel === "terminal.execInTerminal") return askApp("app.run", { ...asked, command: more?.command });
   return undefined;
 }

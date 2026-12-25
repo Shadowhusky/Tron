@@ -34,6 +34,8 @@ const tool = (
   },
 });
 
+const OTHER_TERMINAL: JsonSchema = { type: "integer", description: "The number of another terminal, once you have been told of one" };
+
 /** Every agent tool, with the SAME parameter names the JSON protocol uses. */
 export const AGENT_TOOLS: OpenAITool[] = [
   tool("execute_command", "Run ONE non-interactive shell command and get its output.", {
@@ -45,9 +47,11 @@ export const AGENT_TOOLS: OpenAITool[] = [
   tool("send_text", "Send raw keystrokes to the terminal (e.g. \\r, \\x03, arrow keys).", {
     text: str("Keystrokes to send"),
     description: str("What the keystrokes do"),
+    terminal: OTHER_TERMINAL,
   }, ["text"]),
   tool("read_terminal", "Read the last N lines of terminal output.", {
     lines: { type: "integer", description: "How many lines (default 50)" },
+    terminal: OTHER_TERMINAL,
   }, []),
   tool("write_file", "Write a whole file (parent directories are created).", {
     path: str("Absolute path"),

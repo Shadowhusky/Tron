@@ -11,7 +11,7 @@ export interface Approval {
   danger: boolean;
   /** Can be allowed for the rest of the session. */
   lasting: boolean;
-  yes: "Run" | "Allow" | "Start";
+  yes: "Run" | "Allow" | "Start" | "Stop";
   /** What a tool gets, name by name. */
   facts?: [string, string][];
   /** It happens on the computer that runs Tron, whatever machine the session is on. */
@@ -25,7 +25,11 @@ function fromFolder(path: string, cwd = ""): string {
   return inside ? path.slice(folder.length + 1) : path;
 }
 
-const KEYS_ONLY = /^(\[[^\]]+\])+$/;
+/** "[Ctrl+C][Enter]" as "Ctrl+C, Enter". Null when there is text among the keys. */
+export const keysIn = (request: string) => (/^(\[[^\]]+\])+$/.test(request) ? request.slice(1, -1).split("][").join(", ") : null);
+
+/** Asked for the end of something that nobody can name. */
+export const NAMELESS = "?";
 
 /** Letters that are not seen, or that turn text around, are written out. */
 export const visible = (text: string) =>
@@ -50,8 +54,8 @@ function toolUse(request: string): Approval | null {
   }
 }
 
-/** Puts what the agent wants to do into words. `machine` is named when it is not this computer. */
-export function describeApproval(request: string, kind: ApprovalKind, machine: string | null, cwd?: string): Approval {
+/** Puts what the agent wants to do into words. `machine` is named when it is not this computer, `place` when there are several terminals. */
+export function describeApproval(request: string, kind: ApprovalKind, machine: string | null, cwd?: string, place?: string): Approval {
   const risk = classifyCommand(request);
   const base = { danger: risk?.level === "danger", lasting: risk?.level !== "danger", reason: risk?.reason };
   const where = machine ? ` on ${machine}` : "";
@@ -61,11 +65,14 @@ export function describeApproval(request: string, kind: ApprovalKind, machine: s
     if (path) return { ...base, title: `${verb === "Write" ? "Write" : "Change"} this file${where}?`, code: fromFolder(path, cwd), yes: "Allow" };
   }
   if (kind === "keys") {
-    if (KEYS_ONLY.test(request)) {
-      const keys = request.slice(1, -1).split("][").join(", ");
-      return { ...base, title: `Press ${keys} in the terminal?`, yes: "Allow" };
-    }
-    return { ...base, title: "Type this into the terminal?", code: request, yes: "Allow" };
+    const keys = keysIn(request);
+    const there = place ? `“${visible(place)}”` : "the terminal";
+    if (keys) return { ...base, title: `Press ${keys} in ${there}?`, yes: "Allow" };
+    return { ...base, title: `Type this into ${there}?`, code: request, yes: "Allow" };
+  }
+  if (kind === "stop") {
+    const isKnown = request !== NAMELESS;
+    return { ...base, title: `Stop ${isKnown ? "this program" : "what runs in the terminal"}${where}?`, code: isKnown ? request : undefined, yes: "Stop" };
   }
   if (kind === "plan") return { ...base, title: "Start on this plan?", lasting: false, yes: "Start" };
   if (kind === "use") {
@@ -77,5 +84,6 @@ export function describeApproval(request: string, kind: ApprovalKind, machine: s
     if (what) return { ...base, title: `Let ${who} ${verb} this${verb === "fetch" ? " page" : " file"}?`, code: what, yes: "Allow" };
     return { ...base, title: `${request}.`, yes: "Allow" };
   }
-  return { ...base, title: machine ? `Run this${where}?` : "Run this command?", code: request, yes: "Run" };
+  const title = kind === "beside" ? `Run this${where}${machine ? "," : ""} in a terminal of its own?` : machine ? `Run this${where}?` : "Run this command?";
+  return { ...base, title, code: request, yes: "Run" };
 }

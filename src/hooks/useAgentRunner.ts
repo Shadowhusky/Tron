@@ -1,5 +1,4 @@
-import { pause } from "../services/ai/agent/transport";
-import { emptyLine, typeLine } from "../services/keys";
+import { emptyLine, pressKeys, typeLine } from "../services/keys";
 import { canSendInput } from "../services/terminalLink";
 import { useRef, useEffect, startTransition } from "react";
 import type { TerminalSession, ApprovalKind, AttachedImage, AIConfig, AgentStep } from "../types";
@@ -17,9 +16,10 @@ import { buildOlderConversation } from "../utils/agentContext";
 import { endThought, finalizeThinking, retractThought } from "../utils/agentThread";
 import { contextCharsFor, conversationBudgetChars, terminalBudgetChars } from "../utils/modelContext";
 import { classifyCommand } from "../utils/dangerousCommand";
-import { isWindowsPath } from "../utils/platform";
 import { nameFromCommand } from "../utils/machines";
 import { readScreenBuffer, isAlternateBuffer } from "../services/terminalBuffer";
+import { useAgentTerminals } from "../features/agent/useAgentTerminals";
+import { NAMELESS } from "../features/box/approval";
 import { getRemoteConnection } from "../services/remote-bridge";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode, type CliAgentProvider } from "../services/ai/cliAgent/providers";
 import { describePermission, runCliAgent, type CliPermissionRequest } from "../services/ai/cliAgent/runner";
@@ -30,6 +30,14 @@ import { followRequest } from "../features/changes/requests";
 import { recentImages } from "../features/agent/threadModel";
 
 const withoutSilence = (thread: AgentStep[]) => (thread.some((s) => s.step === "silent") ? thread.filter((s) => s.step !== "silent") : thread);
+
+const KEYS: Record<string, string> = {
+  "\x03": "Ctrl+C", "\x04": "Ctrl+D", "\x15": "Ctrl+U", "\x1b": "Esc", "\r": "Enter", "\n": "Enter", "\t": "Tab", "\x7f": "Backspace",
+};
+/** What is typed can submit a whole line, so every key is written out for whoever has to allow it. */
+const nameKeys = (text: string) =>
+  // eslint-disable-next-line no-control-regex
+  text.trim() || !text ? text.replace(/[\x00-\x1f\x7f]/g, (key) => `[${KEYS[key] ?? JSON.stringify(key).slice(1, -1)}]`) : "[Space]";
 
 /** What Claude Code and Codex are told besides being held to it. */
 const ONLY: Partial<Record<AssistantMode, string>> = {
@@ -59,6 +67,7 @@ export function useAgentRunner(
     isTabTitleLocked,
     lockTabTitle,
   } = useLayout();
+  const terminals = useAgentTerminals(sessionId);
   const { addToHistory } = useHistory();
   const { aiBehavior } = useConfig();
   const {
@@ -161,24 +170,6 @@ export function useAgentRunner(
   /** Tools of other programs allowed for the rest of the session, one by one. */
   const toolsAllowed = useRef(new Set<string>());
   const askedTool = useRef<string | null>(null);
-
-  /** Its shell decides which key empties the line. On other machines Esc would swallow the first letter of what follows. */
-  const inPowerShell = () => !session?.sshProfileId && isWindowsPath(sessionRef.current?.cwd ?? "");
-
-  /** Runs a command of the agent, in place of what ran or stood at the prompt. */
-  const writeCommandToTerminal = async (cmd: string, signal: AbortSignal) => {
-    const write = (data: string) => {
-      signal.throwIfAborted();
-      if (!window.electron || !canSendInput(sessionId)) throw new Error("Terminal disconnected. Check its state before retrying.");
-      window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail: sessionId}));
-      window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {id:sessionId, data});
-    };
-    write("\x03");
-    await pause(80,signal);
-    write(inPowerShell() ? "\x1b" : "\x15");
-    if (inPowerShell()) await pause(50,signal);
-    write(cmd + "\r");
-  };
 
   const handleCommand = (cmd: string) => {
     if (!isTabTitleLocked(sessionId) && sessionId && session?.title === "Terminal") {
@@ -431,6 +422,7 @@ export function useAgentRunner(
     // Check if this is a continuation from a previous ask_question
     const currentContinuation = continuationRef.current;
     continuationRef.current = null;
+    if (!currentContinuation) terminals.begin();
 
     try {
       // 0. Persist User Prompt to Session State (Invisible Context)
@@ -610,7 +602,7 @@ Current Working Directory: ${cwd || "Unknown"}${systemPathsStr}
 ${projectFiles ? `\n[PROJECT FILES]\n${projectFiles}\n` : ""}
 [TERMINAL OUTPUT]
 ${sessionHistory}
-${interactionContext}
+${terminals.list().length ? `\n[OTHER TERMINALS, opened for earlier tasks. Add "terminal":<number> to read_terminal or send_text]\n${terminals.list().join("\n")}\n` : ""}${interactionContext}
 ${picturesNote(own, pictures)}
 [CURRENT TASK — focus ONLY on this; if it is a follow-up, it follows the IMMEDIATELY PRECEDING EXCHANGE above, NOT older tasks]${followUpHint}
 ${prompt}
@@ -621,11 +613,11 @@ ${prompt}
         controller.signal.throwIfAborted();
         if (!canSendInput(sessionId)) throw new Error("Terminal disconnected. Review the session before retrying.");
       };
-      const requestPermission = async (description: string, kind: ApprovalKind = "command") => {
+      const requestPermission = async (description: string, kind: ApprovalKind = "command", place?: string) => {
         const file = kind === "file";
         assertLive();
         if (kind !== "use" && (file ? alwaysAllowRef.current : !requiresPrompt(description))) return work.before();
-        setPendingCommand(description, kind);
+        setPendingCommand(description, kind, place);
         const allowed = await new Promise<boolean>(resolve => setPermissionResolve(resolve));
         controller.signal.throwIfAborted();
         setPendingCommand(null);
@@ -653,19 +645,17 @@ ${prompt}
         async (cmd) => {
           // Helper: Check Permissions — use ref for latest value
           // Dangerous commands always require confirmation, even with auto-exec on
-          await requestPermission(cmd);
+          await requestPermission(cmd, terminals.number > 1 ? "beside" : "command");
           assertLive();
-
-          if (!sessionId) {
-            throw new Error("No terminal session found.");
-          }
+          const place = await terminals.ready();
+          assertLive();
 
           addToHistory(cmd.trim());
 
-          await emptyLine(sessionId);
+          await emptyLine(place);
           // Execute via execInTerminal (runs in PTY, captures output)
           const result = await window.electron.ipcRenderer.invoke(IPC.TERMINAL_EXEC_IN_TERMINAL, {
-            sessionId,
+            sessionId: place,
             command: cmd,
           });
 
@@ -689,74 +679,19 @@ ${prompt}
           // Success
           return result.stdout || "(Command executed successfully with no output)";
         },
-        async (cmd: string, isRawInput?: boolean, checkPerm?: boolean) => {
-          // writeToTerminal: used for run_in_terminal AND send_text
-          // Raw input can submit an entire line. Show the user any keystrokes before writing.
-          // For run_in_terminal (isRawInput=true, checkPerm=true): check permission, then raw write
-          if (isRawInput) {
-            if (checkPerm) {
-              await requestPermission(cmd.replace(/\r$/, ""));
-            } else if (cmd) {
-              const names: Record<string,string> = {
-                "\x03":"Ctrl+C","\x04":"Ctrl+D","\x15":"Ctrl+U","\x1b":"Esc",
-                "\r":"Enter","\n":"Enter","\t":"Tab","\x7f":"Backspace",
-              };
-              const visible = cmd.replace(/[\x00-\x1f\x7f]/g,ch =>
-                "[" + (names[ch] || JSON.stringify(ch).slice(1,-1)) + "]"
-              );
-              await requestPermission(visible.trim() ? visible : "[Space]", "keys");
-            }
-            assertLive();
-            window.dispatchEvent(new CustomEvent("tron:externalWrite", {detail:sessionId}));
-            // For run_in_terminal: clear any user-typed text before injecting command
-            const sendRawCmd = () => {
-              window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-                id: sessionId,
-                data: cmd,
-              });
-              if (checkPerm) addToHistory(cmd.replace(/\r$/, "").trim());
-            };
-            if (checkPerm) {
-              window.electron.ipcRenderer.send(IPC.TERMINAL_WRITE, {
-                id: sessionId,
-                data: inPowerShell() ? "\x1b" : "\x15",
-              });
-              // On Windows, delay so PSReadLine processes Esc as standalone keypress
-              if (inPowerShell()) {
-                await new Promise((r) => setTimeout(r, 50));
-              }
-            }
-            assertLive();
-            sendRawCmd();
-            return;
-          }
-
-          // For other commands: check permission, send with Ctrl+C prefix
-          // Dangerous commands always require confirmation, even with auto-exec on
-          await requestPermission(cmd);
+        async (text, how, terminal) => {
+          const command = text.replace(/\r$/, "").trim();
+          const isCommand = how === "command";
+          if (isCommand) await requestPermission(command, terminals.number > 1 ? "beside" : "command");
+          else if (how !== "allowed") await requestPermission(nameKeys(text), "keys", terminals.nameOf(terminal));
           assertLive();
-
-          const cleaned = cmd.endsWith("\n") ? cmd.slice(0, -1) : cmd;
-          await writeCommandToTerminal(cleaned, controller.signal);
-          addToHistory(cmd.trim());
+          const place = (terminal && terminals.find(terminal)) || (await terminals.ready(isCommand ? command : undefined));
+          assertLive();
+          if (!isCommand) return pressKeys(place, text);
+          addToHistory(command);
+          await typeLine(place, command);
         },
-        async (lines) => {
-          if (!sessionId) return "No terminal session";
-          // Try xterm.js screen buffer first (gives clean TUI output)
-          const screenContent = readScreenBuffer(sessionId, lines);
-          if (screenContent) return screenContent;
-          // Fall back to raw PTY history via IPC
-          try {
-            const result = await window.electron.ipcRenderer.invoke(IPC.TERMINAL_READ_HISTORY, {
-              sessionId,
-              lines,
-            });
-            return result || "(No output yet)";
-          } catch (err: any) {
-            console.error("readTerminal IPC failed:", err);
-            return `(Read terminal error: ${err.message})`;
-          }
-        },
+        terminals.read,
         (step, output, payload) => {
           if (controller.signal.aborted) return;
           if (step === "streaming_thinking" || step === "streaming_response") return stream(step, output);
@@ -827,7 +762,7 @@ ${prompt}
               // Looking at the terminal again updates the look before it, unless something happened in between
               if (step === "read_terminal") {
                 for (let j = cleaned.length - 1; j >= 0; j--) {
-                  if (cleaned[j].step === "read_terminal") {
+                  if (cleaned[j].step === "read_terminal" && cleaned[j].payload?.terminal === payload?.terminal) {
                     cleaned[j] = { step, output, payload };
                     return cleaned;
                   }
@@ -862,8 +797,10 @@ ${prompt}
           isSSH: !!session?.sshProfileId,
           sessionId,
           rawUserTask: prompt,
-          isAlternateBuffer: () => isAlternateBuffer(sessionId),
-          atPrompt: () => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_AT_PROMPT, sessionId).catch(() => null),
+          terminals,
+          isAlternateBuffer: () => !!terminals.id && isAlternateBuffer(terminals.id),
+          atPrompt: terminals.waits,
+          askToStop: () => requestPermission(terminals.running ?? NAMELESS, "stop"),
           lastFolder: () => sessionRef.current?.cwd,
           checkToolUse,
           // Full, untruncated thread so read_history can recall anything the
@@ -955,6 +892,8 @@ ${prompt}
     } finally {
       work.end();
       if (!controller.signal.aborted) setIsThinking(false);
+      // After a question it goes on where it is.
+      if (!continuationRef.current) void terminals.end();
     }
     return true;
   };

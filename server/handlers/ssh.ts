@@ -159,7 +159,7 @@ export function listForwards(sessionId: string): ForwardRecord[] {
 // --- SSH Session Creation & Management ---
 
 export async function createSSHSession(
-  config: SSHConnectionConfig & { cols?: number; rows?: number; sessionId?: string },
+  config: SSHConnectionConfig & { cols?: number; rows?: number; sessionId?: string; cwd?: string },
   clientId: string,
   pushEvent: EventPusher,
   sessionMap: Map<string, unknown>,

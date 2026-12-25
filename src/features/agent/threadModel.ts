@@ -1,8 +1,9 @@
-import type { AgentStep, AgentTodo, AttachedImage } from "../../types";
+import type { AgentStep, AgentTodo, ApprovalKind, AttachedImage } from "../../types";
+import { keysIn, NAMELESS } from "../box/approval";
 import type { AssistantMode, Attachment } from "./assistant";
-import { draftPayload, readDraft, type Draft } from "./draft";
+import { draftPayload, readDraft } from "./draft";
 import { countChanges, hasOutput, readDiff, type DiffLine } from "./stepOutput";
-import { formatTime, readStep, sayDeed, SPLIT, type Deed, type StepText, type Tense } from "./stepText";
+import { formatTime, isCommand, readStep, sayDeed, SPLIT, type Deed, type StepText, type Tense } from "./stepText";
 import { headlineOf } from "./subtitle";
 
 /** quiet: nothing to show in the state slot, like a step that was skipped or stopped. */
@@ -71,6 +72,7 @@ export interface Now {
   running: boolean;
   /** What waits for a yes. */
   pending: string | null;
+  kind?: ApprovalKind;
   cwd?: string;
 }
 
@@ -161,8 +163,9 @@ function toolAsked(pending: string): Deed | null {
   }
 }
 
-function askedFor(pending: string, draft: Draft | null): Deed {
-  if (draft?.tool === "send_text") return { kind: "say", subject: `Type ${pending} in the terminal` };
+function askedFor(pending: string, kind?: ApprovalKind): Deed {
+  if (kind === "keys") return { kind: "say", subject: keysIn(pending) ? `Press ${keysIn(pending)}` : `Type ${pending} in the terminal` };
+  if (kind === "stop") return { kind: "say", subject: `Stop ${pending === NAMELESS ? "what runs in the terminal" : pending}` };
   const tool = toolAsked(pending);
   if (tool) return tool;
   if (/approve the plan above/.test(pending)) return { kind: "say", subject: "Start on the plan above" };
@@ -205,7 +208,7 @@ function stepRow(at: Builder, key: string, step: AgentStep, state: StepState, th
     hasOutput: opens,
     startsOpen:
       opens && at.latest &&
-      (at.typed || (state === "waiting" ? deed.kind !== "run" : settled && !!changes?.length && changes.length <= SMALL_EDIT)),
+      (at.typed || (state === "waiting" ? !isCommand(deed) : settled && !!changes?.length && changes.length <= SMALL_EDIT)),
     tail: "",
     since: settled ? undefined : step.payload?.startedAt,
     nextCheck: 0,
@@ -293,6 +296,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         return;
       }
       case "following":
+      case "beside":
         return add(stepRow(at, key(), step, "quiet", thought));
       case "read_terminal": {
         const checking = !!now?.running && last && payload?._nextCheckMs > 0;
@@ -343,12 +347,12 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
   });
 
   const quiet = steps.at(-1)?.step === "silent" ? steps.at(-1) : undefined;
-  if (now?.running) addLive(at, items, steps.at(quiet ? -2 : -1), thought, since, now.pending, quiet);
+  if (now?.running) addLive(at, items, steps.at(quiet ? -2 : -1), thought, since, now, quiet);
   return items;
 }
 
 /** Makes sure a run always ends in one row that says what happens now, also while the model sends nothing. */
-function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, thought: string, since: number | undefined, pending: string | null, quiet?: AgentStep) {
+function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, thought: string, since: number | undefined, { pending, kind }: Now, quiet?: AgentStep) {
   const streaming = last?.step === "streaming" ? last : undefined;
   const draft = streaming && !streaming.payload?.plainText ? readDraft(streaming.output) : null;
   const key = `${at.section}.${items.length}`;
@@ -359,7 +363,7 @@ function addLive(at: Builder, items: ThreadItem[], last: AgentStep | undefined, 
     const row = running.find((r) => pending.includes(r.deed.subject)) ?? running.at(-1)!;
     items[items.indexOf(row)] = stepRow(at, row.key, row.source!, "waiting", row.thought);
   } else if (pending) {
-    const deed = askedFor(pending, draft);
+    const deed = askedFor(pending, kind);
     const source = { step: "executing", output: deed.subject, payload: draftPayload(streaming?.output ?? "") };
     read.set(source, { deed, changes: deed.kind === "edit" ? readDiff(source) : undefined });
     items.push(stepRow(at, key, source, "waiting", thought));
@@ -413,7 +417,7 @@ export function readThread(steps: AgentStep[], now: Now, previous: Section[] = [
       ...readRequest(head),
       running,
       items,
-      steps: items.filter((item) => item.kind === "step" && !item.thinks && item.source?.step !== "following").length,
+      steps: items.filter((item) => item.kind === "step" && !item.thinks && !/^(?:following|beside)$/.test(item.source?.step ?? "")).length,
       source,
       cwd,
       request: head?.payload?.request,

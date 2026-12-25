@@ -1,6 +1,6 @@
 import type { AgentStep } from "../../types";
 import { stripAnsi } from "../../utils/contextCleaner";
-import { SPLIT, type Deed } from "./stepText";
+import { isCommand, SPLIT, type Deed } from "./stepText";
 
 export interface DiffLine {
   sign: "+" | "-" | " ";
@@ -100,7 +100,7 @@ const after = (output: string) => {
 /** Cheap enough to ask for every row, unlike readOutput. */
 export function hasOutput({ output, payload }: AgentStep, deed: Deed, shortened: boolean): boolean {
   if (payload?.searchResults?.length || deed.detail) return true;
-  if (deed.kind === "run" && shortened) return true;
+  if (isCommand(deed) && shortened) return true;
   if (deed.kind === "write" && payload?.content) return true;
   if (deed.kind === "edit" && typeof payload?.replace === "string" && deed.outcome !== "failed") return true;
   const rest = after(output).trim();
@@ -117,7 +117,7 @@ export function readOutput(step: AgentStep, deed: Deed, shortened: boolean): Ste
   const text = NOTHING.test(rest.trim()) ? "" : cleanOutput(rest);
   return {
     kind: "text",
-    command: deed.kind === "run" && shortened ? deed.subject : "",
+    command: isCommand(deed) && shortened ? deed.subject : "",
     text: deed.kind === "list" ? text.replace(/^\[DIR\]\s*(.*)$/gm, "$1/").replace(/^\[FILE\]\s*/gm, "") : text,
   };
 }

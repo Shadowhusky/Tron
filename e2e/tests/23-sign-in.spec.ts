@@ -559,7 +559,8 @@ test.describe("Other ways in", () => {
     await other.signIn({ visit: "2" });
     expect(await answer(other, "file.readFile", { ...file, sessionId })).toContain("refused:");
     await machine.leave();
-    expect(await answer(client, "file.readFile", { ...file, sessionId })).toContain("refused: Only SSH sessions");
+    // The gateway hears of it a moment later.
+    await expect.poll(async () => JSON.stringify(await answer(client, "file.readFile", { ...file, sessionId }))).toContain("refused: Only SSH sessions");
     await machine.stop();
   });
 

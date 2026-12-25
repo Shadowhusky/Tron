@@ -9,14 +9,22 @@ export interface ShellThere {
   goesOn?: boolean;
 }
 
-/** Opens a shell on a saved SSH host. Pass a session id to reattach that pane. */
+const findHost = async (profileId: string) => (((await window.electron?.ipcRenderer?.invoke("ssh.profiles.read")) || []) as SavedHost[]).find((host) => host.id === profileId);
+
+/** Whether a connection to it asks for no password. */
+export async function signsInAlone(profileId: string) {
+  const host = await findHost(profileId).catch(() => undefined);
+  return !!host && (host.authMethod !== "password" || !!host.savedPassword);
+}
+
+/** Opens a shell on a saved SSH host, in this folder there. Pass a session id to reattach that pane. */
 export async function connectSavedHost(
   profileId: string,
   sessionId?: string,
+  cwd?: string,
 ): Promise<{ sessionId: string; title: string; reconnected?: boolean } & ShellThere> {
   const ipc = window.electron?.ipcRenderer;
-  const hosts = ((await ipc?.invoke("ssh.profiles.read")) || []) as SavedHost[];
-  const host = hosts.find((h) => h.id === profileId);
+  const host = await findHost(profileId);
   if (!ipc || !host) throw new Error("SSH profile not found. Connect to the machine again.");
   // Credentials are stored under their own names; `password` only ever travels with a connect call.
   if (host.authMethod === "password" && !host.savedPassword) {
@@ -29,6 +37,7 @@ export async function connectSavedHost(
     cols: 80,
     rows: 30,
     sessionId,
+    cwd,
   });
   return { ...result, title: host.name || `${host.username}@${host.host}` };
 }

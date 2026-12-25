@@ -93,9 +93,12 @@ const PLACEHOLDER = /^(Terminal|New Tab|Local|Remote)( \(Copy\))?$/;
 const GLANCE = /^(?:cd|ls|ll|la|l|pwd|clear|cat|echo|which|whoami|history|exit|z|git (?:status|st|log|diff|show|branch|checkout|switch|pull|fetch|add|commit|push))(?:\s|$)/;
 const LONGEST = 32;
 
+/** `PORT=3000 npm start` */
+const VARIABLES = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+(?=\S)/;
+
 /** A name for a session after what was started in it, when that says something. */
 export function nameFromCommand(command: string): string | null {
-  const text = command.trim();
+  const text = command.trim().replace(VARIABLES, "");
   if (!text || GLANCE.test(text)) return null;
   return text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
 }
