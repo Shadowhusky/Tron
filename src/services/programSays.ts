@@ -107,6 +107,8 @@ subscribeBlocks((sessionId, blocks) => {
   if (last.open && it.block !== last.id) awaitProgram(sessionId, { name: it.name, block: last.id });
   else if (!last.open && it.block) awaitProgram(sessionId, null);
 });
+/** It is to come back there, or has. */
+export const isAwaited = (sessionId: string) => awaited.has(sessionId);
 /** The line of a program that only comes back when somebody wants it to. */
 export const readAwaitedLine = (sessionId: string) => awaited.get(sessionId)?.line ?? null;
 

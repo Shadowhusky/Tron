@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { conversationAmong, lineFor } = require("./claudeCode.cjs");
 const { readJson, Writer } = require("./files.cjs");
+const { lineOf } = require("./pastConversations.cjs");
 const { isAnswer } = require("./programSays.cjs");
 const { end, programsOn, runs } = require("./programsOn.cjs");
 const { newToken, readReport } = require("./resumeReports.cjs");
@@ -62,12 +63,15 @@ class Comebacks {
   }
 
   /**
-   * A shell of this `kind` is about to start in a session, or in the place of the closed session `of`. Unless `isWanted`,
-   * nothing starts there by itself. The answer has the secret for its environment, and the folder that it has to start in
-   * when a program is to come back.
+   * A shell of this `kind` is about to start in a session, or in the place of the closed session `of`. That can also be a
+   * past conversation, which somebody has just chosen, in its folder `cwd`. Unless `isWanted`, nothing else starts there
+   * by itself. The answer has the secret for its environment, and the folder that it has to start in when a program is to
+   * come back.
    */
-  begin(id, { kind, of, isWanted = true }) {
-    const record = this.#closed.get(of) ?? this.#records.get(id);
+  begin(id, { kind, of, cwd, isWanted = true }) {
+    const line = lineOf(of);
+    if (line) isWanted = true;
+    const record = line ? { line, folder: cwd } : (this.#closed.get(of) ?? this.#records.get(id));
     this.#closed.delete(of);
     const isThere = !!record && fs.existsSync(record.folder);
     const waits = isThere ? { ...record, asks: !isWanted || record.asks } : null;

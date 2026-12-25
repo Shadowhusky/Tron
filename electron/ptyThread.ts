@@ -57,7 +57,7 @@ function post(message: unknown) {
 
 function create({ sessionId, shell, args, cols, rows, cwd: usual, env, tells, of, comesBack }: ShellSpec) {
   if (sessions.has(sessionId)) return { sessionId, reconnected: true };
-  const { token, folder: left } = comebacks.begin(sessionId, { kind: shellKind(shell), of, isWanted: comesBack });
+  const { token, folder: left } = comebacks.begin(sessionId, { kind: shellKind(shell), of, cwd: usual, isWanted: comesBack });
   const cwd = left ?? usual;
   const ptyProcess = startShell(pty, shell, args, { cols, rows, cwd, env: { ...env, ...tronCommand.environment(sessionId) }, token });
   histories.open(sessionId);
@@ -127,6 +127,8 @@ const calls = {
   foreground: (id: string) => programIn(sessions.get(id)),
   atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
   /** To look for its programs. */
+  /** The sessions where an agent has said something. */
+  agents: () => [...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0),
   shellOf: (id: string) => {
     const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
     return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id) };

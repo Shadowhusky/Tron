@@ -120,7 +120,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   );
   const wanted = useAsk(sessionId);
   const approval = own ?? wanted?.approval ?? null;
-  const words = useWordsFirst(active && single && !open);
+  const words = useWordsFirst(sessionId, active && single && !open);
   const theirs = useTheirThread(sessionId, open || words.isLooking, words.isLooking);
   const whose = useWhose(agent.agentThread, theirs, working);
   /** The conversation with the agent in the terminal lies over that terminal, so the box is the place to write to it. */

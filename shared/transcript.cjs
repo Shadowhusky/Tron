@@ -102,6 +102,12 @@ class Transcripts {
     return found && { id: found.id, file: found.file, cwd: found.cwd, language: claudeSays };
   }
 
+  /** Which of these sessions has which conversation open now: the session by the id of the conversation. */
+  async openIn(ids) {
+    const found = await Promise.all(ids.map(async (id) => [(await this.#conversation(id).catch(() => null))?.id, id]));
+    return new Map(found.filter(([conversation]) => conversation));
+  }
+
   /**
    * What is new since `have`, which came with the last answer: the conversation and what has been read of its file. With
    * nothing, or when the agent has another conversation by now, the end of it. `earlier` asks for what stands before.

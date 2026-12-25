@@ -8,17 +8,21 @@ import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { saidIn } from "../../features/agent/threadModel";
 import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
+import { findConversations, type Past } from "../../services/pastConversations";
 import { readAllLines } from "../../services/terminalBuffer";
+import { ago } from "../../utils/ago";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
 import { overlay, slideDown } from "../../utils/motion";
-import { isTouchDevice } from "../../utils/platform";
+import { extractFilename, isTouchDevice } from "../../utils/platform";
 import { extractContextSnippet, lastLineWith, searchable, type Searchable } from "../../utils/tabSwitcher";
 
-/** For finding a session, and for everything. */
-const HINT = {
-  whole: ["Find a session by name or by what it printed", "Find a session or a command, or ask something"],
-  short: ["Find a session", "Find something, or ask"],
+/** What it is open for: everything, only sessions, or only past conversations with agents. */
+export type Looking = "all" | "sessions" | "conversations";
+const HINT: Record<Looking, { whole: string; short: string; testId: string }> = {
+  all: { whole: "Find a session or a command, or ask something", short: "Find something, or ask", testId: "command-palette" },
+  sessions: { whole: "Find a session by name or by what it printed", short: "Find a session", testId: "tab-search" },
+  conversations: { whole: "Find a conversation by its name or by what you asked", short: "Find a conversation", testId: "conversations" },
 };
 
 export interface PaletteAction {
@@ -33,16 +37,19 @@ interface Row {
   id: string;
   section: string;
   label: ReactNode;
+  /** A key, or the machine. A touch screen has no room for it. */
   hint?: string;
+  when?: string;
   detail?: ReactNode;
+  /** The detail is what somebody said, and nothing that a program printed. */
+  isSaid?: boolean;
   line?: LineColour;
   run: () => void;
 }
 
 interface CommandPaletteProps {
   open: boolean;
-  /** Only sessions, for jumping between them. */
-  sessionsOnly?: boolean;
+  looking: Looking;
   initialQuery?: string;
   actions: PaletteAction[];
   onAsk: (text: string) => void;
@@ -50,6 +57,10 @@ interface CommandPaletteProps {
 }
 
 const MIN_CONTENT_QUERY = 3;
+/** So many past conversations stand among everything else. */
+const FEW = 5;
+/** For whoever types on. */
+const PAUSE = 120;
 
 interface Place {
   id: string;
@@ -82,8 +93,27 @@ function useTexts(places: Place[], isWanted: boolean) {
   return texts;
 }
 
-function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
-  const { sessions, activeSessionId, revealSession } = useLayout();
+/** Past conversations with these words, and the words that they belong to. */
+function usePast(search: string, isWanted: boolean) {
+  const [past, setPast] = useState<{ search: string; found: Past[]; now: number } | null>(null);
+  useEffect(() => {
+    if (!isWanted) return;
+    let isOver = false;
+    const timer = setTimeout(async () => {
+      const found = await findConversations(search);
+      if (!isOver) setPast({ search, found, now: Date.now() });
+    }, search ? PAUSE : 0);
+    return () => {
+      isOver = true;
+      clearTimeout(timer);
+    };
+  }, [search, isWanted]);
+  return past;
+}
+
+function Panel({ looking, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
+  const sessionsOnly = looking === "sessions";
+  const { sessions, activeSessionId, revealSession, goOnWith } = useLayout();
   const agents = useContext(AgentContext);
   const { groups } = useMachines();
   const names = useSessionNames();
@@ -122,7 +152,9 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
     [],
   );
 
-  const texts = useTexts(places, !!search);
+  const isPast = looking === "conversations";
+  const texts = useTexts(places, !!search && !isPast);
+  const past = usePast(search, isPast || (looking === "all" && search.length >= MIN_CONTENT_QUERY));
   const rows = useMemo<Row[]>(() => {
     const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
       id: p.id,
@@ -133,6 +165,22 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
       line: p.colour,
       run: () => revealSession(p.id),
     });
+    const conversation = (one: Past, now: number): Row => {
+      const has = (words: string) => !!one.said?.toLowerCase().includes(words.toLowerCase());
+      const hit = one.said && extractContextSnippet(one.said, has(search) ? search : (search.split(/\s+/).find(has) ?? search), { window: 84 });
+      return {
+        id: `${one.agent} ${one.id}`,
+        section: "Past conversations",
+        label: one.title,
+        when: one.openIn ? "Open now" : ago(one.at, now),
+        isSaid: true,
+        detail: hit ? <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</> : `${one.agent} in ${extractFilename(one.folder) || one.folder}${one.isElsewhere ? ", open in another program. This makes a copy" : ""}`,
+        run: () => void goOnWith(one),
+      };
+    };
+    // What was found for the words before stays until there is something for the new ones.
+    const talks = past ? past.found.map((one) => conversation(one, past.now)) : [];
+    if (isPast) return talks;
     const others = places.filter((p) => search || sessionsOnly || p.id !== activeSessionId);
     const named = fuzzyFilter(search, others, (p) => `${p.name} ${p.machine}`);
     const found: Row[] = named.map((p) => session(p));
@@ -151,17 +199,18 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
             revealSession(p.id);
             window.dispatchEvent(new CustomEvent("tron:find", { detail: { sessionId: p.id, place, query: search } }));
           };
-          found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section, run });
+          found.push({ ...session(p, <>{hit.prefix}<b>{hit.match}</b>{hit.suffix}</>), section, run, isSaid: kind === "said" });
         }
       };
       inside("Printed in", "printed", "terminal");
       inside("Said in", "said", "thread");
     }
+    if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) found.push(...talks.slice(0, FEW));
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
       found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", run: () => onAsk(search) });
     }
     return found;
-  }, [places, texts, search, sessionsOnly, activeSessionId, actions, revealSession, onAsk]);
+  }, [places, texts, past, search, sessionsOnly, isPast, activeSessionId, actions, revealSession, goOnWith, onAsk]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
@@ -183,7 +232,7 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
       inert={!present}
       aria-modal
       aria-label="Search"
-      data-testid={sessionsOnly ? "tab-search-palette" : "command-palette"}
+      data-testid={sessionsOnly ? "tab-search-palette" : HINT[looking].testId}
     >
       <input
         ref={input}
@@ -192,10 +241,10 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
         aria-expanded
         aria-controls="palette-rows"
         aria-activedescendant={rows[current] ? `palette-${current}` : undefined}
-        placeholder={HINT[isTouchDevice() ? "short" : "whole"][sessionsOnly ? 0 : 1]}
+        placeholder={HINT[looking][isTouchDevice() ? "short" : "whole"]}
         spellCheck={false}
         autoComplete="off"
-        data-testid={sessionsOnly ? "tab-search-input" : "command-palette-input"}
+        data-testid={`${HINT[looking].testId}-input`}
         onChange={(e) => {
           setQuery(e.target.value);
           setAt(0);
@@ -215,7 +264,9 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
         }}
       />
       <div ref={list} id="palette-rows" role="listbox" className="palette-rows" data-testid="tab-search-results">
-        {rows.length === 0 && (texts || search.length < MIN_CONTENT_QUERY) && <p className="palette-none">Nothing matches “{search}”.</p>}
+        {rows.length === 0 && (isPast ? past?.search === search : texts || search.length < MIN_CONTENT_QUERY) && (
+          <p className="palette-none">{search ? `Nothing matches “${search}”.` : "What you talk about with Claude Code or Codex in a terminal can be found here again, and gone on with."}</p>
+        )}
         {rows.map((row, i) => (
           <div key={`${row.section}-${row.id}`} role="presentation">
             {row.section !== rows[i - 1]?.section && <h4>{row.section}</h4>}
@@ -233,9 +284,10 @@ function Panel({ sessionsOnly, initialQuery = "", actions, onAsk, onClose }: Omi
               {row.line && <i className="dot" aria-hidden />}
               <span>
                 {row.label}
-                {row.detail && <small>{row.detail}</small>}
+                {row.detail && <small data-said={row.isSaid || undefined}>{row.detail}</small>}
               </span>
               {row.hint && <kbd>{row.hint}</kbd>}
+              {row.when && <time>{row.when}</time>}
             </button>
           </div>
         ))}

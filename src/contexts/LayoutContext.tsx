@@ -42,6 +42,8 @@ import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnaps
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { newId as uuid } from "../utils/id";
 import { isElectronApp } from "../utils/platform";
+import { referenceTo, type Past } from "../services/pastConversations";
+import { awaitProgram } from "../services/programSays";
 import { connectRemote, disconnectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
 
 /** How long a closed session goes on, ready to come back. */
@@ -90,6 +92,8 @@ interface LayoutContextType {
   sessions: Map<string, TerminalSession>;
   activeSessionId: string | null;
   createTab: (cwd?: string) => Promise<void>;
+  /** Goes on with a past conversation: in the session where it is open already, or in a new one. */
+  goOnWith: (past: Past) => Promise<void>;
   /** A new tab on whichever machine this session runs on. */
   createTabOnMachineOf: (sessionId: string) => Promise<void>;
   /** A terminal of the app on this computer, the same shell. Closing it here only lets go of it. */
@@ -697,7 +701,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     return { id, title: "Terminal", inApp: fromApp.current.get(id) };
   };
 
-  const createTab = async (cwd?: string) => {
+  const createTab = async (cwd?: string, past?: Past) => {
     // In SSH-only mode, create a connect tab instead of a local PTY
     if (isSshOnly()) {
       const tabId = uuid();
@@ -713,8 +717,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     const show = arrival();
-    const made = await shellHere(cwd);
+    const made = await shellHere(cwd, past && referenceTo(past));
     const sessionId = made.id;
+    if (past) awaitProgram(sessionId, { name: past.title });
     const newTabId = uuid();
 
     // Register session with default AI config
@@ -1331,6 +1336,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     setActiveTabId(tab.id);
     giveKeysBack();
+  };
+
+  const goOnWith = async (past: Past) => {
+    if (!past.openIn) return createTab(past.folder, past);
+    if (sessionsRef.current.has(past.openIn)) revealSession(past.openIn);
+    else await openAppSession(past.openIn);
   };
 
   // A shell process died mid-session (crash, kill, memory pressure). Mark the
@@ -2129,7 +2140,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         activeTabId,
         sessions,
         activeSessionId,
-        createTab,
+        createTab: (cwd) => createTab(cwd),
+        goOnWith,
         createTabOnMachineOf,
         openAppSession,
         closeTabs,

@@ -169,6 +169,7 @@ Claude Code and Codex keep what was said on the disk of the computer where they 
 - **A row names what was run, not what prepared it.** `export …; cd app && npm test` reads "Ran npm test". The whole line stands below once the row is opened, and before a yes nothing is left out. A tool has the name that somebody would say, and no numbers.
 - **Where it covers the terminal, the box writes to the agent**, on a phone and in a narrow window. The keys of a terminal have no use there. While the agent works and nothing is typed the key says "Stop", and does what Esc does there.
 - **When the agent has ended, its words stay** until the sheet is closed.
+- **Nothing that was said is lost.** The palette finds every conversation with Claude Code or Codex by its name, its folder or the words of any request, while somebody types. A press goes on with it in a session of its own, in its folder, and a phone opens it with its words. One that is open already is shown instead of opened twice, for both would write to it. Where another program has it open, going on makes a copy, and the row says so. The list has only what somebody has begun, and only what can go on.
 
 ## Pictures and long texts
 

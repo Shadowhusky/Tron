@@ -12,7 +12,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -132,6 +132,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "app.sessions") return Promise.resolve(inApp && !shared ? null : visible());
   if (!inApp) return undefined;
   const more = typeof data === "object" ? data : null;
+  if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words });
   const id = idOf(data);
   const isOpen = visible().some((one) => one.id === id);
   const closed = () => Promise.reject(new Error("That terminal is closed in the app."));

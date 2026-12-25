@@ -20,6 +20,7 @@ import project from "../../shared/project.cjs";
 import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
+import { PastConversations } from "../../shared/pastConversations.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import { TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -118,6 +119,10 @@ export const host = new ShellHost(historyFolder, (ended) => {
 /** What an agent in a terminal of this computer and somebody have said. */
 const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
+
+const past = new PastConversations();
+/** What somebody has talked about with agents in terminals of this computer. */
+export const findConversations = async (words?: string) => past.find(words, await transcripts.openIn(host.running ? await host.call("agents") : []));
 
 /** Called when closing may be cut short. */
 export function persistAllHistory() {
@@ -419,6 +424,8 @@ export function registerTerminalHandlers(
   });
 
   ipcMain.handle("terminal.said", (_event, { sessionId, have, earlier }: { sessionId: string; have?: Have; earlier?: boolean }) => saidIn(sessionId, have, earlier));
+
+  ipcMain.handle("terminal.conversations", (_event, about?: { words?: string }) => findConversations(about?.words));
 
   ipcMain.handle("terminal.clearHistory", (_event, sessionId: string) => {
     if (host.sessions.has(sessionId)) return host.call("clearHistory", sessionId);

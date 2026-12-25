@@ -894,6 +894,7 @@ answerApp({
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
+  "terminal.conversations",
   "ports.open",
   // Fetches arbitrary URLs from the gateway host — would reach its internal network.
   "browser.probe",
@@ -1078,6 +1079,8 @@ async function handleInvoke(
       return terminal.getPersistedHistoryStats(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.history.clearAll":
       return terminal.clearAllPersistedHistory(keepsApart ? (id) => isOwn(device, id) : undefined);
+    case "terminal.conversations":
+      return terminal.findConversations(data?.words);
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.readHistory":

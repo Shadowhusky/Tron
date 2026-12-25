@@ -63,10 +63,13 @@ let last = lines().at(-1)?.uuid ?? null;
 /** One line of its file, with what the real one writes as far as somebody reads it. */
 function keep(type, more) {
   const uuid = randomUUID();
-  fs.appendFileSync(kept(), JSON.stringify({ parentUuid: last, isSidechain: false, type, ...more, uuid, timestamp: new Date().toISOString(), sessionId: id, cwd: process.cwd() }) + "\n");
+  fs.appendFileSync(kept(), JSON.stringify({ parentUuid: last, isSidechain: false, type, ...more, uuid, timestamp: new Date().toISOString(), sessionId: id, cwd: process.cwd(), entrypoint: "cli" }) + "\n");
   last = uuid;
 }
-const asked = (content, more) => keep("user", { message: { role: "user", content }, ...more });
+const asked = (content, more) => {
+  keep("user", { message: { role: "user", content }, ...more });
+  if (typeof content === "string") fs.appendFileSync(path.join(home, "history.jsonl"), JSON.stringify({ display: content, pastedContents: {}, timestamp: Date.now(), project: process.cwd(), sessionId: id }) + "\n");
+};
 const answered = (block, stop_reason = "tool_use") => keep("assistant", { message: { role: "assistant", content: [block], stop_reason } });
 const messages = () => {
   const all = [];
@@ -280,7 +283,7 @@ export class Agents {
     let at = Date.now() - said.length * 60_000;
     const line = (type: string, content: unknown, stop_reason?: string) => {
       const uuid = randomUUID();
-      const written = JSON.stringify({ parentUuid: last, isSidechain: false, type, message: { role: type, content, stop_reason }, uuid, timestamp: new Date((at += 20_000)).toISOString() });
+      const written = JSON.stringify({ parentUuid: last, isSidechain: false, type, message: { role: type, content, stop_reason }, uuid, timestamp: new Date((at += 20_000)).toISOString(), sessionId: id, cwd, entrypoint: "cli" });
       last = uuid;
       return written;
     };
@@ -299,6 +302,8 @@ export class Agents {
       line("user", asked),
       ...(typeof did === "string" ? [{ ends: did }] : did).flatMap((one, i) => [...step(one), ...(i % 20 ? [] : [note(asked)])]),
     ]).join("\n") + "\n");
+    // It also keeps a list of all requests.
+    fs.appendFileSync(path.join(this.home, ".claude", "history.jsonl"), said.map(([display]) => `${JSON.stringify({ display, pastedContents: {}, timestamp: at, project: cwd, sessionId: id })}\n`).join(""));
     return id;
   }
 

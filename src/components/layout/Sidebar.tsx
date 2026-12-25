@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, Reorder, motion } from "framer-motion";
-import { Bookmark, Globe, LayoutGrid, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
+import { Bookmark, Globe, History, LayoutGrid, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
@@ -23,6 +23,7 @@ interface SidebarProps {
   onOverview: () => void;
   onConnect: () => void;
   onOpenSaved: () => void;
+  onOpenPast: () => void;
   onSave: (tabId: string) => void;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
@@ -126,7 +127,7 @@ function Machine({ group, roomy, inTheApp, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onSave, onDone, cover, notices }: SidebarProps) {
+export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onOpenPast, onSave, onDone, cover, notices }: SidebarProps) {
   const { tabs, createTab, closeTabs, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
@@ -200,6 +201,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onS
           </MenuItem>
           <MenuRule />
           <MenuItem icon={Bookmark} testId="tab-load-saved" onSelect={then(onOpenSaved)}>Saved sessions</MenuItem>
+          {!isSshOnly() && <MenuItem icon={History} testId="open-past" onSelect={then(onOpenPast)}>Past conversations</MenuItem>}
         </Menu>
       </div>
       <motion.div className="sidebar-list" layoutScroll>

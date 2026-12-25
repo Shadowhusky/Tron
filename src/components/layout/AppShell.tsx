@@ -30,7 +30,7 @@ import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { loadWhenIdle, onDemand } from "../../utils/onDemand";
 import { isElectronApp, isMacOS, isTouchDevice } from "../../utils/platform";
-import CommandPalette from "../ui/CommandPalette";
+import CommandPalette, { type Looking } from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
 import { Once } from "../ui/Once";
 import { TabWheel, type WheelItem } from "../ui/TabWheel";
@@ -55,7 +55,7 @@ const send = (name: string, detail?: unknown) => window.dispatchEvent(new Custom
 interface Palette {
   open: boolean;
   query: string;
-  sessionsOnly: boolean;
+  looking: Looking;
   /** How often it was opened. Each time it starts afresh, but it stays the same while it closes. */
   times: number;
 }
@@ -104,8 +104,8 @@ export function AppShell() {
   const [saved, setSaved] = useState(false);
   const [adding, setAdding] = useState(false);
   const [connect, setConnect] = useState<Wanted | null>(null);
-  const [palette, setPalette] = useState<Palette>({ open: false, query: "", sessionsOnly: false, times: 0 });
-  const openPalette = useCallback((query: string, sessionsOnly = false) => setPalette(({ times }) => ({ open: true, query, sessionsOnly, times: times + 1 })), []);
+  const [palette, setPalette] = useState<Palette>({ open: false, query: "", looking: "all", times: 0 });
+  const openPalette = useCallback((query: string, looking: Looking = "all") => setPalette(({ times }) => ({ open: true, query, looking, times: times + 1 })), []);
   const closePalette = useCallback(() => setPalette((now) => ({ ...now, open: false })), []);
 
   const connecting = !!connect && !settingUp;
@@ -167,13 +167,14 @@ export function AppShell() {
   const openOverview = useCallback(() => setOverview(true), []);
   const closeOverview = useCallback(() => setOverview(false), []);
   useHotkey("overview", () => setOverview((on) => !on));
-  useHotkey("commandPalette", () => (palette.open && !palette.sessionsOnly ? closePalette() : openPalette("")));
-  useHotkey("tabSearch", () => (palette.open && palette.sessionsOnly ? closePalette() : openPalette("", true)));
+  useHotkey("commandPalette", () => (palette.open && palette.looking === "all" ? closePalette() : openPalette("")));
+  useHotkey("tabSearch", () => (palette.open && palette.looking === "sessions" ? closePalette() : openPalette("", "sessions")));
   useHotkey("splitWith", () => openPalette("split with"));
   const focusPane = usePaneFocus();
 
   const onConnect = useCallback(() => setConnect({}), []);
   const onOpenSaved = useCallback(() => setSaved(true), []);
+  const onOpenPast = useCallback(() => openPalette("", "conversations"), [openPalette]);
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
   const onSave = useCallback(
@@ -187,7 +188,7 @@ export function AppShell() {
     [tabs, names, saveTab],
   );
   const actions = usePaletteActions({
-    open: palette.open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, focusPane,
+    open: palette.open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, focusPane,
   });
   const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
 
@@ -234,7 +235,7 @@ export function AppShell() {
   useWindowColour(desk, ready ? resolvedTheme : "", colour);
   if (!ready) return null;
 
-  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onSave };
+  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onOpenPast, onSave };
   const beside = docked && !hideSidebar;
   return (
     <div
@@ -285,7 +286,7 @@ export function AppShell() {
       <AnimatePresence>
         {overview && (
           <Suspense key="overview" fallback={null}>
-            <Overview onClose={closeOverview} onSearch={(query) => openPalette(query, true)} />
+            <Overview onClose={closeOverview} onSearch={(query) => openPalette(query, "sessions")} />
           </Suspense>
         )}
       </AnimatePresence>
@@ -294,7 +295,7 @@ export function AppShell() {
           key={palette.times}
           open={palette.open}
           initialQuery={palette.query}
-          sessionsOnly={palette.sessionsOnly}
+          looking={palette.looking}
           actions={actions}
           onAsk={onAsk}
           onClose={closePalette}

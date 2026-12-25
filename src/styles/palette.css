@@ -45,7 +45,7 @@
   text-align: left;
 }
 .palette-rows button[aria-selected="true"] { background: var(--press); }
-.palette-rows button[aria-selected="true"] :is(kbd, small) { color: var(--ink-2); }
+.palette-rows button[aria-selected="true"] :is(kbd, time, small) { color: var(--ink-2); }
 .palette-rows span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .palette-rows small {
   display: block;
@@ -55,8 +55,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.palette-rows small[data-said] { font: 400 12.5px/1.5 var(--font-sans); }
 .palette-rows small b { color: var(--ink); font-weight: 600; }
-.palette-rows kbd { flex-shrink: 0; color: var(--ink-3); font: 400 12.5px/1 var(--font-sans); }
+.palette-rows :is(kbd, time) { flex-shrink: 0; color: var(--ink-3); font: 400 12.5px/1 var(--font-sans); }
 .palette-none { padding: 22px 12px; color: var(--ink-2); font-size: 14px; }
 @media (pointer: coarse) {
   .palette-scrim { padding-top: max(12px, env(safe-area-inset-top)); }

@@ -18,6 +18,7 @@ interface Options {
   open: boolean;
   onConnect: () => void;
   onOpenSaved: () => void;
+  onOpenPast: () => void;
   onSave: (tabId: string) => void;
   onSetup: () => void;
   onTutorial: () => void;
@@ -30,7 +31,7 @@ interface Options {
 const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 export function usePaletteActions(options: Options): PaletteAction[] {
-  const { open, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane } = options;
+  const { open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
     createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
@@ -70,6 +71,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
       { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab() },
       { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },
+      !isSshOnly() && { id: "past", label: "Go on with a past conversation", section: "Sessions and panes", run: onOpenPast },
       { id: "rename", label: "Rename this session", section: "Sessions and panes", run: send("tron:renameActiveTab") },
       { id: "duplicate", label: "Duplicate this session", section: "Sessions and panes", run: () => void duplicateTab(activeTabId) },
       { id: "save", label: "Save this session for later", section: "Sessions and panes", run: () => onSave(activeTabId) },
@@ -138,6 +140,6 @@ export function usePaletteActions(options: Options): PaletteAction[] {
   }, [
     open, hosts, hotkeys, hidesBox, sessions, activeTabId, activeSessionId, maximizedSessionId,
     createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
-    setTheme, stopAgentForSession, onConnect, onOpenSaved, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane,
+    setTheme, stopAgentForSession, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane,
   ]);
 }

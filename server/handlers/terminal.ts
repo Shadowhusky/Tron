@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { Comebacks } from "../../shared/comebacks.cjs";
+import { PastConversations } from "../../shared/pastConversations.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
@@ -278,7 +279,7 @@ export function createSession(
     }
   }
 
-  const { token, folder } = comebacks.begin(sessionId, { kind: shellIntegration.shellKind(shell), of, isWanted: comesBack });
+  const { token, folder } = comebacks.begin(sessionId, { kind: shellIntegration.shellKind(shell), of, cwd: cwd || os.homedir(), isWanted: comesBack });
   // Validate cwd exists and is accessible — external drives, deleted dirs, permission issues
   let safeCwd = folder ?? (cwd || os.homedir());
   try {
@@ -437,6 +438,11 @@ const transcripts = new Transcripts((id) => {
   return pid ? { pid, ptsName, reports: comebacks.reports(id) } : null;
 });
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
+
+const past = new PastConversations();
+/** What somebody has talked about with agents in terminals of this computer. */
+export const findConversations = async (words?: string) =>
+  past.find(words, await transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0)));
 
 export function clearHistory(sessionId: string): void {
   outputs.get(sessionId)?.picture.clear();

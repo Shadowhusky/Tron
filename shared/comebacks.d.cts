@@ -18,7 +18,7 @@ export interface Awaited {
 
 export class Comebacks {
   constructor(file: () => string, find: (sessionId: string) => Session | undefined);
-  begin(id: string, options: { kind: shellIntegration.Kind; of?: string; isWanted?: boolean }): { token: string | null; folder?: string };
+  begin(id: string, options: { kind: shellIntegration.Kind; of?: string; cwd?: string; isWanted?: boolean }): { token: string | null; folder?: string };
   awaited(id: string): Awaited | null;
   reports(id: string): { pid: number; words: string[] }[];
   hear(id: string, text: string, isNews: boolean): void;

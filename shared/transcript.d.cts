@@ -62,5 +62,6 @@ export function readBefore(file: string, end: number, language: Language): Promi
 export function readAfter(file: string, from: number, language: Language): Promise<Pick<Answer, "to" | "said">>;
 export class Transcripts {
   constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>);
+  openIn(sessionIds: string[]): Promise<Map<string, string>>;
   said(sessionId: string, have?: Have | null, earlier?: boolean): Promise<Answer | null>;
 }
