@@ -248,11 +248,8 @@ const isAny = (patterns: RegExp[], text: string) => patterns.some((pattern) => p
 /** Programs are lower case, but for a few that everybody knows. In capitals only, like DIR, it can be one again. */
 const startsSentence = (word: string) => /^[A-Z][a-z'’]+[,.!?]?$/.test(word) && !UNAMBIGUOUS_COMMANDS.has(word);
 
-/**
- * Returns true if the input contains natural language patterns anywhere.
- */
-function hasNaturalLanguagePattern(input: string): boolean {
-  const text = withoutQuotes(input.trim());
+/** Whether one line, or a part of it, has the words of a sentence. Its quotes are empty already. */
+function isSentence(text: string): boolean {
   const words = text.split(/\s+/);
   const [first, second] = words.map((word) => word.toLowerCase());
   if (HALF_SHELL.has(first)) return true;
@@ -291,6 +288,16 @@ function hasNaturalLanguagePattern(input: string): boolean {
   if (NL_INDICATORS.has(second)) return true;
   if (words.length >= 4 && nlCount >= 1) return true;
   return false;
+}
+
+/** Words of a sentence anywhere. Behind a program and a semicolon another one can follow, whatever it gets: `clear; echo the end of it`. */
+function hasNaturalLanguagePattern(input: string): boolean {
+  const text = withoutQuotes(input.trim());
+  const [start, ...others] = text.split(/\s*(?:[;|\n]+|&&)\s*/);
+  const first = (part: string) => part.split(/\s/, 1)[0];
+  if (!isProgram(first(start)) || RUNS_OTHERS.has(first(start)) || first(start) === "yes") return isSentence(text);
+  const loops = /\b(?:do\b[^]*\bdone|then\b[^]*\bfi)\b/.test(text);
+  return isSentence(start) || others.some((other) => !isProgram(first(other)) && !(loops && HALF_SHELL.has(first(other))) && isSentence(other));
 }
 
 /**
@@ -626,7 +633,7 @@ export function isCommand(input: string): boolean {
   if (!trimmed) return false;
 
   const words = trimmed.split(/\s+/);
-  const firstWord = words[0];
+  const firstWord = words[0].replace(/(.)[;|&].*$/, "$1");
 
   if (BY_PATH.test(trimmed)) return true;
   if (isAny(NO_COMMAND, trimmed)) return false;

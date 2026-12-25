@@ -146,6 +146,14 @@ tail -f app.log | grep error:
 echo "error: no input" >&2
 npm run error
 bind 'set enable-bracketed-paste off' 2>/dev/null; echo off
+ls; kestrel
+ls;date
+cat a.txt | while read line; do echo $line; done
+clear; echo the end of it
+cat a.txt | grep is it there
+git add all; git commit -m "fix it"
+date;
+clear; yes 'Hamburgefonstiv 0123 ' | tr -d '\n' | head -c 300
 kestrel --version
 kestrel list | less
 kestrel list; date
@@ -266,6 +274,10 @@ make: *** [all] Error 2
 Fix: the header - it overlaps
 Header - too large
 header > nav overlaps
+make the tests pass; then push
+open the readme & summarize it
+docker is not running; please start it
+git push; then tell me why it fails
 logo | menu overlap
 price > cost
 `;

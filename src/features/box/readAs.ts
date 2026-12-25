@@ -22,7 +22,8 @@ export function runnable(text: string): string {
   return isCopied ? lines.map((line, i) => (goesOn(i) ? line : line.replace(SIGN, ""))).join("\n") : plain;
 }
 
-export const firstWord = (text: string) => text.trim().split(/\s+/, 1)[0];
+/** `ls` also in `ls; date`. */
+export const firstWord = (text: string) => /^[^\s;|&]+/.exec(text.trim())?.[0] ?? text.trim().split(/\s+/, 1)[0];
 
 /** Whether a text is a command or a request. Null until somebody looks for the program. */
 export function readAs(text: string): "run" | "agent" | null {
