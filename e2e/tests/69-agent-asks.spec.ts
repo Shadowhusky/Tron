@@ -14,22 +14,37 @@ const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
 const shell = (page: Page) => page.locator(".workspace-tab[data-active] .xterm-screen:visible").first();
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
 
-/** Asks as Claude Code does, and takes the key of a number. After the first answer it asks something else. */
+/**
+ * Asks as Claude Code does. The arrows move its mark and Return takes the answer that has it. A number does the same as
+ * Return, as it once did there, so nobody may rely on it. After the first answer it asks something else.
+ */
 const ASKS = String.raw`
 const say = (...rows) => process.stdout.write(rows.join("\r\n") + "\r\n");
 const QUESTIONS = [
-  [" Bash command", "", "   rm -rf build", "   Remove the build folder", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again for", "      rm commands in this folder", "   3. No", "", " Esc to cancel · Tab to amend"],
-  ["Which library should we use?", "", "❯ 1. date-fns", "     One function at a time", "  2. dayjs", "     Looks like Moment", "", "Enter to select · Esc to cancel"],
+  { above: ["✻ Claude Code v2.1.354", "", "⏺ I will clean up first.", "", "────────────────────", " Bash command", "", "   rm -rf build", "   Remove the build folder", "", " Do you want to proceed?"], answers: ["Yes", "Yes, and don't ask again for\r\n      rm commands in this folder", "No"], below: " Esc to cancel · Tab to amend" },
+  { above: ["Which library should we use?", ""], answers: ["date-fns\r\n      One function at a time", "dayjs\r\n      Looks like Moment"], below: " Enter to select · Esc to cancel" },
 ];
+let [asked, mark, chose] = [0, 0, ""];
+function draw() {
+  const now = QUESTIONS[asked];
+  process.stdout.write("\x1b[2J\x1b[H");
+  if (chose) say(chose, "");
+  if (now) say(...now.above, ...now.answers.map((text, i) => (i === mark ? " ❯ " : "   ") + (i + 1) + ". " + text), "", now.below);
+  else say("Thank you.");
+}
 process.stdout.write("\x1b]0;✳ Clean up\x07");
-say("✻ Claude Code v2.1.354", "", "⏺ I will clean up first.", "", "────────────────────", ...QUESTIONS[0]);
-let asked = 0;
+process.stdout.on("resize", draw);
+draw();
 process.stdin.setRawMode(true).on("data", (keys) => {
-  for (const key of String(keys)) {
+  for (const [key] of String(keys).matchAll(/\x1b\[[AB]|[^]/g)) {
+    const now = QUESTIONS[asked];
     if (key === "\x03") process.exit();
-    if (!/\d/.test(key)) continue;
-    process.stdout.write("\x1b[2J\x1b[H");
-    say("chose " + key, "", ...(QUESTIONS[++asked] ?? ["Thank you."]));
+    if (!now) continue;
+    if (key === "\x1b[B") mark = Math.min(mark + 1, now.answers.length - 1);
+    if (key === "\x1b[A") mark = Math.max(mark - 1, 0);
+    if (/[\r\d]/.test(key)) [chose, asked, mark] = [(chose ? chose + ", " : "chose ") + (mark + 1), asked + 1, 0];
+    // It draws a moment later, as over a slow connection.
+    setTimeout(draw, 120);
   }
 });`;
 
@@ -77,7 +92,7 @@ test("a question of Claude Code can be answered with one press on a phone", asyn
     await look(phone, "asks-two");
     await expect(choices.getByRole("button").last()).toHaveAttribute("data-counts");
     await choices.getByRole("button").last().tap();
-    await expectScreen(shell(phone)).toMatch(/chose 2\s+Thank you/);
+    await expectScreen(shell(phone)).toMatch(/chose 2, 2\s+Thank you/);
     await expect(choices).toHaveCount(0);
   });
 });

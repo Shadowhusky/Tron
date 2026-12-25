@@ -203,7 +203,7 @@
 /* Beside a longer answer the short one stands in the middle, with its number on its first line. */
 .choice { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 0 11px; min-height: 46px; padding: 12px var(--text); border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink-3); font-size: 15px; line-height: 22px; text-align: left; overflow-wrap: anywhere; transition: color .12s, background-color .12s; }
 .choice[data-counts] { color: var(--ink); }
-.choice[data-counts]:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.choice:is([data-counts]:active, [data-taken]) { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .choice > span { flex: 1; min-width: 0; }
 .choice > b { color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; }
 .choice > span > small { display: block; color: var(--ink-2); font-size: 13.5px; line-height: 19px; }

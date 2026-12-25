@@ -20,12 +20,13 @@ describe("the choices that an agent offers", () => {
       question: "Do you want to proceed?",
       about: "Bash command: rm -rf build Remove the build folder",
       answers: [{ number: "1", text: "Yes", more: "" }, { number: "2", text: "Yes, and don't ask again for rm", more: "commands in /srv/orchard" }, { number: "3", text: "No", more: "" }],
+      marked: 0,
     });
   });
 
   it("are read from its boxes before 2.1", () => {
     expect(choicesIn(lines("╭─ Edit file ─────────────────╮", "│ src/cart.ts                 │", "│                             │", "│ Do you want to make this    │", "│ edit to cart.ts?            │", "│ ❯ 1. Yes                    │", "│   2. No                     │", "╰─────────────────────────────╯")))
-      .toEqual({ question: "Do you want to make this edit to cart.ts?", about: "src/cart.ts", answers: YES_NO });
+      .toEqual({ question: "Do you want to make this edit to cart.ts?", about: "src/cart.ts", answers: YES_NO, marked: 0 });
   });
 
   it("are read from Codex, without the keys that a phone lacks", () => {
@@ -39,17 +40,18 @@ describe("the choices that an agent offers", () => {
       question: "Would you like to run the following command?",
       about: "$ npm test",
       answers: [{ number: "1", text: "Yes, proceed", more: "" }, { number: "2", text: "Yes, and don't ask again for commands that start with `npm test`", more: "" }, { number: "3", text: "No, and tell Codex what to do differently", more: "" }],
+      marked: 0,
     });
   });
 
   it("can have a line that explains each of them", () => {
-    expect(choicesIn(lines("Which library should we use?", "", "  1. date-fns", "     Small, one function at a time", "❯ 2. dayjs", "     Looks like Moment", "", "Enter to select · Esc to cancel"))?.answers)
-      .toEqual([{ number: "1", text: "date-fns", more: "Small, one function at a time" }, { number: "2", text: "dayjs", more: "Looks like Moment" }]);
+    expect(choicesIn(lines("Which library should we use?", "", "  1. date-fns", "     Small, one function at a time", "❯ 2. dayjs", "     Looks like Moment", "", "Enter to select · Esc to cancel")))
+      .toMatchObject({ answers: [{ number: "1", text: "date-fns", more: "Small, one function at a time" }, { number: "2", text: "dayjs", more: "Looks like Moment" }], marked: 1 });
   });
 
   it("go on below a line, and end with how to use the keys", () => {
     expect(choicesIn(lines("Shall I write a test for it as well", "", "❯ 1. Yes", "  2. Something else.", "────────", "  3. Talk about it", "", "Enter to select · ↑/↓ to navigate · Esc to cancel")))
-      .toEqual({ question: "Shall I write a test for it as well", about: "", answers: [YES_NO[0], { number: "2", text: "Something else.", more: "" }, { number: "3", text: "Talk about it", more: "" }] });
+      .toEqual({ question: "Shall I write a test for it as well", about: "", answers: [YES_NO[0], { number: "2", text: "Something else.", more: "" }, { number: "3", text: "Talk about it", more: "" }], marked: 0 });
   });
 
   it.each([

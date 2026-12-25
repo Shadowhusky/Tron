@@ -5,6 +5,8 @@ export interface Choices {
   about: string;
   /** `more` goes on with the text in the rows below it, or explains it. */
   answers: { number: string; text: string; more: string }[];
+  /** Which of them has the mark now, and is taken with Return. */
+  marked: number;
 }
 
 /** In a narrow terminal a question takes many rows. */
@@ -54,5 +56,5 @@ export function choicesIn(screen: string): Choices | null {
   // Without a line above it, nobody knows where the question begins.
   const at = parts.indexOf(question);
   const about = [...(line < 0 ? [] : parts.slice(0, at)), ...parts.slice(at + 1)].join(": ");
-  return { question, about: about.length > MOST_LETTERS ? `${about.slice(0, MOST_LETTERS)}…` : about, answers };
+  return { question, about: about.length > MOST_LETTERS ? `${about.slice(0, MOST_LETTERS)}…` : about, answers, marked: menu.findIndex(({ mark }) => mark) };
 }
