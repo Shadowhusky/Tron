@@ -232,7 +232,7 @@
 /* These are 40 px high on every device, so their row is too. */
 .box-row:has(> :is(.terminal-keys, .box-chips)) { height: 40px; }
 .terminal-keys { display: flex; flex: 1; gap: 6px; margin-left: calc(-1 * var(--text)); }
-.terminal-keys > button { display: grid; place-items: center; flex: 1; min-width: 0; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; touch-action: manipulation; }
+.terminal-keys > button { display: grid; place-items: center; flex: 1 1 var(--room, 0px); min-width: 0; height: 40px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; touch-action: manipulation; }
 .terminal-keys > button:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .terminal-keys > [aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .terminal-keys svg { width: 17px; height: 17px; stroke-width: 1.9; }
@@ -264,7 +264,7 @@
   .box[data-short] .composer:has(+ .box-row > .terminal-keys) { display: none; }
   .box[data-short] .box-row:has(> .terminal-keys) { flex: 1; min-width: 0; }
   .box[data-short] .terminal-keys { flex: 1; margin-left: calc(-1 * var(--text)); }
-  .box[data-short] .terminal-keys > button { flex: 1; width: auto; }
+  .box[data-short] .terminal-keys > button { flex: 1 1 var(--room, 0px); width: auto; }
 }
 
 @media (max-width: 599px) {
@@ -290,8 +290,8 @@
 /* The smallest phones, and larger ones that show everything bigger. */
 @container box (max-width: 320px) {
   .terminal-keys { gap: 2px; }
-  .terminal-keys > button { flex-basis: 29px; font-size: 12px; }
-  .terminal-keys > button:not(:has(svg)) { flex-basis: 34px; }
+  .terminal-keys > button { --room: 29px; font-size: 12px; }
+  .terminal-keys > button:not(:has(svg)) { --room: 34px; }
 }
 @container box (max-width: 480px) {
   .decision { padding-top: 16px; }
