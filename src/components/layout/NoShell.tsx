@@ -11,10 +11,14 @@ const sayWhy = (text: string) => (TOO_MANY.test(text) ? "This computer has no mo
 export function NoShell({ session: { id, noShell }, tries }: { session: Pick<TerminalSession, "id"> & { noShell: NonNullable<TerminalSession["noShell"]> }; tries: number }) {
   const { restartShell } = useLayout();
   if (noShell.why === "failed") return <PaneState action={{ label: "Try again", run: () => restartShell(id) }}>The shell did not start. {sayWhy(noShell.text)}</PaneState>;
-  const { folder, drive } = noShell;
+  const { folder, drive, isClosed } = noShell;
+  const name = lastPart(folder);
+  const says = isClosed
+    ? `Tron is not allowed to open the folder “${name}”. This session goes on once it is.`
+    : `${drive ? `“${drive}” is not connected.` : `The folder “${name}” is not there.`} This session goes on when it is back.`;
   return (
     <PaneState tries={tries} action={{ label: "Use the home folder", run: () => restartShell(id, true) }}>
-      {drive ? `“${drive}” is not connected.` : `The folder “${lastPart(folder)}” is not there.`} This session goes on when it is back.
+      {says}
     </PaneState>
   );
 }

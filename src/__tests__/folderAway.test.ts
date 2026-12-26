@@ -11,6 +11,13 @@ it("a folder that is there is not away", async () => {
   expect(await awayFrom(home)).toBeNull();
 });
 
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a folder that nobody may open is there all the same", async () => {
+  const folder = path.join(home, "closed");
+  fs.mkdirSync(folder, { mode: 0 });
+  expect(await awayFrom(folder)).toEqual({ folder, isClosed: true });
+  fs.chmodSync(folder, 0o700);
+});
+
 it("a folder that is gone is told apart from a drive that is not connected", async () => {
   expect(await awayFrom(path.join(home, "shop"))).toEqual({ folder: path.join(home, "shop") });
   for (const [folder, drive] of [

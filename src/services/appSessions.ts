@@ -91,7 +91,7 @@ export async function nextInApp(closed?: Set<string>): Promise<string | undefine
 export const placeOf = ({ name, kind }: NonNullable<AppSession["from"]>) => (kind === "computer" ? "In a browser" : `On ${name}`);
 
 /** What one says of itself in a list when no shell runs in it. */
-export const noteOfNoShell = ({ why }: NonNullable<AppSession["noShell"]>) => (why === "away" ? "Offline" : "Not started");
+export const noteOfNoShell = (it: NonNullable<AppSession["noShell"]>) => (it.why === "failed" ? "Not started" : it.drive ? "Offline" : it.isClosed ? "Not allowed" : "No folder");
 
 /** From then on this page is one more screen of it. One that comes to the front is asked for its words in the same moment. */
 export async function showFromApp(sessionId: string, isInFront = false) {

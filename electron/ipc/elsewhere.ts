@@ -17,7 +17,7 @@ import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
 /** Why a session of this computer has no shell, see `TerminalSession.noShell`. */
-type NoShell = Partial<Record<"why" | "text" | "folder" | "drive", string>>;
+type NoShell = Partial<Record<"why" | "text" | "folder" | "drive", string>> & { isClosed?: boolean };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
 type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; noShell?: NoShell; isFront?: boolean; agent?: string; from?: From };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
@@ -271,7 +271,7 @@ export function registerElsewhereHandlers(window: typeof page) {
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),
-        ...(noShell && { noShell: Object.fromEntries((["why", "text", "folder", "drive"] as const).flatMap((what) => (noShell[what] ? [[what, String(noShell[what]).slice(0, 1_000)]] : []))) }),
+        ...(noShell && { noShell: { ...Object.fromEntries((["why", "text", "folder", "drive"] as const).flatMap((what) => (noShell[what] ? [[what, String(noShell[what]).slice(0, 1_000)]] : []))), ...(noShell.isClosed && { isClosed: true }) } }),
       }));
     tellServer?.("app.sessionsChanged", open());
     if (isNew) for (const id of watched.keys()) tellServer?.("app.conversationChanged", { id });

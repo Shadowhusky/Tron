@@ -115,13 +115,13 @@ test.describe("in the app", () => {
     await open();
     await page.getByTestId("tab-create").click();
     await expect(page.locator(".session-row")).toHaveCount(2);
-    await expect(page.locator(".session-row").first()).toContainText("Offline");
+    await expect(page.locator(".session-row").first()).toContainText("No folder");
     await servingFromApp(page, async (url, ipc) => {
       const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
       // Behind the list it begins with one that can be used.
       await expect(phone.locator(sel.cwdDisplay).first()).toHaveText("~", { timeout: 15_000 });
       const row = phone.locator(".session-row", { hasText: "shop" });
-      await expect(row).toContainText("Offline");
+      await expect(row).toContainText("No folder");
       await look(phone, "away-phone-list");
       await row.locator(".session-open").tap();
       await expect(state(phone)).toContainText("The folder “shop” is not there. This session goes on when it is back.");
@@ -153,7 +153,7 @@ test.describe("in the app", () => {
     await expect(state(page)).toContainText("The folder “shop” is not there.");
     await servingFromApp(page, async (url, ipc) => {
       const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-      await phone.locator(".session-row", { hasText: "Offline" }).locator(".session-open").tap();
+      await phone.locator(".session-row", { hasText: "No folder" }).locator(".session-open").tap();
       await state(phone).getByRole("button", { name: "Use the home folder" }).tap();
       await expect(state(phone)).toHaveCount(0, { timeout: 15_000 });
       await expect(state(page)).toHaveCount(0);
