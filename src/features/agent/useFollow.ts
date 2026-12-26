@@ -106,21 +106,21 @@ export function useFollow({ saved, onSave, onSettled, stays = false }: FollowOpt
    * top. So it is done here from the last moment before the page changes to the first one after, and by nobody else in
    * between. Every other change of heights is theirs. See `InPlace`.
    */
-  const kept = useRef<{ part: Element; bottom: number } | null>(null);
+  const kept = useRef<{ part: Element; bottom: number }>(undefined);
   /** Scrolling only goes by whole pixels, and what is left over would add up. */
   const rest = useRef(0);
   const before = useCallback(() => {
     const el = scroller.current!;
     const { top } = el.getBoundingClientRect();
     const part = [...content.current!.children].find((one) => one.getBoundingClientRect().bottom > top);
-    kept.current = part ? { part, bottom: part.getBoundingClientRect().bottom } : null;
+    kept.current = part && { part, bottom: part.getBoundingClientRect().bottom };
     el.style.overflowAnchor = "none";
   }, []);
   const after = useCallback(() => {
     const el = scroller.current!;
+    const { part, bottom } = kept.current ?? {};
     moving.current?.stop();
     moving.current = null;
-    const { part, bottom } = kept.current ?? {};
     if (following.current) el.scrollTop = endOf(el);
     else if (part?.isConnected) {
       // The end of the one above may be in sight now. It has an estimated height until it is drawn, and would grow in front of somebody.

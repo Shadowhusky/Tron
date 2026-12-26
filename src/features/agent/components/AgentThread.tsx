@@ -209,7 +209,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
       >
         <div className="thread-scroll" ref={scroller} onKeyDown={moveFocus}>
           {theirs && <Earlier isDrawn={!from} hides={hides} onNear={onEarlier} />}
-          <InPlace above={`${from - added} ${pieces}`} before={before} after={after} />
+          <InPlace above={pieces + added - from} before={before} after={after} />
           <div ref={content}>
             {count === 0 ? (
               <ThreadEmpty />

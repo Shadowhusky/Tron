@@ -71,7 +71,7 @@ export function PastThread({ past, when, words, onBack, onGoOn }: PastThreadProp
         <div className="thread" data-measured={isDrawn || undefined} data-there={isAround || shown === null || undefined}>
           <div ref={scroller} className="thread-scroll" tabIndex={0} aria-label="Conversation">
             {found && <Earlier isDrawn={isDrawn} hides={false} onNear={isBegun ? undefined : onEarlier} />}
-            <InPlace above={`${-added} ${pieces}`} before={before} after={after} />
+            <InPlace above={pieces} before={before} after={after} />
             <div ref={content}>
               {sections.map((section) => <ThreadSection key={section.key} section={section} last={false} folds={section.key !== found} />)}
             </div>
