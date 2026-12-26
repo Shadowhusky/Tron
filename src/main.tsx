@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { initWebSocketBridge, modeReady, theDoor, watchDoor } from './services/ws-bridge'
+import { initWebSocketBridge, modeReady, onConnectionChange, theDoor, watchDoor } from './services/ws-bridge'
 import { installRemoteRouting } from './services/remote-bridge'
 import { offerInstall, tellPresence } from './services/calls'
 import { loadAgain } from './services/page'
@@ -44,6 +44,18 @@ const fontsReady = () =>
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ])
 
+/** While the page still loads, its screen says when it waits for the connection. */
+function tellLoader() {
+  let wasThere = false
+  let late: ReturnType<typeof setTimeout>
+  onConnectionChange((isThere) => {
+    clearTimeout(late)
+    wasThere ||= isThere
+    if (isThere) document.documentElement.classList.remove("tries")
+    else if (wasThere) late = setTimeout(() => document.documentElement.classList.add("tries"), 1000)
+  })
+}
+
 const atTheDoor = () => new Promise<void>((resolve) => watchDoor(() => theDoor() && resolve()))
 
 async function boot() {
@@ -53,6 +65,7 @@ async function boot() {
   const fonts = fontsReady()
   // The web shim also sets window.electron. Only the preload exposes the native bridge.
   if (!(window as any)._electronBridge) {
+    tellLoader()
     // Web — wait for server mode message, but don't block forever if server is down.
     // After 5s timeout, render anyway so the user sees their tabs with a retry overlay.
     await Promise.race([

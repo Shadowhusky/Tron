@@ -191,7 +191,7 @@ test("a phone that loses its connection the first time shows what is open on the
     const line = await breaksAt(phone, "app.sessions");
     line.at(1);
     await phone.goto(`${url}/#${code}`);
-    await phone.waitForTimeout(2_300);
+    await expect(phone.getByText("The connection broke off. Trying again.")).toBeVisible();
     await look(phone, "first-without-line");
     await expectScreen(terminal(phone), 20_000).toContain("already 42");
     expect(line.isDone()).toBe(true);
