@@ -44,8 +44,8 @@ def place():
     """A folder that only this user can look into. The first one may belong to somebody else, or not exist."""
     for folder in ("/tmp/tron-%d" % os.getuid(), os.path.expanduser("~/.cache/tron")):
         try:
-            if not os.path.isdir(folder):
-                os.makedirs(folder, 0o700)
+            # Many sessions begin at once when a computer is back, and each of them may be the first one here.
+            os.makedirs(folder, 0o700, exist_ok=True)
             about = os.lstat(folder)
             if stat.S_ISDIR(about.st_mode) and about.st_uid == os.getuid() and not about.st_mode & 0o077:
                 return folder
@@ -61,8 +61,7 @@ def dressed(path, wanted):
     try:
         if known:
             folder = os.path.join(place(), "shell-" + name)
-            if not os.path.isdir(folder):
-                os.mkdir(folder, 0o700)
+            os.makedirs(folder, 0o700, exist_ok=True)
             for file, text in known["files"].items():
                 # Another shell may be reading it.
                 new = os.path.join(folder, "%s.%d" % (file, os.getpid()))
