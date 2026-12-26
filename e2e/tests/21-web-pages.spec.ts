@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { test, expect } from "../fixtures/app";
+import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
+import { removeFolder } from "../helpers/shell";
 
 const serve = async (answer: http.RequestListener) => {
   const server = http.createServer(answer);
@@ -70,4 +71,37 @@ test("a model behind the app's own channel streams, and hears when nobody listen
   } finally {
     model.server.close();
   }
+});
+
+test("what only the proxy of the system reaches is reached, by the panes and by the agent", async () => {
+  const profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, webServer: { enabled: false }, lastVersion: VERSION }));
+  const proxy = await serve((ask, answer) => {
+    answer.writeHead(ask.url === "http://shop.example/" ? 200 : 404, { "content-type": "text/html" });
+    answer.end("<p>The shop is open</p>");
+  });
+  const app = await launchTron(profile, {}, [`--proxy-server=${new URL(proxy.url).host}`]);
+  try {
+    const page = await app.firstWindow();
+    await page.waitForFunction(() => !!window.electron?.ipcRenderer);
+    const ask = (channel: string, about: unknown) => page.evaluate(([channel, about]) => window.electron.ipcRenderer.invoke(channel as string, about), [channel, about]);
+    expect(await ask("browser.probe", "http://shop.example/")).toEqual({ ok: true, embeddable: true, status: 200 });
+    expect(await ask("web.fetch", { url: "http://shop.example/" })).toEqual({ content: "The shop is open" });
+  } finally {
+    await quitTron(app);
+    proxy.server.close();
+    removeFolder(profile);
+  }
+});
+
+test("a page that cannot be shown says why, in the words of the system's own network", async ({ page }) => {
+  const site = await serve((_ask, answer) => answer.end("open"));
+  const probe = (url: string) => page.evaluate((url) => window.electron.ipcRenderer.invoke("browser.probe", url), url);
+  try {
+    expect(await probe(`${site.url.replace("http:", "https:")}/`)).toMatchObject({ ok: false, kind: "http-only" });
+    expect(await probe("http://tron-probe-test.invalid/")).toMatchObject({ ok: false, kind: "not-found" });
+  } finally {
+    site.server.close();
+  }
+  await expect.poll(() => probe(`${site.url}/`)).toMatchObject({ ok: false, kind: "refused" });
 });

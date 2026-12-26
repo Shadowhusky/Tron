@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { ipcMain, net } from "electron";
 import {
   isBlockedResponse,
   parseBrave,
@@ -20,7 +20,7 @@ async function getHtml(
   url: string,
   init: RequestInit = {},
 ): Promise<string> {
-  const resp = await fetch(url, {
+  const resp = await net.fetch(url, {
     ...init,
     headers: {
       "User-Agent": UA,
@@ -30,6 +30,7 @@ async function getHtml(
     },
     signal: AbortSignal.timeout(8000),
     redirect: "follow",
+    credentials: "omit",
   });
   const html = await resp.text();
   if (isBlockedResponse(resp.status, html)) throw new BlockedError(String(resp.status));
@@ -38,7 +39,7 @@ async function getHtml(
 
 /** Brave Search API — only used when the user configured a key. */
 async function braveApiSearch(query: string, key: string): Promise<SearchResult[]> {
-  const resp = await fetch(
+  const resp = await net.fetch(
     `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=7`,
     {
       headers: { Accept: "application/json", "X-Subscription-Token": key },
@@ -122,13 +123,14 @@ async function webFetch(url: string): Promise<{ content: string; error?: string 
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return { content: "", error: "Only http/https URLs allowed" };
     }
-    const resp = await fetch(url, {
+    const resp = await net.fetch(url, {
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "text/html,text/plain,application/json,*/*",
       },
       signal: AbortSignal.timeout(10000),
       redirect: "follow",
+      credentials: "omit",
     });
     const contentType = resp.headers.get("content-type") || "";
     let text: string;

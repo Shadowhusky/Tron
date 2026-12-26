@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell, BrowserWindow } from "electron";
+import { ipcMain, dialog, net, shell, BrowserWindow } from "electron";
 import fs from "fs";
 import path from "path";
 import { probeBrowserUrl } from "./browserProbe";
@@ -21,7 +21,7 @@ export function registerSystemHandlers() {
     return result.filePaths[0];
   });
 
-  ipcMain.handle("browser.probe", (_event, url: string) => probeBrowserUrl(String(url)));
+  ipcMain.handle("browser.probe", (_event, url: string) => probeBrowserUrl(String(url), (address, init) => net.fetch(address, init)));
 
   ipcMain.handle("shell.openExternal", async (_event, url: string) => {
     if (typeof url !== "string") return;
