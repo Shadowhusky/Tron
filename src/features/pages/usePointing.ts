@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { IPC } from "../../constants/ipc";
+import { useHandler } from "../../hooks/useHandler";
+import type { AttachedImage } from "../../types";
+import { openPicture } from "../box/pictures";
+import type { Mark, Pointed } from "./pointed";
+
+/** Until the ring around what was just pointed at is drawn. */
+const DRAWN_MS = 60;
+
+const ipc = () => window.electron!.ipcRenderer;
+
+async function pictureOf(frame: HTMLIFrameElement): Promise<AttachedImage | undefined> {
+  await new Promise((done) => setTimeout(done, DRAWN_MS));
+  const { x, y, width, height } = frame.getBoundingClientRect();
+  const png = (await ipc().invoke(IPC.PAGE_PICTURE, { x, y, width, height })) as Uint8Array<ArrayBuffer> | null;
+  return png ? (await openPicture(new File([png], "The page.png", { type: "image/png" }))).send() : undefined;
+}
+
+/**
+ * Pointing at places in the page of a pane: what they are, what somebody says about each of them, and what is being said
+ * about the last one. The page draws a ring with a number around each. `loads` counts up whenever the page is another one.
+ */
+export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | null>, loads: number, onPointed: () => void) {
+  const [isOn, setOn] = useState(false);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [words, setWords] = useState("");
+  const last = marks.at(-1);
+  /** What is typed belongs to the last one. */
+  const withWords = (all: Mark[]) => all.map((mark) => (mark.about.n === last?.about.n ? { ...mark, words: words.trim() } : mark));
+  const ask = <T,>(does: string, wish: object = {}) => ipc().invoke(IPC.PAGE_POINT, { pane, does, ...wish }) as Promise<T>;
+
+  const show = async (about: Pointed) => {
+    const picture = await pictureOf(frame.current!).catch(() => undefined);
+    setMarks((was) => was.map((mark) => (mark.about === about ? { ...mark, picture } : mark)));
+  };
+
+  const take = useHandler(async ({ touches, ...found }: Pointed & { touches: boolean }) => {
+    // Whoever hits the wrong part of something clicks once more, a little beside it.
+    const instead = touches && !words.trim() ? last?.about.n : undefined;
+    if (instead !== undefined) await ask("take", { n: found.n, over: instead });
+    const about = { ...found, n: instead ?? found.n };
+    setMarks((was) => [...withWords(was).filter((mark) => mark.about.n !== instead), { about, words: "" }]);
+    if (instead === undefined) setWords("");
+    onPointed();
+    await show(about);
+  });
+  const leave = useHandler(() => setOn(false));
+  const known = useRef<Mark[]>([]);
+  known.current = marks;
+  const next = useHandler(() => ask<(Pointed & { touches: boolean }) | null>("next", { n: Math.max(0, ...known.current.map(({ about }) => about.n)) + 1, last: known.current.at(-1)?.about.n }));
+
+  useEffect(() => {
+    if (!isOn) return;
+    let isOver = false;
+    const look = getComputedStyle(frame.current!);
+    const colours = { colour: look.getPropertyValue("--fill"), on: look.getPropertyValue("--on-fill") };
+    void (async () => {
+      await ask("start", { ...colours, marks: known.current.map(({ about: { n, selector } }) => ({ n, selector })) });
+      while (!isOver) {
+        const found = await next();
+        if (isOver) return;
+        if (!found) return leave();
+        await take(found);
+      }
+    })().catch(() => {});
+    return () => {
+      isOver = true;
+      void ask("stop").catch(() => {});
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOn, loads]);
+
+  return {
+    isOn,
+    toggle: () => setOn((on) => !on),
+    leave,
+    marks,
+    words,
+    setWords,
+    /** The part around the last one, or back to what is inside. */
+    wider: async (by: 1 | -1) => {
+      const about = last && (await ask<Pointed | null>("wider", { n: last.about.n, by }));
+      if (!about) return;
+      setMarks((was) => was.map((mark) => (mark.about.n === about.n ? { ...mark, about } : mark)));
+      await show(about);
+    },
+    remove: (n: number) => {
+      void ask("drop", { n });
+      if (n === last?.about.n) setWords(marks.at(-2)?.words ?? "");
+      setMarks((was) => was.filter(({ about }) => about.n !== n));
+    },
+    /** All of them, with what is being said now. */
+    said: () => withWords(marks),
+    empty: () => {
+      for (const { about } of marks) void ask("drop", { n: about.n });
+      setMarks([]);
+      setWords("");
+    },
+  };
+}

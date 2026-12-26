@@ -52,6 +52,30 @@
 .page-notice > div { display: flex; gap: 4px; }
 .page-notice .button { color: var(--ink); }
 
+/* Under a page while somebody points at places in it. */
+.point-box { flex-shrink: 0; margin: 8px; padding: 10px; border-radius: 12px; background: var(--raised); box-shadow: var(--rest); font-size: 14px; line-height: 20px; animation: arrive .16s ease-out; }
+.point-box > p { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; color: var(--ink-2); }
+.point-box > p > svg { width: 16px; height: 16px; stroke-width: 2.4; color: var(--fill); }
+.point-box > p > .text-button:last-child { margin-left: auto; }
+.point-box > p > .text-button + .text-button { margin-left: 0; }
+.point-box > p > .text-button:first-of-type { margin-left: auto; }
+.point-box > ul { display: flex; flex-direction: column; gap: 6px; max-height: 176px; margin-bottom: 8px; overflow-y: auto; }
+.point-box li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.point-chip { display: flex; flex-shrink: 0; align-items: center; gap: 8px; max-width: min(260px, 70%); height: 32px; padding-left: 6px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.point-chip > b { display: grid; place-items: center; flex-shrink: 0; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--fill); color: var(--on-fill); font-size: 12px; font-weight: 650; line-height: 1; }
+.point-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.point-chip > button { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 32px; margin-left: -4px; color: var(--ink-3); }
+.point-chip > button:hover { color: var(--ink); }
+.point-chip svg { width: 14px; height: 14px; stroke-width: 2; }
+.point-words { min-width: 0; overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.point-row { display: flex; align-items: flex-end; gap: 10px; }
+.point-row > textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 116px; padding: 8px 12px; border-radius: 9px; background: var(--field); color: var(--ink); font: inherit; field-sizing: content; resize: none; outline: none !important; }
+.point-row > textarea::placeholder { color: var(--ink-3); }
+.point-row > .button { flex-shrink: 0; min-height: 36px; }
+.point-to { display: flex; align-items: center; gap: 5px; max-width: 40%; height: 36px; margin: 0 -3px; color: var(--ink-2); }
+.point-to > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.point-to > svg { flex-shrink: 0; width: 14px; height: 14px; }
+
 @container page (max-width: 460px) {
   .page-steps > :nth-child(2):disabled { display: none; }
   .page-steps { margin-right: 2px; }

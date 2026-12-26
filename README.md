@@ -238,6 +238,12 @@ tron open src/app.ts:42                                   # shows you a file, or
 - Its terminals stand below its session in the sidebar, and it can close them again
 - Settings → Agent → "Let agents open terminals" teaches Claude Code and Codex the command with a small skill in `~/.claude` and `~/.agents`. It is off until you turn it on, and turning it off removes the skill. `tron help` lists everything
 
+### Point at a page
+- Open the page of your dev server in Tron, press the pointer in its head, and click what you mean. A ring shows what you hit, `↑` takes in more, and a second click a little beside it takes the right part instead
+- Say what should change, point at more, and send all of it at once. Claude Code or Codex gets your words, a picture with a numbered ring around each place, the selector, the size and the looks. A page of React, Vue or Svelte in development also names the component and its file, so nobody has to search for it
+- It goes to the agent that works in the project of the page, also when the server runs in another session. Without one, the model that you use in Tron gets it
+- You stay on the page and see it change. This works in the app, not in a browser
+
 ### Changes
 
 - The number at the right end of the header opens everything that changed in the folder. Mark lines, write what should change, and send all comments together, to Tron's agent or to a Claude Code or Codex running in the terminal

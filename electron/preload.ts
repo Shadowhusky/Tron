@@ -71,6 +71,8 @@ const ALLOWED_INVOKE_CHANNELS = [
   "remote.profiles.write",
   "savedTabs.read",
   "savedTabs.write",
+  "page.point",
+  "page.picture",
   "terminal.getShellHistory",
   "terminal.history.getStats",
   "terminal.history.clearAll",

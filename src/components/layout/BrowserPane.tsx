@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, ExternalLink, MousePointerClick } from "lucide-react";
 import { useLayout } from "../../contexts/LayoutContext";
 import { AddressField } from "../../features/pages/AddressField";
+import { PointBox } from "../../features/pages/PointBox";
+import { usePointing } from "../../features/pages/usePointing";
 import { usePage } from "../../features/pages/usePage";
 import { usePageColour } from "../../features/pages/usePageColour";
 import { openUrlExternally } from "../../services/portForwards";
@@ -24,6 +26,10 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
   const frame = useRef<HTMLIFrameElement>(null);
   const page = usePage(sessionId, initialUrl === NO_PAGE ? "" : initialUrl, frame, sessions.get(sourceSessionId ?? ""));
   const colour = usePageColour(sessionId);
+  const [loads, setLoads] = useState(0);
+  const words = useRef<HTMLTextAreaElement>(null);
+  // The field may only come with the first place.
+  const points = usePointing(sessionId, frame, loads, () => requestAnimationFrame(() => words.current?.focus()));
   const { url, outcome } = page;
   const address = (outcome && "address" in outcome && outcome.address) || url;
 
@@ -70,6 +76,11 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
           </>
         }
       >
+        {isElectronApp() && (
+          <button type="button" className="icon-button" aria-label="Point at something" title="Point at something and say what should change" aria-pressed={points.isOn} disabled={outcome?.is !== "loaded"} onClick={points.toggle}>
+            <MousePointerClick />
+          </button>
+        )}
         <button type="button" className="icon-button" aria-label={outside} title={outside} disabled={!url} onClick={openOutside}>
           <ExternalLink />
         </button>
@@ -93,10 +104,15 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
           <iframe
             key={page.key}
             ref={frame}
+            // Finds it among the frames of the window, see electron/ipc/pointer.ts.
+            name={sessionId}
             src={address}
             title={url}
             data-loading={page.loading || undefined}
-            onLoad={page.onLoad}
+            onLoad={() => {
+              page.onLoad();
+              setLoads((n) => n + 1);
+            }}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
             allow="clipboard-write"
           />
@@ -108,6 +124,7 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
           </div>
         )}
       </div>
+      {points.isOn && <PointBox points={points} source={sourceSessionId} field={words} />}
     </section>
   );
 }

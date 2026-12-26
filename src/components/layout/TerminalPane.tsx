@@ -413,12 +413,13 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     if (e.type === "tron:addToInput") onUse(detail.text);
     if (e.type === "tron:assist") onAssist(detail.action, detail.selection, detail.command);
     if (e.type === "tron:agentManuallyStopped") box.current?.giveBack(detail.prompt, detail.images);
+    if (e.type === "tron:tell") void box.current?.tell(detail).then(detail.done);
   });
   useEffect(() => {
     const stop = new AbortController();
     const { signal } = stop;
     window.addEventListener("keydown", onKey, { signal });
-    for (const event of ["tron:ask", "tron:toggleAgent", "tron:find", "tron:addToInput", "tron:assist", "tron:agentManuallyStopped"]) window.addEventListener(event, onEvent, { signal });
+    for (const event of ["tron:ask", "tron:toggleAgent", "tron:find", "tron:addToInput", "tron:assist", "tron:agentManuallyStopped", "tron:tell"]) window.addEventListener(event, onEvent, { signal });
     return () => stop.abort();
   }, [onEvent, onKey]);
 

@@ -17,6 +17,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | `colour` | The Colour theme |
 | `overview` | Every session at once |
 | `1.13/` | Changes and comments, Undo under an answer, copies, signing in from another device, tools, offers in the box. Its own [README](prototypes/1.13/README.md) says how each one behaves |
+| `1.20/` | `point`: pointing at places in a page. `states`: its box, from nothing to sent |
 | `1.14/` | `thinking`: what a model thinks. `pictures`: pictures in the box, and a model that cannot see them. `away`: a program that has the pane to itself |
 
 ## Rules

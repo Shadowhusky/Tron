@@ -19,6 +19,7 @@ import { useRunningCommand, type Block } from "../../services/blocks";
 import { pressKeys, typeLine } from "../../services/keys";
 import { readAgentTitle } from "../../services/programSays";
 import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
+import type { Told } from "../../services/tellSession";
 import { useNotes } from "../changes/notes";
 import type { Holds } from "../../../shared/transcript.cjs";
 import type { AttachedImage } from "../../types";
@@ -90,6 +91,8 @@ export interface BoxHandle {
   add: (files: File[]) => void;
   focus: () => void;
   isFilled: () => boolean;
+  /** Passes on what somebody has said elsewhere in Tron. False when it only lies in the box, because nobody can take it now. */
+  tell: (what: Told) => Promise<boolean>;
 }
 
 export interface BoxQueue {
@@ -643,6 +646,27 @@ export const Box = memo(function Box(props: BoxProps) {
     },
     focus,
     isFilled: () => !!text.trim() || along,
+    tell: async ({ text: words, attachment, images: pictures }) => {
+      const lay = () => {
+        setText((now) => (now.trim() ? `${now.trimEnd()}\n${words}` : words));
+        setTexts((now) => [...now, attachment]);
+        images.put(pictures);
+        return false;
+      };
+      if (!online || approval || asked || wait === "secret") return lay();
+      if (toAgent) {
+        const { paths, problem } = await copiesOf(pictures, shell);
+        if (problem) setProblem(problem);
+        if (problem) return lay();
+        props.onTold?.(words, pictures);
+        await tellAgent(sessionId, paths, words, attachment);
+        return true;
+      }
+      const about = { mode: "agent" as const, images: pictures, attachment };
+      if (!working) return (await onAsk(words, about)) || lay();
+      queue.add({ type: "agent", content: words, ...about });
+      return true;
+    },
   }));
 
   const here = active && !terminalFocused && online;

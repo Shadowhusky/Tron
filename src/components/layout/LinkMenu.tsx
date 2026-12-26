@@ -79,7 +79,6 @@ export function LinkMenu() {
     if (address) return openUrlExternally(address);
     find(link!).then(openUrlExternally, (error: unknown) => toast(sayError(error)));
   };
-  const from = loopback || isAway ? link?.sessionId : undefined;
   return (
     <Menu label="Link" point={link} onOpenChange={(open) => !open && setLink(null)}>
       <MenuNote>{link?.url}</MenuNote>
@@ -94,8 +93,8 @@ export function LinkMenu() {
       )}
       <MenuRule />
       <MenuItem icon={ExternalLink} onSelect={openOutside}>Open in browser</MenuItem>
-      <MenuItem icon={PanelRight} onSelect={() => void resolved().then((url) => openBrowserTab(url, from))}>Open in Tron</MenuItem>
-      <MenuItem icon={Columns2} onSelect={() => void resolved().then((url) => splitUserAction("horizontal", { kind: "browser", url, sourceSessionId: from }))}>
+      <MenuItem icon={PanelRight} onSelect={() => void resolved().then((url) => openBrowserTab(url, link?.sessionId))}>Open in Tron</MenuItem>
+      <MenuItem icon={Columns2} onSelect={() => void resolved().then((url) => splitUserAction("horizontal", { kind: "browser", url, sourceSessionId: link?.sessionId }))}>
         Open beside this
       </MenuItem>
     </Menu>

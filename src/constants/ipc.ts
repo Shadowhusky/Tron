@@ -152,6 +152,10 @@ export const IPC = {
   SYNC_TABS_READ: "savedTabs.read",
   SYNC_TABS_WRITE: "savedTabs.write",
 
+  // Pointing at something in the page of a pane
+  PAGE_POINT: "page.point",
+  PAGE_PICTURE: "page.picture",
+
   // Web Server — invoke
   WEB_SERVER_START: "webServer.start",
   WEB_SERVER_STOP: "webServer.stop",
