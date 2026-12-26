@@ -63,8 +63,9 @@ class GitError extends Error {
   }
 }
 
+/** A program that was never started on this computer can take seconds until the system has looked at it. */
 const answer = (file, args) =>
-  new Promise((resolve) => execFile(file, args, { timeout: 5000, windowsHide: true }, (error, out) => resolve(error ? "" : out.trim())));
+  new Promise((resolve) => execFile(file, args, { timeout: 15_000, windowsHide: true }, (error, out) => resolve(error ? "" : out.trim())));
 
 async function* candidates() {
   const name = WINDOWS ? "git.exe" : "git";

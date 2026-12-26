@@ -2,7 +2,7 @@ import { IPC } from "../../../constants/ipc";
 import type { Disk, Lead } from "./files";
 
 type Entry = { name: string; isDirectory: boolean };
-type Answer = { success: boolean; error?: string; found?: (Lead | null)[]; top?: string; files?: string[]; contents?: Entry[] };
+type Answer = { success: boolean; error?: string; found?: (Lead | null)[]; top?: string; files?: string[]; later?: boolean; contents?: Entry[] };
 
 const PLAIN_NAMES = 20;
 
@@ -59,8 +59,8 @@ export function diskOf(sessionId: string, isSsh: () => boolean): Disk {
     },
     async named(folder, names) {
       if (isOld) return { top: "", files: [] };
-      const { top = "", files = [] } = await ask(IPC.FILE_NAMED, { folder, names });
-      return { top, files };
+      const { top = "", files = [], later } = await ask(IPC.FILE_NAMED, { folder, names });
+      return { top, files, later };
     },
   };
 }

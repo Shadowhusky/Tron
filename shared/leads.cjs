@@ -166,7 +166,14 @@ function namedIn(list, name) {
   return found;
 }
 
-/** The files of the project around a folder that are called like this, from its top on. */
+/** Whoever wants to know where a name leads waits no longer for the list. It is there the next time. */
+const PATIENCE_MS = 1_500;
+const orLater = (list) => {
+  let late;
+  return Promise.race([list, new Promise((resolve) => (late = setTimeout(resolve, PATIENCE_MS)))]).finally(() => clearTimeout(late));
+};
+
+/** The files of the project around a folder that are called like this, from its top on. `later`: the list is still on its way, and one of them may be in it. */
 async function named({ folder, names }, home = os.homedir()) {
   const at = path.isAbsolute(String(folder)) ? await fs.realpath(folder).catch(() => "") : "";
   if (!at || at === path.parse(at).root || at === (await fs.realpath(home).catch(() => home))) return { top: "", files: [] };
@@ -174,18 +181,19 @@ async function named({ folder, names }, home = os.homedir()) {
   const top = repo?.top ?? at;
   const project = filesOf(top, !!repo);
   const wanted = [...new Set(names.map(String))].filter((name) => name && !/[/\0]/.test(name)).slice(0, 30);
-  if (!project.at) await project.renew();
+  if (!project.at) await orLater(project.renew());
   const look = () => wanted.flatMap((name) => namedIn(project.list, name));
   let files = look();
-  if (Date.now() - project.at > FRESH_MS) {
+  const misses = () => wanted.some((name) => !files.some((file) => file === name || file.endsWith(`/${name}`)));
+  if (project.at && Date.now() - project.at > FRESH_MS) {
     const renewed = project.renew();
-    if (wanted.some((name) => !files.some((file) => file === name || file.endsWith(`/${name}`)))) {
-      await renewed;
+    if (misses()) {
+      await orLater(renewed);
       files = look();
     }
   }
   // git writes them with / on Windows too.
-  return { top: path.normalize(top), files: files.slice(0, MOST_FOUND).map((file) => path.normalize(file)) };
+  return { top: path.normalize(top), files: files.slice(0, MOST_FOUND).map((file) => path.normalize(file)), later: !!project.loading && misses() };
 }
 
 const NAMED = `cd "$at" 2>/dev/null || exit 1; case $(pwd -P) in / | "$(cd -P && pwd -P)") exit 0 ;; esac; shift 2; [ $# -gt 0 ] || exit 0; top=$(git rev-parse --show-toplevel 2>/dev/null); if [ "$top" ]; then cd "$top" || exit 1; printf "%s\\0" "$top"; for n; do set -- "$@" ":(glob)**/$n"; shift; done; git -c core.fsmonitor=false ls-files -z -co --exclude-standard -- "$@" 2>/dev/null; else printf "%s\\0" "$(pwd -P)"; for n; do set -- "$@" -o -name "$n"; shift; done; shift; find . \\( ${NOT_LISTED.map((name) => `-name "${name}"`).join(" -o ")} \\) -prune -o ! -type d \\( "$@" \\) -exec printf "%s\\0" {} + 2>/dev/null; fi; :`;

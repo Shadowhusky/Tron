@@ -108,6 +108,20 @@ describe("a text here", () => {
     expect((await named("Fresh.ts")).files).toEqual([path.join("src", "Fresh.ts")]);
   }, 15_000);
 
+  it.skipIf(WINDOWS)("does not wait for a list that takes long, and has it the next time", () => {
+    const slow = path.join(base, "slow git");
+    fs.mkdirSync(slow, { recursive: true });
+    const git = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    fs.writeFileSync(path.join(slow, "git"), `#!/bin/sh\ncase "$*" in *ls-files*) sleep 3 ;; esac\nexec '${git}' "$@"\n`, { mode: 0o755 });
+    const script = `const { named } = require("./shared/leads.cjs");
+      const ask = async () => { const from = Date.now(); const { files, later } = await named({ folder: process.argv[1], names: ["Panes.tsx"] }); return { files, later, ms: Date.now() - from }; };
+      (async () => { const first = await ask(); await new Promise((done) => setTimeout(done, 2500)); console.log(JSON.stringify([first, await ask()])); process.exit(); })()`;
+    const [first, second] = JSON.parse(execFileSync(process.execPath, ["-e", script, top], { encoding: "utf8", env: { ...process.env, PATH: `${slow}:${process.env.PATH}` } }));
+    expect(first).toMatchObject({ files: [], later: true });
+    expect(first.ms).toBeLessThan(2_900);
+    expect(second).toMatchObject({ files: ["src/components/layout/Panes.tsx"], later: false });
+  });
+
   it.runIf(process.platform === "darwin")("does not make macOS ask for a folder that the session has nothing to do with", () => {
     expect(isShut("/Users/me/Documents", ["/Users/me/code"], "/Users/me")).toBe(true);
     expect(isShut("/Users/me/Documents/a", ["/Users/me/Documents/work"], "/Users/me")).toBe(false);

@@ -66,7 +66,7 @@ async function markIn(paragraph: Element, cwd: string, disk: Disk) {
   }
 }
 
-/** A computer that does not answer is asked again, a little later each time. Then it stays plain text. */
+/** Where the files are still listed, or the computer does not answer, it is looked again after so long. Then the rest stays plain text. */
 const AGAIN_MS = [1_000, 4_000, 15_000];
 
 /** Once an answer is finished and on screen, the files that it names become links, as far as they are there. */
@@ -74,21 +74,33 @@ export function useFileLinks(answer: RefObject<HTMLElement | null>, { text, grow
   useEffect(() => {
     if (growing) return;
     const stop = new AbortController();
-    const disk = diskOf(sessionId, () => isSsh);
-    const look = async () => {
+    const { follow, named } = diskOf(sessionId, () => isSsh);
+    let isAll = true;
+    const disk: Disk = {
+      follow,
+      named: async (...about) => {
+        const known = await named(...about);
+        if (known.later) isAll = false;
+        return known;
+      },
+    };
+    /** Whether that was all. */
+    const look = async (isLast: boolean) => {
+      isAll = true;
       for (const link of answer.current!.querySelectorAll<HTMLAnchorElement>('a[href^="file:"]')) {
         const file = files.get(link) ?? (await fileAt(pathIn(link.getAttribute("href")!), cwd, disk));
         if (file) files.set(link, file);
-        else link.removeAttribute("href");
+        else if (isAll || isLast) link.removeAttribute("href");
       }
       for (const paragraph of answer.current!.querySelectorAll(PARAGRAPHS)) if (!stop.signal.aborted) await markIn(paragraph, cwd, disk);
+      return isAll;
     };
     const seen = new IntersectionObserver(([{ isIntersecting }]) => {
       if (!isIntersecting) return;
       seen.disconnect();
       void (async () => {
         for (const wait of [...AGAIN_MS, 0]) {
-          if (stop.signal.aborted || (await look().then(() => true, () => !wait))) return;
+          if (stop.signal.aborted || (await look(!wait).catch(() => false)) || !wait) return;
           await new Promise((resolve) => setTimeout(resolve, wait));
         }
       })();

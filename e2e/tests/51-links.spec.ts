@@ -155,6 +155,30 @@ test("the files that an answer names can be opened, also in code and from a link
   }
 });
 
+test("what an answer names is a link as soon as it is found, also when the search for the rest takes long", async ({ page, electronApp }) => {
+  const project = makeProject();
+  project.write("src/ui/Panes.tsx", "x\n");
+  const model = await startModel(["reads"], (request) => (isAgentRequest(request) ? JSON.stringify({ tool: "final_answer", content: "Look at `src/cart.ts:9`, [the head](Panes.tsx) and Panes.tsx." }) : "Links"));
+  await electronApp.evaluate(({ ipcMain }, files) => {
+    let asked = 0;
+    ipcMain.removeHandler("file.named");
+    ipcMain.handle("file.named", (_event, { folder }: { folder: string }) => ({ success: true, top: folder, ...(asked++ < 2 ? { files: [], later: true } : { files, later: false }) }));
+  }, [path.join("src", "ui", "Panes.tsx")]);
+  try {
+    await useServer(page, model.address, "reads");
+    await goTo(page, project.top);
+    await submit(page, "Where is it?");
+    const links = page.locator(".answer a");
+    await expect(links).toHaveText(["src/cart.ts:9", "the head"]);
+    await expect(links).toHaveText(["src/cart.ts:9", "the head", "Panes.tsx"]);
+    await links.nth(1).click();
+    await expect(menu(page)).toContainText(path.join("src", "ui", "Panes.tsx"));
+  } finally {
+    model.stop();
+    await project.clean();
+  }
+});
+
 test("a tap on a phone opens what it is on, also the part of a path in the next row", async ({ browser }) => {
   test.skip(onWindows, "The server's own shell needs a Unix home folder here");
   const tron = await TestServer.start();

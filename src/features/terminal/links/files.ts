@@ -13,8 +13,8 @@ export interface Lead {
 /** The computer that the files are on. */
 export interface Disk {
   follow(folders: string[], asks: { folder: number; text: string }[]): Promise<(Lead | null)[]>;
-  /** Files of the project around a folder that have one of these names, from its top on. */
-  named(folder: string, names: string[]): Promise<{ top: string; files: string[] }>;
+  /** Files of the project around a folder that have one of these names, from its top on. `later` there may be more of them. */
+  named(folder: string, names: string[]): Promise<{ top: string; files: string[]; later?: boolean }>;
 }
 
 export interface Around {
