@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { Menu, MenuItem } from "../../../components/ui/Menu";
 import { useStatuses } from "../../../contexts/MachineContext";
 import type { AgentStep } from "../../../types";
+import { TheirContext } from "../../box/TheirContext";
 import { isOver, SENDING } from "../theirThread";
 import type { Now } from "../threadModel";
 import type { Theirs } from "../useTheirThread";
@@ -59,5 +60,13 @@ export function WhoseThread({ theirs, isOwn, onChoose, onTell, ...rest }: WhoseT
     if (!isOwn) return <p className="thread-late">Reading the conversation…</p>;
     return <AgentThread {...rest} who={theirs && <Who agent={theirs.agent} isOwn onChoose={onChoose} />} />;
   }
-  return <TheirThread {...rest} theirs={theirs} onAsk={onTell} who={<Who agent={theirs.agent} isOwn={false} onChoose={onChoose} />} />;
+  const { agent, holds, steps } = theirs;
+  const who = (
+    <>
+      {/* Where the conversation is the whole screen, the box says it. */}
+      {rest.onClose && !!holds?.used && <TheirContext agent={agent} holds={holds} isNamed isFree={isOver(steps)} onShorten={() => onTell("/compact")} />}
+      <Who agent={agent} isOwn={false} onChoose={onChoose} />
+    </>
+  );
+  return <TheirThread {...rest} theirs={theirs} onAsk={onTell} who={who} />;
 }

@@ -373,7 +373,7 @@ test.describe("in the app", () => {
     await expectScreen(terminal(page), 15_000).toMatch(/OpenAI Codex[^]*^❯ ?$/m);
     await run(page, "Look around");
     await toggle(page).click();
-    await expect(number(page)).toHaveText("Codex96K");
+    await expect(number(page)).toHaveText("96K");
     await number(page).click();
     await expect(sheet(page)).toContainText("37%");
     await expect(sheet(page)).toContainText("96K of 258K tokens");

@@ -14,25 +14,27 @@ interface TheirContextProps {
   /** Whose it is: Claude Code or Codex. */
   agent: string;
   holds: Holds;
+  /** Its name stands beside this already. */
+  isNamed?: boolean;
   /** It takes requests now. */
   isFree: boolean;
   onShorten: () => void;
 }
 
 /** The agent in the terminal, with how much its model has to take in for each answer, and how much of the plan is used. */
-export function TheirContext({ agent, holds: { used = 0, of, limits = [] }, isFree, onShorten }: TheirContextProps) {
+export function TheirContext({ agent, holds: { used = 0, of, limits = [] }, isNamed, isFree, onShorten }: TheirContextProps) {
   const [open, setOpen] = useState(false);
   const focus = useFocusReturn();
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <button type="button" className="box-model" data-testid="their-context" title={`What ${agent} can see`} onPointerDown={keepFocus}>
-          <span>{agent}</span>
+        <button type="button" className={isNamed ? "thread-who" : "box-model"} data-testid="their-context" title={`What ${agent} can see`} onPointerDown={isNamed ? undefined : keepFocus}>
+          {!isNamed && <span>{agent}</span>}
           <small>{inShort(used)}</small>
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content ref={fadesOut} side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label={`What ${agent} can see`} data-testid="context-sheet" {...focus}>
+        <Popover.Content ref={fadesOut} side={isNamed ? "bottom" : "top"} align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label={`What ${agent} can see`} data-testid="context-sheet" {...focus}>
           <header>
             <b>What {agent} can see</b>
             {of && <span>{Math.min(100, Math.round((used / of) * 100))}%</span>}
