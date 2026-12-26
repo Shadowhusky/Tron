@@ -14,7 +14,7 @@ const whyAway = ({ manualOnly, signIn, error }: NonNullable<TerminalSession["dis
 /** What a device wants of the app. `rest`: none shows that session any more. */
 interface Wish {
   n: number;
-  what: "new" | "another" | "again" | "close" | "conversation" | "act" | "rest";
+  what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect" | "rest";
   /** The one that closes it. */
   device?: string;
   act?: keyof Acts;
@@ -86,3 +86,4 @@ export function useShareSessions() {
   });
   useEffect(() => window.electron?.ipcRenderer?.on?.(IPC.APP_WISHES, grant), [grant]);
 }
+      connect: () => openForDevice(wish),

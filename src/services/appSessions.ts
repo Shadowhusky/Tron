@@ -56,6 +56,24 @@ export const isListed = () => list !== null;
 
 /** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
 export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
+const SOON = 1_000;
+/** What the app says of a session that it has just begun for this page. It comes a moment after the session itself. */
+export const heardOf = (id: string) =>
+  new Promise<AppSession | undefined>((resolve) => {
+    const look = () => {
+      const it = appSessions().find((one) => one.id === id);
+      if (it) done(it);
+    };
+    const done = (it?: AppSession) => {
+      clearTimeout(late);
+      stop();
+      resolve(it);
+    };
+    const late = setTimeout(done, SOON);
+    const stop = watchAppSessions(look);
+    look();
+  });
+
   if (!isFromApp()) return undefined;
   hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
   const there = appSessions().filter(({ id, away }) => away === undefined && !closed?.has(id));

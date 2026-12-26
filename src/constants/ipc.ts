@@ -116,6 +116,7 @@ export const IPC = {
   // Menu — main→renderer events
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
+  SSH_PROFILES_CHANGED: "ssh.profilesChanged",
   MENU_BRING_BACK: "menu.bringBack",
   MENU_SIZE: "menu.size",
   /** The system handed Tron folders to open, and the page takes them. */

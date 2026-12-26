@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useConfig } from "../../contexts/ConfigContext";
+import { useMachines } from "../../contexts/MachineContext";
 import type { LineColour, RemoteServerProfile, SSHConnectionConfig } from "../../types";
 import { assignColours, machineKey } from "../../utils/machines";
 
@@ -40,7 +40,7 @@ const host = (url: string) => {
 
 /** Every machine somebody saved, SSH hosts and computers running Tron together. Null until they are read. */
 export function useSavedMachines() {
-  const { config } = useConfig();
+  const { given } = useMachines();
   const [profiles, setProfiles] = useState<{ ssh: SshProfile[]; remote: RemoteServerProfile[] } | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -85,9 +85,9 @@ export function useSavedMachines() {
         profile,
       })),
     ];
-    const colours = assignColours(found, config.machineColours);
+    const colours = assignColours(found, given);
     return found.map((m) => ({ ...m, colour: colours[m.key] })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [profiles, config.machineColours]);
+  }, [profiles, given]);
 
   return { machines, failed, remove };
 }

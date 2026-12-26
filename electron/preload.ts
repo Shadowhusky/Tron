@@ -155,6 +155,8 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "cliAgent.event",
   "mcp.changed",
   "command.asks",
+  "ssh.profilesChanged",
+  "terminal.waitingChanged",
   "command.acts",
   "command.gone",
 ] as const;

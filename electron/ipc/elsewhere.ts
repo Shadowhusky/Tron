@@ -5,17 +5,19 @@ import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { deviceLooks, goesOn } from "../awake";
 import { answerChanges } from "./changes";
 import { readSettings } from "./config";
+import type { Changes } from "../../shared/lentMachines.cjs";
 import type { Wanted } from "../../shared/pastConversations.cjs";
 import type { Have } from "../../shared/transcript.cjs";
 import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
+import { machines, type SSHConnectionConfig, type SSHProfile } from "./ssh";
 import type { Heard, Order } from "./shells";
 import { agentWords, far, findConversations, host, onDevices, saidIn, saidPicture } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: Machine; away?: string; isFront?: boolean; from?: From };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: Machine; away?: string; isFront?: boolean; agent?: string; from?: From };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -123,7 +125,7 @@ type Device = From & { id: string };
 type Granted = { value?: unknown; error?: string };
 const wishes = new Map<number, (done: Granted) => void>();
 /** What only the page of the app can do for a device, see `useShareSessions`. */
-function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act", about: { sessionId?: string; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
+function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect", about: { sessionId?: string; machine?: SSHConnectionConfig; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
   const n = ++asked;
   return new Promise<unknown>((resolve, reject) => {
     const late = setTimeout(() => settle({ error: "The app did not answer." }), patience);
@@ -168,6 +170,13 @@ const answers = {
   "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
   "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
   "app.conversation": ({ since, ...asked }: Asked & { since?: number }) => (opened(asked), wish("conversation", { sessionId: asked.id, since })),
+  /** Without a password among them. A device can only ask to be connected, see `app.connect`. */
+  "app.machines": machines.lent,
+  "app.changeMachines": (changes: Changes<SSHProfile>) => machines.change(changes),
+  /** For the web server alone, where there is no window that could connect. */
+  "app.withSecrets": (machine: SSHConnectionConfig) => machines.withSecrets(machine),
+  "app.connect": async ({ machine, from }: { machine: SSHConnectionConfig; from: Device }) => (page() ? wish("connect", { machine: await machines.withSecrets(machine), from }) : null),
+  "app.giveUp": (id: string) => machines.giveUp(id),
   "app.act": ({ act, about, ...asked }: Asked & { act: string; about?: unknown }) => (opened(asked), wish("act", { sessionId: asked.id, act, about })),
   "app.close": ({ device, ...asked }: Asked & { device: string }) => {
     if (shows(asked)) wish("close", { sessionId: asked.id, device }).catch(() => {});

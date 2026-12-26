@@ -2,6 +2,8 @@
 // of the same shell in the app, which keeps it: closing it here only lets go of it, unless it was begun here.
 import os from "os";
 import * as fileTools from "../shared/fileTools.cjs";
+import type { Waiting } from "../shared/goesOn.cjs";
+import { changesIn, type SavedMachine } from "../shared/lentMachines.cjs";
 import type { Ended } from "../shared/programSays.cjs";
 import * as shellWords from "../shared/shellWords.cjs";
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
@@ -9,7 +11,7 @@ import type { EventPusher } from "./handlers/terminal.js";
 import { partsOf } from "./pages.js";
 
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; from?: { name: string; kind: string } };
+export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; agent?: string; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
   id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string;
@@ -25,6 +27,10 @@ interface Here {
   heard(sessions: Shared[]): void;
   /** A long command in one of them is over. */
   ended(id: string, command: Ended): void;
+  /** Which agents in the app wait for the end of a limit. */
+  waits(now: Waiting): void;
+  /** Machines that were saved on a device before the app had one list for all of them. They are given away once. */
+  handOver(give: (machines: SavedMachine[]) => Promise<unknown>): Promise<void>;
 }
 
 /** Unknown until the app has put back its tabs. */
@@ -109,7 +115,9 @@ async function open(id: string, client: string, push: EventPusher) {
 
 /** Has the app open a terminal, and is a screen of it from the start. */
 async function make(what: "app.create" | "app.another", about: object, client: string, push: EventPusher) {
-  const { id, cwd } = await askApp<{ id: string; cwd?: string }>(what, { ...about, from: await here.deviceOf(client) });
+  return shown(await askApp<{ id: string; cwd?: string }>(what, { ...about, from: await here.deviceOf(client) }), client, push);
+}
+async function shown({ id, cwd }: { id: string; cwd?: string }, client: string, push: EventPusher) {
   await open(id, client, push);
   return { sessionId: id, reconnected: false, cwd, inApp: { isMadeHere: true } };
 }
@@ -124,6 +132,31 @@ export const createInApp = async ({ cwd, of }: { cwd?: string; of?: string }, cl
 function letGo(id: string, client: string) {
   if (!screens.get(id)?.delete(client)) return;
   if (!screens.get(id)!.size) screens.delete(id);
+/** What each device was told about saved machines. Only what it changes in that goes to the app. */
+const told = new Map<string, SavedMachine[]>();
+async function machinesFor(client: string) {
+  await here.handOver((adopt) => askApp("app.changeMachines", { adopt }));
+  const machines = await askApp<SavedMachine[]>("app.machines");
+  told.set(client, machines);
+  return machines;
+}
+async function changeMachines(client: string, written: SavedMachine[]) {
+  const changes = changesIn(told.get(client) ?? (await machinesFor(client)), written);
+  const done = await askApp("app.changeMachines", changes);
+  told.set(client, written);
+  return done;
+}
+
+/** A machine that a device connects to is one more session of the app, which has the passwords. Null where the app has no window. */
+export async function connectInApp(machine: { sessionId: string }, client: string, push: EventPusher) {
+  if (!inApp) return null;
+  await listed();
+  const made = await askApp<{ id: string; cwd?: string } | null>("app.connect", { machine, from: await here.deviceOf(client) });
+  return made && shown(made, client, push);
+}
+/** With what is saved in the app, for a connection of this server. A page never gets to see that. */
+export const withSecrets = <T extends object>(machine: T): Promise<T> => (inApp ? askApp<T>("app.withSecrets", machine) : Promise.resolve(machine));
+
   tellApp("app.detach", { id, client });
 }
 
@@ -135,6 +168,8 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words, have: more?.have, client });
   const id = idOf(data);
   const isOpen = visible().some((one) => one.id === id);
+  if (channel === "ssh.profiles.read") return machinesFor(client);
+  if (channel === "ssh.profiles.write") return changeMachines(client, Array.isArray(data) ? data : []);
   const closed = () => Promise.reject(new Error("That terminal is closed in the app."));
   // A device that asks again for one that has gone gets a shell of its own instead, as after a restart.
   if (channel === "terminal.create") return isOpen ? open(id, client, push) : far.has(id) ? closed() : undefined;
@@ -215,3 +250,4 @@ export function away(client: string) {
 export function letGoAll(isGone: (client: string) => boolean) {
   for (const [id, watching] of [...screens]) for (const client of [...watching.keys()]) if (isGone(client)) letGo(id, client);
 }
+  for (const client of [...told.keys()]) if (isGone(client)) told.delete(client);

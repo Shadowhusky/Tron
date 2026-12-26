@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { SessionsButton } from "../../components/layout/PaneHead";
-import { useConfig } from "../../contexts/ConfigContext";
 import { useMachines } from "../../contexts/MachineContext";
-import { isGatewayMode, isSshOnly } from "../../services/mode";
+import { isFromApp, isGatewayMode, isSshOnly } from "../../services/mode";
 import { getRemoteHostName } from "../../services/remote-bridge";
 import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
 import type { Ways } from "./attempt";
-import { draftOf, tronOrigin } from "./draft";
+import { draftOf, tronOrigin, type Draft } from "./draft";
 import { explain, missingFor } from "./explain";
 import { searchMachines, typedMachine, type Listed, type Source } from "./machineList";
 import { MachineRow } from "./MachineRow";
@@ -22,6 +21,7 @@ import { useMachineList, type Why } from "./useMachineList";
 import { usePointed } from "./usePointed";
 import { WaysCard } from "./WaysCard";
 import { useFloating } from "../../hooks/useFloating";
+import type { LineColour } from "../../types";
 
 /** A saved machine to open the page on: to change it, to press Connect there, or to sign in again after `error`. */
 export interface Wanted {
@@ -54,8 +54,7 @@ const LABELS: Record<Source, string> = {
 export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPageProps) {
   const straight = machine?.ssh || machine?.remote ? machine : undefined;
   const { groups, ready, fresh, looking, lookAgain } = useMachineList();
-  const { groups: opened, setColour, here: { name: computer } } = useMachines();
-  const { config } = useConfig();
+  const { groups: opened, setColour, given, here: { name: computer } } = useMachines();
   const account = useAccount();
   const [page, hold] = useFloating<HTMLElement>();
   const field = useRef<HTMLInputElement>(null);
@@ -88,14 +87,16 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     const listed = [...all, ...(typed ? [typed] : [])];
     return assignColours(
       listed.map(({ key, name, tronUrl }) => ({ key, name, kind: tronUrl ? "remote" : "ssh" })),
-      { ...config.machineColours, ...Object.fromEntries(opened.map((g) => [g.key, g.colour])) },
+      { ...given, ...Object.fromEntries(opened.map((g) => [g.key, g.colour])) },
     );
-  }, [all, typed, opened, config.machineColours]);
+  }, [all, typed, opened, given]);
+  /** The app gives its machines their colours itself. */
+  const keepColour = (draft: Draft, colour: LineColour) => (draft.via === "tron" || !isFromApp()) && setColour(keyOf(draft), colour);
 
   const connect = useConnect({ onSsh, onRemote }, (key, draft) => {
     // Its own name is only known now, and production has to stand out from the start.
     const name = draft.name.trim() || (draft.via === "tron" ? getRemoteHostName(tronOrigin(draft) ?? "") : draft.host);
-    setColour(keyOf(draft), !config.machineColours?.[key] && isProduction(name) ? "red" : colours[key]);
+    keepColour(draft, !given[key] && isProduction(name) ? "red" : colours[key]);
     setText("");
   });
   const { active, busy } = connect;
@@ -120,7 +121,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   const save = async (m: Listed) => {
     const draft = await connect.save();
     if (!draft) return;
-    setColour(keyOf(draft), colours[m.key]);
+    keepColour(draft, colours[m.key]);
     setText("");
     setTimeout(() => focusRow(keyOf(draft)), 60);
   };

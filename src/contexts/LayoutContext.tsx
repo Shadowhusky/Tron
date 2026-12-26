@@ -20,7 +20,7 @@ import { isServerConnected, onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
 import { shortName } from "../services/ai/providerNames";
-import { appSessions, isListed, nextInApp, showFromApp, watchAppSessions } from "../services/appSessions";
+import { appSessions, heardOf, isListed, nextInApp, showFromApp, watchAppSessions } from "../services/appSessions";
 import { actInApp } from "../services/conversations";
 import { connectSavedHost, signsInAlone, type ShellThere } from "../services/savedHosts";
 import { editSavedTabs } from "../services/savedTabs";
@@ -83,8 +83,8 @@ export type SplitOptions = {
   sourceSessionId?: string;
 };
 
-/** A device asks for a new terminal, or with a session for one more beside it. */
-type DeviceWish = Pick<TerminalSession, "from" | "cwd"> & { sessionId?: string; of?: string };
+/** A device asks for a new terminal, with a session for one more beside it, or for one on a machine. */
+type DeviceWish = Pick<TerminalSession, "from" | "cwd"> & { sessionId?: string; of?: string; machine?: SSHConnectionConfig & { sessionId: string } };
 
 interface LayoutContextType {
   tabs: Tab[];
@@ -805,7 +805,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     signal?.throwIfAborted();
     signal?.addEventListener("abort", cancel, { once: true });
     try {
-      const shell = (await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 })) as ShellThere;
+      const shell = (await ipc.invoke(IPC.SSH_CONNECT, { ...config, sessionId, cols: 80, rows: 30 })) as ShellThere & Pick<TerminalSession, "inApp">;
       signal?.throwIfAborted();
       return shell;
     } finally {
@@ -813,32 +813,20 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
+  const addSSHTab = (sessionId: string, { id, name, username, host }: SSHConnectionConfig, about: Partial<TerminalSession> = { sshProfileId: id }) => {
+    const title = name || `${username}@${host}`;
+    const tabId = uuid();
+    setSessions((prev) => new Map(prev).set(sessionId, { id: sessionId, title, aiConfig: aiService.getConfig(), ...about }));
+    setTabs((prev) => [...prev, { id: tabId, title, root: { type: "leaf", sessionId }, activeSessionId: sessionId }]);
+    return tabId;
+  };
+
+  /** On a device that the app serves, the app connects, and shows that session as well. */
   const createSSHTab = async (config: SSHConnectionConfig, signal?: AbortSignal) => {
     const sessionId = `ssh-${uuid()}`;
-    await openSSH(sessionId, config, signal);
-    const newTabId = uuid();
-
-    const defaultConfig = aiService.getConfig();
-    const tabTitle = config.name || `${config.username}@${config.host}`;
-
-    setSessions((prev) =>
-      new Map(prev).set(sessionId, {
-        id: sessionId,
-        title: tabTitle,
-        aiConfig: defaultConfig,
-        sshProfileId: config.id,
-      }),
-    );
-
-    const newTab: Tab = {
-      id: newTabId,
-      title: tabTitle,
-      root: { type: "leaf", sessionId },
-      activeSessionId: sessionId,
-    };
-
-    setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newTabId);
+    const { inApp } = await openSSH(sessionId, { ...config, isNew: true }, signal);
+    const { machine } = (inApp && (await heardOf(sessionId))) || {};
+    setActiveTabId(addSSHTab(sessionId, config, inApp && { inApp: { ...inApp, machine } }));
   };
 
   const pendingSettingsTabIdRef = useRef<string | null>(null);
@@ -1442,7 +1430,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** A device wants a new terminal, or one more beside a session. It shows here as well, and nobody is taken there. */
-  const openForDevice = async ({ from, cwd, sessionId, of }: DeviceWish) => {
+  const openForDevice = async ({ from, cwd, sessionId, of, machine }: DeviceWish) => {
+    if (machine) {
+      const { sessionId: id, ...config } = machine;
+      await openSSH(id, config);
+      addSSHTab(id, config, { sshProfileId: config.id, from });
+      return { id };
+    }
     if (sessionId) {
       const id = await openFolder(sessionId, cwd, undefined, "below");
       updateSession(id, { from });
@@ -1928,6 +1922,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         if (!isOver) updateSession(id, { exited: 0, disconnected: null });
         continue;
       }
+      if (JSON.stringify(shown.inApp.machine) !== JSON.stringify(it.machine)) updateSession(id, { inApp: { ...shown.inApp, machine: it.machine } });
       const disconnected = it.away === undefined ? null : it.away ? { goesOn: true, manualOnly: true, error: it.away } : { goesOn: true, connecting: true };
       if (JSON.stringify(shown.disconnected ?? null) !== JSON.stringify(disconnected)) updateSession(id, { disconnected });
       if (!isOver) continue;

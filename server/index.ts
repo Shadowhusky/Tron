@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, bringToApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -894,6 +894,7 @@ answerApp({
 });
 
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
+  handOver: ssh.handOver,
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
   "terminal.conversations",
@@ -1042,7 +1043,7 @@ async function handleInvoke(
     case "ssh.connect": {
       const settings = await settingsOf(device).read().catch(() => undefined);
       return own(await ssh.createSSHSession(
-        data,
+        await withSecrets(data),
         clientId,
         pushEvent,
         terminal.getSessions(),
@@ -1052,7 +1053,9 @@ async function handleInvoke(
       ));
     }
     case "ssh.testConnection":
-      return ssh.testConnection(data);
+      return ssh.testConnection(await withSecrets(data));
+      const inTheApp = data?.isNew ? await connectInApp(data, clientId, pushEvent) : null;
+      if (inTheApp) return inTheApp;
     case "ssh.disconnect":
       return ssh.disconnectSession(data);
     case "ssh.profiles.read":

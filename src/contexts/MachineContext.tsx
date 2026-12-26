@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { IPC } from "../constants/ipc";
 import type { LineColour, Tab } from "../types";
 import { appSessions, watchAppSessions } from "../services/appSessions";
 import { getHostName } from "../services/mode";
@@ -32,6 +33,8 @@ interface MachineContextType {
   /** The computer that runs Tron. */
   here: { name: string; colour: LineColour };
   setColour: (key: string, colour: LineColour) => void;
+  /** The colours that were given before: here, or in the app for its machines. */
+  given: Record<string, LineColour>;
 }
 
 const MachineContext = createContext<MachineContextType | null>(null);
@@ -42,8 +45,9 @@ function localName(): string {
   return getHostName() || (isMacOS() ? "This Mac" : isWindows() ? "This PC" : "This computer");
 }
 
-function useProfileNames(): Map<string, string> {
-  const [names, setNames] = useState(new Map<string, string>());
+/** What saved machines are called, and the colours that the app has for its own. */
+function useProfiles() {
+  const [profiles, setProfiles] = useState({ names: new Map<string, string>(), colours: {} as Record<string, LineColour> });
   useEffect(() => {
     const ipc = window.electron?.ipcRenderer;
     if (!ipc) return;
@@ -51,17 +55,27 @@ function useProfileNames(): Map<string, string> {
       const [ssh, remote] = await Promise.all(
         ["ssh.profiles.read", "remote.profiles.read"].map((c) => Promise.resolve(ipc.invoke(c)).catch(() => [])),
       );
-      const next = new Map<string, string>();
-      for (const p of Array.isArray(ssh) ? ssh : []) next.set(machineKey({ sshProfileId: p.id }), p.name || p.host);
-      for (const p of Array.isArray(remote) ? remote : []) next.set(machineKey({ remoteUrl: p.url }), p.name);
-      setNames(next);
+      const names = new Map<string, string>();
+      const colours: Record<string, LineColour> = {};
+      for (const p of Array.isArray(ssh) ? ssh : []) {
+        const key = machineKey({ sshProfileId: p.id });
+        names.set(key, p.name || p.host);
+        if (p.colour) colours[key] = p.colour;
+      }
+      for (const p of Array.isArray(remote) ? remote : []) names.set(machineKey({ remoteUrl: p.url }), p.name);
+      setProfiles({ names, colours });
     };
     void load();
     const events = ["tron:ssh-profiles-changed", "tron:remote-profiles-changed"];
     events.forEach((e) => window.addEventListener(e, load));
-    return () => events.forEach((e) => window.removeEventListener(e, load));
+    // On another screen, or by connecting.
+    const stop = ipc.on(IPC.SSH_PROFILES_CHANGED, () => window.dispatchEvent(new Event("tron:ssh-profiles-changed")));
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, load));
+      stop?.();
+    };
   }, []);
-  return names;
+  return profiles;
 }
 
 const sameNames = (a: Map<string, string>, b: Map<string, string>) =>
@@ -88,7 +102,7 @@ const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNo
 export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { tabs, sessions } = useLayout();
   const { config, updateConfig, isLoaded } = useConfig();
-  const profileNames = useProfileNames();
+  const { names: profileNames, colours: lent } = useProfiles();
 
   /** Where the app is connected. They are called there what they are called here. */
   const inApp = useMemo(() => new Map([...sessions.values()].flatMap(({ inApp }) => (inApp?.machine ? [[inApp.machine.key, inApp.machine] as const] : []))), [sessions]);
@@ -109,14 +123,15 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return found;
   }, [tabs, sessions, profileNames, inApp]);
 
-  const colours = useMemo(
-    () => assignColours([...machines.values()], { ...Object.fromEntries([...inApp].map(([key, { colour }]) => [key, colour])), ...config.machineColours }),
-    [machines, inApp, config.machineColours],
+  const given = useMemo(
+    () => ({ ...lent, ...Object.fromEntries([...inApp].map(([key, { colour }]) => [key, colour])), ...config.machineColours }),
+    [lent, inApp, config.machineColours],
   );
 
   useEffect(() => {
     if (!isLoaded) return;
     const saved = config.machineColours ?? {};
+  const colours = useMemo(() => assignColours([...machines.values()], given), [machines, given]);
     const known = [...machines.values()].filter((m) => (m.kind === "ssh" || m.kind === "remote") && !inApp.has(m.key));
     if (known.every((m) => saved[m.key])) return;
     updateConfig({ machineColours: { ...saved, ...Object.fromEntries(known.map((m) => [m.key, colours[m.key]])) } });
@@ -143,7 +158,7 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const here = useMemo(() => ({ name: localName(), colour: colours[LOCAL_MACHINE] ?? "green" }), [colours]);
-  const value = useMemo(() => ({ groups, machineOf, setColour, here }), [groups, machineOf, setColour, here]);
+  const value = useMemo(() => ({ groups, machineOf, setColour, here, given }), [groups, machineOf, setColour, here, given]);
   return (
     <MachineContext.Provider value={value}>
       <StatusProvider groups={groups}>{children}</StatusProvider>

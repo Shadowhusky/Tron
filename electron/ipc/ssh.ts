@@ -1,5 +1,6 @@
 import connections from "../../shared/connections.cjs";
 import { ipcMain, BrowserWindow, app } from "electron";
+import { lendMachine, withChanges, withSecrets, type Changes } from "../../shared/lentMachines.cjs";
 import { tryToSignIn } from "../../shared/sshAuth.cjs";
 import { SSHSession } from "../../shared/sshSession.cjs";
 import { readSettings } from "./config";
@@ -22,7 +23,7 @@ import os from "os";
 
 // --- Types ---
 
-interface SSHConnectionConfig {
+export interface SSHConnectionConfig {
   id: string;
   name: string;
   host: string;
@@ -41,7 +42,7 @@ interface SSHConnectionConfig {
   cwd?: string;
 }
 
-interface SSHProfile {
+export interface SSHProfile {
   id: string;
   name: string;
   host: string;
@@ -90,6 +91,26 @@ const savedProfiles = () => (file ??= keptFile(path.join(app.getPath("userData")
 
 /** Without their passwords, which only the page asks for. */
 const readProfiles = () => savedProfiles().peek() ?? [];
+const saved = async () => (await savedProfiles().read()) ?? [];
+
+/** Every change goes through here, for the page and devices show the list as well. */
+async function change(update: (profiles: SSHProfile[]) => SSHProfile[]) {
+  const done = await savedProfiles().update((profiles = []) => update(profiles));
+  machines.onChange();
+  return done;
+}
+
+/** For devices, see shared/lentMachines.cjs. */
+export const machines = {
+  onChange: () => {},
+  lent: async () => {
+    const colours = ((await readSettings())?.machineColours ?? {}) as Record<string, string>;
+    return (await saved()).map((machine) => lendMachine(machine, colours[`ssh:${machine.id}`]));
+  },
+  withSecrets: async (machine: SSHConnectionConfig) => withSecrets(machine, await saved()),
+  change: (changes: Changes<SSHProfile>) => change((profiles) => withChanges(profiles, changes)),
+  giveUp: (sessionId: string) => connecting.get(sessionId)?.abandon(),
+};
 
 /**
  * Run a profile's remembered forwards on one of its live sessions (the newest)
@@ -111,8 +132,7 @@ function applyRememberedForwards(profileId: string): void {
 function updateProfileForwards(sessionId: string, update: (forwards: ForwardSpec[]) => ForwardSpec[]): void {
   const profileId = sshSessionProfiles.get(sessionId);
   if (!profileId) return;
-  void savedProfiles().update((profiles = []) =>
-    profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
+  void change((profiles) => profiles.map((p) => (p.id === profileId ? { ...p, forwards: update(p.forwards || []) } : p)));
 }
 
 /** Whether shells go on when their connection is gone. */
@@ -219,7 +239,7 @@ export function registerSSHHandlers(
         fingerprint: config.fingerprint,
         lastConnected: Date.now(),
       };
-      void savedProfiles().update((profiles = []) => {
+      void change((profiles) => {
         const [kept] = preserveProfileForwards(profiles, [profile]);
         return profiles.some((p) => p.id === kept.id) ? profiles.map((p) => (p.id === kept.id ? kept : p)) : [...profiles, kept];
       });
@@ -260,10 +280,9 @@ export function registerSSHHandlers(
   });
 
   void savedProfiles().read().catch(() => {});
-  ipcMain.handle("ssh.profiles.read", async () => (await savedProfiles().read()) ?? []);
+  ipcMain.handle("ssh.profiles.read", saved);
 
-  ipcMain.handle("ssh.profiles.write", (_event, profiles: SSHProfile[]) =>
-    savedProfiles().update((existing = []) => preserveProfileForwards(existing, profiles)));
+  ipcMain.handle("ssh.profiles.write", (_event, profiles: SSHProfile[]) => change((existing) => preserveProfileForwards(existing, profiles)));
 }
 
 /** Tron ends. Shells that can do without it go on. */

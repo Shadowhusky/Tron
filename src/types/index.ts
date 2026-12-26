@@ -189,6 +189,8 @@ export interface SSHConnectionConfig {
   fingerprint?: string;      // cached host key fingerprint
   lastConnected?: number;
   forwards?: PortForwardSpec[]; // re-applied on every connect
+  isNew?: boolean;           // a session that was not there before
+  colour?: LineColour;       // that it has in the app, on a device
 }
 
 export type SSHConnectionStatus = "connected" | "disconnected" | "connecting" | "reconnecting";

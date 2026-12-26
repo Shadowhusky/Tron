@@ -267,6 +267,7 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer
 - A link to `localhost` opens on the phone, also when the dev server only listens on the computer itself or on a server behind it. Tron gives each such page a port of its own, usually 40000 and the last four digits, and lets in only the device that pressed the link. Changes arrive live, as at the computer. This does not work behind a reverse proxy or in a container, where only Tron's own port can be reached
 - After sleep, terminals on other machines are checked at once and reconnect in place
+- **Your saved machines are there too.** "Connect a machine" on the phone lists what is saved in the app, with the same names and colours, and one press connects. Your computer does that with the password that it has. The phone never gets to see it. When something is missing, the phone asks for it, and what you save there is saved in the app
 - While the window of the app is closed on a Mac, devices get shells of their own from the server, as they do from a server without the app
 
 ### Reconnecting in a browser

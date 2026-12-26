@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useConfig } from "../../contexts/ConfigContext";
 import { useMachines } from "../../contexts/MachineContext";
 import { readSsh, readTron } from "../../features/connect/profiles";
 import { usePointed } from "../../features/connect/usePointed";
@@ -28,8 +27,7 @@ export function SavedTabList({ onLoad }: SavedTabListProps) {
   const [problem, setProblem] = useState("");
   const [now] = useState(Date.now);
   const { pointed, follow } = usePointed();
-  const { machineOf } = useMachines();
-  const { config } = useConfig();
+  const { machineOf, given } = useMachines();
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -65,9 +63,9 @@ export function SavedTabList({ onLoad }: SavedTabListProps) {
       const kind = key === LOCAL_MACHINE ? "local" : key === PAGES ? "pages" : key.startsWith("ssh:") ? "ssh" : "remote";
       return { key, name, kind } as const;
     });
-    const colours = assignColours(all, config.machineColours);
+    const colours = assignColours(all, given);
     return new Map(all.map((m) => [m.key, { name: m.name, colour: colours[m.key] }]));
-  }, [saved, profiles, machineOf, config.machineColours]);
+  }, [saved, profiles, machineOf, given]);
 
   const attempt = async (change: () => Promise<void>) => {
     setProblem("");

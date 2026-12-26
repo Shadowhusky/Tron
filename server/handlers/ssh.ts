@@ -47,6 +47,8 @@ export interface SSHProfile {
   fingerprint?: string;
   lastConnected?: number;
   forwards?: ForwardSpec[];
+  /** The app has it as well, see `handOver`. */
+  adopted?: true;
 }
 
 // --- SSH Session Tracking ---
@@ -91,6 +93,14 @@ const savedProfiles = keptFile<SSHProfile[]>("ssh-profiles.json");
 const readProfiles = () => savedProfiles.peek() ?? [];
 
 export const readClientProfiles = async () => (await savedProfiles.read()) ?? [];
+
+/** Gives the app what was saved here, once. Here it stays, for a server that somebody starts without the app. */
+export async function handOver(give: (machines: SSHProfile[]) => Promise<unknown>) {
+  const own = (await readClientProfiles()).filter(({ adopted }) => !adopted);
+  if (!own.length) return;
+  await give(own);
+  await savedProfiles.update((profiles = []) => profiles.map((profile) => ({ ...profile, adopted: true })));
+}
 
 /** Profile saves from a client — keeps remembered forwards the client didn't send. */
 export const writeClientProfiles = (profiles: SSHProfile[]) =>
