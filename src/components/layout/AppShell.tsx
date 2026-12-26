@@ -16,6 +16,7 @@ import { useConfirm } from "../../hooks/useConfirm";
 import { useCalled } from "../../features/calls/useCalled";
 import { useFirstLook } from "../../hooks/useFirstLook";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
+import { useNextCalling } from "../../hooks/useNextCalling";
 import { useSize } from "../../hooks/useSize";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
@@ -24,6 +25,7 @@ import { useWindowColour } from "../../hooks/useWindowColour";
 import { useTronCommand } from "../../features/command/useTronCommand";
 import { useShareSessions } from "../../hooks/useShareSessions";
 import { setAsker } from "../../services/ask";
+import { showsNow } from "../../services/news";
 import { setSummon } from "../../services/summon";
 import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { Wanted } from "../../features/connect/ConnectPage";
@@ -168,6 +170,8 @@ export function AppShell() {
   const openOverview = useCallback(() => setOverview(true), []);
   const closeOverview = useCallback(() => setOverview(false), []);
   useHotkey("overview", () => setOverview((on) => !on));
+  const onNext = useNextCalling();
+  useHotkey("nextCalling", onNext);
   useHotkey("commandPalette", () => (palette.open && palette.looking === "all" ? closePalette() : openPalette("")));
   useHotkey("tabSearch", () => (palette.open && palette.looking === "sessions" ? closePalette() : openPalette("", "sessions")));
   useHotkey("splitWith", () => openPalette("split with"));
@@ -189,7 +193,7 @@ export function AppShell() {
     [tabs, names, saveTab],
   );
   const actions = usePaletteActions({
-    open: palette.open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, focusPane,
+    open: palette.open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, onNext, focusPane,
   });
   const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
 
@@ -221,7 +225,10 @@ export function AppShell() {
     const tab = tabs.find((t) => t.id === activeTabId);
     return new Set(tab ? leaves(tab.root).map((p) => p.sessionId) : []);
   }, [tabs, activeTabId]);
-  useEffect(() => setActiveSessionForNotifications(onScreen), [onScreen, setActiveSessionForNotifications]);
+  useEffect(() => {
+    setActiveSessionForNotifications(onScreen);
+    showsNow(onScreen);
+  }, [onScreen, setActiveSessionForNotifications]);
 
   const ready = isHydrated && isLoaded;
   useEffect(() => {

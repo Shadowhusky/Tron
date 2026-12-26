@@ -12,7 +12,7 @@ import type { EventPusher } from "./handlers/terminal.js";
 import { partsOf } from "./pages.js";
 
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; agent?: string; from?: { name: string; kind: string } };
+export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; agent?: string; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
   id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string; on?: boolean;
@@ -204,6 +204,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", asked);
+  if (channel === "app.seen") return askApp("app.seen", asked);
   if (channel === "app.conversation") return askApp("app.conversation", { ...asked, since: more?.since });
   if (channel === "app.act") return askApp("app.act", { ...asked, act: more?.act, about: more?.about });
   if (channel === "app.another") return make("app.another", { ...asked, cwd: more?.cwd }, client, push);

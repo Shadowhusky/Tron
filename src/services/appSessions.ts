@@ -15,6 +15,8 @@ export interface AppSession {
   needsYou?: boolean;
   /** What for. */
   asks?: string;
+  /** Something has ended there that nobody has seen yet. */
+  isNew?: boolean;
   /** The other computer that it is on, where the app is connected over SSH. */
   machine?: AppMachine;
   /** That one cannot be reached now, and why the app does not try again by itself. */

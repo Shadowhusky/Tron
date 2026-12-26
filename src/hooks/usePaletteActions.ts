@@ -25,13 +25,14 @@ interface Options {
   onToggleSidebar: () => void;
   onToggleBox: () => void;
   onOverview: () => void;
+  onNext: () => void;
   focusPane: (direction: FocusDirection) => void;
 }
 
 const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 export function usePaletteActions(options: Options): PaletteAction[] {
-  const { open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane } = options;
+  const { open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, onNext, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
     createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
@@ -68,6 +69,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
     const actions: (PaletteAction | false | undefined)[] = [
       { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
       { id: "overview", label: "See every session", hint: key("overview"), section: "Sessions and panes", run: onOverview },
+      { id: "next-calling", label: "Go to the session that waits for you", hint: key("nextCalling"), section: "Sessions and panes", run: onNext },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
       { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab() },
       { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },

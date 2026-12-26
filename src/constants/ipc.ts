@@ -183,6 +183,8 @@ export const IPC = {
   /** On another computer that the app is connected to: one more terminal there, and another try to reach it. */
   APP_ANOTHER: "app.another",
   APP_AGAIN: "app.again",
+  /** A device has it on its screen, and somebody looks at it. */
+  APP_SEEN: "app.seen",
   /** The conversation of a session of the app, what is new in it, and what somebody does in it on a device. */
   APP_CONVERSATION: "app.conversation",
   APP_CONVERSATION_CHANGED: "app.conversationChanged",

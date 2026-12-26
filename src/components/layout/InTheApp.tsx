@@ -3,6 +3,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import type { OpenInTheApp } from "../../hooks/useInTheApp";
 import { placeOf, type AppSession } from "../../services/appSessions";
 import { SessionLine } from "./SessionLine";
+import { SessionSign } from "./SessionState";
 
 const noteOf = ({ needsYou, away, from }: AppSession) =>
   needsYou ? <span className="needs-you">Needs you</span> : away !== undefined ? "Offline" : from ? placeOf(from) : "In the app";
@@ -28,9 +29,7 @@ export function InTheApp({ name, colour, list, preview, onDone }: InTheAppProps)
       {list.map((session) => (
         <li key={session.id} className="session">
           <div className="session-row" data-line={colour} data-elsewhere data-lost={session.away !== undefined || undefined}>
-            <span className="session-state" aria-hidden>
-              {(opening === session.id || session.working) && <i className="spinner" />}
-            </span>
+            <SessionSign sessionId={session.id} works={opening === session.id || !!session.working} />
             <button type="button" className="session-open" title={session.name} onClick={() => void open(session)}>
               <span className="session-head">
                 <span className="session-name">{session.name}</span>

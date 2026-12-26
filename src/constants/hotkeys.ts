@@ -46,6 +46,7 @@ const MAC: HotkeyMap = {
   smaller: "meta+-",
   normalSize: "meta+alt+0",
   overview: "meta+shift+o",
+  nextCalling: "meta+shift+u",
 };
 
 /** Plain Ctrl belongs to the shell, so letters take Shift with it, as in other terminals. */
@@ -93,6 +94,8 @@ const ELSEWHERE: HotkeyMap = {
   smaller: "ctrl+-",
   normalSize: "ctrl+0",
   overview: "ctrl+shift+o",
+  // On Linux Ctrl+Shift+U begins a character by its number.
+  nextCalling: "alt+shift+u",
 };
 
 export const defaultsFor = (command: boolean): HotkeyMap => (command ? MAC : ELSEWHERE);

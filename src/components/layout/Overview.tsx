@@ -8,7 +8,7 @@ import { giveKeysBack } from "../../services/keys";
 import { readLastRows } from "../../services/terminalBuffer";
 import { leaves } from "../../utils/machines";
 import { springGentle } from "../../utils/motion";
-import { SessionNote, SessionSpinner } from "./SessionState";
+import { SessionNote, SessionSign } from "./SessionState";
 
 const ROWS = 28;
 const REFRESH = 400;
@@ -61,7 +61,7 @@ function Card({ pane, colour, onPick }: { pane: Pane; colour: string; onPick: (s
       <span className="mini-head">
         <b>{name}</b>
         <SessionNote sessionId={id} />
-        <SessionSpinner sessionId={id} />
+        <SessionSign sessionId={id} />
       </span>
       {page === undefined ? (
         <MiniScreen sessionId={id} />

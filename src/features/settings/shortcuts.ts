@@ -16,6 +16,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
       { id: "newTab", label: "New session" },
       { id: "tabSearch", label: "Find a session" },
       { id: "overview", label: "See every session" },
+      { id: "nextCalling", label: "Go to the session that waits for you" },
       { id: "tabWheel", label: "Flip through sessions" },
       { id: "splitHorizontal", label: "Split to the right", desktop: true },
       { id: "splitVertical", label: "Split downwards", desktop: true },

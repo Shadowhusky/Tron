@@ -14,7 +14,7 @@ import { spring } from "../../utils/motion";
 import { isTouchDevice } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
 import { SessionLine } from "./SessionLine";
-import { SessionNote, SessionSpinner } from "./SessionState";
+import { SessionNote, SessionSign } from "./SessionState";
 import { Swatches } from "./Swatches";
 
 export interface TabActions {
@@ -107,7 +107,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
               setMenu({ x: e.clientX, y: e.clientY });
             }}
           >
-            <SessionSpinner sessionId={id} />
+            <SessionSign sessionId={id} />
             {i === 0 && draft !== null ? (
               <input
                 autoFocus

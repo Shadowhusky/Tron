@@ -13,6 +13,7 @@ import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
 import { askLastSaid } from "../services/lastSaid";
+import { addNews } from "../services/news";
 import { whole } from "../services/conversationPictures";
 import { actInApp } from "../services/conversations";
 import { savedSessions } from "../services/savedSessions";
@@ -139,6 +140,7 @@ export class AgentStore {
   /** Add a cross-tab toast notification (auto-dismisses). `name` heads the one of the system, where nothing else tells the session. */
   pushNotification = (sessionId: string, kind: NoticeKind, message: string, name = "Tron") => {
     if (this.silent.has(sessionId)) return;
+    if (kind !== "waiting") addNews(sessionId);
     const id = ++this.notifId;
     this.notifications = [...this.notifications, { id, sessionId, kind, message }];
     this.notifyNotifications();

@@ -5,6 +5,7 @@ import { useMachines, useSessionNames, useStatuses } from "../contexts/MachineCo
 import { agentToRead } from "../services/agentActivity";
 import type { AppSession } from "../services/appSessions";
 import { actHere, conversationFor, noDeviceLooks, type Acts } from "../services/conversations";
+import { hasSeen, useNews } from "../services/news";
 import type { TerminalSession } from "../types";
 import { isOverSsh, leaves } from "../utils/machines";
 import { isElectronApp } from "../utils/platform";
@@ -12,10 +13,10 @@ import { useHandler } from "./useHandler";
 
 const whyAway = ({ manualOnly, signIn, error }: NonNullable<TerminalSession["disconnected"]>) => (signIn ? "Sign in again in the app." : manualOnly ? (error ?? "") : "");
 
-/** What a device wants of the app. `rest`: none shows that session any more. */
+/** What a device wants of the app. `rest`: none shows that session any more. `seen`: somebody looks at it there. */
 interface Wish {
   n: number;
-  what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect" | "rest";
+  what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect" | "rest" | "seen";
   /** The one that closes it. */
   device?: string;
   act?: keyof Acts;
@@ -59,6 +60,7 @@ export function useShareSessions() {
   const statuses = useStatuses();
   const terminals = useMemo(() => tabs.flatMap((tab) => leaves(tab.root)).filter((pane) => !pane.contentType || pane.contentType === "terminal"), [tabs]);
   const agents = useAgentsToRead(terminals, names);
+  const news = useNews();
   // Whoever has the settings open was in a terminal before.
   const [front, setFront] = useState(activeSessionId);
   if (activeSessionId !== front && terminals.some(({ sessionId }) => sessionId === activeSessionId)) setFront(activeSessionId);
@@ -78,12 +80,13 @@ export function useShareSessions() {
           ...(isOverSsh(session) && { machine: { key, name, colour } }),
           ...(session.disconnected && { away: whyAway(session.disconnected) }),
           ...(id === front && { isFront: true }),
+          ...(news.has(id) && { isNew: true }),
           ...(agents[id] && { agent: agents[id] }),
           ...(session.from && { from: { name: session.from.name, kind: session.from.kind } }),
         }];
       }),
     });
-  }, [terminals, front, sessions, names, statuses, agents, machineOf]);
+  }, [terminals, front, sessions, names, statuses, agents, news, machineOf]);
 
   const isNew = useRef(true);
   useEffect(() => {
@@ -96,6 +99,7 @@ export function useShareSessions() {
   const grant = useHandler(async ({ n, what, device, act, about, since, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
     const { sessionId = "" } = wish;
     if (what === "rest") return noDeviceLooks(sessionId);
+    if (what === "seen") return hasSeen(sessionId);
     const does = {
       new: () => openForDevice(wish),
       another: () => openForDevice(wish),

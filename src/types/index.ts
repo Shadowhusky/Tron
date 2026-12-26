@@ -123,6 +123,7 @@ export interface HotkeyMap {
   smaller: string;
   normalSize: string;
   overview: string;
+  nextCalling: string;
   [key: string]: string;
 }
 

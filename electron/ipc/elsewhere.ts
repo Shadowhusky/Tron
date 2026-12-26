@@ -17,7 +17,7 @@ import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: Machine; away?: string; isFront?: boolean; agent?: string; from?: From };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; isFront?: boolean; agent?: string; from?: From };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -183,6 +183,9 @@ const answers = {
   "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
   "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
   "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
+  "app.seen": (asked: Asked) => {
+    if (shows(asked)) page()?.webContents.send("app.wishes", { what: "seen", sessionId: asked.id });
+  },
   "app.conversation": ({ since, ...asked }: Asked & { since?: number }) => (opened(asked), wish("conversation", { sessionId: asked.id, since })),
   "app.act": ({ act, about, ...asked }: Asked & { act: string; about?: unknown }) => (opened(asked), wish("act", { sessionId: asked.id, act, about })),
   "app.close": ({ device, ...asked }: Asked & { device: string }) => {

@@ -1,15 +1,19 @@
 import { useLayout } from "../../contexts/LayoutContext";
 import { useStatuses } from "../../contexts/MachineContext";
 import { placeOf } from "../../services/appSessions";
+import { useNews } from "../../services/news";
 import { untilIs, whenIs } from "../../features/limits/words";
 import { useWaiting } from "../../services/waiting";
 import { formatElapsed } from "../../utils/agentStatusDisplay";
 
-export function SessionSpinner({ sessionId }: { sessionId: string }) {
+/** Left of the name: an agent works there, or something has ended that nobody has seen yet. */
+export function SessionSign({ sessionId, works }: { sessionId: string; works?: boolean }) {
   const status = useStatuses().get(sessionId);
+  const isNew = useNews().has(sessionId);
+  const isBusy = works ?? (status?.active && !status.permission);
   return (
-    <span className="session-state" aria-hidden>
-      {status?.active && !status.permission && <i className="spinner" />}
+    <span className="session-state">
+      {isBusy ? <i className="spinner" aria-hidden /> : isNew && <i className="dot" role="img" aria-label="New" />}
     </span>
   );
 }
