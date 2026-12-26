@@ -73,6 +73,8 @@ test("a session that has ended comes back with what it showed", async ({ page })
   await run(page, "echo remember-$((40+2))");
   await expect.poll(() => printed(page)).toContain("remember-42");
   const id = await activeId(page);
+  // Until the prompt is back the command still runs, and closing asks first.
+  await expect.poll(() => ask(page, "terminal.atPrompt", id)).toBe(true);
 
   await page.keyboard.press(CLOSE);
   await page.getByRole("button", { name: "Dismiss" }).click();
