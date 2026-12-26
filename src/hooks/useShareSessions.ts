@@ -25,8 +25,11 @@ interface Wish {
 }
 
 const LOOK_MS = 1_000;
-/** The agents whose words can be read, by session. Nothing tells when one begins or ends, so this looks. */
-function useAgentsToRead(terminals: { sessionId: string }[]): Record<string, string> {
+/**
+ * The agents whose words can be read, by session. One that begins gives its session another name, and a device that opens
+ * it in that moment has to know. Otherwise nothing tells when one begins or ends, so this looks as well.
+ */
+function useAgentsToRead(terminals: { sessionId: string }[], names: ReturnType<typeof useSessionNames>): Record<string, string> {
   const [found, setFound] = useState("{}");
   useEffect(() => {
     if (!isElectronApp()) return;
@@ -40,7 +43,7 @@ function useAgentsToRead(terminals: { sessionId: string }[]): Record<string, str
       clearTimeout(first);
       clearInterval(timer);
     };
-  }, [terminals]);
+  }, [terminals, names]);
   return useMemo(() => JSON.parse(found), [found]);
 }
 
@@ -55,7 +58,7 @@ export function useShareSessions() {
   const names = useSessionNames();
   const statuses = useStatuses();
   const terminals = useMemo(() => tabs.flatMap((tab) => leaves(tab.root)).filter((pane) => !pane.contentType || pane.contentType === "terminal"), [tabs]);
-  const agents = useAgentsToRead(terminals);
+  const agents = useAgentsToRead(terminals, names);
   // Whoever has the settings open was in a terminal before.
   const [front, setFront] = useState(activeSessionId);
   if (activeSessionId !== front && terminals.some(({ sessionId }) => sessionId === activeSessionId)) setFront(activeSessionId);

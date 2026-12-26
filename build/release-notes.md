@@ -19,6 +19,7 @@ Agents that go on when the limit of your plan is over, a phone that tells you wh
 - When the connection broke while a new session was made, there could be two of them.
 - When the connection broke in the second after you had scanned the code, the phone asked for another one.
 - A session with an agent on another computer opens on your phone at once. It took four seconds.
+- A phone that is opened in the second after an agent has begun shows its words right away. It showed the terminal first, and made it narrow at your computer.
 - A part of the page that could not be loaded no longer takes the whole window with it.
 - On a phone, a button no longer looks touched after you have tapped it.
 - Long names stay in their place. The name of a model could cover the word beside it, a machine the buttons of a question, and some menus scrolled sideways.
