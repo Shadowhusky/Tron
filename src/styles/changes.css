@@ -9,7 +9,7 @@
 .change-count { flex-shrink: 0; color: var(--ink-3); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* In the head of a terminal: how much changed. */
-.pane-count { max-width: 220px; height: 30px; padding: 0 9px; overflow: hidden; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; -webkit-app-region: no-drag; }
+.pane-count { max-width: min(220px, 36cqi); height: 30px; padding: 0 9px; overflow: hidden; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; -webkit-app-region: no-drag; }
 .pane-count[aria-pressed="true"] { background: var(--press); color: var(--ink); }
 .pane-branch { -webkit-app-region: no-drag; }
 
