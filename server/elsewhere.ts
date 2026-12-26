@@ -114,8 +114,12 @@ export function opens<T>(id: string, client: string, work: Promise<T>) {
   opening.set(key, done);
   return done;
 }
-/** Settles when that is done, however it ended. Undefined for all others. */
-export const opened = (data: About, client: string) => opening.get(`${client} ${idOf(data) || (Object(data) as { id?: string }).id}`)?.catch(() => {});
+/** Settles when that is done, however it ended. Undefined for all others. Nobody has looked yet at what came. */
+export function opened(data: About, client: string) {
+  const { sessionId, reconnectId, id } = Object(data) as Record<string, unknown>;
+  const named = [data, sessionId, reconnectId, id].find((one) => one && typeof one === "string");
+  return named ? opening.get(`${client} ${named}`)?.catch(() => {}) : undefined;
+}
 
 async function open(id: string, client: string, push: EventPusher) {
   await askApp("app.attach", { id, client });

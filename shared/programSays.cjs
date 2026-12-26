@@ -86,6 +86,11 @@ class ProgramSays {
     return this.#typedAt;
   }
 
+  /** When something was typed last, or a command began. Tron types some of them itself. */
+  get busyAt() {
+    return Math.max(this.#typedAt, this.#command?.at ?? 0);
+  }
+
   /** When somebody has typed a text there last. */
   get wroteAt() {
     return this.#wroteAt;

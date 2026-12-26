@@ -256,8 +256,10 @@ test.describe("The front door", () => {
     const { client } = await letIn();
     fs.writeFileSync(server.file("notes.txt"), "keep");
     for (const id of ["../notes", "a/b", "..", "x".repeat(100), { toString: 1 }]) {
-      for (const [channel, data] of [["terminal.create", { reconnectId: id }], ["terminal.clearHistory", id], ["terminal.setHistory", { sessionId: id, history: "" }], ["ssh.connect", { id: "p", sessionId: id }]] as const) {
-        if (typeof data === "object" && !("sessionId" in data) && !("reconnectId" in data)) continue;
+      // Nobody answers these, so nothing may come of them, and the server goes on.
+      for (const data of [id, { id, data: "x" }, { sessionId: id }]) client.send({ type: "send", channel: "terminal.write", data });
+      for (const [channel, data] of [["terminal.create", { reconnectId: id }], ["terminal.create", { newId: id }], ["terminal.clearHistory", id], ["terminal.setHistory", { sessionId: id, history: "" }], ["ssh.connect", { id: "p", sessionId: id }]] as const) {
+        if (typeof data === "object" && !("sessionId" in data) && !("reconnectId" in data) && !("newId" in data)) continue;
         expect(await answer(client, channel, data), `${channel} ${JSON.stringify(data).slice(0, 60)}`).toBe("refused: That is not a session.");
       }
     }

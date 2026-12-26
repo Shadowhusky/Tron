@@ -437,7 +437,7 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 /** What an agent in a terminal and somebody have said. */
 const transcripts = new Transcripts((id) => {
   const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
-  return pid ? { pid, ptsName, reports: comebacks.reports(id), typedAt: outputs.get(id)?.says.typedAt } : null;
+  return pid ? { pid, ptsName, reports: comebacks.reports(id), busyAt: outputs.get(id)?.says.busyAt } : null;
 }, (id) => folders.get(id)?.get());
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);

@@ -133,7 +133,7 @@ const calls = {
   /** To look for its programs. */
   shellOf: (id: string) => {
     const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
-    return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id), typedAt: outputs.get(id)?.says.typedAt };
+    return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id), busyAt: outputs.get(id)?.says.busyAt };
   },
   /** When somebody has typed a text there last. */
   wroteAt: (id: string) => outputs.get(id)?.says.wroteAt ?? 0,

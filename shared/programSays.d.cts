@@ -14,6 +14,7 @@ export class ProgramSays {
   readonly started: number;
   /** When somebody typed there last. */
   readonly typedAt: number;
+  readonly busyAt: number;
   /** When it was a text, and not only a key for a menu. */
   readonly wroteAt: number;
   readonly last: Ended | null;
