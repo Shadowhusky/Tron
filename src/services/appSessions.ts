@@ -4,7 +4,7 @@ import { isElectronApp } from "../utils/platform";
 import { lookAgain } from "./conversations";
 import { isFromApp } from "./mode";
 import { askSaidEarly, opensWithWords } from "./said";
-import { onConnectionChange } from "./ws-bridge";
+import { NoAnswer, onConnectionChange, reached } from "./ws-bridge";
 
 /** A terminal that is open in the app on the computer this page comes from. */
 export interface AppSession {
@@ -48,7 +48,7 @@ function start() {
   const ipc = window.electron?.ipcRenderer;
   ipc?.on?.(IPC.APP_SESSIONS_CHANGED, hear);
   // The list may have changed while the connection was gone.
-  onConnectionChange((connected) => connected && ipc?.invoke(IPC.APP_SESSIONS).then(hear, () => list ?? hear([])));
+  onConnectionChange((connected) => connected && ipc?.invoke(IPC.APP_SESSIONS).then(hear, (error) => list ?? (error instanceof NoAnswer || hear([]))));
 }
 
 /** Pages of the app have its terminals already, so only pages in a browser hear of them. */
@@ -79,10 +79,22 @@ export const heardOf = (id: string) =>
     look();
   });
 
+/** Without a connection nobody knows what is open there, and then nothing may begin there either. */
+async function learnList() {
+  while (!list) {
+    try {
+      return hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS));
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) return;
+      await reached();
+    }
+  }
+}
+
 /** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
 export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
   if (!isFromApp()) return undefined;
-  if (!list) hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
+  await learnList();
   const there = appSessions().filter(({ id, away, noShell }) => away === undefined && !noShell && !closed?.has(id));
   return (there.find(({ isFront }) => isFront) ?? there[0])?.id;
 }

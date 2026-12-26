@@ -16,7 +16,7 @@ import { giveKeysBack } from "../services/keys";
 import { isFromApp, isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { leftBy, putAbove } from "../services/sessionPicture";
-import { isServerConnected, NoAnswer, onServerReconnect } from "../services/ws-bridge";
+import { isServerConnected, NoAnswer, onServerReconnect, reached } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
 import { shortName } from "../services/ai/providerNames";
@@ -263,8 +263,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     };
     let text = "";
 
-    for (const [attempt, wait] of waits.entries()) {
-      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    for (let attempt = 0; attempt < waits.length; attempt++) {
+      if (waits[attempt]) await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
       try {
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
           ...usualSize(),
@@ -279,6 +279,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch (err) {
         console.warn(`[Layout] createPTY attempt ${attempt + 1} failed:`, err);
         text = sayError(err);
+        // That says nothing about the shell. It starts with the next connection, or is there already.
+        if (err instanceof NoAnswer) {
+          await reached();
+          attempt = -1;
+        }
       }
     }
 
@@ -661,7 +666,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       for (const [sessionId, session] of currentSessions) {
         if (sessionId === "settings" || sessionId.startsWith("ssh-connect")) continue;
         // Skip remote sessions when reconnecting to local server
-        if (session.exited != null) continue;
+        // One that is still to start does so by itself, with what is to begin there.
+        if (session.exited != null || session.isStarting) continue;
         if (session.remoteUrl) {
           if (!getRemoteConnectionId(sessionId) && !session.disconnected) {
             updateSession(sessionId,{disconnected:{connecting:true}});

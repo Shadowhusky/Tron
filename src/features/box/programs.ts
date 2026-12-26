@@ -62,4 +62,7 @@ export function scanPrograms() {
 export const shellHistory = () =>
   (typedInShell ??= Promise.resolve(window.electron?.ipcRenderer?.getShellHistory?.())
     .then((lines) => lines ?? [])
-    .catch(() => []));
+    .catch(() => {
+      typedInShell = null;
+      return [];
+    }));

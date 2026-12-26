@@ -360,6 +360,18 @@ function connect() {
 /** Nobody knows anything about what was asked. */
 export class NoAnswer extends Error {}
 
+/** Settles as soon as the computer can be reached. */
+export const reached = () =>
+  new Promise<void>((resolve) => {
+    const look = () => {
+      if (!isServerConnected()) return;
+      _connectionListeners.delete(look);
+      resolve();
+    };
+    _connectionListeners.add(look);
+    look();
+  });
+
 function rejectPendingInvokes() {
   for (const pending of pendingInvokes.values()) {
     clearTimeout(pending.timer);
