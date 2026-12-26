@@ -61,7 +61,6 @@ function Row({ item, working, actions }: RowProps) {
           onBlur={(e) => save(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") save(e.currentTarget.value);
             if (e.key === "Escape") edit(false);
           }}

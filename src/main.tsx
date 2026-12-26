@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { WindowTrouble } from './components/ui/WindowTrouble'
 import { SignInPage } from './features/signin/SignInPage'
 import { ignoreStrayDrops } from './hooks/useFileDrop'
+import { leaveWordsAlone } from './services/keys'
 
 const queryClient = new QueryClient()
 
@@ -35,6 +36,7 @@ initWebSocketBridge()
 // remote session calls through their remote server's WebSocket.
 installRemoteRouting()
 
+leaveWordsAlone()
 ignoreStrayDrops()
 
 /** Terminals measure a character once, so their font has to be in before they open. */

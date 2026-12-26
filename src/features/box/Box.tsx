@@ -522,14 +522,13 @@ export const Box = memo(function Box(props: BoxProps) {
 
   const onSecretKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     const ctrl = e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-    const sends = e.key === "Enter" && !e.nativeEvent.isComposing;
+    const sends = e.key === "Enter";
     if (!sends && !(ctrl && e.key === "c" && control("c", false))) return;
     e.preventDefault();
     e.stopPropagation();
     if (sends && !e.repeat) sendSecret();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
     const ctrl = e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const done = () => {

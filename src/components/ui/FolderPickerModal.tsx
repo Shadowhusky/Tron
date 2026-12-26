@@ -106,7 +106,7 @@ export default function FolderPickerModal({ show, initialPath = "~", mode = "dir
       e.preventDefault();
       list.current?.querySelector<HTMLElement>("button")?.focus();
     }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter") return;
     e.preventDefault();
     if (typed?.trim()) go(typed.trim());
     else if (!picksFile && data && !error) choose(here);

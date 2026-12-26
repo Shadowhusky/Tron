@@ -38,7 +38,7 @@ test("the agent waits for a yes and runs exactly one command in an idle shell", 
 test("a command that takes long is followed to its end, and its row says how that was", async ({ page }) => {
   let heard = "";
   let turns = 0;
-  const build = runsNode(test.info().outputDir, 'console.log("compiling"); setTimeout(() => { console.log("two errors"); process.exit(3); }, 14000);');
+  const build = runsNode(test.info().outputDir, 'console.log("compiling"); setTimeout(() => { console.log("two errors"); process.exit(3); }, 18000);');
   model = await startModel(["long-build"], (asked) => {
     if (!isAgentRequest(asked)) return "Build";
     heard = asked;

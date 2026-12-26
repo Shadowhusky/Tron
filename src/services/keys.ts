@@ -4,6 +4,16 @@ import { runningCommand } from "./blocks";
 import { readAgentTitle } from "./programSays";
 import { canSendInput } from "./terminalLink";
 
+/**
+ * While somebody writes a word of Chinese, Japanese or Korean, the keys belong to the input method: Enter takes the word,
+ * Escape leaves it, arrows choose it. Terminals and the editor know that themselves. To be called before anything listens.
+ */
+export function leaveWordsAlone() {
+  window.addEventListener("keydown", (e) => {
+    if ((e.isComposing || e.keyCode === 229) && !(e.target as Element).closest(".xterm, .cm-editor")) e.stopImmediatePropagation();
+  }, true);
+}
+
 /** Something that had the keys is gone, so they go back to the session in front. */
 export const giveKeysBack = () => window.dispatchEvent(new Event("tron:giveKeysBack"));
 

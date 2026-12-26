@@ -172,7 +172,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     const at = e.target as HTMLElement;
-    if (!e.currentTarget.contains(at) || e.nativeEvent.isComposing) return;
+    if (!e.currentTarget.contains(at)) return;
     if (e.key === "Escape") {
       e.stopPropagation();
       return back();
