@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { sayLimit } from "../features/limits/words";
+import { sayLimit, untilIs } from "../features/limits/words";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const NOW = at(23, 13, 20);
@@ -19,6 +19,10 @@ describe("what is said about a limit", () => {
     expect(say("five_hour", at(24, 0, 30), 3)).toBe("5-hour limit reached | 3 agents have stopped until tomorrow at 00:30. [Go on then]");
     expect(say("seven_day_overage_included", at(27, 9))).toBe("Weekly limit reached | Claude Code has stopped until Sunday at 09:00. [Go on then]");
     expect(say("another", at(30, 9), "Codex")).toBe("Limit of the plan reached | Codex has stopped until 30 December at 09:00. [Go on then]");
+  });
+
+  it("says it short beside the name of a session", () => {
+    expect([at(23, 15), at(24, 0, 30), at(27, 9), at(30, 9)].map((until) => untilIs(until, NOW))).toEqual(["until 15:00", "until Thu 00:30", "until Sun 09:00", "until 30 Dec"]);
   });
 
   it("tells what somebody has asked for, and how it went", () => {

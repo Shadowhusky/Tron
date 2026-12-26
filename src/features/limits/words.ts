@@ -2,16 +2,24 @@ import type { ReachedLimit } from "../../../shared/goesOn.cjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+const daysTo = (at: number, now: number) => Math.round((midnight(at) - midnight(now)) / DAY_MS);
+const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** Which day that is for somebody who reads it now. Empty for today. */
 function dayOf(at: number, now: number) {
-  const days = Math.round((midnight(at) - midnight(now)) / DAY_MS);
+  const days = daysTo(at, now);
   if (days <= 0) return "";
   if (days === 1) return "tomorrow";
   return new Date(at).toLocaleDateString("en-GB", days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" });
 }
 /** "at 15:00", "tomorrow at 09:00", "Sunday at 09:00" */
-export const whenIs = (at: number, now = Date.now()) => `${dayOf(at, now)} at ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`.trim();
+export const whenIs = (at: number, now = Date.now()) => `${dayOf(at, now)} at ${timeOf(at)}`.trim();
+/** Beside the name of a session, which needs the room itself: "until 15:00", "until Sun 09:00", "until 3 Jan" */
+export function untilIs(at: number, now = Date.now()) {
+  const days = daysTo(at, now);
+  if (days >= 7) return `until ${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  return `until ${days > 0 ? `${new Date(at).toLocaleDateString("en-GB", { weekday: "short" })} ` : ""}${timeOf(at)}`;
+}
 
 const nameOf = (kind: string) => (/^five_hour/.test(kind) ? "5-hour limit" : /^seven_day/.test(kind) ? "Weekly limit" : "Limit of the plan");
 

@@ -21,6 +21,8 @@ const terminal = (page: Page) => page.locator(".workspace-tab[data-active] .xter
 const card = (page: Page) => page.locator(".notice[data-kind=limit]");
 const note = (page: Page) => page.getByTestId("box-note").locator("visible=true");
 const TIME = String.raw`(tomorrow at )?\d\d:\d\d( [AP]M)?`;
+/** The short form beside the name of a session. */
+const UNTIL = /until ([A-Z][a-z]{2} )?\d\d:\d\d( [AP]M)?$/;
 const row = (page: Page, n = 0) => page.locator(".session-row").nth(n);
 
 async function run(page: Page, line: string) {
@@ -78,26 +80,26 @@ test.describe("in the app", () => {
     await look(page, "limit");
     await card(page).getByRole("button", { name: "Go on then" }).click();
     await expect(card(page)).toHaveCount(0);
-    for (const n of [0, 1]) await expect(row(page, n)).toContainText(new RegExp(`Goes on (at )?${TIME}`));
+    for (const n of [0, 1]) await expect(row(page, n)).toContainText(UNTIL);
     await expectTidy(page, "agents that go on later");
     await look(page, "limit-waits");
     expect(agents.asked()).toEqual(["Build it", "Build it"]);
     await expect.poll(() => agents.asked(), { timeout: 90_000 }).toEqual(["Build it", "Build it", "continue", "continue"]);
     await expectScreen(terminal(page)).toMatch(/continue[^]*It is built\./);
-    for (const n of [0, 1]) await expect(row(page, n)).not.toContainText("Goes on");
+    for (const n of [0, 1]) await expect(row(page, n)).not.toContainText(UNTIL);
     await expect(card(page)).toHaveCount(0);
   });
 
   test("one that goes on by itself is left alone, and Tron says when that is", async ({ browser }) => {
     await servingFromApp(page, async (url, ipc) => {
       await reach(page, agents, soon(45), { isItself: true });
-      await expect(row(page)).toContainText(new RegExp(`Goes on (at )?${TIME}`), { timeout: 20_000 });
+      await expect(row(page)).toContainText(UNTIL, { timeout: 20_000 });
       const phone = await signedInBrowser(browser, url, ipc, PHONE);
       await expect(note(phone)).toHaveText(new RegExp(`^Claude Code will go on (at )?${TIME}\\.Don’t$`), { timeout: 20_000 });
       await expect(card(page)).toHaveCount(0);
       await expectScreen(terminal(page), 90_000).toContain("It is built.");
       expect(agents.asked()).toEqual(["Build it"]);
-      await expect(row(page)).not.toContainText("Goes on", { timeout: 30_000 });
+      await expect(row(page)).not.toContainText(UNTIL, { timeout: 30_000 });
 
       // Called off here it stops there, and then it can be wanted again.
       await reach(page, agents, soon(3_600), { isItself: true });
@@ -111,21 +113,21 @@ test.describe("in the app", () => {
   test("it waits while Tron starts again, and does not go on after a no or when somebody goes on themselves", async () => {
     await reach(page, agents, soon(50));
     await card(page).getByRole("button", { name: "Go on then" }).click({ timeout: 20_000 });
-    await expect(row(page)).toContainText("Goes on");
+    await expect(row(page)).toContainText(UNTIL);
     await row(page).click({ button: "right" });
     await page.getByRole("menuitem", { name: /^Don’t go on/ }).click();
-    await expect(row(page)).not.toContainText("Goes on");
+    await expect(row(page)).not.toContainText(UNTIL);
     await card(page).getByRole("button", { name: "Go on then" }).click();
-    await expect(row(page)).toContainText("Goes on");
+    await expect(row(page)).toContainText(UNTIL);
 
     await quitTron(app);
     await open();
-    await expect(row(page)).toContainText("Goes on", { timeout: 15_000 });
+    await expect(row(page)).toContainText(UNTIL, { timeout: 15_000 });
     await expect.poll(() => agents.starts.length, { timeout: 20_000 }).toBe(2);
     await expectScreen(terminal(page), 20_000).toMatch(/^❯ ?$/m);
     await run(page, "And the checkout?");
     await expectScreen(terminal(page)).toContain("I looked into this: And the checkout?");
-    await expect(row(page)).not.toContainText("Goes on", { timeout: 40_000 });
+    await expect(row(page)).not.toContainText(UNTIL, { timeout: 40_000 });
     await page.waitForTimeout(45_000);
     expect(agents.asked()).toEqual(["Build it", "And the checkout?"]);
   });
@@ -140,7 +142,7 @@ test.describe("in the app", () => {
       await note(phone).getByRole("button", { name: "Go on then" }).tap();
       await expect(note(phone)).toHaveText(new RegExp(`^Claude Code will go on (at )?${TIME}\\.Don’t$`));
       await expect(card(page)).toHaveCount(0);
-      await expect(row(page)).toContainText("Goes on");
+      await expect(row(page)).toContainText(UNTIL);
       await expectScreen(terminal(page), 90_000).toContain("It is built.");
       await expect(note(phone)).toHaveCount(0);
     });
@@ -159,7 +161,7 @@ test("on a server it goes on while no page is open", async ({ browser }) => {
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
     await reach(page, agents, soon(30));
     await card(page).getByRole("button", { name: "Go on then" }).click({ timeout: 20_000 });
-    await expect(row(page)).toContainText("Goes on");
+    await expect(row(page)).toContainText(UNTIL);
     await context.close();
     await expect.poll(() => agents.asked(), { timeout: 90_000 }).toEqual(["Build it", "continue"]);
   } finally {
