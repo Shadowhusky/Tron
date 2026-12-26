@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { AnimatePresence, motion, useIsPresent } from "framer-motion";
 import type { LineColour } from "../../types";
@@ -76,6 +76,8 @@ const PAUSE = 120;
 const LONG_PAUSE = 300;
 /** So long Enter waits for past conversations. Nobody has to wait for them who only wants to ask something. */
 const PATIENCE = 1_000;
+/** Whoever tries again sees that it is tried, also when it fails at once. */
+const SEEN = 400;
 
 interface Place {
   id: string;
@@ -109,34 +111,34 @@ function useTexts(places: Place[], isWanted: boolean) {
 }
 
 /** Past conversations with these words, and the words that they belong to. */
-function usePast(search: string, isWanted: boolean) {
-  const [past, setPast] = useState<{ search: string; found: Past[]; now: number } | null>(null);
+function usePast(search: string, isWanted: boolean, tries: number) {
+  const [past, setPast] = useState<{ search: string; found: Past[]; isFailed: boolean; now: number } | null>(null);
   useEffect(() => {
     if (!isWanted) return;
     let isOver = false;
     const timer = setTimeout(async () => {
-      const found = await findConversations(search);
-      if (!isOver) setPast({ search, found, now: Date.now() });
+      const found = await findConversations(search).catch(() => null);
+      if (!isOver) setPast({ search, found: found ?? [], isFailed: !found, now: Date.now() });
     }, search ? PAUSE : 0);
     return () => {
       isOver = true;
       clearTimeout(timer);
     };
-  }, [search, isWanted]);
+  }, [search, isWanted, tries]);
   return past;
 }
 
 /** Where somebody has worked with an agent. Null until it is known. */
-function useProjects(isWanted: boolean) {
-  const [projects, setProjects] = useState<{ all: Project[]; now: number } | null>(null);
+function useProjects(isWanted: boolean, tries: number) {
+  const [projects, setProjects] = useState<{ all: Project[]; tries: number; isFailed: boolean; now: number } | null>(null);
   useEffect(() => {
-    if (!isWanted || projects) return;
+    if (!isWanted || projects?.tries === tries) return;
     let isOver = false;
-    void findProjects().then((all) => !isOver && setProjects({ all, now: Date.now() }));
+    void findProjects().catch(() => null).then((all) => !isOver && setProjects({ all: all ?? [], tries, isFailed: !all, now: Date.now() }));
     return () => {
       isOver = true;
     };
-  }, [isWanted, projects]);
+  }, [isWanted, projects, tries]);
   return projects;
 }
 /** The agents that somebody uses, the last one first. */
@@ -146,22 +148,23 @@ interface Inside {
   search: string;
   found: Past[];
   isAll: boolean;
+  isFailed: boolean;
   now: number;
 }
 /** Conversations in which these words were said, as far as they have been read until now. */
-function useInside(search: string, isWanted: boolean) {
+function useInside(search: string, isWanted: boolean, tries: number) {
   const [inside, setInside] = useState<Inside | null>(null);
   useEffect(() => {
     if (!isWanted) return;
     let stop: (() => void) | undefined;
     const timer = setTimeout(() => {
-      stop = lookInside(search, (found, isAll) => setInside({ search, found, isAll, now: Date.now() }));
+      stop = lookInside(search, (found, isAll, isFailed) => setInside({ search, found, isAll, isFailed, now: Date.now() }));
     }, LONG_PAUSE);
     return () => {
       clearTimeout(timer);
       stop?.();
     };
-  }, [search, isWanted]);
+  }, [search, isWanted, tries]);
   return isWanted ? inside : null;
 }
 
@@ -225,9 +228,20 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
   const isPast = looking === "conversations";
   const isStart = looking === "projects";
   const texts = useTexts(places, !!search && !isPast && !isStart);
-  const past = usePast(search, isPast || (looking === "all" && search.length >= MIN_CONTENT_QUERY));
-  const inside = useInside(search, isPast && !!search);
-  const projects = useProjects(isStart || (looking === "all" && !isSshOnly() && search.length >= MIN_CONTENT_QUERY));
+  const [tries, setTries] = useState(0);
+  const past = usePast(search, isPast || (looking === "all" && search.length >= MIN_CONTENT_QUERY), tries);
+  const inside = useInside(search, isPast && !!search, tries);
+  const projects = useProjects(isStart || (looking === "all" && !isSshOnly() && search.length >= MIN_CONTENT_QUERY), tries);
+  const [isTrying, setTrying] = useState(false);
+  useEffect(() => {
+    if (!isTrying) return;
+    const timer = setTimeout(setTrying, SEEN, false);
+    return () => clearTimeout(timer);
+  }, [isTrying]);
+  const again = useCallback(() => {
+    setTries((n) => n + 1);
+    setTrying(true);
+  }, []);
   const rows = useMemo<Row[]>(() => {
     const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
       id: p.id,
@@ -254,9 +268,11 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
         ...(one.place !== undefined && { section: "In what was said", isInside: true, run: () => setReading({ past: one, when, words: wordsIn(one.said, search), over: activeSessionId }) }),
       };
     };
+    const unread = (section: string): Row => ({ id: "again", section, label: isTrying ? "Trying again" : "Try again", isInside: true, isLate: true, run: again });
     // What was found for the words before stays until there is something for the new ones.
     const talks = past ? past.found.map((one) => conversation(one, past.now)) : [];
-    if (isPast) return [...talks, ...(inside?.found.map((one) => conversation(one, inside.now)) ?? [])];
+    const trouble = past?.isFailed || (isPast && inside?.isFailed) ? [unread("The past conversations could not be read")] : projects?.isFailed ? [unread("Your projects could not be read")] : [];
+    if (isPast) return [...talks, ...(inside?.found.map((one) => conversation(one, inside.now)) ?? []), ...trouble];
 
     // The agent that was there last is meant, unless somebody asks for the other one.
     const used = agentsOf(projects?.all ?? []);
@@ -277,7 +293,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
     if (isStart) {
       if (!projects) return [];
       const elsewhere = (used.length ? used : ["Claude Code" as const]).map((agent): Row => ({ id: `another ${agent}`, section: "More", label: "Another folder", isSaid: true, detail: `${agent} in a folder that you choose`, run: () => onElsewhere(agent) }));
-      return [...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).map(start), ...elsewhere];
+      return [...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).map(start), ...trouble, ...elsewhere];
     }
     const others = places.filter((p) => search || sessionsOnly || p.id !== activeSessionId);
     const named = fuzzyFilter(search, others, (p) => `${p.name} ${p.machine}`);
@@ -304,7 +320,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
       inside("Said in", "said", "thread");
     }
     if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) {
-      found.push(...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).slice(0, FEW).map(start), ...talks.slice(0, FEW));
+      found.push(...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).slice(0, FEW).map(start), ...talks.slice(0, FEW), ...trouble);
     }
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
       found.push({ id: "ask", section: "Ask", label: search, whose: "Ask Tron", isLate: true, run: () => onAsk(search) });
@@ -313,7 +329,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
       found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, isLate: true, run: () => (setLooking("conversations"), setAt(0), setChosen(false)) });
     }
     return found;
-  }, [places, texts, past, inside, projects, search, sessionsOnly, isPast, isStart, activeSessionId, actions, revealSession, goOnWith, startAgent, onElsewhere, onAsk]);
+  }, [places, texts, past, inside, projects, search, sessionsOnly, isPast, isStart, activeSessionId, actions, revealSession, goOnWith, startAgent, onElsewhere, onAsk, again, isTrying]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
@@ -426,6 +442,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
           </div>
         ))}
         {isLooking && past?.search === search && <p className="palette-more" role="status">{rows.length ? "Still looking through older ones" : "Looking through what was said"}</p>}
+        {(isPast ? !past : isStart && !projects) && <p className="palette-more" role="status">{isPast ? "Looking for past conversations" : "Looking for your projects"}</p>}
       </div>
     </motion.div>
   );

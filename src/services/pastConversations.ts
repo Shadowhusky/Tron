@@ -8,24 +8,25 @@ export type Agent = Past["agent"];
 export const PAST: typeof import("../../shared/pastConversations.cjs").PAST = "past";
 
 const ask = (wanted: Wanted) => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CONVERSATIONS, wanted);
+const all = <T,>(found: unknown) => (Array.isArray(found) ? (found as T[]) : []);
 
 /** The newest conversations with Claude Code and Codex on this computer that have all these words in their name or in a request. */
-export const findConversations = (words: string): Promise<Past[]> => ask({ words }).then((found) => (Array.isArray(found) ? (found as Past[]) : []), () => []);
+export const findConversations = (words: string) => ask({ words }).then(all<Past>);
 
 /** The folders on this computer where somebody has talked with an agent, the last one first. */
-export const findProjects = (): Promise<Project[]> => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_PROJECTS).then((found: unknown) => (Array.isArray(found) ? (found as Project[]) : []), () => []);
+export const findProjects = () => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_PROJECTS).then(all<Project>);
 
 /** Looks for these words in everything that was said, and shows what is found each time there is more. Returns the way to stop. */
-export function lookInside(words: string, show: (found: Past[], isAll: boolean) => void) {
+export function lookInside(words: string, show: (found: Past[], isAll: boolean, isFailed: boolean) => void) {
   let isOver = false;
   void (async () => {
     const all: Past[] = [];
     while (!isOver) {
-      const { found, isAll } = await (ask({ words, have: all.length }) as Promise<Found>).catch((): Found => ({ found: [], isAll: true }));
+      const more = await (ask({ words, have: all.length }) as Promise<Found>).catch(() => null);
       if (isOver) return;
-      isOver = isAll;
-      all.push(...found);
-      show([...all], isAll);
+      isOver = more?.isAll ?? true;
+      all.push(...(more?.found ?? []));
+      show([...all], isOver, !more);
     }
   })();
   return () => {

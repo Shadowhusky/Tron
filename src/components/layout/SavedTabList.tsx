@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useMachines } from "../../contexts/MachineContext";
 import { readSsh, readTron } from "../../features/connect/profiles";
 import { usePointed } from "../../features/connect/usePointed";
+import { useSlow } from "../../hooks/useSlow";
 import { editSavedTabs, readSavedTabs } from "../../services/savedTabs";
 import type { SyncTab } from "../../types";
 import { assignColours, LOCAL_MACHINE, machineKey, PAGES, tabMachineKey } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
-import { cleanConnectError } from "../../utils/reconnect";
+import { sayError } from "../../utils/sayError";
 import { SavedTabRow } from "./SavedTabRow";
 
 interface SavedTabListProps {
@@ -21,6 +22,8 @@ const machineOfSaved = ({ tab, sessions }: SyncTab) => tabMachineKey(tab, new Ma
 
 export function SavedTabList({ onLoad }: SavedTabListProps) {
   const [saved, setSaved] = useState<SyncTab[] | null>(null);
+  const [isUnread, setUnread] = useState(false);
+  const slow = useSlow(!saved && !isUnread);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [profiles, setProfiles] = useState(new Map<string, string>());
   const [opening, setOpening] = useState<string | null>(null);
@@ -30,25 +33,23 @@ export function SavedTabList({ onLoad }: SavedTabListProps) {
   const { machineOf, given } = useMachines();
   const list = useRef<HTMLUListElement>(null);
 
+  const read = useCallback(() => void readSavedTabs().then((tabs) => setSaved(tabs.sort((a, b) => b.savedAt - a.savedAt)), () => setUnread(true)), []);
   useEffect(() => {
-    let here = true;
-    void Promise.all([readSavedTabs(), readSsh().catch(() => []), readTron().catch(() => [])]).then(
-      ([tabs, ssh, tron]) => {
-        if (!here) return;
-        setProfiles(
-          new Map([
-            ...ssh.map((p) => [machineKey({ sshProfileId: p.id }), p.name || p.host] as const),
-            ...tron.map((p) => [machineKey({ remoteUrl: p.url }), p.name] as const),
-          ]),
-        );
-        setSaved(tabs.sort((a, b) => b.savedAt - a.savedAt));
-      },
-      (e: Error) => here && setProblem(cleanConnectError(e.message)),
+    read();
+    // Until they are known, or without them, a machine is called what it was called then.
+    void Promise.all([readSsh().catch(() => []), readTron().catch(() => [])]).then(([ssh, tron]) =>
+      setProfiles(
+        new Map([
+          ...ssh.map((p) => [machineKey({ sshProfileId: p.id }), p.name || p.host] as const),
+          ...tron.map((p) => [machineKey({ remoteUrl: p.url }), p.name] as const),
+        ]),
+      ),
     );
-    return () => {
-      here = false;
-    };
-  }, []);
+  }, [read]);
+  const again = () => {
+    setUnread(false);
+    read();
+  };
 
   const loaded = !!saved;
   useEffect(() => {
@@ -72,7 +73,7 @@ export function SavedTabList({ onLoad }: SavedTabListProps) {
     try {
       await change();
     } catch (e) {
-      setProblem(cleanConnectError((e as Error).message));
+      setProblem(sayError(e));
     }
   };
 
@@ -113,7 +114,16 @@ export function SavedTabList({ onLoad }: SavedTabListProps) {
   return (
     <>
       <div className="saved-list">
-        {saved && !saved.length ? (
+        {isUnread ? (
+          <div className="saved-none" role="alert">
+            <p>Your saved sessions could not be read</p>
+            <button type="button" className="button" onClick={again}>Try again</button>
+          </div>
+        ) : slow ? (
+          <div className="saved-none" role="status" aria-label="Reading your saved sessions">
+            <i className="spinner" aria-hidden />
+          </div>
+        ) : saved && !saved.length ? (
           <div className="saved-none">
             <p>Nothing saved yet</p>
             <p>

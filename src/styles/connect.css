@@ -297,7 +297,8 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 .saved-none { display: grid; align-content: center; justify-items: center; gap: 6px; height: 100%; padding: 0 12px; text-align: center; }
 .saved-none > p { max-width: 340px; color: var(--ink-2); text-wrap: balance; }
 .saved-none > p:first-child { color: var(--ink); font-weight: 600; }
-.saved-note { min-height: 20px; margin: 8px 22px -14px; color: var(--ink); font-size: 13px; line-height: 20px; }
+.saved-none > .button { margin-top: 8px; }
+.saved-note { min-height: 20px; margin: 4px 22px 0; color: var(--ink); font-size: 13px; line-height: 20px; }
 
 /* The page can also sit in a narrow pane of a wide window. */
 @container connect (max-width: 600px) {

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-/** Expects that everything on screen can be seen in full: nothing cut off, and no text on top of another. */
+/** Expects that everything on screen can be seen in full: nothing cut off or covered, and no text on top of another. */
 export async function expectInSight(page: Page, screen: string) {
   let faults = await page.evaluate(readSight);
   // What moves gets the time to arrive.
@@ -13,7 +13,7 @@ export async function expectInSight(page: Page, screen: string) {
 
 /**
  * Finds controls and letters of which a part is missing, because something around them ends too early, texts that lie on
- * top of each other, signs that have lost their shape, and parts that scroll sideways. What can be scrolled into view is
+ * top of each other or under a surface, signs that have lost their shape, and parts that scroll sideways. What can be scrolled into view is
  * not missing. Runs in the page, so it cannot use anything from outside itself.
  */
 export function readSight(): string[] {
@@ -142,6 +142,31 @@ export function readSight(): string[] {
     for (let at: Element | null = el, n = 0; at && n < 3; at = at.parentElement, n++) if (pile.includes(at)) return pile.indexOf(at);
     return -1;
   };
+  const scrolls = (el: Element) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+  /** The surface that hides this text for good. One that has come over the whole page is meant to, and from under a head that stays one can scroll. */
+  const cover = ({ el, left, top, right, bottom }: (typeof lines)[number]) => {
+    const pile = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+    const at = depth(pile, el);
+    const by = at > 0 && pile.slice(0, at).find((one) => solid(one) && !one.contains(el) && !el.contains(one));
+    if (!by) return;
+    let stays = false;
+    for (let up: Element | null = by; up && !up.contains(el); up = up.parentElement) stays ||= getComputedStyle(up).position === "sticky";
+    for (let up: Element | null = el, isBelow = true; up && up !== document.body; up = up.parentElement) {
+      if (isBelow && up.contains(by)) {
+        if (up.id === "root") return;
+        if (!stays) return by;
+        isBelow = false;
+      }
+      if (scrolls(up)) return;
+      if (!isBelow && /auto|scroll/.test(getComputedStyle(up).overflowY)) return by;
+    }
+    return stays ? by : undefined;
+  };
+  for (const line of lines) {
+    const by = cover(line);
+    if (by) faults.push(`“${short(line.text)}” (${nameOf(line.el)}) lies under ${nameOf(by)}`);
+  }
+
   lines.sort((a, b) => a.top - b.top);
   lines.forEach((one, i) => {
     for (const other of lines.slice(i + 1)) {
