@@ -1,5 +1,4 @@
 import { Suspense, useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import Modal, { type ModalButton } from "../../components/ui/Modal";
 import { onDemand } from "../../components/ui/onDemand";
 import { IPC } from "../../constants/ipc";
@@ -11,7 +10,7 @@ import { useUpdater } from "./useUpdater";
 const Notes = onDemand(() => import("./Notes"));
 
 const PAGE = "https://github.com/Shadowhusky/Tron/releases";
-const WAIT = <p className="update-note"><i className="spinner" aria-label="Loading" /></p>;
+const WAIT = <div className="update-wait"><i className="spinner" aria-label="Loading" /></div>;
 
 /** An agent can pause for a moment in the middle of its work. */
 const DONE_FOR_MS = 10_000;
@@ -21,12 +20,6 @@ export function UpdateDialog() {
   const { version, next, notes, status, waitsFor, download, restart } = useUpdater();
   const [which, setWhich] = useState<"next" | "this">("next");
   const [open, setOpen] = useState(false);
-  const own = useQuery({
-    queryKey: ["release-notes", version],
-    queryFn: () => window.electron.ipcRenderer.invoke(IPC.UPDATER_NOTES) as Promise<string>,
-    enabled: open && which === "this",
-    staleTime: (query) => (query.state.data ? Infinity : 0),
-  });
 
   useEffect(() => {
     const show = (e: Event) => {
@@ -49,7 +42,6 @@ export function UpdateDialog() {
   const close = () => setOpen(false);
   const then = (run: () => void) => () => (close(), run());
   const isNext = which === "next";
-  const text = isNext ? notes : own.data;
   const buttons: ModalButton[] =
     isNext && status === "available" ? [{ label: "Later", type: "ghost", onClick: close }, { label: "Download", type: "primary", onClick: then(download) }]
     : isNext && status === "downloaded" ? [{ label: "Later", type: "ghost", onClick: close }, { label: waitsFor === null ? "Restart" : "Restart now", type: "primary", onClick: then(restart) }]
@@ -58,12 +50,12 @@ export function UpdateDialog() {
   return (
     <>
       <Modal show={open} maxWidth="max-w-lg" onClose={close} title={`What is new in Tron ${isNext ? next : version}`} buttons={buttons} testId="update-dialog">
-        {text ? <Suspense fallback={WAIT}><Notes text={text} /></Suspense>
-        : !isNext && own.isFetching ? WAIT
-        : (
+        {isNext && !notes ? (
           <p className="update-note">
-            The notes could not be loaded. They are also <a href={PAGE} onClick={(e) => { e.preventDefault(); openUrlExternally(PAGE); }}>on GitHub</a>.
+            Its notes are <a href={PAGE} onClick={(e) => { e.preventDefault(); openUrlExternally(PAGE); }}>on GitHub</a>.
           </p>
+        ) : (
+          <Suspense fallback={WAIT}><Notes text={isNext ? notes : undefined} /></Suspense>
         )}
       </Modal>
       <Modal show={status === "installing"} onClose={() => {}} title={`Installing Tron ${next}`} buttons={[]}>

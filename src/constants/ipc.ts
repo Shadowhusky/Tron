@@ -197,7 +197,6 @@ export const IPC = {
   UPDATER_QUIT_AND_INSTALL: "updater.quitAndInstall",
   UPDATER_GET_STATUS: "updater.getStatus",
   UPDATER_GET_VERSION: "updater.getVersion",
-  UPDATER_NOTES: "updater.notes",
   UPDATER_IS_FREE: "updater.isFree",
 
   // Updater — main→renderer events

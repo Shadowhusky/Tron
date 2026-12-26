@@ -1,5 +1,5 @@
 import { app, autoUpdater as squirrel, ipcMain, powerMonitor, type BrowserWindow } from "electron";
-import type { AppUpdater } from "electron-updater";
+import type { AppUpdater, UpdateInfo } from "electron-updater";
 
 interface UpdateState {
   status: "idle" | "checking" | "available" | "downloading" | "downloaded" | "installing" | "not-available" | "error";
@@ -29,24 +29,8 @@ function set(change: Partial<UpdateState>) {
   if (win && !win.isDestroyed()) win.webContents.send("updater.status", state);
 }
 
-/** The text of a release. electron-updater has it as HTML, or not at all. */
-async function notesOf(version: string): Promise<string> {
-  try {
-    const answer = await fetch(`https://api.github.com/repos/Shadowhusky/Tron/releases/tags/v${version}`, {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: AbortSignal.timeout(10_000),
-    });
-    const release = answer.ok ? ((await answer.json()) as { body?: string }) : null;
-    return release?.body?.trim() ?? "";
-  } catch {
-    return "";
-  }
-}
-
-const about = async ({ version, releaseNotes }: { version: string; releaseNotes?: unknown }) => ({
-  version,
-  releaseNotes: (await notesOf(version)) || (typeof releaseNotes === "string" ? releaseNotes : ""),
-});
+/** The notes come in the file that tells of the update, see build/release-notes.md. GitHub refuses who asks for them too often. */
+const about = ({ version, releaseNotes }: UpdateInfo) => ({ version, releaseNotes: typeof releaseNotes === "string" ? releaseNotes : "" });
 
 function wire(updater: AppUpdater) {
   updater.autoDownload = false;
@@ -55,15 +39,14 @@ function wire(updater: AppUpdater) {
     if (!unasked) set({ status: "checking", downloadProgress: null, failed: null, lastError: null });
   });
   updater.on("update-not-available", () => set({ status: "not-available" }));
-  updater.on("update-available", async (info) => set({ status: "available", updateInfo: await about(info) }));
+  updater.on("update-available", (info) => set({ status: "available", updateInfo: about(info) }));
   updater.on("download-progress", ({ percent, bytesPerSecond, transferred, total }) =>
     set({ status: "downloading", downloadProgress: { percent, bytesPerSecond, transferred, total } }));
   updater.on("update-downloaded", async (info) => {
     // On a Mac the system still unpacks and checks it. Restarting before that would only end Tron.
     const inPlace = process.platform === "darwin" && new Promise<void>((done) => squirrel.once("update-downloaded", () => done()));
-    const updateInfo = state.updateInfo?.version === info.version ? state.updateInfo : await about(info);
     await inPlace;
-    set({ status: "downloaded", updateInfo });
+    set({ status: "downloaded", updateInfo: about(info) });
   });
   updater.on("error", (error) => {
     const failed = state.status === "downloading" || state.status === "installing" ? state.status : "checking";
@@ -110,7 +93,6 @@ export function registerUpdaterHandlers(getMainWindow: () => BrowserWindow | nul
   ipcMain.handle("updater.isFree", () => powerMonitor.getSystemIdleTime() >= FREE_S);
   ipcMain.handle("updater.getStatus", () => state);
   ipcMain.handle("updater.getVersion", () => app.getVersion());
-  ipcMain.handle("updater.notes", () => notesOf(app.getVersion()));
 }
 
 /** Looks for a new version once Tron has settled, and every few hours. Nothing is downloaded before somebody says so. */
