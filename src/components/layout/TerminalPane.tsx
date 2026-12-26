@@ -50,7 +50,7 @@ import type { Conversation } from "../../utils/conversation";
 import { isOverSsh, LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { atShell } from "../../utils/droppedFiles";
-import { onDemand } from "../../utils/onDemand";
+import { onDemand } from "../ui/onDemand";
 import { isTouchDevice, isWindowsPath } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";

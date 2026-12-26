@@ -13,7 +13,7 @@ import { isHere, isOverSsh } from "../../utils/machines";
 import { isElectronApp } from "../../utils/platform";
 import { forwardOpensLocally } from "../../utils/portForward";
 import { shellPath } from "../../utils/shellPaths";
-import { onDemand } from "../../utils/onDemand";
+import { onDemand } from "../ui/onDemand";
 import { Once } from "../ui/Once";
 import ConnectionDetails from "./ConnectionDetails";
 

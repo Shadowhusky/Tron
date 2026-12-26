@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useConfig } from "../../contexts/ConfigContext";
@@ -9,6 +9,7 @@ import { SettingsNav } from "../../features/settings/components/SettingsNav";
 import { Onboarding } from "../../features/onboarding/components/Onboarding";
 import { useSettingsTab } from "../../features/settings/useSettingsTab";
 import { UpdateDialog } from "../../features/updates/UpdateDialog";
+import { useRenewal } from "../../features/updates/useRenewal";
 import { useAttention } from "../../hooks/useAttention";
 import { useAppHeight } from "../../hooks/useAppHeight";
 import { useConfirm } from "../../hooks/useConfirm";
@@ -28,7 +29,7 @@ import { setDesktopNotificationsEnabled } from "../../services/desktopNotify";
 import type { Wanted } from "../../features/connect/ConnectPage";
 import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
-import { loadWhenIdle, onDemand } from "../../utils/onDemand";
+import { loadWhenIdle, onDemand } from "../ui/onDemand";
 import { isElectronApp, isMacOS, isTouchDevice } from "../../utils/platform";
 import CommandPalette, { type Looking } from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
@@ -45,7 +46,7 @@ import { Workspace } from "./Workspace";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const SavedTabsModal = onDemand(() => import("./SavedTabsModal"));
-const HomeScreen = lazy(() => import("../../features/calls/HomeScreen").then((m) => ({ default: m.HomeScreen })));
+const HomeScreen = onDemand(() => import("../../features/calls/HomeScreen").then((m) => ({ default: m.HomeScreen })));
 
 /** Longer than the sidebar's transition, so terminals resize once, after it. */
 const SIDEBAR_MS = 280;
@@ -230,6 +231,7 @@ export function AppShell() {
     setTimeout(() => loader.remove(), 300);
     loadWhenIdle();
   }, [ready]);
+  useRenewal();
   const desk = useRef<HTMLDivElement>(null);
   const colour = activeSessionId ? machineOf(activeSessionId).colour : "green";
   useWindowColour(desk, ready ? resolvedTheme : "", colour);

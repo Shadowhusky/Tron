@@ -80,7 +80,15 @@ const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
 const changes = createChanges(dataDir);
 
-const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName(), app: inApp };
+/** What its pages run. One that runs something else has been open since before an update of Tron. */
+function programOfPages() {
+  try {
+    return /assets\/(index-[\w-]+)\.js/.exec(fs.readFileSync(path.join(__dirname, "../dist-react/index.html"), "utf8"))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+const greeting = { mode: serverMode, sshOnly, host: sshOnly ? undefined : computer.computerName(), app: inApp, program: isDev ? undefined : programOfPages() };
 const door = openDoor({ gateway: serverMode === "gateway", greeting, onJoin: ({ id, name }) => tellDevices({ id, name }) });
 /** What one device opened is no other's: where they sign in, and in a gateway, which several people use. */
 const keepsApart = !!door.gate.needs || serverMode === "gateway";

@@ -1,13 +1,14 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Modal, { type ModalButton } from "../../components/ui/Modal";
+import { onDemand } from "../../components/ui/onDemand";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { openUrlExternally } from "../../services/portForwards";
 import { SHOW_UPDATE } from "./useUpdateNotices";
 import { useUpdater } from "./useUpdater";
 
-const Notes = lazy(() => import("./Notes"));
+const Notes = onDemand(() => import("./Notes"));
 
 const PAGE = "https://github.com/Shadowhusky/Tron/releases";
 const WAIT = <p className="update-note"><i className="spinner" aria-label="Loading" /></p>;

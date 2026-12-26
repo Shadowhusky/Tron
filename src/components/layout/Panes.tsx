@@ -1,8 +1,8 @@
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, Suspense, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
 import { keyboard, useKeyboard } from "../../hooks/useAppHeight";
 import type { Tab } from "../../types";
-import { onDemand } from "../../utils/onDemand";
+import { onDemand } from "../ui/onDemand";
 import { layoutPanes, moveDivider, placeOf, replaceSizes, sheetLayout, toPixels, WHOLE, type PlacedDivider, type PlacedPane, type SheetLayout } from "../../utils/paneLayout";
 import { Divider } from "../ui/Divider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
@@ -10,7 +10,7 @@ import { Trouble } from "../ui/Trouble";
 import BrowserPane from "./BrowserPane";
 import TerminalPane from "./TerminalPane";
 
-const CodeEditorPane = lazy(() => import("./CodeEditorPane"));
+const CodeEditorPane = onDemand(() => import("./CodeEditorPane"), true);
 const SettingsPane = onDemand(() => import("../../features/settings/components/SettingsPane"));
 
 const PaneTrouble = ({ retry }: { retry: () => void }) => (

@@ -8,6 +8,7 @@ import { StreamCursor, tellOutputMissing } from "./streamCursor";
 import { setMode, setSshOnly, setFromApp, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
 import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
+import { hearProgram } from "./program";
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
 import { onSameComputer } from "../utils/platform";
@@ -269,6 +270,7 @@ function connect() {
       if (msg.token) keepToken(msg.token);
       if (!settlePage(msg.page)) return loadAgain();
       setKeepsDevices(!!msg.devices);
+      hearProgram(msg.program);
       if (door) setDoor(null);
       lastRx = Date.now();
       const isMissing = stream.start(msg.stream);

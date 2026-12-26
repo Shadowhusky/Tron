@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { isSshOnly } from "../../../services/mode";
 import { fadeIn } from "../../../utils/motion";
-import { onDemand } from "../../../utils/onDemand";
+import { onDemand } from "../../../components/ui/onDemand";
 
 const Setup = onDemand(() => import("./Setup").then((m) => ({ default: m.Setup })));
 const TutorialOverlay = onDemand(() => import("./TutorialOverlay").then((m) => ({ default: m.TutorialOverlay })));
