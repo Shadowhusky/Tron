@@ -1,4 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
+import { fetchOnce } from "../../services/parts";
 
 /** What one terminal keeps of its pictures, in MB. */
 const KEEP_MB = 32;
@@ -40,7 +41,7 @@ type Inside = {
   _xtermGraphicsAttributes(params: (number | number[])[]): boolean;
 };
 
-let addonModule: Promise<typeof import("@xterm/addon-image")> | null = null;
+const fetchAddon = fetchOnce(() => import("@xterm/addon-image"));
 
 /** Not slowed down in a hidden window, unlike timers. */
 const nextTask = () =>
@@ -119,7 +120,7 @@ export function createPictureGate(term: Terminal) {
   const prepare = async () => {
     state = "loading";
     try {
-      const { ImageAddon } = await (addonModule ??= import("@xterm/addon-image"));
+      const { ImageAddon } = await fetchAddon();
       if (disposed) return;
       const addon = new ImageAddon({ storageLimit: KEEP_MB, pixelLimit: SHOWN_PIXELS });
       term.loadAddon(addon);

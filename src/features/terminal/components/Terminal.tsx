@@ -276,7 +276,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
 
     term.open(el);
     links.listen();
-    const stopAligning = alignCells(term);
+    const stopAligning = alignCells(term, () => refit());
     drawSelectionsOnly(term);
     const stopWebgl = drawWithWebgl(term, el);
     const echo = !isElectronApp() || isRemoteSession(sessionId) ? installLocalEcho(term) : undefined;
@@ -947,7 +947,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
       }
     };
 
-    /** After somebody else has given the terminal its size. */
+    /** After somebody else has given the terminal its size, or its letters another one. */
     const refit = () => {
       lastContainerW = 0;
       performResize();

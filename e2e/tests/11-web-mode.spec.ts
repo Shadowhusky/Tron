@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Page, Request } from "@playwright/test";
 import { test, expect } from "../fixtures/web";
 import { sel } from "../helpers/selectors";
 import { expectScreen } from "../helpers/screen";
@@ -82,6 +83,107 @@ test.describe("Web Mode", () => {
     }
     await expect(page.locator(sel.connectPage)).toBeVisible();
     expect(missing).toBeLessThan(0);
+  });
+
+  test("whatever it is that does not arrive the first time, the page starts all the same", async ({ page }) => {
+    const files = new Set<string>();
+    const note = (request: Request) => void (request.url().includes("/assets/") && files.add(new URL(request.url()).pathname));
+    page.on("request", note);
+    await page.reload();
+    await expect(page.locator(sel.boxText)).toBeVisible();
+    page.off("request", note);
+    expect([...files].filter((file) => file.endsWith(".woff2")).length).toBeGreaterThan(1);
+    const starts = async (file: string) => {
+      const other = await page.context().newPage();
+      const errors: string[] = [];
+      other.on("pageerror", (error) => errors.push(error.message));
+      let missing = 1;
+      await other.route(`**${file}`, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));
+      await other.goto(page.url());
+      const isThere = await other.locator(sel.boxText).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      await other.close();
+      return { file, isThere, errors };
+    };
+    const left = [...files];
+    const seen: Awaited<ReturnType<typeof starts>>[] = [];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let file = left.pop(); file; file = left.pop()) seen.push(await starts(file));
+    }));
+    expect(seen.filter(({ isThere, errors }) => !isThere || errors.length)).toEqual([]);
+  });
+
+  test("letters that do not arrive hold nobody up, and come later", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let isAway = true;
+    await page.route(/\.woff2$/, (route) => (isAway ? route.abort("connectionfailed") : route.continue()));
+    await page.reload();
+    await expect(page.locator(sel.boxText)).toBeVisible();
+    await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/[$%>❯]/);
+    const has = (font: string) => page.evaluate((font) => [...document.fonts].some(({ family, status }) => family.includes(font) && status === "loaded"), font);
+    expect(await has("Tron Sans")).toBe(false);
+    isAway = false;
+    await expect.poll(() => has("Tron Sans"), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => [...document.fonts].filter(({ status }) => status === "error").length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("a terminal whose letters come late has the same columns and rows as one that had them at once", async ({ page, server }) => {
+    fs.writeFileSync(path.join(server.home, "ruler"), `${"W".repeat(60)}|\n`);
+    const grid = async (page: Page) => {
+      await expect(page.locator(sel.boxText)).toBeVisible();
+      await page.locator(sel.boxText).fill(show("ruler"));
+      await page.locator(sel.boxText).press("Enter");
+      await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/W\|/);
+      await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe("loaded");
+      return () =>
+        page.locator(".xterm").first().evaluate((terminal) => {
+          const row = [...terminal.querySelectorAll(".xterm-rows > *")].find((row) => /^W+\|/.test(row.textContent!))!;
+          const letters = document.createRange();
+          letters.selectNodeContents(row);
+          const { width, height } = terminal.querySelector(".xterm-screen")!.getBoundingClientRect();
+          const { style } = terminal as HTMLElement;
+          // Letters that do not fit their cells are drawn one by one.
+          return { width, height, letters: Math.round(letters.getBoundingClientRect().width), pieces: row.childElementCount, spacing: style.getPropertyValue("--letter-spacing"), line: style.getPropertyValue("--letter-line") };
+        });
+    };
+    const known = await (await grid(page))();
+    const late = await page.context().newPage();
+    let come = () => {};
+    const waits = new Promise<void>((resolve) => (come = resolve));
+    await late.route(/tron-mono[^/]*\.woff2$/, async (route) => (await waits, route.continue()));
+    await late.goto(page.url(), { waitUntil: "commit" });
+    await expect(late.locator(sel.boxText)).toBeVisible({ timeout: 20_000 });
+    await expectScreen(late.locator(".xterm-screen").first(), 15_000).toMatch(/[$%>❯]/);
+    come();
+    const measure = await grid(late);
+    await expect.poll(measure).toEqual(known);
+  });
+
+  test("on a display with other pixels a terminal still fills its room, and no more", async ({ page }) => {
+    // The other display is only pretended, and then the browser tells nobody.
+    await page.addInitScript(() => {
+      const ask = window.matchMedia.bind(window);
+      const waiting = new Set<() => void>();
+      window.matchMedia = (query) => {
+        const list = ask(query);
+        if (query.includes("resolution")) Object.assign(list, { addListener: (then: () => void) => waiting.add(then), removeListener: (then: () => void) => waiting.delete(then) });
+        return list;
+      };
+      Object.assign(window, { tellDisplay: () => [...waiting].forEach((then) => then()) });
+    });
+    await page.reload();
+    await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/[$%>❯]/);
+    const left = () => page.locator(".xterm-screen").first().evaluate((screen) => screen.closest(".xterm")!.parentElement!.getBoundingClientRect().right - screen.getBoundingClientRect().right);
+    const display = await page.context().newCDPSession(page);
+    const { width, height } = page.viewportSize()!;
+    const before = await left();
+    for (const deviceScaleFactor of [3, 1]) {
+      await display.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
+      await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(deviceScaleFactor);
+      await page.evaluate(() => (window as unknown as { tellDisplay(): void }).tellDisplay());
+      expect(Math.abs((await left()) - before), `with ${deviceScaleFactor}`).toBeLessThan(8);
+    }
   });
 
   test("no console errors about readSessions or writeSessions", async ({ page }) => {

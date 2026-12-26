@@ -12,6 +12,8 @@ Start an agent in any of your projects with two presses, also on your phone, see
 
 - After a crash or a power cut all of your sessions are back. Those opened in the last minutes before it were missing, with the agents in them.
 - A phone that lost its connection while it was loading could lose sessions it had open, begin a new one on your computer, or show a shell that never started. Now it waits for the connection, says so, and goes on where it was.
+- One font that did not arrive was enough, and Tron stayed at "Loading Tron" in a browser. Now it starts without it and fetches it a little later.
+- A terminal fills its room again after the window has moved to another display. Until you changed its size, there could be an empty strip beside it, or columns were cut off.
 - When you write Chinese, Japanese or Korean, Enter takes the word, wherever you write. In the search it ran the first hit, and a session was renamed to what was half written.
 - A shell that cannot start says why, with "Try again". It was an empty terminal that took what you typed and did nothing.
 - One shell that takes long no longer holds up the whole window when Tron starts, and a new session is there at once, also when its shell is not.

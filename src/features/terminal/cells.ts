@@ -4,8 +4,8 @@ type Size = { width: number; height: number };
 type WidthCache = { _measureElements: HTMLElement[]; _measure(text: string, variant: number): number; clear(): void };
 type Core = {
   _renderService?: { _renderer?: { value?: { _widthCache?: WidthCache } } };
-  _charSizeService?: { measure(): void; _measureStrategy?: { measure(): Readonly<Size> } };
-  _coreBrowserService?: { dpr: number; onDprChange(listener: () => void): { dispose(): void } };
+  _charSizeService?: { measure(): void; onCharSizeChange(listener: () => void): { dispose(): void }; _measureStrategy?: { measure(): Readonly<Size> } };
+  _coreBrowserService?: { dpr: number };
 };
 
 /** The width that both renderers draw at `dpr`. WebGL rounds a fraction down, and `n / dpr * dpr` can come out just below `n`. */
@@ -64,16 +64,13 @@ function measureExactly(cache: WidthCache) {
   };
 }
 
-/** A font that has just arrived draws its letters wider or narrower than the one that stood in for it. */
-export const forgetWidths = (term: Terminal) =>
-  (term as unknown as { _core?: Core })._core?._renderService?._renderer?.value?._widthCache?.clear();
-
 /**
  * WebGL draws a character on whole device pixels and drops the fraction of its width, the DOM renderer keeps it. With the
  * width rounded for both, a terminal keeps its columns and every letter its place when it changes renderer. What the page
- * needs to put letters into cells is in `--letter-spacing` and `--letter-line`, see terminal.css.
+ * needs to put letters into cells is in `--letter-spacing` and `--letter-line`, see terminal.css. `onSize` hears when a
+ * cell gets another size later, for then other numbers of columns and rows fit.
  */
-export function alignCells(term: Terminal) {
+export function alignCells(term: Terminal, onSize: () => void) {
   const core = (term as unknown as { _core?: Core })._core;
   const service = core?._charSizeService;
   const strategy = service?._measureStrategy;
@@ -101,10 +98,18 @@ export function alignCells(term: Terminal) {
     return { width: cell, height };
   };
   service.measure();
-  // A zoom or another display changes the number of device pixels.
-  const change = browser.onDprChange(() => service.measure());
+  // On another display WebGL still counts with the pixels of the one before when it hears this.
+  const change = service.onCharSizeChange(() => queueMicrotask(onSize));
+  // A font that has just arrived draws other letters than the one that stood in for it.
+  const fontsChanged = () => {
+    core._renderService?._renderer?.value?._widthCache?.clear();
+    service.measure();
+    term.clearTextureAtlas();
+  };
+  document.fonts.addEventListener("loadingdone", fontsChanged);
   return () => {
     change.dispose();
+    document.fonts.removeEventListener("loadingdone", fontsChanged);
     ruler.remove();
   };
 }

@@ -1,7 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 import type { WebglAddon } from "@xterm/addon-webgl";
+import { fetchOnce } from "../../services/parts";
 import { whenIdle } from "../../utils/whenIdle";
-import { forgetWidths } from "./cells";
 
 /** Chromium keeps about 16 WebGL contexts in a page and takes the oldest away beyond that. */
 const MOST = 12;
@@ -13,7 +13,7 @@ const WINDOW_HIDDEN_FOR_MS = 60_000;
 /** A terminal that comes on screen without a context draws with the DOM, and gets one once things are quiet. */
 const SETTLE_MS = 1000;
 let inUse = 0;
-let addonModule: Promise<typeof import("@xterm/addon-webgl")> | null = null;
+const fetchAddon = fetchOnce(() => import("@xterm/addon-webgl"));
 let usable: boolean | undefined;
 
 interface Holder {
@@ -112,11 +112,8 @@ export function drawWithWebgl(term: Terminal, element: HTMLElement) {
     if (addon || lost || !webglIsFast()) return;
     const { fontFamily, fontSize } = term.options;
     // The glyphs are drawn once into an atlas, so the font has to be there before.
-    const [{ WebglAddon }] = await Promise.all([
-      (addonModule ??= import("@xterm/addon-webgl")),
-      document.fonts.load(`${fontSize}px ${fontFamily}`),
-      document.fonts.load(`bold ${fontSize}px ${fontFamily}`),
-    ]);
+    const fonts = [`${fontSize}px ${fontFamily}`, `bold ${fontSize}px ${fontFamily}`].map((font) => document.fonts.load(font));
+    const [{ WebglAddon }] = await Promise.all([fetchAddon(), Promise.allSettled(fonts)]);
     if (disposed || !holder.onScreen || addon || !makeRoom()) return;
     const screen = term.element?.querySelector(".xterm-screen");
     const before = new Set(screen?.querySelectorAll("canvas"));
@@ -141,7 +138,7 @@ export function drawWithWebgl(term: Terminal, element: HTMLElement) {
   const show = () => {
     clearTimeout(giveBack);
     if (addon || lost) return;
-    const settle = setTimeout(() => (stopWaiting = whenIdle(() => void attach())), SETTLE_MS);
+    const settle = setTimeout(() => (stopWaiting = whenIdle(() => void attach().catch(() => {}))), SETTLE_MS);
     stopWaiting = () => clearTimeout(settle);
   };
   const hide = () => {
@@ -154,11 +151,6 @@ export function drawWithWebgl(term: Terminal, element: HTMLElement) {
     whenIdle(() => releaseHidden(KEEP_HIDDEN));
   };
 
-  const fontsChanged = () => {
-    forgetWidths(term);
-    term.clearTextureAtlas();
-  };
-  document.fonts.addEventListener("loadingdone", fontsChanged);
   const stopWatching = watchOnScreen(element, (now) => {
     if (now === holder.onScreen) return;
     holder.onScreen = now;
@@ -170,7 +162,6 @@ export function drawWithWebgl(term: Terminal, element: HTMLElement) {
     holders.delete(holder);
     stopWaiting?.();
     stopWatching();
-    document.fonts.removeEventListener("loadingdone", fontsChanged);
     detach();
   };
 }

@@ -1,26 +1,11 @@
 import { createElement, lazy, useSyncExternalStore, type ComponentType } from "react";
-import { isOutdated, renew } from "../../services/program";
+import { fetchOnce } from "../../services/parts";
 import { whenIdle } from "../../utils/whenIdle";
 import { NotThere, type NotThereProps } from "./NotThere";
 
 type Module<P> = { default: ComponentType<P> };
 
 const waiting: (() => Promise<unknown>)[] = [];
-
-/** On a train a part may not arrive at once. */
-const AGAIN_MS = [300, 1_000, 3_000];
-async function patiently<T>(load: () => Promise<T>): Promise<T> {
-  for (const wait of AGAIN_MS) {
-    try {
-      return await load();
-    } catch {
-      // After an update of Tron the parts of the old page are gone for good.
-      if (isOutdated()) renew();
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-  }
-  return load();
-}
 
 /**
  * A part of the page that is loaded the first time it is shown, or before that while the page has nothing to do, unless
@@ -29,15 +14,7 @@ async function patiently<T>(load: () => Promise<T>): Promise<T> {
  */
 export function onDemand<P extends object>(load: () => Promise<Module<P>>, isLarge = false) {
   let loaded: Module<P> | undefined;
-  let loading: Promise<Module<P>> | undefined;
-  const fetch = () =>
-    (loading ??= patiently(load).then(
-      (module) => (loaded = module),
-      (error) => {
-        loading = undefined;
-        throw error;
-      },
-    ));
+  const fetch = fetchOnce(async () => (loaded = await load()));
   if (!isLarge) waiting.push(fetch);
 
   const watchers = new Set<() => void>();

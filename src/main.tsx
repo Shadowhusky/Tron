@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { initWebSocketBridge, modeReady, onConnectionChange, theDoor, watchDoor } from './services/ws-bridge'
 import { installRemoteRouting } from './services/remote-bridge'
 import { offerInstall, tellPresence } from './services/calls'
+import { fontsReady } from './services/fonts'
 import { loadAgain } from './services/page'
 import './index.css'
 import App from './App.tsx'
@@ -38,13 +39,6 @@ installRemoteRouting()
 
 leaveWordsAlone()
 ignoreStrayDrops()
-
-/** Terminals measure a character once, so their font has to be in before they open. */
-const fontsReady = () =>
-  Promise.race([
-    Promise.all(["400 14px 'Tron Mono'", "700 14px 'Tron Mono'", "400 14px 'Tron Sans'"].map((font) => document.fonts.load(font))),
-    new Promise((resolve) => setTimeout(resolve, 1500)),
-  ])
 
 /** While the page still loads, its screen says when it waits for the connection. */
 function tellLoader() {
