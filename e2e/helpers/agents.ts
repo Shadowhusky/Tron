@@ -113,12 +113,26 @@ async function choose(rows, answers) {
   return mark;
 }
 
-/** The plan has reached a limit. The real one can offer what to do then, and takes nothing else until that is closed. */
+/**
+ * The plan has reached a limit. The real one can offer what to do then, and takes nothing else until that is closed. Or it
+ * goes on by itself after a while, unless somebody presses Escape. True when somebody has.
+ */
 let close = null;
-async function reached({ kind, until, hasMenu }) {
+async function reached({ kind, until, hasMenu, isItself }) {
   const text = "You've hit your 5-hour limit · resets 3pm";
   keep("assistant", { isApiErrorMessage: true, error: "rate_limit", apiErrorStatus: 429, message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text }] }, quotaLimits: { status: "rejected", rateLimitType: kind, resetsAt: until / 1000 } });
   say("  ⎿ " + text + "\n");
+  if (isItself) {
+    title();
+    say("\nUsage limit reached · limit resets 3pm\nContinuing automatically at 3pm · esc to cancel\n");
+    const isOff = await new Promise((done) => {
+      close = () => done(true);
+      setTimeout(done, until + 1000 - Date.now(), false);
+    });
+    close = null;
+    say("\x1b[2J\x1b[H" + (isOff ? "Automatic continue cancelled" : "Usage limit reset · Continuing automatically") + "\n");
+    return isOff;
+  }
   if (!hasMenu) return;
   say("\n What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Upgrade your plan\n\n Esc to cancel\n");
   await new Promise((done) => {
@@ -142,7 +156,7 @@ async function work(steps) {
       answered({ type: "text", text: says ?? ends }, ends && "end_turn", holds);
       say("⏺ " + (says ?? ends) + "\n");
     }
-    if (limit) await reached(limit);
+    if (limit && (await reached(limit))) break;
     if (!uses) continue;
     const [name, input] = uses;
     const tool = "toolu_" + randomUUID();
@@ -303,7 +317,7 @@ export interface Turn {
   /** So many tokens stand in its context then. */
   holds?: number;
   /** The plan has reached a limit, which is over at this moment. */
-  limit?: { kind: string; until: number; hasMenu?: boolean };
+  limit?: { kind: string; until: number; hasMenu?: boolean; isItself?: boolean };
 }
 
 const wordsOf = (asked: string | object[]) => (typeof asked === "string" ? asked : (asked as { text?: string }[]).map(({ text = "" }) => text).join(""));

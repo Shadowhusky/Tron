@@ -232,8 +232,11 @@ export function registerElsewhereHandlers(window: typeof page) {
     page()?.webContents.send("ssh.profilesChanged");
     tellServer?.("app.machinesChanged");
   };
+  const watchNight = () => goesOn({ waits: Object.values(limits.agents.waiting()).some((until) => until - Date.now() < NIGHT_MS) });
+  // The end of a limit comes closer while nothing changes.
+  setInterval(watchNight, 10 * 60_000).unref();
   limits.onWaiting = (now) => {
-    goesOn({ waits: Object.values(now).some((until) => until - Date.now() < NIGHT_MS) });
+    watchNight();
     page()?.webContents.send("terminal.waitingChanged", now);
     tellServer?.("app.waitingChanged", now);
   };

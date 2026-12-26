@@ -131,6 +131,7 @@ export const limits = {
     said: saidIn,
     openIn: async () => transcripts.openIn(host.running ? await host.call("agents") : []),
     wroteAt: (id) => (host.sessions.has(id) ? host.call("wroteAt", id) : 0),
+    shows: (id) => (host.sessions.has(id) ? host.call("shows", id, 14) : ""),
     type: (id, data) => host.tell({ type: "write", id, data }),
     tell: (now) => limits.onWaiting(now),
   }),

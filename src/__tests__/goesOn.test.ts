@@ -31,6 +31,7 @@ describe("an agent that has reached its limit", () => {
   const made: InstanceType<typeof GoesOn>[] = [];
   const told: Record<string, number>[] = [];
   const wrote = new Map<string, number>();
+  const screens = new Map<string, string>();
   const goesOn = () => {
     const it = new GoesOn(() => file, {
       said: async (id, have) => {
@@ -39,6 +40,7 @@ describe("an agent that has reached its limit", () => {
       },
       openIn: async () => new Map([...agents].map(([id, { key }]) => [key, id])),
       wroteAt: (id) => wrote.get(id) ?? 0,
+      shows: (id) => screens.get(id),
       type: (id, data) => agents.get(id)!.type(data),
       tell: (now) => told.push(now),
       after: 20,
@@ -51,6 +53,7 @@ describe("an agent that has reached its limit", () => {
     agents = new Map([["one", agent("a")], ["two", agent("b")]]);
     told.length = 0;
     wrote.clear();
+    screens.clear();
   });
   afterEach(async () => {
     for (const it of made.splice(0)) await it.stop();
@@ -74,6 +77,41 @@ describe("an agent that has reached its limit", () => {
     await vi.waitFor(() => expect(it.waiting()).toEqual({}), 5_000);
     expect(told).toEqual([{ one: until }, {}]);
     expect(agents.get("two")!.typed).toEqual([]);
+  });
+
+  it("leaves one alone that says on its screen that it goes on by itself", async () => {
+    const WAITS = "Usage limit reached · limit resets 3:45pm\n  Continuing automatically\n  at 3:45pm · esc to cancel\n\n❯ ";
+    const until = Date.now() + 1_000;
+    const one = agents.get("one")!;
+    one.limits(until);
+    screens.set("one", WAITS);
+    const it = goesOn();
+    expect(await it.limit("one")).toEqual({ kind: "five_hour", until, goesOn: true });
+    expect(it.waiting()).toEqual({ one: until });
+    // One press for all of them changes nothing here. Escape would end what it does itself.
+    expect(await it.want("one", true)).toBe(true);
+    expect(one.typed).toEqual([]);
+
+    // Called off here, it stops there as well, and then somebody can want it again.
+    screens.set("one", WAITS);
+    one.type = (data) => (one.typed.push(data), data === "\x1b" ? void screens.set("one", "Automatic continue cancelled\n❯ ") : void one.said.push({ asks: { text: "continue", pictures: [] } }));
+    expect(await it.want("one", false)).toBe(true);
+    expect(await it.limit("one")).toMatchObject({ goesOn: false });
+    expect(it.waiting()).toEqual({});
+    await it.want("one", true);
+    // Somebody has chosen in its menu meanwhile that it does so itself after all. It is about to.
+    screens.set("one", "Continuing shortly · esc to cancel");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(asked("one")).toEqual(["Build it"]);
+    expect(it.waiting()).toEqual({ one: until });
+  });
+
+  it("does not say whether one goes on before that can stand on its screen", async () => {
+    const until = Date.now() + 5_000;
+    agents.get("one")!.said.push({ at: Date.now(), limit: { kind: "five_hour", until } });
+    const it = goesOn();
+    expect(await it.limit("one")).toBeUndefined();
+    await vi.waitFor(async () => expect(await it.limit("one")).toEqual({ kind: "five_hour", until, goesOn: false }), 3_000);
   });
 
   it("does not when it is called off, or somebody writes there", async () => {

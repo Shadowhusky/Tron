@@ -21,6 +21,16 @@ const SETTLES_MS = 20_000;
 const HOURS_MS = 6 * 60 * 60_000;
 const MOST_ROUNDS = 3;
 
+/**
+ * Claude Code goes on by itself after most limits that end within a day, as long as it stays open. It says so below its
+ * conversation: "Continuing automatically at 3:45pm · esc to cancel". Then there is nothing to do, and Escape would end that.
+ */
+const BY_ITSELF = /\bContinuing (?:automatically at|shortly)\b/;
+/** It says so a moment after it has written down the limit. */
+const SAYS_MS = 1_200;
+/** So long afterwards it may still be about to. */
+const ABOUT_TO_MS = 5 * 60_000;
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const KINDS = { 300: "five_hour", 10080: "seven_day" };
@@ -46,18 +56,22 @@ class GoesOn {
   #writer = null;
   #timers = new Map();
   #openIn;
+  #shows;
   #isOver = false;
+  /** Those that go on by themselves, by session, and when. */
+  #themselves = new Map();
 
   /**
    * `said(id, have)` reads what was said in a session, see `Transcripts`, and `openIn()` tells which one has which
-   * conversation. `type(id, data)` types there, and `wroteAt(id)` is when somebody has typed a text there last. `tell`
-   * hears of every change.
+   * conversation. `type(id, data)` types there, `wroteAt(id)` is when somebody has typed a text there last, and `shows(id)`
+   * is what stands at the bottom of its screen. `tell` hears of every change.
    */
-  constructor(file, { said, openIn, wroteAt = () => 0, type, tell = () => {}, after = AFTER_MS, settles = SETTLES_MS }) {
+  constructor(file, { said, openIn, wroteAt = () => 0, shows = () => "", type, tell = () => {}, after = AFTER_MS, settles = SETTLES_MS }) {
     this.#file = file;
     this.#said = said;
     this.#openIn = openIn;
     this.#wroteAt = wroteAt;
+    this.#shows = shows;
     this.#type = type;
     this.#tell = tell;
     this.#after = after;
@@ -81,15 +95,30 @@ class GoesOn {
     if (this.#writer?.waiting) await this.#writer.save();
   }
 
-  /** The limit that the agent in a session has reached, when that was the last thing: which one, when it is over, and whether it goes on then. */
+  /**
+   * The limit that the agent in a session has reached, when that was the last thing: which one, when it is over, and
+   * whether it goes on then. Undefined as long as nobody can say that.
+   */
   async limit(id) {
     const now = await this.#said(id);
     const limit = now && limitIn(now.said);
+    const isItself = !!limit && (await this.#goesByItself(id));
+    this.#note(id, isItself ? limit.until : undefined);
     // Whoever writes there goes on themselves.
     if (now && (!limit || (await this.#isWritten(id, this.#records.get(now.key))))) this.#keep(now.key, null);
     if (!limit) return null;
+    if (isItself) return { ...limit, goesOn: true };
     const known = this.#records.get(now.key);
+    if (!known && Date.now() - (now.said.findLast((one) => one.limit).at ?? 0) < SAYS_MS) return undefined;
     return { ...limit, goesOn: !!known && !known.failed, ...(known?.failed && { failed: true }) };
+  }
+
+  #goesByItself = async (id) => BY_ITSELF.test(((await this.#shows(id)) ?? "").replace(/\s+/g, " "));
+  #note(id, until) {
+    if (this.#themselves.get(id) === until) return;
+    if (until) this.#themselves.set(id, until);
+    else this.#themselves.delete(id);
+    this.#tell(this.waiting());
   }
 
   /** Somebody wants it to go on then, or not any more. */
@@ -97,6 +126,11 @@ class GoesOn {
     const now = await this.#said(id);
     const limit = now && limitIn(now.said);
     if (!limit) return false;
+    if (await this.#goesByItself(id)) {
+      if (isOn) return true;
+      this.#type(id, ESCAPE);
+      await wait(CLOSES_MS);
+    }
     this.#keep(now.key, isOn ? { at: limit.until, id, since: Date.now() } : null);
     // What to do then was still asked there, and that has its answer now.
     if (isOn && !limit.isPlain) this.#type(id, ESCAPE);
@@ -105,7 +139,8 @@ class GoesOn {
 
   /** The sessions in which that waits, and until when. */
   waiting() {
-    return Object.fromEntries([...this.#records.values()].filter(({ failed }) => !failed).map(({ id, at }) => [id, at]));
+    const themselves = [...this.#themselves].filter(([, at]) => Date.now() - at < ABOUT_TO_MS);
+    return Object.fromEntries([...themselves, ...[...this.#records.values()].filter(({ failed }) => !failed).map(({ id, at }) => [id, at])]);
   }
 
   #isWritten = async (id, record) => !!record && (await this.#wroteAt(id)) > (record.since ?? 0);
@@ -156,6 +191,8 @@ class GoesOn {
     if (isOff()) return;
     const limit = limitIn(said);
     if (have.key !== key || !limit || isWritten) return this.#keep(key, null);
+    if (await this.#goesByItself(id)) return this.#plan(key, LOOK_MS);
+    if (isOff()) return;
     for (let i = 0; i < TRIES; i++) {
       if (!limit.isPlain) {
         this.#type(id, ESCAPE);

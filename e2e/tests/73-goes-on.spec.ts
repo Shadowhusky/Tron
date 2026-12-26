@@ -29,9 +29,9 @@ async function run(page: Page, line: string) {
   await page.keyboard.press("Enter");
 }
 /** Asks for something that takes more than the plan allows. The limit is over at this moment. */
-async function reach(page: Page, agents: Agents, until: number, hasMenu = false) {
+async function reach(page: Page, agents: Agents, until: number, more: { hasMenu?: boolean; isItself?: boolean } = {}) {
   agents.turns({
-    "Build it": [{ says: "I begin with the cart." }, { limit: { kind: "five_hour", until, hasMenu } }],
+    "Build it": [{ says: "I begin with the cart." }, { limit: { kind: "five_hour", until, ...more } }, ...(more.isItself ? [{ ends: "It is built." }] : [])],
     continue: [{ ends: "It is built." }],
   });
   await expectScreen(terminal(page), 15_000).toMatch(/\S/);
@@ -67,7 +67,7 @@ test.describe("in the app", () => {
 
   test("one press, and all of them go on when the limit is over, also past the menu that is in the way", async () => {
     const until = soon(45);
-    await reach(page, agents, until, true);
+    await reach(page, agents, until, { hasMenu: true });
     await expect(card(page)).toHaveText(new RegExp(`^5-hour limit reachedClaude Code has stopped until ${TIME}\\.Go on then$`), { timeout: 20_000 });
     await page.getByTestId("tab-create").click();
     await expect(row(page, 1)).toHaveAttribute("data-here");
@@ -86,6 +86,26 @@ test.describe("in the app", () => {
     await expectScreen(terminal(page)).toMatch(/continue[^]*It is built\./);
     for (const n of [0, 1]) await expect(row(page, n)).not.toContainText("Goes on");
     await expect(card(page)).toHaveCount(0);
+  });
+
+  test("one that goes on by itself is left alone, and Tron says when that is", async ({ browser }) => {
+    await servingFromApp(page, async (url, ipc) => {
+      await reach(page, agents, soon(45), { isItself: true });
+      await expect(row(page)).toContainText(new RegExp(`Goes on (at )?${TIME}`), { timeout: 20_000 });
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      await expect(note(phone)).toHaveText(new RegExp(`^Claude Code will go on (at )?${TIME}\\.Don’t$`), { timeout: 20_000 });
+      await expect(card(page)).toHaveCount(0);
+      await expectScreen(terminal(page), 90_000).toContain("It is built.");
+      expect(agents.asked()).toEqual(["Build it"]);
+      await expect(row(page)).not.toContainText("Goes on", { timeout: 30_000 });
+
+      // Called off here it stops there, and then it can be wanted again.
+      await reach(page, agents, soon(3_600), { isItself: true });
+      await note(phone).getByRole("button", { name: "Don’t" }).tap({ timeout: 20_000 });
+      await expectScreen(terminal(page)).toContain("Automatic continue cancelled");
+      await expect(card(page)).toContainText("Go on then", { timeout: 30_000 });
+      await expect(note(phone)).toContainText("Go on then");
+    });
   });
 
   test("it waits while Tron starts again, and does not go on after a no or when somebody goes on themselves", async () => {

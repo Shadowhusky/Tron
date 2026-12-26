@@ -7,7 +7,7 @@ import { Agents } from "../helpers/agents";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectScreen, firstSession } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { removeFolder } from "../helpers/shell";
+import { removeFolder, runsNode } from "../helpers/shell";
 import { slowDown } from "../helpers/slow";
 
 /** A phone on a slow connection: what it shows until everything is there, how often it has to ask, and how much goes over the line. */
@@ -33,7 +33,7 @@ test.beforeEach(async () => {
   profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
   agents = new Agents(path.join(profile, "home"));
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal" }));
-  app = await launchTron(profile, { ...process.env, HOME: agents.home, SHELL: process.env.SHELL });
+  app = await launchTron(profile, agents.env);
   page = await app.firstWindow();
   await expectScreen(terminal(page), 15_000).toMatch(/\S/);
 });
@@ -117,10 +117,8 @@ test("a phone that was here before has the words after a few ways there and back
 });
 
 test("hardly anything goes over the line while an agent works", async ({ browser }) => {
-  fs.writeFileSync(path.join(agents.bin, "fill"), "#!/bin/sh\nfor i in $(seq 1 1400); do echo \"line $i of a long build: compiled module $i in $i ms without a warning\"; done\n", { mode: 0o755 });
-  // The real one draws its last line again ten times a second.
-  fs.writeFileSync(path.join(agents.bin, "claude-draws"), `#!/bin/sh\nn=0\nwhile [ $n -lt 600 ]; do n=$((n+1)); printf '\\r\\033[2K\\033[38;5;174m* Cogitating... \\033[39m(%ss, %s tokens, esc to interrupt)' $((n/10)) $((n*7)); sleep 0.1; done\n`, { mode: 0o755 });
-  await run(page, "fill");
+  const programs = path.join(profile, "programs");
+  await run(page, runsNode(programs, 'for (let i = 1; i <= 1400; i++) console.log(`line ${i} of a long build: compiled module ${i} in ${i} ms without a warning`)'));
   await expectScreen(terminal(page), 15_000).toContain("line 1400");
   await servingFromApp(page, async (url, ipc) => {
     let bytes = 0;
@@ -136,7 +134,8 @@ test("hardly anything goes over the line while an agent works", async ({ browser
     try {
       const phone = await signedInBrowser(browser, `http://127.0.0.1:${(line.address() as net.AddressInfo).port}`, ipc, PHONE);
       await expectScreen(terminal(phone), 15_000).toContain("line 1400");
-      await run(page, "claude-draws");
+      // The real one draws its last line again ten times a second.
+      await run(page, runsNode(programs, 'let n = 0; setInterval(() => process.stdout.write(`\\r\\x1b[2K\\x1b[38;5;174m* Cogitating... \\x1b[39m(${Math.floor(++n / 10)}s, ${n * 7} tokens, esc to interrupt)`), 100)'));
       await expectScreen(terminal(phone), 15_000).toContain("Cogitating");
       await phone.waitForTimeout(3_000);
       bytes = 0;

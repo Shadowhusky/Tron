@@ -38,7 +38,7 @@ test.beforeEach(async () => {
   agents = new Agents(path.join(profile, "home"));
   agents.turns(TURNS);
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal" }));
-  app = await launchTron(profile, { ...process.env, HOME: agents.home, SHELL: process.env.SHELL });
+  app = await launchTron(profile, agents.env);
   page = await app.firstWindow();
   await expectScreen(terminal(page), 15_000).toMatch(/\S/);
   await terminal(page).click();

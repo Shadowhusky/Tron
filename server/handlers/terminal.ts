@@ -452,6 +452,7 @@ export const limits = {
     said: saidIn,
     openIn,
     wroteAt: (id) => outputs.get(id)?.says.wroteAt ?? 0,
+    shows: (id) => outputs.get(id)?.picture.read(14),
     type: (id, data) => writeToSession(id, data, true),
     tell: (now) => limits.onWaiting(now),
   }),

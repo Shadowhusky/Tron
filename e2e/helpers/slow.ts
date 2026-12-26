@@ -11,7 +11,7 @@ function late(send: (message: string | Buffer) => void, latency: number, speed: 
   // One timer for all, for of two on a busy computer the later one can be first.
   const next = () => {
     while (line.length && line[0].at <= Date.now()) send(line.shift()!.message);
-    if (line.length) setTimeout(next, line[0].at - Date.now());
+    if (line.length) setTimeout(next, Math.max(0, line[0].at - Date.now()));
   };
   return (message: string | Buffer) => {
     free = Math.max(free, Date.now()) + (message.length / speed) * 1000;
