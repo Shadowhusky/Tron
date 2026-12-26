@@ -16,7 +16,8 @@ import { ago } from "../../utils/ago";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
 import { overlay, slideDown } from "../../utils/motion";
-import { abbreviateHome, extractFilename, isTouchDevice } from "../../utils/platform";
+import { placeOfFolder } from "../../utils/folderPath";
+import { extractFilename, isTouchDevice } from "../../utils/platform";
 import { extractContextSnippet, lastLineWith, searchable, type Searchable } from "../../utils/tabSwitcher";
 
 /** What it is open for: everything, only sessions, only past conversations with agents, or a project to start one in. */
@@ -270,7 +271,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere
       when: ago(at, projects!.now),
       isSaid: true,
       isLate: true,
-      detail: `${agent} in ${abbreviateHome(folder)}`,
+      detail: `${agent} in ${placeOfFolder(folder)}`,
       run: () => void startAgent(folder, agent),
     });
     if (isStart) {

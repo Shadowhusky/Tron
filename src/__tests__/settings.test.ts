@@ -5,7 +5,7 @@ import { resolveSection } from "../features/settings/sections";
 import { clashOf, SHORTCUT_GROUPS, unusable } from "../features/settings/shortcuts";
 import { firstModel } from "../services/ai/providerSetup";
 import type { AIConfig } from "../types";
-import { folderAbove, inOrder, pathInside } from "../utils/folderPath";
+import { folderAbove, inOrder, pathInside, placeOfFolder } from "../utils/folderPath";
 
 const config = (over: Partial<AIConfig>): AIConfig => ({ provider: "openai", model: "", ...over });
 
@@ -84,6 +84,14 @@ describe("folders", () => {
     expect(folderAbove("C:\\Users")).toBe("C:\\");
     expect(folderAbove("C:\\")).toBeNull();
     expect(folderAbove("~")).toBeNull();
+  });
+
+  it("a folder is where the end of a long way says", () => {
+    expect(placeOfFolder("/Users/sam/Projects/shop")).toBe("~/Projects");
+    expect(placeOfFolder("/shop")).toBe("/");
+    expect(placeOfFolder("/Volumes/An outside disk/Projects/shop")).toBe("…/An outside disk/Projects");
+    expect(placeOfFolder("/srv/customers/with-a-name-that-is-longer-than-the-line/shop")).toBe("…/with-a-name-that-is-longer-than-the-line");
+    expect(placeOfFolder("D:\\work\\customers\\in the north\\shop")).toBe("…\\customers\\in the north");
   });
 
   it("join names in the way of the machine they are on", () => {

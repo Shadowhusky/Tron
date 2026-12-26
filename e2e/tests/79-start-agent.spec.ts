@@ -45,7 +45,7 @@ test.afterEach(async () => {
 test("one press in the menu shows the projects, and a second one starts the agent there", async () => {
   await page.getByTestId("tab-create-dropdown").click();
   await page.getByTestId("start-agent").click();
-  await expect(rows(page)).toHaveText([/^shopClaude Code in .*shop/, /^orchardClaude Code in .*orchard/, /^Another folderClaude Code/]);
+  await expect(rows(page)).toHaveText([/^shopClaude Code in .*Projects/, /^orchardClaude Code in .*Projects/, /^Another folderClaude Code/]);
   await expectTidy(page, "projects to start an agent in");
   await look(page, "start-agent");
   await page.keyboard.type("orch");

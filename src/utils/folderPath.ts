@@ -1,3 +1,5 @@
+import { abbreviateHome } from "./platform";
+
 export interface FolderEntry {
   name: string;
   isDirectory: boolean;
@@ -17,6 +19,19 @@ export function folderAbove(path: string): string | null {
   if (cut < 0) return null;
   const above = own.slice(0, cut);
   return /^([A-Za-z]:)?$/.test(above) ? above + separator(path) : above;
+}
+
+/** So much of a path can be read beside the name of an agent, also on a phone. */
+const MOST = 28;
+/** Where a folder is, for somebody who sees its name already. Of a long way there the end says more than the beginning. */
+export function placeOfFolder(path: string): string {
+  const above = abbreviateHome(folderAbove(path) ?? path);
+  if (above.length <= MOST) return above;
+  const between = separator(above);
+  const parts = above.split(between);
+  let end = parts.pop()!;
+  while (parts.length && parts.at(-1) && end.length + parts.at(-1)!.length + 3 <= MOST) end = parts.pop() + between + end;
+  return `…${between}${end}`;
 }
 
 /** Folders before files, and whatever is hidden at the end of either. */
