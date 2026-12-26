@@ -12,6 +12,7 @@ import { DEFAULT_HOTKEYS, withDefaults } from "../constants/hotkeys";
 import { STORAGE_KEYS } from "../constants/storage";
 import { aiService } from "../services/ai";
 import { forgetStoredKeys, withStoredKeys } from "../services/ai/storedKeys";
+import { memory } from "../services/memory";
 
 export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   ghostText: true,
@@ -48,13 +49,13 @@ const ConfigContext = createContext<ConfigContextType | null>(null);
 function migrateFromLocalStorage(): TronConfig {
   const config: TronConfig = { ...DEFAULT_CONFIG };
   try {
-    const aiRaw = localStorage.getItem(STORAGE_KEYS.AI_CONFIG);
+    const aiRaw = memory.get(STORAGE_KEYS.AI_CONFIG);
     if (aiRaw) config.ai = JSON.parse(aiRaw);
-    const theme = localStorage.getItem(STORAGE_KEYS.THEME);
+    const theme = memory.get(STORAGE_KEYS.THEME);
     if (theme) config.theme = theme;
-    const configured = localStorage.getItem(STORAGE_KEYS.CONFIGURED);
+    const configured = memory.get(STORAGE_KEYS.CONFIGURED);
     if (configured) config.configured = configured === "true";
-    const tutorialDone = localStorage.getItem(STORAGE_KEYS.TUTORIAL_COMPLETED);
+    const tutorialDone = memory.get(STORAGE_KEYS.TUTORIAL_COMPLETED);
     if (tutorialDone) config.tutorialCompleted = tutorialDone === "true";
   } catch (e) {
     console.warn("Config migration from localStorage failed:", e);
@@ -165,7 +166,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
         // Mirror critical flags to localStorage as fallback for web mode reconnects
         if (partial.configured !== undefined) {
           try {
-            localStorage.setItem(
+            memory.set(
               STORAGE_KEYS.CONFIGURED,
               String(partial.configured),
             );
@@ -175,7 +176,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         if (partial.tutorialCompleted !== undefined) {
           try {
-            localStorage.setItem(
+            memory.set(
               STORAGE_KEYS.TUTORIAL_COMPLETED,
               String(partial.tutorialCompleted),
             );

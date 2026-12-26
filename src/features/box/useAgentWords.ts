@@ -2,13 +2,14 @@ import { useRef } from "react";
 import type { AgentCommand } from "../../../shared/agentCommands.cjs";
 import { IPC } from "../../constants/ipc";
 import { STORAGE_KEYS } from "../../constants/storage";
+import { memory } from "../../services/memory";
 import { askedFor, commandsFor, filesFor, isAnsweredOnScreen } from "./agentWords";
 import type { Suggestion } from "./suggest";
 
 const REMEMBERED = 30;
 const usedLast = (): string[] => {
   try {
-    const names = JSON.parse(localStorage.getItem(STORAGE_KEYS.AGENT_COMMANDS) ?? "[]");
+    const names = JSON.parse(memory.get(STORAGE_KEYS.AGENT_COMMANDS) ?? "[]");
     return Array.isArray(names) ? names : [];
   } catch {
     return [];
@@ -40,7 +41,7 @@ export function useAgentWords(sessionId: string, offer: (items: Suggestion[]) =>
       const known = await (commands.current ?? ask<AgentCommand>());
       commands.current = null;
       if (!known.length) return false;
-      if (known.some((one) => one.name === name)) localStorage.setItem(STORAGE_KEYS.AGENT_COMMANDS, JSON.stringify([name, ...usedLast().filter((one) => one !== name)].slice(0, REMEMBERED)));
+      if (known.some((one) => one.name === name)) memory.set(STORAGE_KEYS.AGENT_COMMANDS, JSON.stringify([name, ...usedLast().filter((one) => one !== name)].slice(0, REMEMBERED)));
       return isAnsweredOnScreen(name, known);
     },
   };

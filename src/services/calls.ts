@@ -18,12 +18,21 @@ const isSame = (key: ArrayBuffer | null, other: Uint8Array) => !!key && key.byte
 /** Tron was opened from the home screen or as a program of its own, and not in a browser. */
 export const isInstalled = () => (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
 
-const subscribed = async () => (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+/** With cookies blocked, some browsers fail already when they are asked for it. */
+function worker(): ServiceWorkerContainer | undefined {
+  try {
+    return navigator.serviceWorker;
+  } catch {
+    return undefined;
+  }
+}
+
+const subscribed = async () => (await worker()?.getRegistration())?.pushManager.getSubscription();
 const tell = (subscription: PushSubscription, isNew = false) => ask(IPC.CALLS_WANT, { ...subscription.toJSON(), origin: location.origin, isNew });
 
 export async function callsState(): Promise<CallsState> {
   if (!window.isSecureContext) return "https";
-  if (!("PushManager" in window) || !("serviceWorker" in navigator)) return (navigator as { standalone?: boolean }).standalone === false ? "home" : "never";
+  if (!("PushManager" in window) || !worker()) return (navigator as { standalone?: boolean }).standalone === false ? "home" : "never";
   if (Notification.permission === "denied") return "blocked";
   const subscription = Notification.permission === "granted" && (await subscribed());
   if (!subscription || !(await ask<boolean>(IPC.CALLS_WANTED))) return "off";
@@ -92,7 +101,7 @@ export function tellPresence() {
 /** What the notifications said is on screen now. */
 function seen() {
   void (navigator as { clearAppBadge?: () => Promise<void> }).clearAppBadge?.().catch(() => {});
-  void navigator.serviceWorker?.getRegistration().then(async (registration) => (await registration?.getNotifications())?.forEach((one) => one.close())).catch(() => {});
+  void worker()?.getRegistration().then(async (registration) => (await registration?.getNotifications())?.forEach((one) => one.close())).catch(() => {});
 }
 
 const CALLED = /^#session=(.+)$/;
@@ -111,10 +120,10 @@ export function onCalled(open: (session: string) => void) {
   };
   const hear = ({ data }: MessageEvent) => typeof data?.called === "string" && URL.canParse(data.called) && look(new URL(data.called).hash);
   window.addEventListener("hashchange", lookHere);
-  navigator.serviceWorker?.addEventListener("message", hear);
+  worker()?.addEventListener("message", hear);
   lookHere();
   return () => {
     window.removeEventListener("hashchange", lookHere);
-    navigator.serviceWorker?.removeEventListener("message", hear);
+    worker()?.removeEventListener("message", hear);
   };
 }

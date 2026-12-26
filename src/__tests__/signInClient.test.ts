@@ -5,6 +5,7 @@ import { parseTarget } from "../features/connect/target";
 import { probeServer } from "../services/probeServer";
 import { codeInAddress, describeBrowser, explainRefusal, readCode, showCode, SignInNeeded, waitsBriefly } from "../services/signIn";
 import { lastHere } from "../utils/lastHere";
+import { storageOf } from "./fixtures/storage";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
 const MAC_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
@@ -155,18 +156,10 @@ describe("when a device was last here", () => {
   });
 });
 
-class MemoryStorage {
-  #items = new Map<string, string>();
-  getItem = (key: string) => this.#items.get(key) ?? null;
-  setItem = (key: string, value: string) => void this.#items.set(key, String(value));
-  removeItem = (key: string) => void this.#items.delete(key);
-  keys = () => [...this.#items.keys()];
-}
-
 describe("pages of one browser", () => {
-  let shared: MemoryStorage;
+  let shared: ReturnType<typeof storageOf>;
   /** A tab, loaded again when it is given its own storage from before. */
-  const openTab = async (own = new MemoryStorage()) => {
+  const openTab = async (own = storageOf()) => {
     vi.resetModules();
     vi.stubGlobal("sessionStorage", own);
     const page = await import("../services/page");
@@ -174,9 +167,8 @@ describe("pages of one browser", () => {
   };
 
   beforeEach(() => {
-    shared = new MemoryStorage();
-    // Object.keys(localStorage) lists what is stored, as it does in a browser.
-    vi.stubGlobal("localStorage", new Proxy(shared, { ownKeys: () => shared.keys(), getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }));
+    shared = storageOf();
+    vi.stubGlobal("localStorage", shared);
     vi.stubGlobal("window", { addEventListener: () => {} });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -212,13 +204,13 @@ describe("pages of one browser", () => {
     }
     const last = await openTab();
     last.settlePage("g");
-    expect(shared.keys().filter((key) => key.startsWith("tron_layout_v1:")).sort()).toEqual(
+    expect(Object.keys(shared).filter((key) => key.startsWith("tron_layout_v1:")).sort()).toEqual(
       ["c", "d", "e", "f"].map((name) => `tron_layout_v1:${name}`),
     );
   });
 
   it("knows when the screen shows another page than the server gave", async () => {
-    const own = new MemoryStorage();
+    const own = storageOf();
     own.setItem("tron_page", "a");
     const tab = await openTab(own);
     expect(tab.layoutKey()).toBe("tron_layout_v1:a");
@@ -226,7 +218,7 @@ describe("pages of one browser", () => {
   });
 
   it("guesses the same page again after a server before 1.13 has answered", async () => {
-    const own = new MemoryStorage();
+    const own = storageOf();
     own.setItem("tron_page", "a");
     shared.setItem("tron_pages", '["a"]');
     const tab = await openTab(own);
@@ -245,12 +237,12 @@ describe("pages of one browser", () => {
     shared.setItem("tron-theme", "dark");
     shared.setItem("someone-else", "stays");
     tab.forgetDevice();
-    expect(shared.keys()).toEqual(["someone-else"]);
+    expect(Object.keys(shared)).toEqual(["someone-else"]);
     expect(tab.deviceToken()).toBe("");
 
     shared.setItem("tron_layout_v1:a", "written while leaving");
     const again = await openTab(tab.own);
-    expect(shared.keys()).toEqual(["someone-else"]);
+    expect(Object.keys(shared)).toEqual(["someone-else"]);
     expect(again.own.getItem("tron_page")).toBeNull();
   });
 
@@ -259,7 +251,7 @@ describe("pages of one browser", () => {
     tab.keepToken("secret");
     tab.settlePage("a");
     tab.startOver();
-    expect(shared.keys()).toEqual(["tron_device_token"]);
+    expect(Object.keys(shared)).toEqual(["tron_device_token"]);
     expect(tab.own.getItem("tron_page")).not.toBe("a");
   });
 });

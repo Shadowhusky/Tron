@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from "../../constants/storage";
 import { AgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { unsavedChanges } from "../../services/drafts";
+import { memory } from "../../services/memory";
 import { leaves } from "../../utils/machines";
 import { isElectronApp } from "../../utils/platform";
 import Modal from "../ui/Modal";
@@ -33,7 +34,7 @@ export function WindowClose() {
     const ipc = window.electron?.ipcRenderer;
     const stop = ipc?.on?.(IPC.WINDOW_CONFIRM_CLOSE, ({ ending, stays }: { ending?: boolean; stays?: boolean } = {}) => {
       // Sessions come back, so a computer that shuts down only waits for text that would be lost.
-      const asks = stays ? !localStorage.getItem(STORAGE_KEYS.STAYS_TOLD) : ending ? !!unsavedChanges() : hasWork.current();
+      const asks = stays ? !memory.get(STORAGE_KEYS.STAYS_TOLD) : ending ? !!unsavedChanges() : hasWork.current();
       ipc.send(IPC.WINDOW_CLOSE_HEARD, { asks });
       if (asks) return setAsking(stays ? "stay" : "end");
       if (stays) return ipc.send(IPC.WINDOW_PUT_AWAY, {});
@@ -58,7 +59,7 @@ export function WindowClose() {
     answer(IPC.WINDOW_CLOSE_CONFIRMED);
   };
   const putAway = () => {
-    localStorage.setItem(STORAGE_KEYS.STAYS_TOLD, "true");
+    memory.set(STORAGE_KEYS.STAYS_TOLD, "true");
     answer(IPC.WINDOW_PUT_AWAY);
   };
 

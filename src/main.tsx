@@ -13,6 +13,7 @@ import { WindowTrouble } from './components/ui/WindowTrouble'
 import { SignInPage } from './features/signin/SignInPage'
 import { ignoreStrayDrops } from './hooks/useFileDrop'
 import { leaveWordsAlone } from './services/keys'
+import { tabMemory } from './services/memory'
 
 const queryClient = new QueryClient()
 
@@ -55,9 +56,7 @@ function tellLoader() {
 const atTheDoor = () => new Promise<void>((resolve) => watchDoor(() => theDoor() && resolve()))
 
 async function boot() {
-  try {
-    sessionStorage.removeItem("tron_tries")
-  } catch { /* some browsers keep nothing for a page */ }
+  tabMemory.drop("tron_tries")
   const fonts = fontsReady()
   // The web shim also sets window.electron. Only the preload exposes the native bridge.
   if (!(window as any)._electronBridge) {

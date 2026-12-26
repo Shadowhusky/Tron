@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from "../../constants/storage";
 import { useStatuses } from "../../contexts/MachineContext";
 import { appSessions, watchAppSessions } from "../../services/appSessions";
 import { isInstalled } from "../../services/calls";
+import { memory } from "../../services/memory";
 import { isTouchDevice } from "../../utils/platform";
 import type { TronNotice } from "../settings/useTronNotices";
 import { useCalls } from "./useCalls";
@@ -10,7 +11,7 @@ import { useCalls } from "./useCalls";
 /** Offered once on a phone or tablet: when an agent works, or when Tron has just come onto the home screen. */
 export function useCallsOffer(): TronNotice | null {
   const { state, turnOn } = useCalls();
-  const [wasOffered, setWasOffered] = useState(() => !!localStorage.getItem(STORAGE_KEYS.CALLS_OFFERED));
+  const [wasOffered, setWasOffered] = useState(() => !!memory.get(STORAGE_KEYS.CALLS_OFFERED));
   const inApp = useSyncExternalStore(watchAppSessions, appSessions);
   const own = useStatuses();
   const isBusy = inApp.some(({ working, needsYou }) => working || needsYou) || [...own.values()].some(({ active, permission }) => active || permission);
@@ -20,7 +21,7 @@ export function useCallsOffer(): TronNotice | null {
   if (wasOffered || !isTouchDevice() || (state !== "off" && state !== "home") || !isDue) return null;
 
   const over = () => {
-    localStorage.setItem(STORAGE_KEYS.CALLS_OFFERED, "1");
+    memory.set(STORAGE_KEYS.CALLS_OFFERED, "1");
     setWasOffered(true);
   };
   const run = () => {

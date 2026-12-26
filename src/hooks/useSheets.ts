@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { animate, useMotionValue, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 import { STORAGE_KEYS } from "../constants/storage";
+import { memory } from "../services/memory";
 import { spring } from "../utils/motion";
 
 const GAP = 8;
@@ -124,7 +125,7 @@ const TERMINAL = 420;
 
 /** The width of the conversation, the same in every pane and kept for the next time. */
 export function useThreadWidth(pane: RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState<number | null>(() => Number(localStorage.getItem(STORAGE_KEYS.THREAD_WIDTH)) || null);
+  const [width, setWidth] = useState<number | null>(() => Number(memory.get(STORAGE_KEYS.THREAD_WIDTH)) || null);
   const from = useRef(0);
   const latest = useRef(width);
   useEffect(() => {
@@ -141,10 +142,10 @@ export function useThreadWidth(pane: RefObject<HTMLElement | null>) {
       latest.current = Math.round(Math.min(most, Math.max(NARROWEST, from.current - delta)));
       setWidth(latest.current);
     },
-    end: () => localStorage.setItem(STORAGE_KEYS.THREAD_WIDTH, String(latest.current ?? "")),
+    end: () => memory.set(STORAGE_KEYS.THREAD_WIDTH, String(latest.current ?? "")),
     reset: () => {
       setWidth(null);
-      localStorage.removeItem(STORAGE_KEYS.THREAD_WIDTH);
+      memory.drop(STORAGE_KEYS.THREAD_WIDTH);
     },
   };
 }

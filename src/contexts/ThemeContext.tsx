@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useLayoutEffect, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
+import { memory } from "../services/memory";
 import { crossfade } from "../utils/crossfade";
 import { useConfig } from "./ConfigContext";
 
@@ -37,7 +38,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [theme, setThemeState] = useState<Theme>(() => {
     // Read from localStorage for fast synchronous init (prevents flash)
-    const stored = localStorage.getItem(STORAGE_KEYS.THEME);
+    const stored = memory.get(STORAGE_KEYS.THEME);
     return (stored as Theme) || "dark";
   });
 
@@ -55,13 +56,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     crossfade(() => {
       setThemeState(newTheme);
       // localStorage = fast cache for next load; config = persistent source of truth
-      localStorage.setItem(STORAGE_KEYS.THEME, newTheme);
+      memory.set(STORAGE_KEYS.THEME, newTheme);
       updateConfig({ theme: newTheme });
     });
 
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
     // Synchronously resolve initial theme to prevent flash
-    const stored = localStorage.getItem(STORAGE_KEYS.THEME) as Theme | null;
+    const stored = memory.get(STORAGE_KEYS.THEME) as Theme | null;
     const pref = stored || "dark";
 
     if (pref === "system") {
@@ -96,7 +97,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     release();
     setResolvedTheme(effective);
     // Keep localStorage in sync as fast cache
-    localStorage.setItem(STORAGE_KEYS.THEME, theme);
+    memory.set(STORAGE_KEYS.THEME, theme);
   }, [theme]);
 
   // Listener for system theme changes if mode is 'system'

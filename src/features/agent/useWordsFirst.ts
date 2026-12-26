@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STORAGE_KEYS } from "../../constants/storage";
 import { useHandler } from "../../hooks/useHandler";
+import { memory } from "../../services/memory";
 import { isAwaited } from "../../services/programSays";
 import { opensWithWords } from "../../services/said";
 import { isOfApp } from "../terminal/useLead";
@@ -55,6 +56,6 @@ export function useWordsFirst(sessionId: string, { isInFront, open }: { isInFron
     isUnseen: () => Date.now() - seenAt.current < UNSEEN_MS,
     /** Somebody has touched what they see. */
     touch: () => !isComing && setLooks(false),
-    choose: (words: boolean) => localStorage.setItem(STORAGE_KEYS.TERMINAL_FIRST, String(!words)),
+    choose: (words: boolean) => memory.set(STORAGE_KEYS.TERMINAL_FIRST, String(!words)),
   };
 }

@@ -1,6 +1,7 @@
 import { STORAGE_KEYS } from "../../constants/storage";
 import { subscribeBlocks } from "../../services/blocks";
 import { IPC } from "../../constants/ipc";
+import { memory } from "../../services/memory";
 import { forgetPrograms, loadScannedCommands, rememberMade, rememberProgram } from "../../utils/commandClassifier";
 import { LOCAL_MACHINE } from "../../utils/machines";
 
@@ -17,10 +18,8 @@ export async function rescanPrograms() {
   if (!names?.length) return;
   forgetPrograms();
   loadScannedCommands(names);
-  try {
-    localStorage.setItem(STORAGE_KEYS.SCANNED_COMMANDS, JSON.stringify(names));
-    localStorage.setItem(STORAGE_KEYS.SCANNED_COMMANDS_AT, String(Date.now()));
-  } catch { /* full, the next start scans again */ }
+  memory.set(STORAGE_KEYS.SCANNED_COMMANDS, JSON.stringify(names));
+  memory.set(STORAGE_KEYS.SCANNED_COMMANDS_AT, String(Date.now()));
 }
 
 const asking = new Map<string, Promise<void>>();
@@ -49,10 +48,10 @@ export function scanPrograms() {
   subscribeBlocks((_, blocks) => madeBy(blocks.at(-1)?.command ?? "").forEach(rememberMade));
   let age = Infinity;
   try {
-    const names = localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS);
+    const names = memory.get(STORAGE_KEYS.SCANNED_COMMANDS);
     if (names) {
       loadScannedCommands(JSON.parse(names));
-      age = Date.now() - Number(localStorage.getItem(STORAGE_KEYS.SCANNED_COMMANDS_AT));
+      age = Date.now() - Number(memory.get(STORAGE_KEYS.SCANNED_COMMANDS_AT));
     }
   } catch { /* unreadable */ }
   if (age > FRESH_FOR) setTimeout(rescanPrograms, LATER);

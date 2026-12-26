@@ -33,6 +33,7 @@ import { smartUnwrapSelection } from "../../../utils/textUnwrap";
 import { createIntake, type Output } from "../intake";
 import { pictureIn, printableAgain } from "../past";
 import type { SessionDrawing } from "../../../../shared/sessionOutput.cjs";
+import { memory } from "../../../services/memory";
 import { createConfirmer, onTyped, writeNow } from "../output";
 import { wholeOrNot } from "../wholeOrNot";
 import { INPUT_REPORT_RESET } from "../../../utils/terminalModes";
@@ -1189,19 +1190,9 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
       if (!snapshotDirty || (isElectronApp() && !isRemoteSession(sessionId))) return;
       snapshotDirty = false;
       const key = termSnapshotKey(sessionId);
-      try {
-        const data = term.buffer.active.type === "alternate"
-          ? null
-          : serializeWithinBudget((scrollback) => serializeAddon.serialize({ scrollback }));
-        if (!data) {
-          localStorage.removeItem(key);
-          return;
-        }
-        localStorage.setItem(key, JSON.stringify({ data, cols: term.cols, rows: term.rows }));
-      } catch {
-        // Quota: drop it rather than leave a stale snapshot to be restored
-        try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
-      }
+      const data = term.buffer.active.type === "alternate" ? null : serializeWithinBudget((scrollback) => serializeAddon.serialize({ scrollback }));
+      if (data) memory.set(key, JSON.stringify({ data, cols: term.cols, rows: term.rows }));
+      else memory.drop(key);
     };
     const snapshotTimer = setInterval(saveSnapshot, 10000);
     const snapshotOnHide=()=>{if(document.hidden)saveSnapshot()};

@@ -1,3 +1,4 @@
+import { tabMemory } from "./memory";
 import { loadAgain } from "./page";
 
 /** The one that this browser has loaded the page again for. */
@@ -9,12 +10,8 @@ const own = () => document.querySelector<HTMLScriptElement>('script[type="module
 
 /** The server says which program its pages run. After an update of Tron one that was open before still has the old one. */
 export function hearProgram(program?: string) {
-  let last: string | null = null;
-  try {
-    last = sessionStorage.getItem(RENEWED);
-  } catch { /* some browsers keep nothing for a page */ }
   // Whoever gets the old one again would load it for ever.
-  newer = program && program !== last && !own().includes(program) ? program : null;
+  newer = program && program !== tabMemory.get(RENEWED) && !own().includes(program) ? program : null;
   watchers.forEach((watch) => watch());
 }
 
@@ -27,7 +24,7 @@ export function watchProgram(watch: () => void) {
 /** Loads the page of the new version. */
 export function renew() {
   try {
-    sessionStorage.setItem(RENEWED, newer ?? "");
+    tabMemory.set(RENEWED, newer ?? "");
   } catch {
     return;
   }

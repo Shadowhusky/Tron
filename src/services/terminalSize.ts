@@ -1,11 +1,12 @@
 import { STORAGE_KEYS } from "../constants/storage";
+import { memory } from "./memory";
 
 const UNKNOWN = { cols: 80, rows: 30 };
 
 /** The size of the last terminal that filled its tab. A shell that starts with it need not learn another one while it starts. */
 export function usualSize(): { cols: number; rows: number } {
   try {
-    const { cols, rows } = JSON.parse(localStorage.getItem(STORAGE_KEYS.TERMINAL_SIZE) ?? "null");
+    const { cols, rows } = JSON.parse(memory.get(STORAGE_KEYS.TERMINAL_SIZE) ?? "null");
     return cols > 9 && rows > 2 && cols < 1000 && rows < 1000 ? { cols, rows } : UNKNOWN;
   } catch {
     return UNKNOWN;
@@ -17,7 +18,5 @@ export function noteSize(terminal: Element, cols: number, rows: number) {
   const tab = terminal.closest(".workspace-tab");
   const pane = terminal.closest(".pane-slot");
   if (!tab || !pane || pane.clientWidth < tab.clientWidth || pane.clientHeight < tab.clientHeight || pane.querySelector("[data-open], [data-lent]")) return;
-  try {
-    localStorage.setItem(STORAGE_KEYS.TERMINAL_SIZE, JSON.stringify({ cols, rows }));
-  } catch { /* it is only a guess */ }
+  memory.set(STORAGE_KEYS.TERMINAL_SIZE, JSON.stringify({ cols, rows }));
 }

@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from "../constants/storage";
 import { useConfig } from "../contexts/ConfigContext";
 import { hasOwnPlace, programIn } from "../features/terminal/waiting";
 import { runningSince, useRunningCommand } from "../services/blocks";
+import { memory, tabMemory } from "../services/memory";
 import { isTouchDevice } from "../utils/platform";
 import { formatHotkey } from "./useHotkey";
 import { useHandler } from "./useHandler";
@@ -14,9 +15,9 @@ const OFTEN_ENOUGH = 2;
 
 /** `keys` is empty when somebody uses them for something else. */
 function sayWhy(program: string, keys: string) {
-  const times = Number(localStorage.getItem(SAID)) || 0;
+  const times = Number(memory.get(SAID)) || 0;
   if (times >= OFTEN_ENOUGH) return;
-  localStorage.setItem(SAID, String(times + 1));
+  memory.set(SAID, String(times + 1));
   toast(`The box makes room for ${program}. ${keys || "The button at the top right"} brings it back.`);
 }
 const toast = (message?: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
@@ -50,7 +51,7 @@ export function useBoxPlace(sessionId: string, { active, speaks }: { active: boo
   const whole = useWholeHeight(away, there);
   // The outline of a page that is loaded again begins like this, see index.html.
   useEffect(() => {
-    if (active) sessionStorage.setItem(STORAGE_KEYS.BOX_AWAY, whole ? "1" : "");
+    if (active) tabMemory.set(STORAGE_KEYS.BOX_AWAY, whole ? "1" : "");
   }, [active, whole]);
 
   return {

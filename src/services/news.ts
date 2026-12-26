@@ -3,6 +3,7 @@ import { IPC } from "../constants/ipc";
 import { STORAGE_KEYS } from "../constants/storage";
 import { isElectronApp, isTouchDevice } from "../utils/platform";
 import { appSessions, watchAppSessions } from "./appSessions";
+import { memory } from "./memory";
 import { savedSessions } from "./savedSessions";
 
 /** So many are kept. Closed sessions are among them, and nobody asks for those. */
@@ -20,13 +21,13 @@ const take = (kept: unknown) => Array.isArray(kept) && kept.forEach((id) => type
 async function readKept() {
   if (isElectronApp()) return void take((await savedSessions())?._news);
   try {
-    take(JSON.parse(localStorage.getItem(STORAGE_KEYS.NEWS) ?? "[]"));
+    take(JSON.parse(memory.get(STORAGE_KEYS.NEWS) ?? "[]"));
   } catch { /* unreadable */ }
 }
 function keep() {
   const kept = [...own].slice(-MOST);
   if (isElectronApp()) void window.electron?.ipcRenderer?.writeSessions?.({ _news: kept })?.catch?.(() => {});
-  else localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(kept));
+  else memory.set(STORAGE_KEYS.NEWS, JSON.stringify(kept));
 }
 
 /** A phone has no window in front of others. What it shows is in sight. */

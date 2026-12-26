@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { STORAGE_KEYS } from '../constants/storage';
+import { memory } from '../services/memory';
 
 interface HistoryContextType {
     history: string[];
@@ -18,7 +19,7 @@ export const useHistory = () => {
 export const HistoryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [history, setHistory] = useState<string[]>(() => {
         try {
-            const stored = localStorage.getItem(STORAGE_KEYS.GLOBAL_HISTORY);
+            const stored = memory.get(STORAGE_KEYS.GLOBAL_HISTORY);
             return stored ? JSON.parse(stored) : [];
         } catch {
             return [];
@@ -26,7 +27,7 @@ export const HistoryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
 
     useEffect(() => {
-        try { localStorage.setItem(STORAGE_KEYS.GLOBAL_HISTORY, JSON.stringify(history)); } catch { /* quota / private mode */ }
+        memory.set(STORAGE_KEYS.GLOBAL_HISTORY, JSON.stringify(history));
     }, [history]);
 
     const addToHistory = (command: string) => {

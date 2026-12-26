@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from "../../constants/storage";
 import type { AIConfig, TronConfig } from "../../types";
+import { memory } from "../memory";
 
 type Known = Partial<AIConfig>;
 
@@ -8,7 +9,7 @@ export const withoutKeys = (name: string, value: unknown) => (name === "apiKey" 
 
 function read(key: string) {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "null") ?? {};
+    return JSON.parse(memory.get(key) ?? "null") ?? {};
   } catch {
     return {};
   }
@@ -44,10 +45,10 @@ export function withStoredKeys(config: TronConfig, stored = storedKeys()): TronC
 /** Once they are safe in the settings file. */
 export function forgetStoredKeys() {
   try {
-    localStorage.removeItem(STORAGE_KEYS.PROVIDER_CONFIGS);
+    memory.drop(STORAGE_KEYS.PROVIDER_CONFIGS);
     for (const key of [STORAGE_KEYS.AI_CONFIG, STORAGE_KEYS.LAYOUT]) {
-      const text = localStorage.getItem(key);
-      if (text?.includes('"apiKey"')) localStorage.setItem(key, JSON.stringify(JSON.parse(text), withoutKeys));
+      const text = memory.get(key);
+      if (text?.includes('"apiKey"')) memory.set(key, JSON.stringify(JSON.parse(text), withoutKeys));
     }
   } catch {
     // Storage that cannot be used holds no keys either.

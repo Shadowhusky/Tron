@@ -13,6 +13,7 @@ import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./si
 import { onWake, WAKE_ANSWER_MS } from "./wake";
 import { onSameComputer } from "../utils/platform";
 import { newId } from "../utils/id";
+import { memory } from "./memory";
 
 type Listener = (...args: any[]) => void;
 
@@ -24,7 +25,6 @@ interface PendingInvoke {
 
 const stream = new StreamCursor();
 let pageHidden = false;
-let clientToken: string | undefined;
 
 /** Somebody has to sign in before this page can be used. */
 export interface Door {
@@ -155,22 +155,8 @@ let modeResolved = false;
 /** Get or create a persistent client token so the server can identify us across reconnects. */
 function getClientToken(): string {
   const key = "tron_client_token";
-  if (clientToken) return clientToken;
-  let token: string | null = null;
-  try {
-    token = localStorage.getItem(key);
-  } catch {
-    /* blocked storage */
-  }
-  if (!token) {
-    token = newId();
-    try {
-      localStorage.setItem(key, token);
-    } catch {
-      /* private mode */
-    }
-  }
-  return (clientToken = token);
+  if (!memory.get(key)) memory.set(key, newId());
+  return memory.get(key)!;
 }
 
 /** The old id goes along: servers before 1.13 and those without signing in know a browser by it. */

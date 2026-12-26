@@ -7,6 +7,7 @@ import { useAgent } from "../../../contexts/AgentContext";
 import { useLayout } from "../../../contexts/LayoutContext";
 import { useMachines } from "../../../contexts/MachineContext";
 import { giveKeysBack } from "../../../services/keys";
+import { memory } from "../../../services/memory";
 import { isOverSsh } from "../../../utils/machines";
 import { whenIdle } from "../../../utils/whenIdle";
 import type { AssistantMode, Attachment } from "../assistant";
@@ -176,10 +177,10 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, onShowTerminal: showTe
   });
   const put = useCallback<ThreadActions["put"]>((text, opts) => latest.current.onUse(text, opts), []);
   const ask = useCallback<ThreadActions["ask"]>((prompt, along) => latest.current.onAsk(prompt, along), []);
-  const [wholeThoughts, setWhole] = useState(() => localStorage.getItem(STORAGE_KEYS.WHOLE_THOUGHTS) === "true");
+  const [wholeThoughts, setWhole] = useState(() => memory.get(STORAGE_KEYS.WHOLE_THOUGHTS) === "true");
   const setWholeThoughts = useCallback((on: boolean) => {
     setWhole(on);
-    localStorage.setItem(STORAGE_KEYS.WHOLE_THOUGHTS, String(on));
+    memory.set(STORAGE_KEYS.WHOLE_THOUGHTS, String(on));
   }, []);
   const agent = theirs?.agent;
   const actions = useMemo(() => ({ sessionId, isSsh, agent, put, ask, showTerminal, hold, wholeThoughts, setWholeThoughts }), [sessionId, isSsh, agent, put, ask, showTerminal, hold, wholeThoughts, setWholeThoughts]);

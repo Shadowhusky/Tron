@@ -65,6 +65,7 @@ import { itemsToKeep, readEvent, readItems } from "./responses";
 import { adjusted, relent } from "./refusals";
 import { argumentsOf, describedTool, findTool, missingArguments, readTools, toolAnswer, toolNames, toolsPrompt } from "./agent/tools";
 import { callTool, describeTool, type OfferedServer, type ToolUse } from "../mcp";
+import { memory } from "../memory";
 import {
   isTerminalTool,
   buildActionKey,
@@ -409,7 +410,7 @@ class AIService {
     // import time — a blank white screen with no recovery (observed on stale
     // web sessions). Fall back to defaults instead.
     try {
-      const stored = localStorage.getItem(STORAGE_KEYS.AI_CONFIG);
+      const stored = memory.get(STORAGE_KEYS.AI_CONFIG);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -431,8 +432,7 @@ class AIService {
     const changed=(config.provider && config.provider!==this.config.provider) ||
       ("baseUrl" in config && this.config.baseUrl!==config.baseUrl);
     this.config = { ...this.config, ...(changed?{apiKey:undefined,baseUrl:undefined,cliMode:undefined}:{}), ...config };
-    // Cache access may be unavailable in a private browsing context.
-    try { localStorage.setItem(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config, withoutKeys)); } catch { /* file-backed config remains authoritative */ }
+    memory.set(STORAGE_KEYS.AI_CONFIG, JSON.stringify(this.config, withoutKeys));
     // File-based persistence handled by the caller via ConfigContext.updateConfig()
   }
 
@@ -456,11 +456,11 @@ class AIService {
   markModelAsThinking(provider: string, model: string): void {
     const key = `${provider}:${model}`;
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.DETECTED_THINKING_MODELS);
+      const raw = memory.get(STORAGE_KEYS.DETECTED_THINKING_MODELS);
       const set: string[] = raw ? JSON.parse(raw) : [];
       if (set.includes(key)) return;
       set.push(key);
-      localStorage.setItem(STORAGE_KEYS.DETECTED_THINKING_MODELS, JSON.stringify(set));
+      memory.set(STORAGE_KEYS.DETECTED_THINKING_MODELS, JSON.stringify(set));
       window.dispatchEvent(new Event("tron:modelLearned"));
     } catch { /* non-critical */ }
   }
@@ -478,17 +478,17 @@ class AIService {
   markModelNeedsNativeTools(provider: string, model: string): void {
     const key = `${provider}:${model}`;
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.NATIVE_TOOL_MODELS);
+      const raw = memory.get(STORAGE_KEYS.NATIVE_TOOL_MODELS);
       const set: string[] = raw ? JSON.parse(raw) : [];
       if (set.includes(key)) return;
       set.push(key);
-      localStorage.setItem(STORAGE_KEYS.NATIVE_TOOL_MODELS, JSON.stringify(set));
+      memory.set(STORAGE_KEYS.NATIVE_TOOL_MODELS, JSON.stringify(set));
     } catch { /* non-critical */ }
   }
 
   isNativeToolsModel(provider: string, model: string): boolean {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.NATIVE_TOOL_MODELS);
+      const raw = memory.get(STORAGE_KEYS.NATIVE_TOOL_MODELS);
       if (!raw) return false;
       const set: string[] = JSON.parse(raw);
       return set.includes(`${provider}:${model}`);
@@ -520,7 +520,7 @@ class AIService {
   /** Check if a model was detected as having thinking capability at runtime. */
   isDetectedThinkingModel(provider: string, model: string): boolean {
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.DETECTED_THINKING_MODELS);
+      const raw = memory.get(STORAGE_KEYS.DETECTED_THINKING_MODELS);
       if (!raw) return false;
       const set: string[] = JSON.parse(raw);
       return set.includes(`${provider}:${model}`);

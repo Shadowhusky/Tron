@@ -1,5 +1,6 @@
 import { IPC } from "../../constants/ipc";
 import { STORAGE_KEYS } from "../../constants/storage";
+import { memory } from "../../services/memory";
 import { startOver } from "../../services/page";
 import { isElectronApp } from "../../utils/platform";
 import { Trouble } from "./Trouble";
@@ -7,10 +8,10 @@ import { Trouble } from "./Trouble";
 /** Ends the open sessions and starts without them. Settings stay. */
 async function startEmpty() {
   const ipc = window.electron?.ipcRenderer;
-  const layout = localStorage.getItem(STORAGE_KEYS.LAYOUT) ?? "";
+  const layout = memory.get(STORAGE_KEYS.LAYOUT) ?? "";
   for (const [, id] of layout.matchAll(/"sessionId":"([^"]+)"/g)) ipc?.send(IPC.TERMINAL_CLOSE, id);
   if (isElectronApp()) {
-    localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+    memory.drop(STORAGE_KEYS.LAYOUT);
     await ipc?.writeSessions?.({ _discardLayout: true })?.catch?.(() => {});
   } else startOver();
   window.location.reload();

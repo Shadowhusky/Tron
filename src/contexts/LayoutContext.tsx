@@ -31,6 +31,7 @@ import { matchesHotkey } from "../hooks/useHotkey";
 import { selectTabByIndex } from "../utils/tabSwitcher";
 import { groupTabs, isHere, isOverSsh, LOCAL_MACHINE, leaves, machineKey } from "../utils/machines";
 import { dropDraft, unsavedChanges } from "../services/drafts";
+import { memory } from "../services/memory";
 import { removePaneFromTree, splitBeside, subtreeContainsSession, countLeaves } from "../utils/paneNav";
 import { useConfig } from "./ConfigContext";
 import { AgentContext } from "./AgentContext";
@@ -38,7 +39,7 @@ import { runningProgram } from "../services/running";
 import { savedSessions } from "../services/savedSessions";
 import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
 import { readLayout, savedLayout, type Dated } from "../utils/savedLayout";
-import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
+import { pruneTermSnapshots } from "../utils/termSnapshot";
 import { isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { newId as uuid } from "../utils/id";
 import { isElectronApp } from "../utils/platform";
@@ -387,7 +388,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const discardPersistedLayout = useCallback(async () => {
     skipSaveRef.current = true;
     // Clear persisted data
-    localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+    memory.drop(STORAGE_KEYS.LAYOUT);
     // Shells on other computers would go on there, and nobody would know of them.
     for (const [id, { sshProfileId }] of sessionsRef.current) if (sshProfileId) window.electron?.ipcRenderer?.send(IPC.TERMINAL_CLOSE, id);
     // Write discard flag to sessions file (fs.writeFileSync — guaranteed on disk)
@@ -406,14 +407,14 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (serverDisconnected) return; // Don't overwrite saved state while offline (sessions have no PTY backing)
     if (skipSaveRef.current) {
       // Actively clear any stale saved state after "Exit Without Saving"
-      localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+      memory.drop(STORAGE_KEYS.LAYOUT);
       return;
     }
     // A page for connecting is made again at the start
     const kept = tabs.filter((t) => t.root.type !== "leaf" || t.root.contentType !== "ssh-connect");
     if (kept.length === 0) {
       lastSavedRef.current = "";
-      localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+      memory.drop(STORAGE_KEYS.LAYOUT);
       return;
     }
     const state = savedLayout(kept, activeTabId, tabHistoryRef.current, sessions);
@@ -422,11 +423,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     lastSavedRef.current = same;
     const dated = { ...state, savedAt: Date.now() };
     const isElsewhere = otherTabs();
-    pruneTermSnapshots(localStorage, { has: (id) => sessions.has(id) || isElsewhere(id) });
-    if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, JSON.stringify(dated))) {
-      // Still over quota: drop the stale copy so hydration uses the file backup below
-      try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
-    }
+    pruneTermSnapshots((id) => sessions.has(id) || isElsewhere(id));
+    memory.set(STORAGE_KEYS.LAYOUT, JSON.stringify(dated));
     // Async backup to file (survives localStorage loss, private mode, a crash, etc.)
     window.electron?.ipcRenderer?.writeSessions?.({ _layout: dated })?.catch?.(() => { });
   }, [tabs, activeTabId, sessions]);
@@ -458,7 +456,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         const sessionsData = await savedSessions();
         if (sessionsData && (sessionsData as any)._discardLayout) {
           // Clear stale localStorage and reset sessions file
-          localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+          memory.drop(STORAGE_KEYS.LAYOUT);
           if (isElectronApp()) agents?.keepOnly([]);
           window.electron?.ipcRenderer?.writeSessions?.({ _discardLayout: false, _layout: null })?.catch?.(() => { });
           return void (await begin());
@@ -466,14 +464,14 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         // Chromium writes localStorage to the disk only now and then, so after a crash it can be minutes behind the
         // file. In a browser all its tabs share the file, and it only counts where nothing else is left.
         const { _layout: filed } = (sessionsData ?? {}) as { _layout?: Dated };
-        const own = readLayout(localStorage.getItem(STORAGE_KEYS.LAYOUT));
+        const own = readLayout(memory.get(STORAGE_KEYS.LAYOUT));
         if (filed && (!own || (isElectronApp() && (filed.savedAt ?? 0) > (own.savedAt ?? 0)))) {
           fileLayout = JSON.stringify(filed, withoutKeys);
-          setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, fileLayout);
+          memory.set(STORAGE_KEYS.LAYOUT, fileLayout);
         }
       } catch { /* ignore — continue with normal hydration */ }
 
-      const parsed = readLayout(fileLayout ?? localStorage.getItem(STORAGE_KEYS.LAYOUT));
+      const parsed = readLayout(fileLayout ?? memory.get(STORAGE_KEYS.LAYOUT));
       if (parsed) {
         const activeOf = (tabs: Tab[]) => tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0];
         try {
@@ -643,7 +641,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               return;
             }
           }
-          localStorage.removeItem(STORAGE_KEYS.LAYOUT);
+          memory.drop(STORAGE_KEYS.LAYOUT);
         }
       }
 
