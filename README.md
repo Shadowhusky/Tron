@@ -264,12 +264,15 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - **The same sessions everywhere.** The terminals open in the app are there too, marked "In the app". Opening one shows the same shell. A new one that you open on the phone stands in the app as well, with the name of the device until you open it there
 - **One conversation with Tron's agent.** It runs in the app, so it goes on when you put the phone away. Read along, answer its questions, stop it or give it more to do on whichever screen is at hand
 - **Claude Code and Codex like a chat.** Read what they say as text, write to them below it, and see each step as it happens. Its terminal keeps the size that it has at the computer meanwhile, and takes that of the phone only while the phone shows it
+- **What you send stands there at once**, and says "Waits" while the agent still works on something else. If nothing comes of it, because a menu is open in the terminal, the phone says so and leads there
+- **Made for the road.** On a slow connection the phone shows the words after a few ways there and back, and waits for them. An agent that works all the time costs about 2 MB an hour
 - **Answer Claude Code with one press.** On a touch screen its questions stand in the box with their own answers to press, and so do those of Codex. No arrow keys needed
 - **The computer stays awake** while an agent works and while you use it from another device. The screen can go dark. Settings → Agent turns the first off, and Settings → Remote access can keep it awake for devices that may come at any time. On battery, or with the lid closed, a laptop sleeps as usual
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer
 - **Your saved machines are there too.** "Connect a machine" on the phone lists what is saved in the app, with the same names and colours, and one press connects. Your computer does that with the password that it has. The phone never gets to see it. When something is missing, the phone asks for it, and what you save there is saved in the app
 - A link to `localhost` opens on the phone, also when the dev server only listens on the computer itself or on a server behind it. Tron gives each such page a port of its own, usually 40000 and the last four digits, and lets in only the device that pressed the link. Changes arrive live, as at the computer. This does not work behind a reverse proxy or in a container, where only Tron's own port can be reached
 - After sleep, terminals on other machines are checked at once and reconnect in place
+- After an update of Tron, pages that are still open load the new version as soon as you are not busy with them
 - **On a Mac you can close the window, and everything goes on**: sessions, agents, and whatever a phone or another computer has open. Click Tron in the Dock and the window is back as it was. `⌘Q` quits. On Windows and Linux the program ends with its window
 
 ### Reconnecting in a browser

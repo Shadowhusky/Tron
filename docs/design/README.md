@@ -169,6 +169,8 @@ Claude Code and Codex keep what was said on the disk of the computer where they 
 - **A long command shows what it is for**, in the words of the agent, and the command itself below it once the row is opened. Before a yes only the command counts.
 - **A row names what was run, not what prepared it.** `export …; cd app && npm test` reads "Ran npm test". The whole line stands below once the row is opened, and before a yes nothing is left out. A tool has the name that somebody would say, and no numbers.
 - **Where it covers the terminal, the box writes to the agent**, on a phone and in a narrow window. The keys of a terminal have no use there. While the agent works and nothing is typed the key says "Stop", and does what Esc does there.
+- **What is sent stands there at once.** Its heading is there with the press, with "Sending" below it, and stays where it is when the agent has written it down. While that still works on something else the text is a row that says "Waits". An agent that is free takes what it gets within a moment. If it has not after ten seconds, something in the terminal is in the way, and the row says "Not picked up yet" with the way there.
+- **How full its context is** stands beside its name, in the box where that writes to it and at the head of the conversation elsewhere. Nobody knows how much Claude Code has room for, so that is a number and never a guessed share. A press says what it means, how much of the plan Codex has used, and shortens it.
 - **It is told by name what it knows by name.** `/` lists its commands and skills and `@` the files of the project, above the text, as earlier commands are. A row has the name, what can follow it, and what it does: behind it at the computer, below it on a phone. A tap or Tab puts the name into the text, and nothing is sent by it. A name that has only begun turns the key into "Use": it ends the name, and the next press sends it. The sign alone sends nothing. Where the answer stands only in the terminal, the terminal comes forward.
 - **When the agent has ended, its words stay** until the sheet is closed.
 - **What the agent has seen can be seen.** A picture that somebody has sent stands above the steps. One that a step has brought opens below its row, as wide as the column, for it is what the step was about. It has its room before it is there, so nothing moves when it comes.
@@ -212,6 +214,9 @@ Pages come and go: a phone throws them away, a laptop sleeps, the app starts ane
 - **A server's shell waits.** It goes on there while the connection is gone, and "Offline. What runs there goes on." says so. Then its output continues at the letter where it stopped, also after Tron itself was restarted. Nobody has to know tmux for that.
 - **A server is no lesser place.** Its shell marks failed commands, offers the way on and names its folder and branch like one of this computer.
 - **Another device** gets the terminal as it is now, not everything that ever happened in it.
+- **On a slow line somebody waits for the right thing.** When the app knows that there are words to read, the page says "Reading the conversation…" for as long as they are on their way, and never shows the terminal in between. What is sent before the page knows who will get it waits in the box.
+- **After an update an open page becomes the new one by itself**, out of sight or when nobody has touched it for a minute. What was typed is still there. A dialog, a file that is not saved or an agent of the page keeps it from doing so.
+- **A part that has not arrived says so in its own place**, and everything else goes on.
 
 ## Reading back
 
