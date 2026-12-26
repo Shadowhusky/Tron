@@ -460,6 +460,7 @@ export const limits = {
 };
 
 const past = new PastConversations();
+export const findProjects = () => past.projects();
 /** What somebody has talked about with agents in terminals of this computer. */
 export const findConversations = async ({ words, have }: Wanted = {}, who: string) => {
   const open = await openIn();

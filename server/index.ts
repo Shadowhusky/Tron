@@ -933,6 +933,7 @@ answerApp({
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
   "terminal.conversations",
+  "terminal.projects",
   "terminal.pastSaid",
   "ports.open",
   // Fetches arbitrary URLs from the gateway host — would reach its internal network.
@@ -1136,6 +1137,8 @@ async function answerInvoke(
       return terminal.clearAllPersistedHistory(keepsApart ? (id) => isOwn(device, id) : undefined);
     case "terminal.conversations":
       return terminal.findConversations({ words: String(data?.words ?? ""), ...(Number.isInteger(data?.have) && { have: data.have }) }, clientId);
+    case "terminal.projects":
+      return terminal.findProjects();
     case "terminal.pastSaid":
       return terminal.pastSaid(data ?? {});
     case "terminal.limit":

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, Reorder, motion } from "framer-motion";
-import { Bookmark, Globe, History, LayoutGrid, LoaderCircle, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
+import { Bookmark, Globe, History, LayoutGrid, LoaderCircle, MessageSquarePlus, MonitorUp, Plus, Search, Settings, SquareTerminal } from "lucide-react";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames, type MachineGroup } from "../../contexts/MachineContext";
@@ -24,6 +24,7 @@ interface SidebarProps {
   onConnect: () => void;
   onOpenSaved: () => void;
   onOpenPast: () => void;
+  onStart: () => void;
   onSave: (tabId: string) => void;
   /** Something was chosen, so what is on top of the sessions can close. */
   onDone?: () => void;
@@ -127,7 +128,7 @@ function Machine({ group, roomy, inTheApp, onDone, ...actions }: MachineProps) {
   );
 }
 
-export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onOpenPast, onSave, onDone, cover, notices }: SidebarProps) {
+export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onOpenPast, onStart, onSave, onDone, cover, notices }: SidebarProps) {
   const { tabs, createTab, closeTabs, revealSession, openBrowserTab } = useLayout();
   const settings = useSettingsTab();
   const { groups } = useMachines();
@@ -195,6 +196,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onO
               New session
             </MenuItem>
           )}
+          {!isSshOnly() && <MenuItem icon={MessageSquarePlus} testId="start-agent" onSelect={then(onStart)}>Start an agent</MenuItem>}
           <MenuItem icon={MonitorUp} testId="tab-create-ssh" onSelect={then(onConnect)}>Connect a machine</MenuItem>
           <MenuItem icon={Globe} testId="tab-create-browser" onSelect={then(() => openBrowserTab())}>
             Open a web page

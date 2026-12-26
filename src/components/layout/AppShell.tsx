@@ -18,6 +18,7 @@ import { useFirstLook } from "../../hooks/useFirstLook";
 import { matchesHotkey, useHotkey } from "../../hooks/useHotkey";
 import { useNextCalling } from "../../hooks/useNextCalling";
 import { useSize } from "../../hooks/useSize";
+import { useStartElsewhere } from "../../hooks/useStartElsewhere";
 import { usePaletteActions } from "../../hooks/usePaletteActions";
 import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
@@ -180,6 +181,8 @@ export function AppShell() {
   const onConnect = useCallback(() => setConnect({}), []);
   const onOpenSaved = useCallback(() => setSaved(true), []);
   const onOpenPast = useCallback(() => openPalette("", "conversations"), [openPalette]);
+  const onStart = useCallback(() => openPalette("", "projects"), [openPalette]);
+  const elsewhere = useStartElsewhere();
   const onSetup = useCallback(() => setSettingUp(true), []);
   const onTutorial = useCallback(() => send("tron:tutorial"), []);
   const onSave = useCallback(
@@ -193,7 +196,7 @@ export function AppShell() {
     [tabs, names, saveTab],
   );
   const actions = usePaletteActions({
-    open: palette.open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, onNext, focusPane,
+    open: palette.open, onConnect, onOpenSaved, onOpenPast, onStart, onSave, onSetup, onTutorial, onToggleSidebar: toggleSidebar, onToggleBox: toggleBox, onOverview: openOverview, onNext, focusPane,
   });
   const onAsk = useCallback((prompt: string) => send("tron:ask", { prompt }), []);
 
@@ -244,7 +247,7 @@ export function AppShell() {
   useWindowColour(desk, ready ? resolvedTheme : "", colour);
   if (!ready) return null;
 
-  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onOpenPast, onSave };
+  const sidebar = { onOverview: openOverview, onConnect, onOpenSaved, onOpenPast, onStart, onSave };
   const beside = docked && !hideSidebar;
   return (
     <div
@@ -307,9 +310,11 @@ export function AppShell() {
           looking={palette.looking}
           actions={actions}
           onAsk={onAsk}
+          onElsewhere={elsewhere.choose}
           onClose={closePalette}
         />
       </Once>
+      {elsewhere.dialog}
       {wheel.open && (
         <TabWheel
           items={wheelItems}

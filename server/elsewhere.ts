@@ -192,6 +192,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "ssh.profiles.read") return machinesFor(client);
   if (channel === "ssh.profiles.write") return changeMachines(client, Array.isArray(data) ? data : []);
   if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words, have: more?.have, client });
+  if (channel === "terminal.projects") return askApp("app.projects");
   const id = idOf(data);
   const isOpen = visible().some((one) => one.id === id);
   const closed = () => Promise.reject(new Error("That terminal is closed in the app."));

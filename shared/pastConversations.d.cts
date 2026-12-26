@@ -38,6 +38,12 @@ export interface Past {
   /** It is open in another program. Both would write to it, and lose what the other one says. So going on makes a copy. */
   isElsewhere?: true;
 }
+/** A folder where somebody has talked with agents. The one that was there last comes first. */
+export interface Project {
+  folder: string;
+  at: number;
+  agents: Past["agent"][];
+}
 /** A piece of what `findSaid` has found, and whether nothing comes after it. */
 export interface Found {
   found: Past[];
@@ -46,6 +52,7 @@ export interface Found {
 export class PastConversations {
   find(words?: string, openIn?: Map<string, string>, most?: number): Promise<Past[]>;
   findSaid(words?: string, have?: number, openIn?: Map<string, string>, who?: string): Promise<Found>;
+  projects(): Promise<Project[]>;
   read(about: PartOf): Promise<Part | null>;
   picture(address: string): Promise<SaidPicture | null>;
 }

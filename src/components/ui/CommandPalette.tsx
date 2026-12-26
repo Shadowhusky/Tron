@@ -10,21 +10,22 @@ import { saidIn } from "../../features/agent/threadModel";
 import { useRealMove } from "../../hooks/useRealMove";
 import { returnFocus } from "../../services/keys";
 import { isSshOnly } from "../../services/mode";
-import { findConversations, lookInside, type Past } from "../../services/pastConversations";
+import { findConversations, findProjects, lookInside, type Agent, type Past, type Project } from "../../services/pastConversations";
 import { readAllLines } from "../../services/terminalBuffer";
 import { ago } from "../../utils/ago";
 import { fuzzyFilter } from "../../utils/fuzzy";
 import { leaves } from "../../utils/machines";
 import { overlay, slideDown } from "../../utils/motion";
-import { extractFilename, isTouchDevice } from "../../utils/platform";
+import { abbreviateHome, extractFilename, isTouchDevice } from "../../utils/platform";
 import { extractContextSnippet, lastLineWith, searchable, type Searchable } from "../../utils/tabSwitcher";
 
-/** What it is open for: everything, only sessions, or only past conversations with agents. */
-export type Looking = "all" | "sessions" | "conversations";
+/** What it is open for: everything, only sessions, only past conversations with agents, or a project to start one in. */
+export type Looking = "all" | "sessions" | "conversations" | "projects";
 const HINT: Record<Looking, { whole: string; short: string; testId: string }> = {
   all: { whole: "Find a session or a command, or ask something", short: "Find something, or ask", testId: "command-palette" },
   sessions: { whole: "Find a session by name or by what it printed", short: "Find a session", testId: "tab-search" },
   conversations: { whole: "Find a conversation by its name or by what was said", short: "Find a conversation", testId: "conversations" },
+  projects: { whole: "Start an agent in which project?", short: "In which project?", testId: "projects" },
 };
 
 export interface PaletteAction {
@@ -61,11 +62,13 @@ interface CommandPaletteProps {
   initialQuery?: string;
   actions: PaletteAction[];
   onAsk: (text: string) => void;
+  /** Starts this agent in a folder that somebody still has to choose. */
+  onElsewhere: (agent: Agent) => void;
   onClose: () => void;
 }
 
 const MIN_CONTENT_QUERY = 3;
-/** So many past conversations stand among everything else. */
+/** So many past conversations stand among everything else, or projects. */
 const FEW = 5;
 /** For whoever types on, and before the files of all conversations are read. */
 const PAUSE = 120;
@@ -122,6 +125,22 @@ function usePast(search: string, isWanted: boolean) {
   return past;
 }
 
+/** Where somebody has worked with an agent. Null until it is known. */
+function useProjects(isWanted: boolean) {
+  const [projects, setProjects] = useState<{ all: Project[]; now: number } | null>(null);
+  useEffect(() => {
+    if (!isWanted || projects) return;
+    let isOver = false;
+    void findProjects().then((all) => !isOver && setProjects({ all, now: Date.now() }));
+    return () => {
+      isOver = true;
+    };
+  }, [isWanted, projects]);
+  return projects;
+}
+/** The agents that somebody uses, the last one first. */
+const agentsOf = (projects: Project[]) => [...new Set<Agent>(projects.flatMap(({ agents }) => agents))];
+
 interface Inside {
   search: string;
   found: Past[];
@@ -149,11 +168,11 @@ const includes = (text: string | undefined, words: string) => !!text?.toLowerCas
 /** The words as they stand in a text: together, or each for itself. */
 const wordsIn = (text: string | undefined, search: string) => (includes(text, search) ? [search] : search.split(/\s+/));
 
-function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: Omit<CommandPaletteProps, "open">) {
+function Panel({ looking: opened, initialQuery = "", actions, onAsk, onElsewhere, onClose }: Omit<CommandPaletteProps, "open">) {
   const [looking, setLooking] = useState(opened);
   const [reading, setReading] = useState<{ past: Past; when: string; words: string[]; over: string | null } | null>(null);
   const sessionsOnly = looking === "sessions";
-  const { sessions, activeSessionId, revealSession, goOnWith } = useLayout();
+  const { sessions, activeSessionId, revealSession, goOnWith, startAgent } = useLayout();
   const agents = useContext(AgentContext);
   const { groups } = useMachines();
   const names = useSessionNames();
@@ -203,9 +222,11 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
   );
 
   const isPast = looking === "conversations";
-  const texts = useTexts(places, !!search && !isPast);
+  const isStart = looking === "projects";
+  const texts = useTexts(places, !!search && !isPast && !isStart);
   const past = usePast(search, isPast || (looking === "all" && search.length >= MIN_CONTENT_QUERY));
   const inside = useInside(search, isPast && !!search);
+  const projects = useProjects(isStart || (looking === "all" && !isSshOnly() && search.length >= MIN_CONTENT_QUERY));
   const rows = useMemo<Row[]>(() => {
     const session = (p: (typeof places)[number], detail?: ReactNode): Row => ({
       id: p.id,
@@ -235,6 +256,28 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
     // What was found for the words before stays until there is something for the new ones.
     const talks = past ? past.found.map((one) => conversation(one, past.now)) : [];
     if (isPast) return [...talks, ...(inside?.found.map((one) => conversation(one, inside.now)) ?? [])];
+
+    // The agent that was there last is meant, unless somebody asks for the other one.
+    const used = agentsOf(projects?.all ?? []);
+    const starts = (projects?.all ?? []).flatMap((one) => {
+      const others = search ? used.filter((agent) => !one.agents.includes(agent)) : [];
+      return (search ? [...one.agents, ...others] : one.agents.slice(0, 1)).map((agent) => ({ one, agent, name: extractFilename(one.folder) || one.folder }));
+    });
+    const start = ({ one: { folder, at }, agent, name }: (typeof starts)[number]): Row => ({
+      id: `${agent} ${folder}`,
+      section: isStart ? "Projects" : "Start an agent",
+      label: name,
+      when: ago(at, projects!.now),
+      isSaid: true,
+      isLate: true,
+      detail: `${agent} in ${abbreviateHome(folder)}`,
+      run: () => void startAgent(folder, agent),
+    });
+    if (isStart) {
+      if (!projects) return [];
+      const elsewhere = (used.length ? used : ["Claude Code" as const]).map((agent): Row => ({ id: `another ${agent}`, section: "More", label: "Another folder", isSaid: true, detail: `${agent} in a folder that you choose`, run: () => onElsewhere(agent) }));
+      return [...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).map(start), ...elsewhere];
+    }
     const others = places.filter((p) => search || sessionsOnly || p.id !== activeSessionId);
     const named = fuzzyFilter(search, others, (p) => `${p.name} ${p.machine}`);
     const found: Row[] = named.map((p) => session(p));
@@ -259,7 +302,9 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
       inside("Printed in", "printed", "terminal");
       inside("Said in", "said", "thread");
     }
-    if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) found.push(...talks.slice(0, FEW));
+    if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) {
+      found.push(...fuzzyFilter(search, starts, ({ name, agent }) => `${name} ${agent}`).slice(0, FEW).map(start), ...talks.slice(0, FEW));
+    }
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
       found.push({ id: "ask", section: "Ask", label: search, whose: "Ask Tron", isLate: true, run: () => onAsk(search) });
     }
@@ -267,14 +312,14 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
       found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, isLate: true, run: () => (setLooking("conversations"), setAt(0), setChosen(false)) });
     }
     return found;
-  }, [places, texts, past, inside, search, sessionsOnly, isPast, activeSessionId, actions, revealSession, goOnWith, onAsk]);
+  }, [places, texts, past, inside, projects, search, sessionsOnly, isPast, isStart, activeSessionId, actions, revealSession, goOnWith, startAgent, onElsewhere, onAsk]);
 
   const current = Math.min(at, rows.length - 1);
   useEffect(() => {
     list.current?.querySelector(`[data-at="${current}"]`)?.scrollIntoView({ block: "nearest" });
   }, [current, reading]);
   const isUpToDate = past?.search === search;
-  const isSettled = isPast ? isUpToDate : search.length < MIN_CONTENT_QUERY || (!!texts && (sessionsOnly || isUpToDate));
+  const isSettled = isPast ? isUpToDate : isStart ? !!projects : search.length < MIN_CONTENT_QUERY || (!!texts && (sessionsOnly || (isUpToDate && (isSshOnly() || !!projects))));
   // More may come, but only below what is there already.
   const isLooking = isPast && !!search && !(inside?.search === search && inside.isAll);
 
@@ -351,7 +396,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
         }}
       />
       <div ref={list} id="palette-rows" role="listbox" className="palette-rows" data-testid="tab-search-results">
-        {rows.length === 0 && !isLooking && (isPast ? past?.search === search : texts || search.length < MIN_CONTENT_QUERY) && (
+        {rows.length === 0 && !isLooking && !isStart && (isPast ? past?.search === search : texts || search.length < MIN_CONTENT_QUERY) && (
           <p className="palette-none">{search ? `Nothing matches “${search}”.` : "What you talk about with Claude Code or Codex in a terminal can be found here again, and gone on with."}</p>
         )}
         {rows.map((row, i) => (

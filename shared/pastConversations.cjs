@@ -17,6 +17,7 @@ const CODEX_FILE = new RegExp(`-(${ID})\\.jsonl$`, "i");
 const END = 64 * 1024;
 const AT_ONCE = 16;
 const MOST = 40;
+const MOST_PROJECTS = 200;
 /** In bytes. Two letters stand everywhere, but one Chinese character is a word. */
 const SHORTEST = 3;
 const LONGEST_TITLE = 200;
@@ -264,6 +265,18 @@ class PastConversations {
     return this.#tell(found, folders, openIn);
   }
 
+  /** The folders where somebody has talked with an agent, and with which ones. The last one comes first in both. */
+  async projects() {
+    const found = new Map();
+    for (const { agent, folder, at } of await this.#all(await this.#folders())) {
+      const project = found.get(folder) ?? { folder, at, agents: [] };
+      if (!project.agents.includes(agent)) project.agents.push(agent);
+      found.set(folder, project);
+    }
+    const isThere = await Promise.all([...found.keys()].map(isFolder));
+    return [...found.values()].filter((_, i) => isThere[i]).slice(0, MOST_PROJECTS);
+  }
+
   /**
    * Those that `find` does not know, because an agent has said the words, or somebody in a request that no list has. All
    * of a conversation is read for that. So it is told piece by piece: what was found beyond the first `have` of them, and
@@ -293,11 +306,11 @@ class PastConversations {
   }
 }
 
-const REFERENCE = new RegExp(`^conversation:(claude|codex):(${ID})(:copy)?$`, "i");
-/** The line that goes on with a conversation, from how a page names it. Null for everything else. */
+const REFERENCE = new RegExp(`^(?:agent:(claude|codex)|conversation:(claude|codex):(${ID})(:copy)?)$`, "i");
+/** The line that starts an agent or goes on with a conversation, from how a page names it. Null for everything else. */
 function lineOf(reference) {
-  const [, agent, id, copy] = REFERENCE.exec(reference ?? "") ?? [];
-  if (!id) return null;
+  const [, anew, agent, id, copy] = REFERENCE.exec(reference ?? "") ?? [];
+  if (!id) return anew?.toLowerCase() ?? null;
   return agent === "codex" ? `codex resume ${id}` : `claude --resume ${id}${copy ? " --fork-session" : ""}`;
 }
 

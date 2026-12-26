@@ -19,6 +19,7 @@ interface Options {
   onConnect: () => void;
   onOpenSaved: () => void;
   onOpenPast: () => void;
+  onStart: () => void;
   onSave: (tabId: string) => void;
   onSetup: () => void;
   onTutorial: () => void;
@@ -32,7 +33,7 @@ interface Options {
 const send = (name: string, detail?: unknown) => () => window.dispatchEvent(new CustomEvent(name, { detail }));
 
 export function usePaletteActions(options: Options): PaletteAction[] {
-  const { open, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, onNext, focusPane } = options;
+  const { open, onConnect, onOpenSaved, onOpenPast, onStart, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, onNext, focusPane } = options;
   const {
     activeTabId, activeSessionId, sessions, maximizedSessionId,
     createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
@@ -68,6 +69,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
 
     const actions: (PaletteAction | false | undefined)[] = [
       { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
+      !isSshOnly() && { id: "start-agent", label: "Start an agent in a project", section: "Sessions and panes", run: onStart },
       { id: "overview", label: "See every session", hint: key("overview"), section: "Sessions and panes", run: onOverview },
       { id: "next-calling", label: "Go to the session that waits for you", hint: key("nextCalling"), section: "Sessions and panes", run: onNext },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },

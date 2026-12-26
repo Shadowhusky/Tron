@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Past } from "../../shared/pastConversations.cjs";
-import { referenceTo } from "../services/pastConversations";
+import { referenceTo, referenceToAgent } from "../services/pastConversations";
 
 const load = createRequire(import.meta.url);
 const { PastConversations, lineOf }: typeof import("../../shared/pastConversations.cjs") = load("../../shared/pastConversations.cjs");
@@ -95,6 +95,10 @@ describe("past conversations", () => {
     expect(await one(new Map([[idOf(7), "pane-1"]]))).not.toHaveProperty("isElsewhere");
   });
 
+  it("tell which folders are projects, and which agent was there last", async () => {
+    expect(await past.projects()).toEqual([{ folder: shop, at: NOW + 60_000, agents: ["Codex", "Claude Code"] }]);
+  });
+
   it("are left out by the long search when their name or a request has the words", async () => {
     expect(await said("five cents")).toEqual([]);
     expect(await said("the")).not.toContainEqual(expect.objectContaining({ id: idOf(1) }));
@@ -112,7 +116,8 @@ describe("past conversations", () => {
     expect(lineOf(referenceTo(one))).toBe(`claude --resume ${idOf(1)}`);
     expect(lineOf(referenceTo({ ...one, isElsewhere: true }))).toBe(`claude --resume ${idOf(1)} --fork-session`);
     expect(lineOf(referenceTo({ ...one, agent: "Codex" }))).toBe(`codex resume ${idOf(1)}`);
-    for (const other of [undefined, "", idOf(1), `conversation:claude:${idOf(1)}; rm -rf ~`, "conversation:claude:x", `conversation:bash:${idOf(1)}`]) expect(lineOf(other)).toBeNull();
+    expect([referenceToAgent("Claude Code"), referenceToAgent("Codex")].map(lineOf)).toEqual(["claude", "codex"]);
+    for (const other of ["agent:", "agent:bash", "agent:claude --print", "agent:claude\n", undefined, "", idOf(1), `conversation:claude:${idOf(1)}; rm -rf ~`, "conversation:claude:x", `conversation:bash:${idOf(1)}`]) expect(lineOf(other)).toBeNull();
   });
 
   it("bring their agent back in a new shell, also where agents do not come back by themselves", async () => {

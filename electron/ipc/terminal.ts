@@ -139,6 +139,7 @@ export const limits = {
 };
 
 const past = new PastConversations();
+export const findProjects = () => past.projects();
 /** What somebody has talked about with agents in terminals of this computer. */
 export const findConversations = async ({ words, have }: Wanted = {}, who = "app") => {
   const openIn = await transcripts.openIn(host.running ? await host.call("agents") : []);
@@ -455,6 +456,7 @@ export function registerTerminalHandlers(
   ipcMain.handle("terminal.agentWords", (_event, { sessionId, wanted }: { sessionId: string; wanted?: string }) => agentWords(sessionId, wanted));
   ipcMain.handle("terminal.saidPicture", (_event, { sessionId, at }: { sessionId: string; at: string }) => saidPicture(sessionId, at));
 
+  ipcMain.handle("terminal.projects", findProjects);
   ipcMain.handle("terminal.conversations", (_event, about?: Wanted) => findConversations(about));
   ipcMain.handle("terminal.pastSaid", (_event, about: PartOf) => past.read(about).catch(() => null));
 

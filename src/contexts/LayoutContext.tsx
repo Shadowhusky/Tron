@@ -42,7 +42,7 @@ import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnaps
 import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { newId as uuid } from "../utils/id";
 import { isElectronApp } from "../utils/platform";
-import { referenceTo, type Past } from "../services/pastConversations";
+import { referenceTo, referenceToAgent, type Agent, type Past } from "../services/pastConversations";
 import { awaitProgram } from "../services/programSays";
 import { connectRemote, disconnectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
 
@@ -92,6 +92,8 @@ interface LayoutContextType {
   sessions: Map<string, TerminalSession>;
   activeSessionId: string | null;
   createTab: (cwd?: string) => Promise<void>;
+  /** A new session in a folder, with an agent in it. */
+  startAgent: (folder: string, agent: Agent) => Promise<void>;
   /** Goes on with a past conversation: in the session where it is open already, or in a new one. */
   goOnWith: (past: Past) => Promise<void>;
   /** A new tab on whichever machine this session runs on. */
@@ -704,7 +706,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     return { id, title: "Terminal", inApp: fromApp.current.get(id) };
   };
 
-  const createTab = async (cwd?: string, past?: Past) => {
+  /** `begins`: what Tron starts there, and what the session is called until that has a name of its own. */
+  const createTab = async (cwd?: string, begins?: { with: string; name?: string }) => {
     // In SSH-only mode, create a connect tab instead of a local PTY
     if (isSshOnly()) {
       const tabId = uuid();
@@ -722,18 +725,18 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const show = arrival();
     const add = (made: TerminalSession) => {
       const { id: sessionId } = made;
-      if (past) awaitProgram(sessionId, { name: past.title });
+      if (begins?.name) awaitProgram(sessionId, { name: begins.name });
       setSessions((prev) => new Map(prev).set(sessionId, { ...made, aiConfig: aiService.getConfig(), cwd: cwd ?? startedIn.current.get(sessionId) }));
       const id = uuid();
       setTabs((prev) => [...prev, { id, title: "New Tab", root: { type: "leaf", sessionId }, activeSessionId: sessionId }]);
       show(id);
     };
-    if (isElectronApp() || !isServerConnected()) return add(await shellHere(cwd, past && referenceTo(past)));
+    if (isElectronApp() || !isServerConnected()) return add(await shellHere(cwd, begins?.with));
 
     // Its shell is at the other end of a line, and nobody should wait for that, or type into the session of before.
     const newId = uuid();
     add({ id: newId, title: "Terminal", isStarting: true, ...(isFromApp() && { inApp: { isMadeHere: true } }) });
-    const made = await shellHere(cwd, past && referenceTo(past), newId);
+    const made = await shellHere(cwd, begins?.with, newId);
     if (made.inApp) await heardOf(newId);
     updateSession(newId, made.id === newId ? { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId) } : { isStarting: undefined, exited: 1 });
   };
@@ -1321,8 +1324,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     giveKeysBack();
   };
 
+  const startAgent = (folder: string, agent: Agent) => createTab(folder, { with: referenceToAgent(agent) });
   const goOnWith = async (past: Past) => {
-    if (!past.openIn) return createTab(past.folder, past);
+    if (!past.openIn) return createTab(past.folder, { with: referenceTo(past), name: past.title });
     if (sessionsRef.current.has(past.openIn)) revealSession(past.openIn);
     else await openAppSession(past.openIn);
   };
@@ -2131,6 +2135,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         sessions,
         activeSessionId,
         createTab: (cwd) => createTab(cwd),
+        startAgent,
         goOnWith,
         createTabOnMachineOf,
         openAppSession,

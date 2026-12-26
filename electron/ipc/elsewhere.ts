@@ -12,7 +12,7 @@ import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
 import { machines, type SSHConnectionConfig, type SSHProfile } from "./ssh";
 import type { Heard, Order } from "./shells";
-import { agentWords, far, findConversations, host, lastSaidIn, limits, onDevices, saidIn, saidPicture } from "./terminal";
+import { agentWords, far, findConversations, findProjects, host, lastSaidIn, limits, onDevices, saidIn, saidPicture } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
@@ -152,6 +152,7 @@ const answers = {
   "app.key": async ({ provider, origin }: { provider: string; origin: string }) => keyFor(await readSettings(), provider, origin),
   "app.sessions": open,
   "app.conversations": ({ client, ...wanted }: Wanted & { client: string }) => findConversations(wanted, client),
+  "app.projects": findProjects,
   "app.attach": attach,
   "app.detach": detach,
   "app.history": (asked: Asked) => (opened(asked), ask("terminal.getHistory", asked.id)),
