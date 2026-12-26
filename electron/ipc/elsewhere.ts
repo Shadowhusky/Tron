@@ -127,7 +127,7 @@ type Device = From & { id: string };
 type Granted = { value?: unknown; error?: string };
 const wishes = new Map<number, (done: Granted) => void>();
 /** What only the page of the app can do for a device, see `useShareSessions`. */
-function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect", about: { sessionId?: string; machine?: SSHConnectionConfig; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
+function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect", about: { id?: string; sessionId?: string; machine?: SSHConnectionConfig; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
   const n = ++asked;
   return new Promise<unknown>((resolve, reject) => {
     const late = setTimeout(() => settle({ error: "The app did not answer." }), patience);
@@ -177,7 +177,7 @@ const answers = {
   "app.withSecrets": (machine: SSHConnectionConfig) => machines.withSecrets(machine),
   "app.connect": async ({ machine, from }: { machine: SSHConnectionConfig; from: Device }) => (page() ? wish("connect", { machine: await machines.withSecrets(machine), from }) : null),
   "app.giveUp": (id: string) => machines.giveUp(id),
-  "app.create": (about: { cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
+  "app.create": (about: { id?: string; cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
   "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
   "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
   "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),

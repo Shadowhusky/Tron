@@ -22,7 +22,7 @@ export const letGo = (id: string) => void owners.delete(id);
 
 export const isOwn = (device: string, id: string) => owners.get(id) === device;
 
-const NAMES = ["id", "sessionId", "reconnectId", "runId"];
+const NAMES = ["id", "sessionId", "reconnectId", "newId", "runId"];
 /** The sessions and runs a message can be about. */
 function named(data: unknown): string[] {
   if (typeof data === "string") return [data];
@@ -36,6 +36,6 @@ export const mayReach = (device: string, data: unknown) => named(data).every((id
 /** Ids of sessions become names of files. */
 export function areSessionIds(channel: string, data: unknown) {
   if (!/^(terminal|ssh)\./.test(channel) || channel === "terminal.checkCommand") return true;
-  const { sessionId, reconnectId } = (data ?? {}) as Record<string, unknown>;
-  return [typeof data === "string" ? data : undefined, sessionId, reconnectId].every((id) => id === undefined || id === null || (typeof id === "string" && /^[\w-]{0,80}$/.test(id)));
+  const { sessionId, reconnectId, newId } = (data ?? {}) as Record<string, unknown>;
+  return [typeof data === "string" ? data : undefined, sessionId, reconnectId, newId].every((id) => id === undefined || id === null || (typeof id === "string" && /^[\w-]{0,80}$/.test(id)));
 }

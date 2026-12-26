@@ -116,6 +116,57 @@ test("a phone that was here before has the words after a few ways there and back
   });
 });
 
+test("a new session is there with the press, and what is typed waits for its shell", async ({ browser }) => {
+  await run(page, "echo the-first-$((6*7))");
+  await servingFromApp(page, async (url, ipc) => {
+    const laptop = await signedInBrowser(browser, url, ipc, { viewport: { width: 1100, height: 700 } });
+    await expectScreen(terminal(laptop), 15_000).toContain("the-first-42");
+    await slowDown(laptop, { roundTrip: 3_000 });
+    await laptop.reload();
+    await expectScreen(terminal(laptop), 40_000).toContain("the-first-42");
+    const rows = laptop.locator(".session-row");
+    await laptop.getByTestId("tab-create").click();
+    await expect(rows).toHaveCount(2, { timeout: 1_500 });
+    await expect(rows.last()).toHaveAttribute("data-here");
+    await laptop.keyboard.type("echo the-second-$((6*7))\n");
+    await expectScreen(terminal(laptop), 20_000).toContain("the-second-42");
+    await expect(page.locator(".session-row")).toHaveCount(2);
+    await expectScreen(terminal(page)).not.toContain("second");
+    await expect(rows.last()).toHaveAttribute("data-here");
+  });
+});
+
+test("a connection that breaks while a session is made leaves one, and not two", async ({ browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    const { code } = await ipc<{ code: string }>("devices.code");
+    const laptop = await (await browser.newContext({ viewport: { width: 1100, height: 700 } })).newPage();
+    let made = "";
+    let isBroken = false;
+    await laptop.routeWebSocket(/./, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        const { channel, id } = JSON.parse(String(message));
+        if (channel === "terminal.create") made ||= id;
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        if (isBroken || !made || JSON.parse(String(message)).id !== made) return socket.send(message);
+        isBroken = true;
+        void socket.close();
+      });
+    });
+    await laptop.goto(`${url}/?skip-setup=true#${code}`);
+    await expectScreen(terminal(laptop), 15_000).toMatch(/\S/);
+    await laptop.getByTestId("tab-create").click();
+    await expect.poll(() => isBroken, { timeout: 15_000 }).toBe(true);
+    await expectScreen(terminal(laptop), 20_000).toMatch(/\S/);
+    await run(laptop, "echo the-second-$((6*7))");
+    await expectScreen(terminal(laptop)).toContain("the-second-42");
+    await expect(page.locator(".session-row")).toHaveCount(2);
+    await expect(laptop.locator(".session-row")).toHaveCount(2);
+  });
+});
+
 test("hardly anything goes over the line while an agent works", async ({ browser }) => {
   const programs = path.join(profile, "programs");
   await run(page, runsNode(programs, 'for (let i = 1; i <= 1400; i++) console.log(`line ${i} of a long build: compiled module ${i} in ${i} ms without a warning`)'));

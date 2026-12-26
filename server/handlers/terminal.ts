@@ -239,7 +239,7 @@ export const foreground = (sessionId: string): string | null =>
 export const atPrompt = (sessionId: string) => shellStart.atPrompt(outputs.get(sessionId), folders.get(sessionId));
 
 export function createSession(
-  { cols, rows, cwd, reconnectId, of, comesBack }: { cols?: number; rows?: number; cwd?: string; reconnectId?: string; of?: string; comesBack?: boolean },
+  { cols, rows, cwd, newId, reconnectId = newId, of, comesBack }: { cols?: number; rows?: number; cwd?: string; newId?: string; reconnectId?: string; of?: string; comesBack?: boolean },
   clientId: string,
   pushEvent: EventPusher
 ): { sessionId: string; reconnected: boolean; cwd?: string } {

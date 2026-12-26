@@ -106,17 +106,18 @@ const listed = () =>
 /** Before that, nobody knows whether a terminal that a device asks about is the app's. */
 export const appListed = (data: About) => (!inApp || !idOf(data) || here.isOwn(idOf(data)) ? Promise.resolve() : listed());
 
-/** Those that a page is opening. It asks in the same moment for what they show. */
+/** Those that a page is opening or making. It asks in the same moment for what they show, and somebody may type already. */
 const opening = new Map<string, Promise<unknown>>();
-export const opened = (data: About, client: string) => opening.get(`${client} ${idOf(data)}`)?.catch(() => {});
-
-function open(id: string, client: string, push: EventPusher) {
+export function opens<T>(id: string, client: string, work: Promise<T>) {
   const key = `${client} ${id}`;
-  const done = attach(id, client, push).finally(() => opening.get(key) === done && opening.delete(key));
+  const done = work.finally(() => opening.get(key) === done && opening.delete(key));
   opening.set(key, done);
   return done;
 }
-async function attach(id: string, client: string, push: EventPusher) {
+/** Settles when that is done, however it ended. Undefined for all others. */
+export const opened = (data: About, client: string) => opening.get(`${client} ${idOf(data) || (Object(data) as { id?: string }).id}`)?.catch(() => {});
+
+async function open(id: string, client: string, push: EventPusher) {
   await askApp("app.attach", { id, client });
   if (!here.isHere(client)) {
     tellApp("app.detach", { id, client });
@@ -136,10 +137,12 @@ async function shown({ id, cwd }: { id: string; cwd?: string }, client: string, 
 }
 
 /** A new terminal of a device is one of the app. Null without an app, and where that has no window. */
-export const createInApp = async ({ cwd, of }: { cwd?: string; of?: string }, client: string, push: EventPusher) => {
+export const createInApp = async ({ cwd, of, newId: id }: { cwd?: string; of?: string; newId?: string }, client: string, push: EventPusher) => {
   if (!inApp) return null;
   await listed();
-  return make("app.create", { cwd, of }, client, push).catch(() => null);
+  // The page may not have heard that the first try was a success.
+  if (visible().some((one) => one.id === id)) return open(id!, client, push);
+  return make("app.create", { cwd, of, id }, client, push).catch(() => null);
 };
 
 /** What each device was told about saved machines. Only what it changes in that goes to the app. */

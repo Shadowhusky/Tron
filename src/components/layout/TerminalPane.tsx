@@ -558,6 +558,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               isAgentRunning={working}
               stopAgent={onStop}
               isReconnected={session?.reconnected}
+              isStarting={session?.isStarting}
               isDisconnected={!!session?.disconnected}
               pendingHistory={session?.pendingHistory}
               onScrolledUpChange={setScrolledUp}

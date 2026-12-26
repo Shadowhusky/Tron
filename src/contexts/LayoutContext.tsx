@@ -13,7 +13,7 @@ import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
 import { IPC } from "../constants/ipc";
 import { giveKeysBack } from "../services/keys";
-import { isSshOnly } from "../services/mode";
+import { isFromApp, isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { leftBy, putAbove } from "../services/sessionPicture";
 import { isServerConnected, onServerReconnect } from "../services/ws-bridge";
@@ -84,7 +84,7 @@ export type SplitOptions = {
 };
 
 /** A device asks for a new terminal, with a session for one more beside it, or for one on a machine. */
-type DeviceWish = Pick<TerminalSession, "from" | "cwd"> & { sessionId?: string; of?: string; machine?: SSHConnectionConfig & { sessionId: string } };
+type DeviceWish = Pick<TerminalSession, "from" | "cwd"> & { /** What the new session is called. */ id?: string; sessionId?: string; of?: string; machine?: SSHConnectionConfig & { sessionId: string } };
 
 interface LayoutContextType {
   tabs: Tab[];
@@ -228,6 +228,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     reconnectId?: string,
     /** The closed session that it takes the place of. */
     of?: string,
+    /** What it is called from now on. With it a second try finds what the first one has made. */
+    newId?: string,
   ): Promise<string> => {
     const MAX_RETRIES = 3;
     const DELAYS = [0, 1000, 2000]; // exponential-ish backoff
@@ -252,6 +254,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
           ...usualSize(),
           cwd,
+          newId,
           reconnectId,
           of,
         });
@@ -696,8 +699,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   };
 
-  const shellHere = async (cwd?: string, of?: string): Promise<Pick<TerminalSession, "id" | "title" | "inApp">> => {
-    const id = await createPTY(cwd, undefined, of);
+  const shellHere = async (cwd?: string, of?: string, newId?: string): Promise<Pick<TerminalSession, "id" | "title" | "inApp">> => {
+    const id = await createPTY(cwd, undefined, of, newId);
     return { id, title: "Terminal", inApp: fromApp.current.get(id) };
   };
 
@@ -717,30 +720,22 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     const show = arrival();
-    const made = await shellHere(cwd, past && referenceTo(past));
-    const sessionId = made.id;
-    if (past) awaitProgram(sessionId, { name: past.title });
-    const newTabId = uuid();
-
-    // Register session with default AI config
-    const defaultConfig = aiService.getConfig();
-    setSessions((prev) =>
-      new Map(prev).set(sessionId, {
-        ...made,
-        aiConfig: defaultConfig,
-        cwd: cwd ?? startedIn.current.get(sessionId),
-      }),
-    );
-
-    const newTab: Tab = {
-      id: newTabId,
-      title: "New Tab",
-      root: { type: "leaf", sessionId },
-      activeSessionId: sessionId,
+    const add = (made: TerminalSession) => {
+      const { id: sessionId } = made;
+      if (past) awaitProgram(sessionId, { name: past.title });
+      setSessions((prev) => new Map(prev).set(sessionId, { ...made, aiConfig: aiService.getConfig(), cwd: cwd ?? startedIn.current.get(sessionId) }));
+      const id = uuid();
+      setTabs((prev) => [...prev, { id, title: "New Tab", root: { type: "leaf", sessionId }, activeSessionId: sessionId }]);
+      show(id);
     };
+    if (isElectronApp() || !isServerConnected()) return add(await shellHere(cwd, past && referenceTo(past)));
 
-    setTabs((prev) => [...prev, newTab]);
-    show(newTabId);
+    // Its shell is at the other end of a line, and nobody should wait for that, or type into the session of before.
+    const newId = uuid();
+    add({ id: newId, title: "Terminal", isStarting: true, ...(isFromApp() && { inApp: { isMadeHere: true } }) });
+    const made = await shellHere(cwd, past && referenceTo(past), newId);
+    if (made.inApp) await heardOf(newId);
+    updateSession(newId, made.id === newId ? { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId) } : { isStarting: undefined, exited: 1 });
   };
 
   /** Something is always open. A device shows what the app has, before it asks for one more. */
@@ -1430,7 +1425,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** A device wants a new terminal, or one more beside a session. It shows here as well, and nobody is taken there. */
-  const openForDevice = async ({ from, cwd, sessionId, of, machine }: DeviceWish) => {
+  const openForDevice = async ({ from, cwd, id: newId, sessionId, of, machine }: DeviceWish) => {
     if (machine) {
       const { sessionId: id, ...config } = machine;
       await openSSH(id, config);
@@ -1442,7 +1437,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       updateSession(id, { from });
       return { id };
     }
-    const made = await shellHere(cwd, of);
+    const made = await shellHere(cwd, of, newId);
     const its = cwd ?? startedIn.current.get(made.id);
     setSessions((prev) => new Map(prev).set(made.id, { ...made, cwd: its, aiConfig: aiService.getConfig(), from }));
     setTabs((prev) => [...prev, { id: uuid(), title: "New Tab", root: { type: "leaf", sessionId: made.id }, activeSessionId: made.id }]);
@@ -1915,7 +1910,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!isListed()) return;
     const inApp = new Map(appSessions().map((one) => [one.id, one]));
     for (const [id, shown] of sessionsRef.current) {
-      if (!shown.inApp) continue;
+      if (!shown.inApp || shown.isStarting) continue;
       const it = inApp.get(id);
       const isOver = shown.exited != null;
       if (!it) {

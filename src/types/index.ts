@@ -257,6 +257,8 @@ export interface TerminalSession {
   /** In the app: the device that it was begun on, until somebody opens it here. */
   from?: { id: string; name: string; kind: string };
   reconnected?: boolean; // true if session was reconnected to an existing PTY (page refresh)
+  /** On a page of a browser: it is there already, and its shell is still on the way. What is typed waits for it. */
+  isStarting?: boolean;
   /** Exit code of a shell that died mid-session — pane shows a restart overlay. Cleared on restart. */
   exited?: number | null;
   /** Restored SSH/remote pane whose backend couldn't be reached. It keeps its last

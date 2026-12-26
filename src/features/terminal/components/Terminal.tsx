@@ -81,6 +81,8 @@ interface TerminalProps {
   isAgentRunning?: boolean;
   stopAgent?: () => void;
   isReconnected?: boolean;
+  /** Its shell is still on the way. */
+  isStarting?: boolean;
   /** Restored pane whose SSH/remote backend is unreachable — show its last snapshot. */
   isDisconnected?: boolean;
   /** Saved terminal history to write directly to xterm on mount (loaded sync tabs). */
@@ -118,7 +120,7 @@ const repaint = (term: Xterm | null) => {
   } catch { /* non-critical */ }
 };
 
-const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = false, opensWords = false, isActive, isAgentRunning = false, stopAgent, isReconnected, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, shell }: TerminalProps) => {
+const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = false, opensWords = false, isActive, isAgentRunning = false, stopAgent, isReconnected, isStarting, isDisconnected, pendingHistory, onScrolledUpChange, onReading, selectionMode, onWindows = false, shell }: TerminalProps) => {
   const terminalRef = useRef<HTMLDivElement>(null);
 
   const xtermRef = useRef<Xterm | null>(null);
@@ -144,7 +146,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
   const lastQuery = useRef("");
 
   // In a browser it can take a moment until the terminal is there. Nobody sees it being put together.
-  const comesLater = (!!isReconnected || !!pendingHistory) && !!isActive && !isElectronApp();
+  const comesLater = (!!isReconnected || !!isStarting || !!pendingHistory) && !!isActive && !isElectronApp();
   const [loading, setLoading] = useState(comesLater);
   useEffect(() => {
     if (!loading) return;

@@ -276,7 +276,7 @@ export function registerTerminalHandlers(
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
-    async (_event, { cols, rows, cwd, reconnectId, of }) => {
+    async (_event, { cols, rows, cwd, newId, reconnectId = newId, of }) => {
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.

@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, opened, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, opened, opens, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
@@ -996,7 +996,16 @@ const askPowerShell = (command: string, env: Record<string, string> = {}) =>
     encoding: "utf8", timeout: 5000, windowsHide: true, env: { ...process.env, ...env },
   });
 
-async function handleInvoke(
+/** A page opens a terminal, or makes one under an id of its own. Whatever else it wants of that one waits until it is there. */
+async function handleInvoke(...asked: Parameters<typeof answerInvoke>): ReturnType<typeof answerInvoke> {
+  const [channel, data, clientId] = asked;
+  const id = channel === "terminal.create" ? data?.newId : channel === "app.open" ? data?.sessionId : undefined;
+  if (typeof id === "string" && id) return opens(id, clientId, answerInvoke(...asked));
+  await opened(data, clientId);
+  return answerInvoke(...asked);
+}
+
+async function answerInvoke(
   channel: string,
   data: any,
   clientId: string,
@@ -1029,7 +1038,6 @@ async function handleInvoke(
   }
 
   await appListed(data);
-  await opened(data, clientId);
   const aboutApp = sshOnly ? undefined : askAboutApp(channel, data, clientId, pushEvent);
   if (aboutApp) return aboutApp;
   if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, data, ssh.sshSessions, sshOnly);
@@ -1287,6 +1295,8 @@ async function handleInvoke(
 
 function handleSend(channel: string, data: any, clientId: string) {
   if (channel === "page.here") return caller.page(clientId, data);
+  const comes = opened(data, clientId);
+  if (comes) return void comes.then(() => handleSend(channel, data, clientId));
   if (keepsApart && !mayReach(partsOf(clientId)[0], data)) return;
   // SSH-only mode: only allow send channels for SSH sessions
   if (sshOnly) {
