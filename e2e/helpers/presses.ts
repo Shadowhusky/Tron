@@ -6,6 +6,8 @@ const look = (page: Page) =>
   page.evaluate(() => {
     const copy = document.body.cloneNode(true) as HTMLElement;
     copy.querySelectorAll(".xterm, script, style").forEach((el) => el.remove());
+    // A row that is only highlighted has not answered yet.
+    copy.querySelectorAll("[data-here]").forEach((el) => el.removeAttribute("data-here"));
     const fields = [...document.querySelectorAll<HTMLInputElement>("input, textarea, select")].map((el) => (el.type === "checkbox" || el.type === "radio" ? el.checked : el.value));
     const at = document.activeElement as HTMLElement | null;
     const scrolls = [...document.querySelectorAll("*")].filter((el) => el.scrollTop).map((el) => Math.round(el.scrollTop));

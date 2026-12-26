@@ -29,12 +29,13 @@ export function useGrow(open: boolean, changed: string) {
   useLayoutEffect(() => {
     const before = height.current;
     height.current = row.current!.offsetHeight;
+    // What changes nothing about the height leaves a row that is on its way alone.
     if (!before || before === height.current) return;
     const velocity = covered.getVelocity();
     covered.jump(covered.get() + height.current - before);
-    const growing = animate(covered, 0, still ? { duration: 0 } : { ...spring, velocity });
-    return () => growing.stop();
+    animate(covered, 0, still ? { duration: 0 } : { ...spring, velocity });
   }, [changed, still, covered]);
+  useEffect(() => () => covered.stop(), [covered]);
 
   useEffect(() => {
     if (!open) return;

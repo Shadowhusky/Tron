@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { Agents } from "../helpers/agents";
 import { mayPress, pressEverything, TAKES_MS, type Screens } from "../helpers/presses";
@@ -62,6 +63,10 @@ test("every press on a phone leads somewhere", async ({ browser }) => {
   const server = await TestServer.start();
   const agents = new Agents(server.home);
   await server.stop();
+  fs.writeFileSync(server.file("ssh-profiles.json"), JSON.stringify([
+    { id: "a", name: "studio", host: "127.0.0.1", port: 9, username: "dev", authMethod: "password", savedPassword: "x" },
+    { id: "b", name: "attic", host: "127.0.0.1", port: 9, username: "sam", authMethod: "password" },
+  ]));
   await server.start(agents.env);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   // Nothing opens beside the page, and what is copied is only noted.

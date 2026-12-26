@@ -5,10 +5,13 @@ import { expect, test } from "../fixtures/app";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { startModel } from "../helpers/model";
+import { TestServer } from "../helpers/server";
 import { openProvider, openSettings } from "../helpers/settings";
 import { onWindows } from "../helpers/shell";
 import { startMachine } from "../helpers/ssh";
 import { expectTidy } from "../helpers/tidy";
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 // People press the word at the end of a row. Every press leads somewhere, and what is missing is marked.
 
@@ -77,6 +80,52 @@ test("a password that was not saved is asked for at once, also after a double cl
   await page.getByRole("button", { name: "Connect attic-pi" }).click();
   await expect(attic.locator(".connect-end > p")).toHaveText("Type the password for sam.");
   await isMarked(password);
+});
+
+test("a machine opens all the way, also when somebody types before it is open", async ({ page }) => {
+  await page.evaluate(
+    (attic) => window.electron!.ipcRenderer.invoke("ssh.profiles.write", [attic]),
+    { id: "attic", name: "attic-pi", host: "127.0.0.1", port: 9, username: "sam", authMethod: "password" },
+  );
+  await page.locator(sel.connectMachine).click();
+  const attic = page.locator(".connect-row", { hasText: "attic-pi" });
+  await attic.locator(".connect-pick").click();
+  await page.keyboard.type("x");
+  // Its lower edge is uncovered last, and Connect stands there.
+  await attic.getByRole("button", { name: "Connect", exact: true }).click({ timeout: 3_000 });
+});
+
+test("on a phone one tap opens the options of a machine, whatever the row shows then", async ({ browser }) => {
+  const server = await TestServer.start();
+  const saved = ["studio", "attic"].map((name) => ({ id: name, name, host: "127.0.0.1", port: 9, username: "sam", authMethod: "password" }));
+  fs.writeFileSync(server.file("ssh-profiles.json"), JSON.stringify(saved));
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const phone = await context.newPage();
+    await phone.goto(await server.invite("?skip-setup=true"));
+    await phone.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    await phone.locator(sel.connectMachine).tap();
+    for (const { name } of saved) {
+      const row = phone.locator(".connect-row", { hasText: name });
+      await row.getByRole("button", { name: `Options for ${name}` }).tap();
+      await expect(row.getByRole("button", { name: "More options" })).toBeVisible();
+      // The last thing that was tapped looks as if a mouse were above it.
+      await phone.locator("#connect-title").tap();
+      await expectTidy(phone, `the options of ${name}`);
+      await row.getByRole("button", { name: `Close ${name}` }).tap();
+    }
+    // What the row at the top does with Enter is there as well, beside its options.
+    await phone.locator(sel.remoteAddress).fill("att");
+    const attic = phone.locator(".connect-row[data-here]", { hasText: "attic" });
+    await expect(attic.locator(".connect-slot > .button")).toBeVisible();
+    await expectTidy(phone, "a machine that was found");
+    if (process.env.LOOK_OUT) await phone.screenshot({ path: `${process.env.LOOK_OUT}/machine-found-phone.png` });
+    await attic.getByRole("button", { name: "Options for attic" }).tap();
+    await expect(attic.or(phone.locator(".connect-row[data-open]")).getByRole("button", { name: "More options" })).toBeVisible();
+  } finally {
+    await context.close();
+    await server.end();
+  }
 });
 
 test("the key of an empty box brings the words forward that say what to type", async ({ page }) => {

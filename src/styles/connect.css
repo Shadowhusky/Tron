@@ -351,9 +351,10 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   .connect-pick > small { font-size: 13.5px; line-height: 18px; }
   .connect-slot { font-size: 14px; }
   :is(.connect-slot > .button, .connect-cancel) { min-height: 40px; padding: 7px 14px; border-radius: 9px; font-size: 14px; }
-  /* Always there without a mouse, so it stands at the end of the row and not in the middle. */
-  .connect-row:not([data-here]) .connect-options { order: 1; margin-right: -14px; }
-  .connect-row:not([data-here]) .connect-slot { width: auto; padding-right: 6px; }
+  /* Always there without a mouse, so it stands at the end of the row. A tap also highlights the row, and may not move it away from the finger. */
+  .connect-row:not([data-open]) .connect-options { order: 1; margin-right: -14px; }
+  .connect-row:not([data-open]) .connect-slot { width: auto; padding-right: 6px; }
+  .connect-row[data-here]:not([data-open]) .connect-slot { width: 104px; }
   .connect-options::after { content: ""; position: absolute; inset: -8px -2px; }
   .connect-cell > p { font-size: 14px; }
   .connect-cell > p > button { margin: -12px 0; padding: 12px 0; }
