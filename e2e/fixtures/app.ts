@@ -51,7 +51,7 @@ async function dismissOnboarding(page: Page): Promise<void> {
   await page.reload();
 }
 
-export function launchTron(profilePath: string, env: Record<string, string> = {}, more: string[] = []): Promise<ElectronApplication> {
+export function launchTron(profilePath: string, env: Record<string, string> = {}, more: string[] = [], isShown = process.env.SHOW_UI === "true"): Promise<ElectronApplication> {
   // A finished package instead of the build: TRON_TEST_PACKAGE=release/linux-unpacked/tron
   const executablePath = process.env.TRON_TEST_PACKAGE;
   const app = executablePath ? (process.platform === "linux" ? ["--no-sandbox"] : []) : [path.resolve(__dirname, "../../dist-electron/main.js")];
@@ -61,7 +61,7 @@ export function launchTron(profilePath: string, env: Record<string, string> = {}
   fs.writeFileSync(path.join(home, ".zshrc"), "", { flag: "a" });
   return _electron.launch({
     executablePath,
-    args: ["--mute-audio", "--disable-notifications", "--use-mock-keychain", ...app, ...(process.env.SHOW_UI === "true" ? [] : ["--hidden", "--headless", "--screen-info={2560x1440}"]), ...more],
+    args: ["--mute-audio", "--disable-notifications", "--use-mock-keychain", ...app, ...(isShown ? [] : ["--hidden", "--headless", "--screen-info={2560x1440}"]), ...more],
     env: { ...plainEnvironment(), ...env, ...homeAt(home), CFFIXED_USER_HOME: home, NODE_ENV: "test", TRON_TEST_PROFILE: profilePath, TRON_TEST_TAILSCALE: path.join(profilePath, "tailscale") },
   });
 }

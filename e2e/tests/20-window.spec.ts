@@ -94,6 +94,32 @@ test("on a Mac a closed window ends nothing, and the Dock brings it back", async
   await expect(sessions).toHaveCount(2);
 });
 
+test("a window that fills the screen leaves that before it goes", async () => {
+  test.skip(process.platform !== "darwin" || !process.env.CI, "It needs a window on the screen, which would get in the way of whoever sits there.");
+  const profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION }));
+  const app = await launchTron(profile, {}, [], true);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator(".xterm-screen").first()).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("tron_stays_told", "true"));
+    const state = () => app.evaluate(({ BrowserWindow }) => [BrowserWindow.getAllWindows()[0].isVisible(), BrowserWindow.getAllWindows()[0].isFullScreen()]);
+    await app.evaluate(({ BrowserWindow }) => new Promise<void>((done) => {
+      const [win] = BrowserWindow.getAllWindows();
+      win.once("enter-full-screen", () => done());
+      win.setFullScreen(true);
+    }));
+    expect(await state()).toEqual([true, true]);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    await expect.poll(state).toEqual([false, false]);
+    await app.evaluate(({ app }) => void app.emit("activate", {}, false));
+    await expect.poll(state).toEqual([true, false]);
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
 test("shells outlive a page that crashes", async ({ electronApp, page }) => {
   await shell(page, `${setVariable("KEPT", "yes")}\r`);
   await page.waitForTimeout(500);

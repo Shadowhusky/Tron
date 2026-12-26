@@ -87,6 +87,8 @@ test("a phone hears of an agent there that waits, and answers it", async ({ page
     await expect(waits.locator(".session-note")).toHaveText("Needs you", { timeout: 15_000 });
     await look(phone, "their-agent-waits");
     await waits.locator(".session-open").tap();
+    // What it says is kept over there. So nobody waits for its words here, and the terminal is there at once.
+    await expect(phone.locator(".workspace-tab[data-active] .shell-screen:not([data-waiting])")).toBeVisible({ timeout: 3_000 });
     await expectScreen(shell(phone)).toContain("Run the tests?");
     await shell(phone).tap();
     await phone.keyboard.type("1");
