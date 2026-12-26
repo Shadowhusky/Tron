@@ -46,6 +46,23 @@ test.describe("Web Mode", () => {
     await expect(words).toHaveCount(0);
   });
 
+  test("the page is there before its first shell has started", async ({ browser, server }) => {
+    const other = await (await browser.newContext()).newPage();
+    const waiting: (() => void)[] = [];
+    let isLate = true;
+    await other.routeWebSocket(/\/ws\?v=2/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => (isLate && String(message).includes('"terminal.create"') ? void waiting.push(() => server.send(message)) : server.send(message)));
+    });
+    await other.goto(await server.invite("?skip-setup=true"));
+    await expect(other.locator(sel.boxText)).toBeVisible({ timeout: 10_000 });
+    expect(waiting.length).toBeGreaterThan(0);
+    isLate = false;
+    waiting.forEach((send) => send());
+    await expectScreen(other.locator(".xterm-screen").first(), 15_000).toMatch(/\S/);
+    await other.context().close();
+  });
+
   test("a part of the page that does not arrive at once comes a little later", async ({ page }) => {
     let missing = 2;
     await page.route(/\/assets\/ConnectPage-[^/]+\.js/, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));

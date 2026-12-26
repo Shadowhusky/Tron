@@ -771,9 +771,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const isHere = isElectronApp() && (await Promise.race([starts, new Promise<null>((resolve) => setTimeout(resolve, SOON_MS, null))]));
     if (isHere) return add(isHere);
     add({ id: newId, title: "Terminal", isStarting: true, ...(isFromApp() && { inApp: { isMadeHere: true } }) });
-    const made = await starts;
-    if (made.inApp) await heardOf(newId);
-    updateSession(newId, { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId), exited: made.id === newId ? made.exited : 1, noShell: made.noShell });
+    void starts.then(async (made) => {
+      if (made.inApp) await heardOf(newId);
+      updateSession(newId, { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId), exited: made.id === newId ? made.exited : 1, noShell: made.noShell });
+    });
   };
 
   /** Something is always open. A device shows what the app has, before it asks for one more. */
