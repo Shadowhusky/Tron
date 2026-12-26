@@ -2,6 +2,7 @@ import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
 import { startModel } from "../helpers/model";
 import { useServer } from "../helpers/settings";
+import { expectTidy } from "../helpers/tidy";
 
 test.describe("Place, model and context", () => {
   let model: Awaited<ReturnType<typeof startModel>>;
@@ -28,6 +29,7 @@ test.describe("Place, model and context", () => {
     await page.locator(sel.contextRing).click();
     const sheet = page.locator(sel.contextSheet);
     await expect(sheet).toContainText("%");
+    await expectTidy(page, "what the model can see");
     await sheet.getByRole("button", { name: "Shorten it now" }).click();
     await expect(sheet.getByRole("status")).toHaveText(/^Shortened\. It takes \d+% now\.$/);
     await page.keyboard.press("Escape");

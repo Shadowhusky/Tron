@@ -6,15 +6,17 @@ import { sel } from "../helpers/selectors";
 import { openSettings } from "../helpers/settings";
 import { runsNode } from "../helpers/shell";
 import { typeInTerminal } from "../helpers/terminal";
+import { expectTidy } from "../helpers/tidy";
 
 // A new version is offered beside the work, and never in its way.
 
+const OWN_NOTES = fs.readFileSync(path.join(import.meta.dirname, "../../build/release-notes.md"), "utf8");
 const NOTES = "Read what an agent changed.\n\n## New\n\n- **Changes.** Mark lines and answer.\n- <img src=x onerror=\"window.harmed = true\"> See [the page](https://example.org/new).\n";
 
 /** Stands in for the part that talks to GitHub and to the installer. */
 async function pretend(app: ElectronApplication, notes = NOTES) {
   const none = { status: "idle", updateInfo: { version: "9.9.0", releaseNotes: notes }, downloadProgress: null, failed: null, lastError: null };
-  await app.evaluate(({ app, BrowserWindow, ipcMain }, { notes, none }) => {
+  await app.evaluate(({ app, BrowserWindow, ipcMain }, { none }) => {
     const asked: string[] = [];
     const now = { asked, told: none, isFree: false };
     Object.assign(globalThis, { now });
@@ -29,14 +31,11 @@ async function pretend(app: ElectronApplication, notes = NOTES) {
     ipcMain.handle("updater.isFree", () => now.isFree);
     ipcMain.removeHandler("updater.getStatus");
     ipcMain.handle("updater.getStatus", () => now.told);
-    for (const name of ["checkForUpdates", "downloadUpdate", "quitAndInstall", "notes"]) {
+    for (const name of ["checkForUpdates", "downloadUpdate", "quitAndInstall"]) {
       ipcMain.removeHandler(`updater.${name}`);
-      ipcMain.handle(`updater.${name}`, () => {
-        asked.push(name);
-        return name === "notes" ? notes : undefined;
-      });
+      ipcMain.handle(`updater.${name}`, () => void asked.push(name));
     }
-  }, { notes, none });
+  }, { none });
   return {
     asked: () => app.evaluate(() => (globalThis as unknown as { now: { asked: string[] } }).now.asked),
     /** Nobody touches the computer. */
@@ -68,6 +67,7 @@ test("a new version is offered, downloaded and installed without getting in the 
   await expect(dialog(page).getByRole("heading", { name: "New", exact: true })).toBeVisible();
   await expect(dialog(page).getByRole("listitem")).toHaveCount(2);
   await expect(dialog(page).locator("img")).toHaveCount(0);
+  await expectTidy(page, "what is new in the next version");
   expect(await page.evaluate(() => "harmed" in window)).toBe(false);
   await dialog(page).getByRole("button", { name: "Later" }).click();
   await expect(dialog(page)).toHaveCount(0);
@@ -100,6 +100,14 @@ test("a new version is offered, downloaded and installed without getting in the 
   await expect.poll(asked).toEqual(["downloadUpdate", "downloadUpdate", "quitAndInstall"]);
   await tell({ status: "installing" });
   await expect(page.getByRole("dialog")).toContainText("Tron restarts by itself.");
+});
+
+test("a release without notes of its own says where to read them", async ({ page, electronApp }) => {
+  const { tell } = await pretend(electronApp, "");
+  await tell({ status: "available" });
+  await notice(page).getByRole("button", { name: /See what is new/ }).click();
+  await expect(dialog(page)).toContainText("Its notes are on GitHub.");
+  await expectTidy(page, "a release without notes");
 });
 
 test("the restart waits for an agent that works, unless somebody does not", async ({ page, electronApp }) => {
@@ -152,6 +160,9 @@ test("nobody hears of a check that failed on its own, and a check that is asked 
   await expect(notice(page)).toHaveCount(0);
   await page.getByTestId("update-step").click();
   await expect.poll(asked).toEqual(["checkForUpdates"]);
+  await tell({ status: "checking", updateInfo: null });
+  await expect(page.getByTestId("update-status")).toHaveText("Looking for a new version.");
+  await expectTidy(page, "looking for a new version");
   await tell({ status: "not-available", updateInfo: null });
   await expect(page.getByTestId("update-status")).toHaveText("This is the newest version.");
 });
@@ -170,8 +181,10 @@ test("after an update Tron offers once to show what is new", async ({}, info) =>
     await expect(notice(page)).toContainText(`This is Tron ${version}`, { timeout: 15_000 });
     await notice(page).getByRole("button", { name: /See what is new/ }).click();
     await expect(dialog(page).getByRole("heading", { name: `What is new in Tron ${version}` })).toBeVisible();
-    await expect(dialog(page)).toContainText("Read what an agent changed.");
-    expect(await asked()).toEqual(["notes"]);
+    // They came with this version, so nothing has to be loaded.
+    await expect(dialog(page)).toContainText(OWN_NOTES.split("\n").find((line) => /^\w/.test(line))!.trim());
+    await expectTidy(page, "what is new in this version");
+    expect(await asked()).toEqual([]);
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(notice(page)).toHaveCount(0);

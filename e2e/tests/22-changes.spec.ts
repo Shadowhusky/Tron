@@ -11,6 +11,7 @@ import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 import { onWindows, removeFolder } from "../helpers/shell";
 import { typeInTerminal } from "../helpers/terminal";
+import { expectTidy } from "../helpers/tidy";
 
 let model: Awaited<ReturnType<typeof startModel>> | undefined;
 let project: ReturnType<typeof makeProject>;
@@ -231,12 +232,15 @@ test("work goes on in a copy, comes back all at once or not at all, and the copy
   await page.getByRole("menuitem", { name: "Go to the original" }).click();
   await expect(shown("pane-name")).toHaveText("checkout");
   await branch.click();
+  await expect(page.getByRole("menuitem", { name: /checkout copy/ })).toBeVisible();
+  await expectTidy(page, "the copies of a project");
   await page.getByRole("menuitem", { name: /checkout copy/ }).click();
   await expect(shown("pane-name")).toHaveText("checkout copy");
 
   await branch.click();
   await page.getByTestId("throw-away").click();
   await expect(page.getByRole("dialog")).toContainText(/(cart\.ts and new\.txt|new\.txt and cart\.ts) are only in this copy\./);
+  await expectTidy(page, "a question before a copy is thrown away");
   await page.getByTestId("confirm-throw-away").click();
   await expect(page.locator(".toast", { hasText: "checkout copy was thrown away." })).toBeVisible();
   await expect(shown("pane-name")).toHaveText("checkout");

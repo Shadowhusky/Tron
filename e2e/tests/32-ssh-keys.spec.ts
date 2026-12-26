@@ -5,6 +5,7 @@ import ssh2 from "ssh2";
 import { expect, test } from "../fixtures/app";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { expectTidy } from "../helpers/tidy";
 import { sshKey } from "../../src/__tests__/fixtures/sshKeys";
 
 // A machine that takes nothing but one key, as many servers do.
@@ -49,6 +50,8 @@ test("a machine lets in whoever has the right key in ~/.ssh, without a word type
   await page.locator(sel.connectMachine).click();
   await page.locator(sel.remoteAddress).fill(address);
   await page.keyboard.press("Enter");
+  await expect(page.locator(sel.hostKey)).toContainText("SHA256:");
+  await expectTidy(page, "the key of a new machine");
   await page.locator(sel.hostKey).getByRole("button", { name: /It matches/ }).click();
   await expect(page.locator(sel.connectPage)).toBeHidden();
   await expectScreen(page.locator(".xterm-screen").locator("visible=true")).toContain("LET_IN_WITH_A_KEY");
@@ -63,6 +66,7 @@ test("a locked key is named, and its passphrase is all that is missing", async (
   await page.locator(sel.hostKey).getByRole("button", { name: /It matches/ }).click();
   await expect(connect.locator(".connect-end")).toContainText("yours at ~/.ssh/id_ed25519 is locked. Type its passphrase.");
   await expect(connect.getByLabel("Passphrase", { exact: true })).toBeFocused();
+  await expectTidy(page, "a key that is locked");
   await page.keyboard.type("open sesame");
   await page.keyboard.press("Enter");
   await expect(connect).toBeHidden();

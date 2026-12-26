@@ -71,6 +71,8 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     // Some start real shells and servers, which takes a while on a busy computer.
     testTimeout: 20_000,
+    // On its way through the runner, a line that is logged in the last moment of a test ends the whole run with an error.
+    disableConsoleIntercept: true,
     hookTimeout: 20_000,
   },
   base: './', // Important: use relative paths for Electron

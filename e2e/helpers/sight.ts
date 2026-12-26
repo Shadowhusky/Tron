@@ -12,9 +12,9 @@ export async function expectInSight(page: Page, screen: string) {
 }
 
 /**
- * Finds controls and letters of which a part is missing, because something around them ends too early, and texts that
- * lie on top of each other. What can be scrolled into view is not missing. Runs in the page, so it cannot use anything
- * from outside itself.
+ * Finds controls and letters of which a part is missing, because something around them ends too early, texts that lie on
+ * top of each other, signs that have lost their shape, and parts that scroll sideways. What can be scrolled into view is
+ * not missing. Runs in the page, so it cannot use anything from outside itself.
  */
 export function readSight(): string[] {
   interface Box { left: number; top: number; right: number; bottom: number }
@@ -80,6 +80,16 @@ export function readSight(): string[] {
     // A link in a line of text wraps, and its line may end in dots.
     if (real.width < 1 || real.height < 1 || (el.tagName === "A" && getComputedStyle(el).display === "inline")) continue;
     look(cutters(el), real, nameOf(el), el.getAttribute("aria-label") || el.textContent || el.getAttribute("placeholder") || el.title || "", 0.6);
+  }
+
+  /** Code and tables may be wider than their place, and so may a row of chips. */
+  const WIDE = ":is(pre, table, .cm-scroller, .box-chips, .answer-block, .changes-scroll), :has(> :is(pre, table, code))";
+  for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+    if (el.closest(OWN) || el.closest("svg") || !shown(el)) continue;
+    const style = getComputedStyle(el);
+    if (/auto|scroll/.test(style.overflowX) && el.clientWidth && el.scrollWidth > el.clientWidth + 1 && !el.matches(WIDE)) faults.push(`${nameOf(el)} scrolls sideways, ${el.scrollWidth}px in ${el.clientWidth}px`);
+    // In a line of text an element has no size of its own, so a wheel that turns there is only a stroke.
+    if (style.display === "inline" && /^(I|B|EM|SPAN|DIV)$/.test(el.tagName) && /^[1-9][\d.]*px$/.test(String(el.computedStyleMap().get("width")))) faults.push(`${nameOf(el)} has lost its shape in a line of text`);
   }
 
   const brush = document.createElement("canvas").getContext("2d")!;

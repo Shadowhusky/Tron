@@ -10,6 +10,7 @@ import { useServer } from "../helpers/settings";
 import { onWindows } from "../helpers/shell";
 import { connectTo, startMachine } from "../helpers/ssh";
 import { typeInTerminal } from "../helpers/terminal";
+import { expectTidy } from "../helpers/tidy";
 
 // A path in a terminal is a click away from being edited, wherever that terminal is.
 
@@ -164,6 +165,7 @@ test.describe("over SSH", () => {
     const conversation = await submit(page, "Set the price to two and add a script that prints it.");
     for (const [title] of [["it's.js"], ["price.js"], ["price.js"]]) {
       await expect(page.locator(sel.approval)).toContainText(title);
+      await expectTidy(page, "a question about a file on another machine");
       await page.waitForTimeout(600); // a press right after the question came up does not count
       await page.locator(sel.approvalAllow).click();
       await expect(page.locator(sel.approval).getByText(title)).toBeHidden();

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { sel } from "../helpers/selectors";
+import { expectTidy } from "../helpers/tidy";
 
 const SAVED = '[data-testid^="saved-tab-load-"]';
 
@@ -27,6 +28,7 @@ test.describe("Saved sessions", () => {
     const dialog = await openSaved(page);
     const row = dialog.locator(SAVED).first();
     await expect(row).toContainText(/just now|ago/);
+    await expectTidy(page, "saved sessions");
     const before = await page.locator(".workspace-tab").count();
     // At the word Open, where people press.
     const bar = dialog.locator(".saved-row .connect-bar").first();

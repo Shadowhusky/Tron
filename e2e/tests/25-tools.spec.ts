@@ -6,6 +6,7 @@ import { submit } from "../helpers/agent";
 import { isAgentRequest, startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
 import { closeSettings, openSettings, useServer } from "../helpers/settings";
+import { expectTidy } from "../helpers/tidy";
 
 const PROGRAM = fileURLToPath(new URL("../../src/__tests__/fixtures/mcp/program.mjs", import.meta.url));
 
@@ -36,12 +37,14 @@ test("a tool of another program is off until switched on, and asked for before e
     await expect(row).toContainText("5 tools", { timeout: 20_000 });
     await row.getByRole("button", { name: /^test/ }).click();
     await expect(row).toContainText("Says back what it gets.");
+    await expectTidy(page, "the tools of a server");
     await closeSettings(page);
 
     const conversation = await submit(page, "say hello with the echo tool");
     const question = page.locator(sel.approval);
     await expect(question).toContainText("Use echo from test?");
     await expect(question).toContainText("hello from tron");
+    await expectTidy(page, "a question about a tool");
     expect(asked[0]).toContain("TOOLS OF OTHER PROGRAMS");
     await page.waitForTimeout(600); // a press right after the question came up does not count
     await page.getByTestId("approval-always").click();
@@ -71,6 +74,7 @@ test("a project's own server asks before it starts, with the exact command", asy
   await row.getByRole("switch", { name: "pw" }).click();
   const ask = page.getByTestId("tool-ask");
   await expect(ask).toContainText("Start pw?");
+  await expectTidy(page, "a question before a server starts");
   await expect(ask.locator("pre")).toContainText(`${PROGRAM.includes(" ") ? `"${PROGRAM}"` : PROGRAM} good`);
   await page.getByTestId("tool-start").click();
   await expect(row).toContainText("5 tools", { timeout: 20_000 });

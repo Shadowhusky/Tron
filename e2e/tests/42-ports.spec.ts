@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures/app";
 import { clickRow } from "../helpers/screen";
 import { onWindows } from "../helpers/shell";
 import { connectTo, startMachine } from "../helpers/ssh";
+import { expectTidy } from "../helpers/tidy";
 
 // What runs on another machine opens here through a forwarded port, without anybody knowing what that is.
 
@@ -73,6 +74,8 @@ test("a port is forwarded from the menu, and what cannot work says why", async (
   await expect(form.getByRole("status")).toHaveText("Type a port, like 5173, or a host and port, like db:5432.");
   await there.fill(String(site.port));
   await expect(form.getByRole("status")).toBeEmpty();
+  await expectTidy(page, "a port that is forwarded");
+  await there.focus();
   await page.keyboard.press("Enter");
   const rows = page.getByTestId("port-forwards-popover").getByRole("listitem");
   await expect(rows).toHaveCount(1);
