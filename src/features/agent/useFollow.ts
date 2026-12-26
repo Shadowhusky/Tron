@@ -19,19 +19,12 @@ interface FollowOptions {
   saved: number | undefined;
   onSave: (top: number | undefined) => void;
   onSettled: () => void;
-  /** The first request that is drawn. When it gets lower, older ones were added above. */
-  from: number;
-  /** So many times something came in above what had been read, also to the first request itself. */
-  pieces: number;
   /** Nothing is on its way. Somebody reads in the middle, and what comes in below is not followed. */
   stays?: boolean;
 }
 
-/** Where a request ends, seen from the beginning of the first one. */
-const endIn = (content: Element, part: Element | null) => (part ? part.getBoundingClientRect().bottom - content.getBoundingClientRect().top : 0);
-
 /** Keeps the end in view for as long as the person is at the end. */
-export function useFollow({ saved, onSave, onSettled, from, pieces, stays = false }: FollowOptions) {
+export function useFollow({ saved, onSave, onSettled, stays = false }: FollowOptions) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
@@ -108,39 +101,45 @@ export function useFollow({ saved, onSave, onSettled, from, pieces, stays = fals
     }
   }, [saved, stays]);
 
-  // What is added above may not move what is being read. Not every browser takes care of that itself.
-  const above = useRef({ from, pieces });
-  /** Where the first request ended when it was drawn last. */
-  const firstEnd = useRef(0);
+  /**
+   * What comes in above may not move what is being read. Some browsers take care of that themselves, but not at the very
+   * top. So it is done here from the last moment before the page changes to the first one after, and by nobody else in
+   * between. Every other change of heights is theirs. See `InPlace`.
+   */
+  const kept = useRef<{ part: Element; bottom: number } | null>(null);
   /** Scrolling only goes by whole pixels, and what is left over would add up. */
   const rest = useRef(0);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const inside = content.current;
-    const was = above.current;
-    above.current = { from, pieces };
-    const wasFirst = inside?.children[was.from - from];
-    if (!el || !wasFirst || (from === was.from && pieces === was.pieces)) return;
+  const before = useCallback(() => {
+    const el = scroller.current!;
+    const { top } = el.getBoundingClientRect();
+    const part = [...content.current!.children].find((one) => one.getBoundingClientRect().bottom > top);
+    kept.current = part ? { part, bottom: part.getBoundingClientRect().bottom } : null;
     el.style.overflowAnchor = "none";
+  }, []);
+  const after = useCallback(() => {
+    const el = scroller.current!;
     moving.current?.stop();
     moving.current = null;
-    const taller = endIn(inside, wasFirst) - firstEnd.current;
-    firstEnd.current = endIn(inside, inside.firstElementChild);
-    const wanted = following.current ? endOf(el) : el.scrollTop + taller + rest.current;
-    el.scrollTop = wanted;
-    rest.current = wanted - el.scrollTop;
+    const { part, bottom } = kept.current ?? {};
+    if (following.current) el.scrollTop = endOf(el);
+    else if (part?.isConnected) {
+      // The end of the one above may be in sight now. It has an estimated height until it is drawn, and would grow in front of somebody.
+      part.previousElementSibling?.querySelector<HTMLElement>(".thread-body")?.style.setProperty("content-visibility", "visible");
+      // Rows can also come in above within the same request.
+      const wanted = el.scrollTop + part.getBoundingClientRect().bottom - bottom! + rest.current;
+      el.scrollTop = wanted;
+      rest.current = wanted - el.scrollTop;
+    }
     end.current = endOf(el);
     last.current = el.scrollTop;
-    const frame = requestAnimationFrame(() => (el.style.overflowAnchor = ""));
-    return () => cancelAnimationFrame(frame);
-  }, [from, pieces]);
+    el.style.overflowAnchor = "";
+  }, []);
 
   useEffect(() => {
     const el = scroller.current;
     const inside = content.current;
     if (!el || !inside) return;
     end.current = endOf(el);
-    firstEnd.current = endIn(inside, inside.firstElementChild);
     let height = el.clientHeight;
     let touching = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -181,7 +180,6 @@ export function useFollow({ saved, onSave, onSettled, from, pieces, stays = fals
       const answer = grew > el.clientHeight * WHOLE && wholeAnswer(inside.lastElementChild);
       height = el.clientHeight;
       end.current = endOf(el);
-      firstEnd.current = endIn(inside, inside.firstElementChild);
       if (following.current && !touching) {
         if (answer) {
           setFollowing(false);
@@ -212,5 +210,5 @@ export function useFollow({ saved, onSave, onSettled, from, pieces, stays = fals
     };
   }, [setFollowing, toEnd]);
 
-  return { scroller, content, away, follow, hold };
+  return { scroller, content, away, follow, hold, before, after };
 }

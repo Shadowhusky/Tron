@@ -143,7 +143,12 @@ test.describe("in the app", () => {
       scroller.evaluate((el, text) => [...el.querySelectorAll(".thread-part")].find((one) => one.querySelector("h3")!.textContent === text)!.getBoundingClientRect().top, text);
     const begins = talk(page).getByText("The conversation begins here.");
     await letGo(page, scroller);
+    // The first pieces come in while the page is slow. Then sections get their real heights one after the other.
+    const cdp = await page.context().newCDPSession(page);
+    const slowBy = (rate: number) => cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    await slowBy(12);
     for (let i = 0; i < 300 && !((await begins.count()) && (await scroller.evaluate((el) => !el.scrollTop))); i++) {
+      if (i === 20) await slowBy(1);
       await goUp(scroller, 4_000);
       await page.waitForTimeout(60);
       const was = await first();

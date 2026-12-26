@@ -16,6 +16,7 @@ import { useFindText } from "../useFindText";
 import { useFollow } from "../useFollow";
 import type { Theirs } from "../useTheirThread";
 import { Earlier } from "./Earlier";
+import { InPlace } from "./InPlace";
 import { ThreadEmpty } from "./ThreadEmpty";
 import { ThreadSection } from "./ThreadSection";
 
@@ -111,15 +112,13 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
   // The same goes for the first rows of one that goes on for hours.
   const [rested, setRested] = useState(0);
   const [hides, setHides] = useState(false);
-  const { scroller, content, away, follow, hold } = useFollow({
+  const { scroller, content, away, follow, hold, before, after } = useFollow({
     saved: scrollPosition,
     onSave: setScrollPosition,
     onSettled: () => {
       setFolded(count - added - 1);
       setRested(Math.floor((sections.at(-1)?.items.length ?? 0) / RESTS));
     },
-    from: from - added,
-    pieces,
   });
 
   const { matches, find, stop } = useFindText({ scroller, content, hold });
@@ -210,6 +209,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
       >
         <div className="thread-scroll" ref={scroller} onKeyDown={moveFocus}>
           {theirs && <Earlier isDrawn={!from} hides={hides} onNear={onEarlier} />}
+          <InPlace above={`${from - added} ${pieces}`} before={before} after={after} />
           <div ref={content}>
             {count === 0 ? (
               <ThreadEmpty />

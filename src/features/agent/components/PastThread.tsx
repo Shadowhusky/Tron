@@ -10,6 +10,7 @@ import { useFollow } from "../useFollow";
 import { useNear } from "../useNear";
 import { usePastThread } from "../usePastThread";
 import { Earlier } from "./Earlier";
+import { InPlace } from "./InPlace";
 import { ThreadSection } from "./ThreadSection";
 
 const NOTHING = () => {};
@@ -34,7 +35,7 @@ export function PastThread({ past, when, words, onBack, onGoOn }: PastThreadProp
   const [found, setFound] = useState<string>();
   if (!found && sections.length) setFound(sections.at(-1)!.key);
 
-  const { scroller, content, hold } = useFollow({ saved: 0, onSave: NOTHING, onSettled: NOTHING, from: -added, pieces, stays: true });
+  const { scroller, content, hold, before, after } = useFollow({ saved: 0, onSave: NOTHING, onSettled: NOTHING, stays: true });
   useMarked({ scroller, content }, words, { isThere: !!found, isAround });
   // Nothing comes in around it before the place itself was drawn.
   const [isDrawn, setDrawn] = useState(false);
@@ -70,6 +71,7 @@ export function PastThread({ past, when, words, onBack, onGoOn }: PastThreadProp
         <div className="thread" data-measured={isDrawn || undefined} data-there={isAround || shown === null || undefined}>
           <div ref={scroller} className="thread-scroll" tabIndex={0} aria-label="Conversation">
             {found && <Earlier isDrawn={isDrawn} hides={false} onNear={isBegun ? undefined : onEarlier} />}
+            <InPlace above={`${-added} ${pieces}`} before={before} after={after} />
             <div ref={content}>
               {sections.map((section) => <ThreadSection key={section.key} section={section} last={false} folds={section.key !== found} />)}
             </div>
