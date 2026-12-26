@@ -84,6 +84,9 @@ interface Wanted {
 type Made = Pick<TerminalSession, "id" | "noShell">;
 const stateOf = ({ noShell }: Made) => ({ exited: noShell ? 1 : null, noShell });
 
+/** A connection that breaks says nothing about a session. The next one asks again. */
+const isUnsure = (error: unknown) => error instanceof NoAnswer;
+
 /** So long the window waits for its shells, and a new session for its own. */
 const START_MS = 4_000;
 const SOON_MS = 400;
@@ -280,7 +283,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         console.warn(`[Layout] createPTY attempt ${attempt + 1} failed:`, err);
         text = sayError(err);
         // That says nothing about the shell. It starts with the next connection, or is there already.
-        if (err instanceof NoAnswer) {
+        if (isUnsure(err)) {
           await reached();
           attempt = -1;
         }
@@ -511,7 +514,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               if (inApp) {
                 const trouble = await showFromApp(oldId, oldId === activeOf(savedTabs).activeSessionId).then(() => null, (error: unknown) => error);
                 // Closed in the app meanwhile, it is gone here too. Without a connection it is asked for again as soon as there is one.
-                if (trouble && !(trouble instanceof NoAnswer)) return null;
+                if (trouble && !isUnsure(trouble)) return null;
                 if (trouble) late.push(() => isServerConnected() && showAgain(oldId));
                 newId = oldId;
               } else if (remoteUrl || sshProfileId) {
@@ -629,7 +632,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         } catch (e) {
           console.error("Failed to hydrate state:", e);
           // If the error is a server connection issue, restore tabs offline
-          if (e instanceof NoAnswer) {
+          if (isUnsure(e)) {
             const offlineTabs = restoreTabsOffline(parsed.tabs, parsed.sessionCwds || {}, parsed);
             if (offlineTabs) {
               setSessions(offlineTabs.sessions);
@@ -676,7 +679,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }
 
         if (session.inApp) {
-          await showFromApp(sessionId).catch((error: unknown) => endFromApp(sessionId, error));
+          await showFromApp(sessionId).catch((error: unknown) => !isUnsure(error) && updateSession(sessionId, { exited: 0 }));
           continue;
         }
 
@@ -1275,13 +1278,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     else setAside({ tabs: [], pane: { tabId: tab.id, leaf: panes[at], before: tab.root, after } });
   };
 
-  /** The app has closed it. A connection that breaks says nothing about that, and the next one asks again. */
-  const endFromApp = (sessionId: string, error: unknown) => {
-    if (!(error instanceof NoAnswer)) updateSession(sessionId, { exited: 0 });
-  };
   /** One more time for a terminal of the app that this page shows already. */
   const showAgain = (sessionId: string) =>
-    void showFromApp(sessionId).then(() => window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } })), (error: unknown) => endFromApp(sessionId, error));
+    void showFromApp(sessionId).then(() => window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } })), (error: unknown) => !isUnsure(error) && updateSession(sessionId, { exited: 0 }));
 
   /** The same values again change nothing, so nothing is drawn or saved again. */
   const updateSession = (sessionId: string, change: Partial<TerminalSession> | ((was: TerminalSession) => Partial<TerminalSession>)) =>
