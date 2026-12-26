@@ -265,7 +265,7 @@ export interface TerminalSession {
   /** Exit code of a shell that died mid-session — pane shows a restart overlay. Cleared on restart. */
   exited?: number | null;
   /** Why no shell has started there. `exited` is set as well. */
-  noShell?: { why: "failed"; text: string; /** What was to begin with it. */ of?: string } | ({ why: "away" } & Away);
+  noShell?: { /** What was to begin with it. */ of?: string } & ({ why: "failed"; text: string } | ({ why: "away" } & Away));
   /** Restored SSH/remote pane whose backend couldn't be reached. It keeps its last
    *  output and retries in the background; `manualOnly` (e.g. bad credentials) stops auto-retry. */
   disconnected?: {

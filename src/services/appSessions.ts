@@ -1,5 +1,5 @@
 import { IPC } from "../constants/ipc";
-import type { AppMachine } from "../types";
+import type { AppMachine, TerminalSession } from "../types";
 import { isElectronApp } from "../utils/platform";
 import { lookAgain } from "./conversations";
 import { isFromApp } from "./mode";
@@ -21,6 +21,8 @@ export interface AppSession {
   machine?: AppMachine;
   /** That one cannot be reached now, and why the app does not try again by itself. */
   away?: string;
+  /** It is on the computer itself, but no shell runs in it. */
+  noShell?: TerminalSession["noShell"];
   /** Whoever sits at the computer sees this one, or has seen it last. */
   isFront?: boolean;
   /** The agent in its terminal, when what it says can be read. Known here before the terminal has been drawn. */
@@ -81,12 +83,15 @@ export const heardOf = (id: string) =>
 export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
   if (!isFromApp()) return undefined;
   if (!list) hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
-  const there = appSessions().filter(({ id, away }) => away === undefined && !closed?.has(id));
+  const there = appSessions().filter(({ id, away, noShell }) => away === undefined && !noShell && !closed?.has(id));
   return (there.find(({ isFront }) => isFront) ?? there[0])?.id;
 }
 
 /** What a session that was begun on a device says of itself elsewhere. */
 export const placeOf = ({ name, kind }: NonNullable<AppSession["from"]>) => (kind === "computer" ? "In a browser" : `On ${name}`);
+
+/** What one says of itself in a list when no shell runs in it. */
+export const noteOfNoShell = ({ why }: NonNullable<AppSession["noShell"]>) => (why === "away" ? "Offline" : "Not started");
 
 /** From then on this page is one more screen of it. One that comes to the front is asked for its words in the same moment. */
 export async function showFromApp(sessionId: string, isInFront = false) {

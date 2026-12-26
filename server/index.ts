@@ -1052,10 +1052,10 @@ async function answerInvoke(
       if (inTheApp) return inTheApp;
       const settings = await settingsOf(device).read().catch(() => undefined);
       const { agentsComeBack } = (settings?.aiBehavior ?? {}) as { agentsComeBack?: boolean };
-      const { reconnectId, cwd, atHome } = (data ?? {}) as { reconnectId?: string; cwd?: string; atHome?: boolean };
-      const away = cwd && !terminal.sessionExists(reconnectId ?? "") ? await awayFrom(cwd) : null;
-      // One that comes back waits for its folder, as in the app. A new one starts in the home folder.
-      if (away && reconnectId && !atHome) return { sessionId: reconnectId, away };
+      const { newId, reconnectId, cwd, of, atHome, canWait } = (data ?? {}) as { newId?: string; reconnectId?: string; cwd?: string; of?: string; atHome?: boolean; canWait?: boolean };
+      const away = cwd && !terminal.sessionExists(reconnectId ?? newId ?? "") ? await awayFrom(cwd) : null;
+      // One that comes back waits for its folder, as in the app, when whoever asks knows about that. A new one starts in the home folder.
+      if (away && canWait && (of || reconnectId) && !atHome) return { sessionId: reconnectId ?? newId, away };
       return own(terminal.createSession({ ...data, cwd: away ? undefined : cwd, comesBack: agentsComeBack }, clientId, pushEvent));
     }
     case "terminal.sessionExists":

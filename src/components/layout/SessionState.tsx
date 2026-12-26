@@ -1,6 +1,6 @@
 import { useLayout } from "../../contexts/LayoutContext";
 import { useStatuses } from "../../contexts/MachineContext";
-import { placeOf } from "../../services/appSessions";
+import { noteOfNoShell, placeOf } from "../../services/appSessions";
 import { useNews } from "../../services/news";
 import { untilIs, whenIs } from "../../features/limits/words";
 import { useWaiting } from "../../services/waiting";
@@ -22,9 +22,10 @@ export function SessionNote({ sessionId }: { sessionId: string }) {
   const { sessions } = useLayout();
   const status = useStatuses().get(sessionId);
   const waits = useWaiting()[sessionId];
-  const { disconnected: lost, from } = sessions.get(sessionId) ?? {};
+  const { disconnected: lost, noShell, from } = sessions.get(sessionId) ?? {};
   if (status?.permission) return <span className="needs-you">Needs you</span>;
   if (lost) return <span data-soon={(lost.connecting && !lost.error) || undefined}>{lost.connecting ? "Connecting" : "Offline"}</span>;
+  if (noShell) return <span>{noteOfNoShell(noShell)}</span>;
   if (status?.active && status.elapsedSeconds) return <span>{formatElapsed(status.elapsedSeconds)}</span>;
   if (waits) return <span title={`Goes on ${whenIs(waits)}`}>{untilIs(waits)}</span>;
   // Somebody has begun it there.

@@ -141,6 +141,11 @@ export const limits = {
 
 const past = new PastConversations();
 export const findProjects = () => past.projects();
+
+const running = <T,>(id: string, ask: () => Promise<T>) => (host.sessions.has(id) ? ask().catch(() => null) : null);
+/** What a terminal has printed, and what it shows. A session without a shell, or on a machine that is away, has left it on the disk. */
+export const historyOf = async (id: string) => (await running(id, () => host.call("history", id))) ?? outputs.history(id);
+export const pictureOf = async (id: string, above?: number) => (await running(id, () => host.call("picture", id, above))) ?? outputs.draw(id, above);
 /** What somebody has talked about with agents in terminals of this computer. */
 export const findConversations = async ({ words, have }: Wanted = {}, who = "app") => {
   const openIn = await transcripts.openIn(host.running ? await host.call("agents") : []);
@@ -285,14 +290,14 @@ export function registerTerminalHandlers(
       // correct dimensions after mounting and registering its data listener.
       // Resizing now would trigger SIGWINCH → TUI redraw before the renderer
       // can capture the output, causing stale data in the history buffer.
-      if (reconnectId && host.sessions.has(reconnectId)) {
-        return { sessionId: reconnectId, reconnected: true };
-      }
+      const isThere = () => !!reconnectId && host.sessions.has(reconnectId);
+      if (isThere()) return { sessionId: reconnectId, reconnected: true };
 
       const wanted = cwd || os.homedir();
       const away = await awayFrom(wanted);
+      if (isThere()) return { sessionId: reconnectId, reconnected: true };
       // One that comes back waits for its folder. Started somewhere else it would forget where it belongs, and its agent.
-      if (away && reconnectId !== newId && !atHome) return { sessionId: reconnectId, away };
+      if (away && (of || reconnectId !== newId) && !atHome) return { sessionId: reconnectId, away };
 
       const { shell, args: shellArgs } = shellIntegration.detectShell();
       // Reuse old session ID when reconnecting after app restart
@@ -414,18 +419,8 @@ export function registerTerminalHandlers(
   );
 
   // Pages ask the shells' process through their port, where the answer cannot overtake the output.
-  ipcMain.handle("terminal.getHistory", async (_event, sessionId: string) => {
-    const running = host.sessions.has(sessionId) ? await host.call("history", sessionId).catch(() => null) : null;
-    // A restored pane whose SSH host is unreachable has no live session yet —
-    // show its output from the previous run.
-    return running ?? outputs.history(sessionId);
-  });
-
-  // What a terminal shows. A session without a shell has left it on the disk.
-  ipcMain.handle("terminal.getPicture", async (_event, { sessionId, above }: { sessionId: string; above?: number }) => {
-    const running = host.sessions.has(sessionId) ? await host.call("picture", sessionId, above).catch(() => null) : null;
-    return running ?? outputs.draw(sessionId, above);
-  });
+  ipcMain.handle("terminal.getHistory", (_event, sessionId: string) => historyOf(sessionId));
+  ipcMain.handle("terminal.getPicture", (_event, { sessionId, above }: { sessionId: string; above?: number }) => pictureOf(sessionId, above));
 
   // Inject saved terminal history into a session (used when loading sync tabs)
   ipcMain.handle("terminal.setHistory", (_event, { sessionId, history }: { sessionId: string; history: string }) => {

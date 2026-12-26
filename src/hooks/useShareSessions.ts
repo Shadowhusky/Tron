@@ -23,6 +23,8 @@ interface Wish {
   about?: unknown;
   /** The version of the conversation that the device has. */
   since?: number;
+  /** For a session whose folder is away. */
+  atHome?: boolean;
 }
 
 const LOOK_MS = 1_000;
@@ -54,7 +56,7 @@ function useAgentsToRead(terminals: { sessionId: string }[], names: ReturnType<t
  * are not in the list: devices sign in there themselves.
  */
 export function useShareSessions() {
-  const { tabs, sessions, activeSessionId, isHydrated, openForDevice, closePane, reconnectSSH } = useLayout();
+  const { tabs, sessions, activeSessionId, isHydrated, openForDevice, closePane, reconnectSSH, restartShell } = useLayout();
   const { machineOf } = useMachines();
   const names = useSessionNames();
   const statuses = useStatuses();
@@ -71,7 +73,8 @@ export function useShareSessions() {
       asks: busy.some(({ permission }) => permission),
       sessions: terminals.flatMap(({ sessionId: id }): AppSession[] => {
         const session = sessions.get(id);
-        if (!session || session.remoteUrl || session.exited != null) return [];
+        const { noShell } = session ?? {};
+        if (!session || session.remoteUrl || (session.exited != null && !noShell)) return [];
         const status = statuses.get(id);
         const needsYou = !!status?.permission;
         const { key, name, colour } = machineOf(id);
@@ -79,6 +82,7 @@ export function useShareSessions() {
           id, name: names.get(id) || session.title || "Terminal", working: !!status?.active && !needsYou, needsYou, ...(needsYou && status.asks && { asks: status.asks }),
           ...(isOverSsh(session) && { machine: { key, name, colour } }),
           ...(session.disconnected && { away: whyAway(session.disconnected) }),
+          ...(noShell && { noShell }),
           ...(id === front && { isFront: true }),
           ...(news.has(id) && { isNew: true }),
           ...(agents[id] && { agent: agents[id] }),
@@ -96,7 +100,7 @@ export function useShareSessions() {
   }, [isHydrated, told]);
 
   /** Where a device shows a session, only this window can do these. */
-  const grant = useHandler(async ({ n, what, device, act, about, since, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
+  const grant = useHandler(async ({ n, what, device, act, about, since, atHome, ...wish }: Wish & Parameters<typeof openForDevice>[0]) => {
     const { sessionId = "" } = wish;
     if (what === "rest") return noDeviceLooks(sessionId);
     if (what === "seen") return hasSeen(sessionId);
@@ -104,7 +108,7 @@ export function useShareSessions() {
       new: () => openForDevice(wish),
       another: () => openForDevice(wish),
       connect: () => openForDevice(wish),
-      again: () => reconnectSSH(sessionId),
+      again: () => (sessions.get(sessionId)?.noShell ? restartShell(sessionId, atHome) : reconnectSSH(sessionId)),
       conversation: async () => conversationFor(sessionId, since),
       act: async () => actHere(sessionId, act!, about),
       // It has only let go of one that was not begun there, or that somebody has opened here.

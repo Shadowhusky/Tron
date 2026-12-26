@@ -92,7 +92,8 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
         const id = pane.sessionId;
         const here = active && activeSessionId === id;
         const page = pane.contentType === "browser" || pane.contentType === "editor";
-        const lost = !!sessions.get(id)?.disconnected;
+        const { disconnected, noShell } = sessions.get(id) ?? {};
+        const lost = !!(disconnected || noShell);
         return (
           <div
             key={id}

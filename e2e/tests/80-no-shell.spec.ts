@@ -4,6 +4,7 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents } from "../helpers/agents";
 import { answers } from "../helpers/answers";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
@@ -100,6 +101,64 @@ test.describe("in the app", () => {
     await page.keyboard.type("echo still $((40 + 2))");
     await page.keyboard.press("Enter");
     await expectScreen(terminal(page)).toContain("still 42");
+  });
+
+  test("a phone sees the session that waits as well, and what it showed", async ({ browser }) => {
+    const shop = path.join(profile, "shop");
+    fs.mkdirSync(shop);
+    await page.locator(sel.boxText).fill(`cd "${shop}"; echo before $((40 + 2))`);
+    await page.keyboard.press("Enter");
+    await expectScreen(terminal(page)).toContain("before 42");
+    await expect(page.locator(sel.cwdDisplay)).toContainText("shop");
+    await quitTron(app);
+    fs.renameSync(shop, `${shop} away`);
+    await open();
+    await page.getByTestId("tab-create").click();
+    await expect(page.locator(".session-row")).toHaveCount(2);
+    await expect(page.locator(".session-row").first()).toContainText("Offline");
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      // Behind the list it begins with one that can be used.
+      await expect(phone.locator(sel.cwdDisplay).first()).toHaveText("~", { timeout: 15_000 });
+      const row = phone.locator(".session-row", { hasText: "shop" });
+      await expect(row).toContainText("Offline");
+      await look(phone, "away-phone-list");
+      await row.locator(".session-open").tap();
+      await expect(state(phone)).toContainText("The folder “shop” is not there. This session goes on when it is back.");
+      await expectScreen(terminal(phone)).toContain("before 42");
+      await expectTidy(phone, "a session whose folder is away, on a phone");
+      await look(phone, "away-phone");
+
+      fs.renameSync(`${shop} away`, shop);
+      await expect(state(phone)).toHaveCount(0, { timeout: 15_000 });
+      await phone.locator(sel.boxText).locator("visible=true").fill('echo again $((40 + 2)) in "${PWD##*/}"');
+      await phone.keyboard.press("Enter");
+      await expectScreen(terminal(phone), 15_000).toContain("again 42 in shop");
+    });
+  });
+
+  test("a saved session waits for its folder too, also when somebody on a phone gives it another one", async ({ browser }) => {
+    const shop = path.join(profile, "shop");
+    fs.mkdirSync(shop);
+    await page.locator(sel.boxText).fill(`cd "${shop}"`);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(sel.cwdDisplay)).toContainText("shop");
+    await page.locator(".session-row").first().click({ button: "right" });
+    await page.locator(sel.tabSaveRemote).click();
+    await expect(page.locator(".toast")).toContainText("Saved.");
+    fs.renameSync(shop, `${shop} away`);
+    await page.locator(sel.tabCreateDropdown).click();
+    await page.locator(sel.tabLoadSaved).click();
+    await page.locator(sel.savedTabsModal).locator(".saved-row .connect-pick").first().click();
+    await expect(state(page)).toContainText("The folder “shop” is not there.");
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      await phone.locator(".session-row", { hasText: "Offline" }).locator(".session-open").tap();
+      await state(phone).getByRole("button", { name: "Use the home folder" }).tap();
+      await expect(state(phone)).toHaveCount(0, { timeout: 15_000 });
+      await expect(state(page)).toHaveCount(0);
+      await expect(page.locator(sel.cwdDisplay).locator("visible=true")).toHaveText("~");
+    });
   });
 
   test("a shell that does not start says why, and has another try", async () => {

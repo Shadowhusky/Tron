@@ -12,12 +12,14 @@ import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
 import { machines, type SSHConnectionConfig, type SSHProfile } from "./ssh";
 import type { Heard, Order } from "./shells";
-import { agentWords, far, findConversations, findProjects, host, lastSaidIn, limits, onDevices, saidIn, saidPicture } from "./terminal";
+import { agentWords, far, findConversations, findProjects, historyOf, host, lastSaidIn, limits, onDevices, pictureOf, saidIn, saidPicture } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
+/** Why a session of this computer has no shell, see `TerminalSession.noShell`. */
+type NoShell = Partial<Record<"why" | "text" | "folder" | "drive", string>>;
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; isFront?: boolean; agent?: string; from?: From };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; noShell?: NoShell; isFront?: boolean; agent?: string; from?: From };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -35,15 +37,16 @@ let asked = 0;
 let tellServer: ((what: string, data?: unknown) => void) | null = null;
 
 const isHere = (id: string) => host.sessions.has(id);
-/** One on another computer stays open while that cannot be reached. */
-const isThere = (id: string) => far.has(id) || !!named?.some((one) => one.id === id && one.away !== undefined);
+const hasNoShell = (id: string) => !!named?.some((one) => one.id === id && one.noShell);
+/** One on another computer stays open while that cannot be reached, and so does one here that waits for its folder. */
+const isThere = (id: string) => far.has(id) || hasNoShell(id) || !!named?.some((one) => one.id === id && one.away !== undefined);
 const open = () => named && named.filter(({ id }) => isHere(id) || isThere(id));
 const tell = (order: Order) => (isHere(order.id) ? host.tell(order) : far.tell(order));
 type Method = keyof typeof far.calls;
 /** Asks for something of a session where it is. */
 const call = (method: Method, id: string, ...more: unknown[]): unknown => {
   const args = [id, ...more] as never;
-  return isHere(id) ? host.call(method, ...args) : (far.calls[method] as (...args: never) => unknown)(...args);
+  return isHere(id) || hasNoShell(id) ? host.call(method, ...args) : (far.calls[method] as (...args: never) => unknown)(...args);
 };
 
 function heard(message: Heard) {
@@ -91,6 +94,7 @@ function detach({ id, client }: Asked) {
 
 /** Asked at the screen, the answer comes after the output that is still on its way: nothing arrives twice. */
 function ask(type: "terminal.getHistory" | "terminal.getPicture", id: string, above?: number): Promise<unknown> {
+  if (hasNoShell(id)) return type === "terminal.getHistory" ? historyOf(id) : pictureOf(id, above);
   if (!isHere(id)) return Promise.resolve(call(type === "terminal.getHistory" ? "history" : "picture", id, above));
   const n = ++asked;
   return new Promise((resolve) => {
@@ -127,7 +131,7 @@ type Device = From & { id: string };
 type Granted = { value?: unknown; error?: string };
 const wishes = new Map<number, (done: Granted) => void>();
 /** What only the page of the app can do for a device, see `useShareSessions`. */
-function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect", about: { id?: string; sessionId?: string; machine?: SSHConnectionConfig; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number }, patience = PATIENCE) {
+function wish(what: "new" | "another" | "again" | "close" | "conversation" | "act" | "connect", about: { id?: string; sessionId?: string; machine?: SSHConnectionConfig; cwd?: string; of?: string; from?: Device; device?: string; act?: string; about?: unknown; since?: number; atHome?: boolean }, patience = PATIENCE) {
   const n = ++asked;
   return new Promise<unknown>((resolve, reject) => {
     const late = setTimeout(() => settle({ error: "The app did not answer." }), patience);
@@ -183,7 +187,7 @@ const answers = {
   "app.create": (about: { id?: string; cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
   "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
   "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
-  "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
+  "app.again": ({ atHome, ...asked }: Asked & { atHome: boolean }) => (opened(asked), wish("again", { sessionId: asked.id, atHome })),
   "app.seen": (asked: Asked) => {
     if (shows(asked)) page()?.webContents.send("app.wishes", { what: "seen", sessionId: asked.id });
   },
@@ -262,11 +266,12 @@ export function registerElsewhereHandlers(window: typeof page) {
     goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, isFront, agent, from }) => ({
+      .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, noShell, isFront, agent, from }) => ({
         id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(hasNews === true && { isNew: true }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),
+        ...(noShell && { noShell: Object.fromEntries((["why", "text", "folder", "drive"] as const).flatMap((what) => (noShell[what] ? [[what, String(noShell[what]).slice(0, 1_000)]] : []))) }),
       }));
     tellServer?.("app.sessionsChanged", open());
     if (isNew) for (const id of watched.keys()) tellServer?.("app.conversationChanged", { id });
