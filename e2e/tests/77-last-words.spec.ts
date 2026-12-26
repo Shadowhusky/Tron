@@ -75,12 +75,11 @@ test("the list on a phone tells sessions apart by what was said last in each", a
 
   await servingFromApp(page, async (url, ipc) => {
     const phone = await signedInBrowser(browser, url, ipc, PHONE);
-    await expectScreen(terminal(phone), 15_000).toMatch(/^hello$/m);
-    await phone.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    // The first time the list opens by itself.
     const row = (name: string) => phone.locator(".session-row", { hasText: name });
     const line = (name: string) => row(name).locator("small");
     await expect(line("Fix the total")).toHaveText("The discount was taken twice. It is in src/cart.ts.");
-    await expect(line("Write the release notes")).toHaveText("git log --oneline");
+    await expect(line("Write the release notes")).toHaveText("Bash command: git log --oneline");
     await expect(row("Write the release notes")).toContainText("Needs you");
     await expect(phone.locator(".session-row[data-here] small")).toHaveText("echo hello");
     await expectTidy(phone, "what was said last, in the list of a phone");
@@ -98,13 +97,14 @@ test("the list on a phone tells sessions apart by what was said last in each", a
 test("a notice in the app and a call to a phone bring the last words", async ({ browser }) => {
   const service = await startPushService();
   try {
-    await ask("Run all the tests");
-    await another();
     await servingFromApp(page, async (url, ipc) => {
       const phone = service.browser("phone");
       const there = await signedInBrowser(browser, url, ipc, PHONE);
+      await expectScreen(terminal(there), 15_000).toMatch(/\S/);
       await there.evaluate(([about]) => window.electron.ipcRenderer.invoke("calls.want", about), [{ ...phone.subscription, origin: url }]);
       await there.close();
+      await ask("Run all the tests");
+      await another();
       const notice = page.locator(".notice", { hasText: "Run all the tests" });
       await expect(notice.locator("small")).toHaveText("All 214 tests pass. Shall I commit it?", { timeout: 25_000 });
       await look(page, "last-words-notice");

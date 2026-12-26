@@ -162,7 +162,7 @@ async function work(steps) {
     const tool = "toolu_" + randomUUID();
     answered({ type: "tool_use", id: tool, name, input });
     say("⏺ " + name + "(" + (input.command ?? input.file_path ?? "") + ")\n");
-    const refused = asks && (await choose([" Bash command", "", "   " + input.command, "", " Do you want to proceed?"], ["Yes", "No"]));
+    const refused = asks && (await choose([LINE, " Bash command", "", "   " + input.command, "", " Do you want to proceed?"], ["Yes", "No"]));
     if (!asks) await pause(takes);
     if (busy !== mine) return;
     asked([{ type: "tool_result", tool_use_id: tool, content: refused ? "The user doesn't want to proceed with this tool use. The tool use was rejected." : got, ...((refused || failed) && { is_error: true }) }]);
