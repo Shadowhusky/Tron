@@ -27,15 +27,20 @@ const moment = () => new Promise((done) => setTimeout(done, 400));
 
 afterEach(() => started.splice(0).forEach((child) => child.kill("SIGKILL")));
 
-const LISTENER = `const s = require("net").createServer(() => {}); s.listen(Number(process.env.PORT) || 0, "127.0.0.1", () => console.log(s.address().port))`;
-
-it("takes the next port when another program has this one, and quitting leaves that program and its visitors alone", async () => {
+/** A server of ours, which answers "tron", under resources of its own. */
+function fakeServer() {
   const resources = fs.mkdtempSync(path.join(os.tmpdir(), "tron-server-"));
   const server = path.join(resources, "app.asar.unpacked", "dist-server", "index.js");
   fs.mkdirSync(path.dirname(server), { recursive: true });
   fs.writeFileSync(server, `const port = Number(process.env.TRON_PORT); require("http").createServer((q, a) => a.end("tron")).listen(port, process.env.TRON_HOST, () => process.send({ type: "ready", port }))`);
   Object.assign(process, { resourcesPath: resources });
+  return resources;
+}
 
+const LISTENER = `const s = require("net").createServer(() => {}); s.listen(Number(process.env.PORT) || 0, "127.0.0.1", () => console.log(s.address().port))`;
+
+it("takes the next port when another program has this one, and quitting leaves that program and its visitors alone", async () => {
+  const resources = fakeServer();
   const { child: listener, said: port } = await node(LISTENER);
   const { child: client } = await node(`require("net").connect(${port}, "127.0.0.1", () => console.log("in"))`);
   const { success, port: ours } = (await ask("webServer.start", Number(port), false)) as { success: boolean; port: number };
@@ -46,6 +51,16 @@ it("takes the next port when another program has this one, and quitting leaves t
   await moment();
   expect([alive(listener), alive(client)]).toEqual([true, true]);
   await expect(fetch(`http://127.0.0.1:${ours}`)).rejects.toThrow();
+  fs.rmSync(resources, { recursive: true, force: true });
+});
+
+it("keeps the port that the devices know when whoever had it is just closing", async () => {
+  const resources = fakeServer();
+  // It is gone as soon as somebody looks whether it is there.
+  const { said: port } = await node(LISTENER.replace("() => {}", "() => process.exit()"));
+  expect(await ask("webServer.start", Number(port), false)).toEqual({ success: true, port: Number(port) });
+  stopWebServerSync();
+  await moment();
   fs.rmSync(resources, { recursive: true, force: true });
 });
 

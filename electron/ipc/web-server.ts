@@ -132,18 +132,23 @@ async function becomesFree(port: number, host: string, ms: number): Promise<bool
 
 const PACKAGED_SERVER = path.join("app.asar.unpacked", "dist-server", "index.js");
 
+/** Longer than a server of ours needs to close. */
+const CLOSING_MS = 3000;
+
 /**
  * The first port from `port` on that this server can have. Another program
  * keeps its port. Only a server that an older Tron left behind is stopped, and
- * one that is just closing gets a moment.
+ * one that is just closing gets a moment: the devices know this port.
  */
 async function claimPort(port: number, host: string): Promise<number | null> {
   if (await isPortAvailable(port, host)) return port;
-  const ours = (await holdersOf(port)).filter((h) => h.command.includes(PACKAGED_SERVER));
+  const holders = await holdersOf(port);
+  const ours = holders.filter((h) => h.command.includes(PACKAGED_SERVER) || h.command.includes(getServerPath()));
   for (const { pid } of ours.filter((h) => h.ppid === 1)) {
     try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
   }
-  if (ours.length && (await becomesFree(port, host, 1500))) return port;
+  // Nobody has it when it was closed while we asked.
+  if ((ours.length || !holders.length) && (await becomesFree(port, host, CLOSING_MS))) return port;
   for (let next = port + 1; next <= port + 4; next++) {
     if (await isPortAvailable(next, host)) return next;
   }
