@@ -33,6 +33,7 @@
 /* Whose conversation this is, where there are two. */
 .thread-who { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 7px 0 10px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; }
 .thread-who svg { width: 13px; height: 13px; color: var(--ink-3); }
+.thread-who:has(> small) { padding-inline: 10px; }
 .thread-who > small { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .thread-who[aria-expanded="true"] { background: var(--press); color: var(--ink); }
 .thread-late, .thread-earlier { padding: calc((var(--head-h) - 20px) / 2) var(--inset); color: var(--ink-3); font-size: 13.5px; line-height: 20px; }
