@@ -26,6 +26,8 @@ export interface Guest {
   visit?: string;
   /** For a device that has just been let in. It is not told again. */
   token?: string;
+  /** It was just loaded, and takes what it would ask first along with the greeting. */
+  isNew?: boolean;
 }
 
 type Refusal = { why: "wrong" | "gone" | "removed" } | { why: "slow"; wait: number };
@@ -47,6 +49,13 @@ const parse = (raw: unknown): Message | null => {
     return null;
   }
 };
+/** What somebody says first, or null. Pages that have been here before don't wait until they are asked, so this listens from the start. */
+export const firstWords = (ws: WebSocket) =>
+  new Promise<Message | null>((resolve) => {
+    // What is short on its way can be very long once it is unpacked.
+    ws.once("message", (raw: Buffer) => resolve(raw.length <= STRANGER.bytes ? parse(raw) : null));
+    ws.once("close", () => resolve(null));
+  });
 /** Whether a page that asks was served from here. */
 function isOwnPage({ headers }: http.IncomingMessage) {
   const { origin = "", host, "x-forwarded-host": forwarded } = headers;
@@ -130,7 +139,7 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
   }
 
   /** Who is calling, or null for somebody who was not let in. Their connection is closed. */
-  async function letIn(ws: WebSocket, req: http.IncomingMessage): Promise<Guest | null> {
+  async function letIn(ws: WebSocket, req: http.IncomingMessage, words: ReturnType<typeof firstWords>): Promise<Guest | null> {
     const asked = new URL(req.url ?? "", "http://tron").searchParams;
     const client = text(asked.get("token"), 200);
     const isOld = asked.get("v") !== "2";
@@ -150,16 +159,13 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
     }
 
     say(ws, { type: "signin", host: greeting.host, needs: gate.needs, app: inApp });
-    const first = await new Promise<Message | null>((resolve) => {
-      ws.once("message", (raw) => resolve(parse(raw)));
-      ws.once("close", () => resolve(null));
-    });
+    const first = await words;
     if (first?.type !== "signin") {
       ws.terminate();
       return null;
     }
     const page = text(first.page, 64);
-    const tab = { page: /^[\w-]+$/.test(page) ? page : undefined, visit: text(first.visit, 64) };
+    const tab = { page: /^[\w-]+$/.test(page) ? page : undefined, visit: text(first.visit, 64), isNew: first.isNew === true };
     if (!gate.needs) {
       isKnown();
       return { device: folderOf(client || randomUUID()), ...tab };

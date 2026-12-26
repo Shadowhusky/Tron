@@ -3,6 +3,7 @@ import type { AppMachine } from "../types";
 import { isElectronApp } from "../utils/platform";
 import { lookAgain } from "./conversations";
 import { isFromApp } from "./mode";
+import { askSaidEarly, opensWithWords } from "./said";
 import { onConnectionChange } from "./ws-bridge";
 
 /** A terminal that is open in the app on the computer this page comes from. */
@@ -77,7 +78,7 @@ export const heardOf = (id: string) =>
 /** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
 export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
   if (!isFromApp()) return undefined;
-  hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
+  if (!list) hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
   const there = appSessions().filter(({ id, away }) => away === undefined && !closed?.has(id));
   return (there.find(({ isFront }) => isFront) ?? there[0])?.id;
 }
@@ -85,8 +86,10 @@ export async function nextInApp(closed?: Set<string>): Promise<string | undefine
 /** What a session that was begun on a device says of itself elsewhere. */
 export const placeOf = ({ name, kind }: NonNullable<AppSession["from"]>) => (kind === "computer" ? "In a browser" : `On ${name}`);
 
-/** From then on this page is one more screen of it. */
-export async function showFromApp(sessionId: string) {
-  await window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId });
+/** From then on this page is one more screen of it. One that comes to the front is asked for its words in the same moment. */
+export async function showFromApp(sessionId: string, isInFront = false) {
+  const opened = window.electron!.ipcRenderer.invoke(IPC.APP_OPEN, { sessionId });
+  if (isInFront && opensWithWords() && appSessions().some(({ id, agent }) => id === sessionId && agent)) askSaidEarly(sessionId);
+  await opened;
   lookAgain(sessionId);
 }

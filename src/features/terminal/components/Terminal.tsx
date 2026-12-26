@@ -17,7 +17,7 @@ import { useTheme } from "../../../contexts/ThemeContext";
 import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
-import { agentThere, agentToRead } from "../../../services/agentActivity";
+import { agentThere } from "../../../services/agentActivity";
 import type { CommandAsk } from "../../../../shared/tronCommand.cjs";
 import { setAsks } from "../../command/asks";
 import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
@@ -1046,7 +1046,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
         recall(note);
       };
 
-      const isHidden = () => isOfApp(sessionId) && (over.current.isBehind || (over.current.opensWords && !!agentToRead(sessionId)));
+      const isHidden = () => isOfApp(sessionId) && (over.current.isBehind || over.current.opensWords);
       /** In another size the program draws again, and nobody has to see it in the old one. */
       const settle = () => {
         const before = `${term.cols} ${term.rows}`;
@@ -1415,8 +1415,8 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
 
   return (
     <div className="shell" data-testid="terminal">
-      <div ref={terminalRef} className="shell-screen" data-waiting={loading || undefined} />
-      {loading && <i className="spinner" aria-label="Loading" />}
+      <div ref={terminalRef} className="shell-screen" data-waiting={loading || opensWords || undefined} />
+      {opensWords ? <p className="thread-late">Reading the conversation…</p> : loading && <i className="spinner" aria-label="Loading" />}
       {finding && <FindBar key={finding.round} finding={finding} place="the terminal" matches={matches} onFind={find} onClose={closeFind} />}
     </div>
   );

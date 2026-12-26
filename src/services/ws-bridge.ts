@@ -47,6 +47,8 @@ let sent = "";
 let sentAgain = false;
 /** The token this socket signed in with. */
 let offered = "";
+/** The socket that has signed in. */
+let introduced: WebSocket | null = null;
 /** Each load of the page is another visit, which tells a tab from its copy. */
 const visit = newId();
 
@@ -178,14 +180,21 @@ function getWsUrl(): string {
 }
 
 /** Signs in with what there is: a token, a code, or nothing where nobody has to. */
-function introduce(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
-  asked = needs ? { host, needs, app } : null;
+function introduce(socket: WebSocket) {
+  introduced = socket;
   const code = (sent = entered);
   entered = "";
-  offered = asked ? deviceToken() : "";
-  if (asked && !offered && !code) return turnBack(asked);
+  offered = deviceToken();
   const page = tabPage() || undefined;
-  socket.send(JSON.stringify({ type: "signin", token: offered || undefined, code: code || undefined, page, visit, device: describeBrowser(navigator) }));
+  socket.send(JSON.stringify({ type: "signin", token: offered || undefined, code: code || undefined, page, visit, isNew: !modeResolved, device: describeBrowser(navigator) }));
+}
+
+/** The server says what it needs. Whoever has that has given it already. */
+function hearNeeds(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
+  asked = needs ? { host, needs, app } : null;
+  if (introduced === socket) return;
+  if (asked && !deviceToken() && !entered) return turnBack(asked);
+  introduce(socket);
 }
 
 /** Back to the door, without a socket. A page that was in use loads again, so that nothing of it stays on the screen. */
@@ -235,6 +244,7 @@ function connect() {
   ws.onopen = () => {
     if (ws !== socket) return;
     lastRx = Date.now();
+    if (deviceToken() || entered) introduce(socket);
   };
 
   ws.onmessage = (event) => {
@@ -252,7 +262,7 @@ function connect() {
       pingAt = 0;
       return;
     }
-    if (msg.type === "signin") return introduce(socket, msg);
+    if (msg.type === "signin") return hearNeeds(socket, msg);
     if (msg.type === "refused" && asked) return refused(asked, msg);
     if (msg.type === "mode") {
       if (connected) return;
@@ -280,6 +290,7 @@ function connect() {
       setSshOnly(!!msg.sshOnly);
       setHostName(msg.host);
       setFromApp(!!msg.app);
+      for (const channel of (msg.early ?? []) as string[]) keepEarly(channel, undefined, answerTo(`early:${channel}`, channel));
       if (!modeResolved && _modeResolve) {
         modeResolved = true;
         _modeResolve(mode);
@@ -308,11 +319,8 @@ function connect() {
       }
     } else if (msg.type === "event" && stream.accept(msg.seq)) {
       const listeners = eventListeners.get(msg.channel);
-      if (listeners) {
-        for (const fn of listeners) {
-          fn(msg.data);
-        }
-      }
+      if (!listeners?.size) return outdate(msg.channel);
+      for (const fn of listeners) fn(msg.data);
     }
   };
 
@@ -357,7 +365,33 @@ function sendRaw(data: string) {
   }
 }
 
+/** Answers that are here before anybody has asked, or on their way. Each one is for the first who does, while it is new. */
+const early = new Map<string, Promise<unknown>>();
+const NEW_MS = 5_000;
+const keyOf = (channel: string, data?: unknown) => `${channel} ${JSON.stringify(data) ?? ""}`;
+function keepEarly(channel: string, data: unknown, answer: Promise<unknown>) {
+  const key = keyOf(channel, data);
+  const drop = () => early.get(key) === answer && early.delete(key);
+  early.set(key, answer);
+  answer.then(() => setTimeout(drop, NEW_MS), drop);
+}
+function takeEarly(channel: string, data: unknown) {
+  const key = keyOf(channel, data);
+  const answer = early.get(key);
+  early.delete(key);
+  return answer;
+}
+/** Something has changed before anybody was there to hear of it. */
+function outdate(channel: string) {
+  const about = channel.replace(/Changed$/, "");
+  for (const key of [...early.keys()]) if (key.startsWith(about)) early.delete(key);
+}
+/** Asks now what somebody will want to know in a moment. */
+export const askEarly = (channel: string, data: unknown) => keepEarly(channel, data, invoke(channel, data));
+
 function invoke(channel: string, data?: any): Promise<any> {
+  const ready = early.size ? takeEarly(channel, data) : undefined;
+  if (ready) return ready;
   if (
     connectionFailed ||
     (modeResolved && !isServerConnected()) ||
@@ -369,8 +403,15 @@ function invoke(channel: string, data?: any): Promise<any> {
       ),
     );
   }
-  return new Promise((resolve, reject) => {
-    const id = newId();
+  const id = newId();
+  const answer = answerTo(id, channel);
+  sendRaw(JSON.stringify({ type: "invoke", id, channel, data }));
+  return answer;
+}
+
+/** The answer that comes with this id. */
+const answerTo = (id: string, channel: string) =>
+  new Promise<unknown>((resolve, reject) => {
     // 120s for long-running commands (docker build, npm install, etc.)
     // Short timeout caused premature failures for legitimate operations.
     const timer = setTimeout(() => {
@@ -379,11 +420,8 @@ function invoke(channel: string, data?: any): Promise<any> {
       if (queued >= 0) messageQueue.splice(queued, 1);
       reject(new Error(`IPC invoke timeout: ${channel}`));
     }, 120000);
-
     pendingInvokes.set(id, { resolve, reject, timer });
-    sendRaw(JSON.stringify({ type: "invoke", id, channel, data }));
   });
-}
 
 function send(channel: string, data: any) {
   if (!isServerConnected()) return; // Never replay stale terminal input after reconnect.

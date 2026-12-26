@@ -28,7 +28,7 @@ import { addressesOf, inContainer, invitation } from "./addresses.js";
 import { callDevices } from "./callDevices.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
-import { openDoor } from "./door.js";
+import { firstWords, openDoor } from "./door.js";
 import { settingsWith, settingsWithout, withItsKey, withKey } from "./lent.js";
 import { placeOf, Ports } from "./ports.js";
 import { certificateSource, keepCertificate, openFront } from "./secure.js";
@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, opened, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
@@ -602,8 +602,17 @@ if (isDev) {
   });
 }
 
+/** What every page asks at its start. It gets the answers along with the greeting, for on the road each way there and back takes long. */
+const ASKED_FIRST = ["app.sessions", "ssh.profiles.read", "remote.profiles.read", "sessions.read", "config.read"];
+
 // WebSocket server
-const wss = new WebSocketServer({ server, path: "/ws", verifyClient: ({ req }: { req: http.IncomingMessage }) => isAllowed(req) });
+const wss = new WebSocketServer({
+  server,
+  path: "/ws",
+  verifyClient: ({ req }: { req: http.IncomingMessage }) => isAllowed(req),
+  // A program draws nearly the same again and again. With what was sent before in mind, a tenth of it is left.
+  perMessageDeflate: { zlibDeflateOptions: { level: 3, memLevel: 7 } },
+});
 
 // Delayed cleanup map — cancel if client reconnects within grace period
 const pendingCleanups = new Map<string, ReturnType<typeof setTimeout>>();
@@ -676,8 +685,9 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   lines.set(ws, req.socket);
   if (["x-forwarded-for", "x-forwarded-host", "forwarded"].some((header) => req.headers[header])) behind.add(ws);
   ws.on("error", () => ws.terminate());
+  const words = firstWords(ws);
   await ready;
-  const guest = await door.letIn(ws, req).catch((error: Error) => {
+  const guest = await door.letIn(ws, req, words).catch((error: Error) => {
     console.error("[Tron Web] Somebody could not sign in:", error.message);
     ws.terminate();
   });
@@ -721,8 +731,8 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   cliAgents.stopAll(clientId);
   changes.away(clientId);
 
-  // Immediately tell client which mode and restrictions we're running with
-  ws.send(JSON.stringify({ type: "mode", ...greeting, stream: replay.stream, page, token: guest.token, devices: door.gate.codes }));
+  // Immediately tell client which mode and restrictions we're running with. The token stays out of what is compressed.
+  ws.send(JSON.stringify({ type: "mode", ...greeting, stream: replay.stream, page, token: guest.token, devices: door.gate.codes, early: guest.isNew ? ASKED_FIRST : undefined }), { compress: false });
   for (const frame of replay.frames) ws.send(frame);
 
   // Push events to this specific client
@@ -738,7 +748,17 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
   terminal.updateClientPushEvent(clientId, pushEvent);
   ssh.updateClientForwardPushers(clientId, pushEvent, terminal.getSessionOwners());
 
-  ws.on("message", async (raw: Buffer) => {
+  const answer = async (id: string, channel: string, data?: unknown) => {
+    try {
+      const result = await handleInvoke(channel, data, clientId, pushEvent);
+      ws.send(JSON.stringify({ type: "invoke-response", id, result }));
+    } catch (err: any) {
+      ws.send(JSON.stringify({ type: "invoke-response", id, error: err.message }));
+    }
+  };
+  if (guest.isNew) for (const channel of ASKED_FIRST) void answer(`early:${channel}`, channel);
+
+  ws.on("message", (raw: Buffer) => {
     if (activeConnections.get(clientId) !== ws) return;
     let msg: any;
     try {
@@ -753,12 +773,7 @@ wss.on("connection", async (ws: WebSocket, req: http.IncomingMessage) => {
       // Heartbeat response — remote-bridge.ts sends these to detect zombie connections
       ws.send(JSON.stringify({ type: "pong" }));
     } else if (type === "invoke") {
-      try {
-        const result = await handleInvoke(channel, data, clientId, pushEvent);
-        ws.send(JSON.stringify({ type: "invoke-response", id, result }));
-      } catch (err: any) {
-        ws.send(JSON.stringify({ type: "invoke-response", id, error: err.message }));
-      }
+      void answer(id, channel, data);
     } else if (type === "send") {
       handleSend(channel, data, clientId);
     }
@@ -1006,6 +1021,7 @@ async function handleInvoke(
   }
 
   await appListed(data);
+  await opened(data, clientId);
   const aboutApp = sshOnly ? undefined : askAboutApp(channel, data, clientId, pushEvent);
   if (aboutApp) return aboutApp;
   if (fileTools.CHANNELS.includes(channel)) return fileTools.answer(channel, data, ssh.sshSessions, sshOnly);

@@ -128,12 +128,12 @@ const calls = {
   create,
   foreground: (id: string) => programIn(sessions.get(id)),
   atPrompt: (id: string) => atPrompt(outputs.get(id), folders.get(id)),
-  /** To look for its programs. */
   /** The sessions where an agent has said something. */
   agents: () => [...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0),
+  /** To look for its programs. */
   shellOf: (id: string) => {
     const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
-    return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id) };
+    return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id), typedAt: outputs.get(id)?.says.typedAt };
   },
   /** When somebody has typed a text there last. */
   wroteAt: (id: string) => outputs.get(id)?.says.wroteAt ?? 0,

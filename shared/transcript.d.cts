@@ -6,6 +6,8 @@ interface Shell {
   ptsName?: string;
   /** What programs there have said of themselves, see resumeReports.cjs. */
   reports?: { pid: number; words: string[] }[];
+  /** When somebody has typed there last. */
+  typedAt?: number;
 }
 /** How an agent writes down what was said. */
 export interface Language {

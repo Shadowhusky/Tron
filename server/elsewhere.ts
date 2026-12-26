@@ -106,7 +106,17 @@ const listed = () =>
 /** Before that, nobody knows whether a terminal that a device asks about is the app's. */
 export const appListed = (data: About) => (!inApp || !idOf(data) || here.isOwn(idOf(data)) ? Promise.resolve() : listed());
 
-async function open(id: string, client: string, push: EventPusher) {
+/** Those that a page is opening. It asks in the same moment for what they show. */
+const opening = new Map<string, Promise<unknown>>();
+export const opened = (data: About, client: string) => opening.get(`${client} ${idOf(data)}`)?.catch(() => {});
+
+function open(id: string, client: string, push: EventPusher) {
+  const key = `${client} ${id}`;
+  const done = attach(id, client, push).finally(() => opening.get(key) === done && opening.delete(key));
+  opening.set(key, done);
+  return done;
+}
+async function attach(id: string, client: string, push: EventPusher) {
   await askApp("app.attach", { id, client });
   if (!here.isHere(client)) {
     tellApp("app.detach", { id, client });

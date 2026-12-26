@@ -138,8 +138,12 @@ async function readPart({ key, file, cwd, language }, { place, have, earlier }) 
   return { key, cwd, ...(await readBefore(file, end, language)), ...(end === size && { isEnd: true }) };
 }
 
-/** So long nothing is asked again where no conversation was found. The system needs a moment to list the programs of a terminal. */
-const NOTHING_MS = 8_000;
+/**
+ * So long nothing is asked again where no conversation was found, for the system needs a moment to list the programs of
+ * a terminal. Whoever has typed there just now may have started an agent, so then it is asked sooner.
+ */
+const NOTHING_MS = { least: 300, most: 8_000 };
+const holdsNothing = (at, typedAt) => Date.now() - at < Math.min(NOTHING_MS.most, Math.max(NOTHING_MS.least, (at - typedAt) / 2));
 
 /** What the agents in terminals and somebody say to each other. `find(id)` gives the shell of a session and `folderOf(id)` where it is, or promises of them. */
 class Transcripts {
@@ -158,12 +162,12 @@ class Transcripts {
 
   /** Which conversation the agent in a terminal has now, and where it is kept. It says or notes that itself, and can begin another at any time. */
   async #conversation(id) {
-    const { pid, ptsName, reports = [] } = (await this.#find(id)) ?? {};
+    const { pid, ptsName, reports = [], typedAt = 0 } = (await this.#find(id)) ?? {};
     if (!pid) return null;
     const codex = await codexSays.conversationAmong(reports.filter((report) => runs(report.pid)));
     if (codex) return { ...codex, language: codexSays };
     const { shell, agent, at } = this.#known.get(id) ?? {};
-    if (shell === pid && !agent && Date.now() - at < NOTHING_MS) return null;
+    if (shell === pid && !agent && holdsNothing(at, typedAt)) return null;
     let found = shell === pid && agent && runs(agent.pid) ? await conversationAmong([agent]) : null;
     if (!found) {
       const programs = ((await programsOn({ pid, ptsName })) ?? []).filter((program) => program.pid !== pid);

@@ -446,7 +446,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const parsed = readLayout(fileLayout ?? localStorage.getItem(STORAGE_KEYS.LAYOUT));
       if (parsed) {
-        const activeOf = (tabs: Tab[]) => (tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0]).id;
+        const activeOf = (tabs: Tab[]) => tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0];
         try {
           const savedTabs = parsed.tabs;
           const savedCwds: Record<string, string> = parsed.sessionCwds || {};
@@ -482,7 +482,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
               if (inApp) {
                 // Closed in the app meanwhile, it is gone here too.
-                if (!(await showFromApp(oldId).then(() => true, () => false))) return null;
+                if (!(await showFromApp(oldId, oldId === activeOf(savedTabs).activeSessionId).then(() => true, () => false))) return null;
                 newId = oldId;
               } else if (remoteUrl || sshProfileId) {
                 // Opens at once with its last output, and connects while everything else is already in use
@@ -576,7 +576,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
             if (isElectronApp()) agents?.keepOnly(regeneratedTabs.flatMap((t) => leaves(t.root)).map((leaf) => leaf.sessionId));
             const liveIds = new Set(regeneratedTabs.map((t) => t.id));
             tabHistoryRef.current = parsed.tabHistory.filter((id) => liveIds.has(id));
-            setActiveTabId(activeOf(regeneratedTabs));
+            setActiveTabId(activeOf(regeneratedTabs).id);
             return;
           }
           // All tabs failed to reconnect — try offline restore (keep tab structure without PTYs).
@@ -588,7 +588,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               setTabs(offlineTabs.tabs);
               const offlineIds = new Set(offlineTabs.tabs.map((t) => t.id));
               tabHistoryRef.current = parsed.tabHistory.filter((id) => offlineIds.has(id));
-              setActiveTabId(activeOf(offlineTabs.tabs));
+              setActiveTabId(activeOf(offlineTabs.tabs).id);
               setServerDisconnected(true);
               return;
             }
@@ -601,7 +601,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
             if (offlineTabs) {
               setSessions(offlineTabs.sessions);
               setTabs(offlineTabs.tabs);
-              setActiveTabId(activeOf(offlineTabs.tabs));
+              setActiveTabId(activeOf(offlineTabs.tabs).id);
               setServerDisconnected(true);
               return;
             }
@@ -784,7 +784,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const openAppSession = async (id: string) => {
     try {
-      await showFromApp(id);
+      await showFromApp(id, true);
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error));
       return false;

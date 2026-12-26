@@ -8,7 +8,6 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines } from "../../contexts/MachineContext";
 import { commandSnapshot, snapshot, starterPrompts, type Starter } from "../../features/agent/assistant";
 import { WhoseThread } from "../../features/agent/components/WhoseThread";
-import { useTheirThread } from "../../features/agent/useTheirThread";
 import { useWhose } from "../../features/agent/useWhose";
 import { useWordsFirst } from "../../features/agent/useWordsFirst";
 import { describeApproval } from "../../features/box/approval";
@@ -121,11 +120,11 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   );
   const wanted = useAsk(sessionId);
   const approval = own ?? wanted?.approval ?? null;
-  const words = useWordsFirst(sessionId, active && single && !open);
-  const theirs = useTheirThread(sessionId, open || words.isLooking, words.isLooking);
+  const words = useWordsFirst(sessionId, { isInFront: active && single, open });
+  const { theirs } = words;
   const whose = useWhose(agent.agentThread, theirs, working);
   /** The conversation with the agent in the terminal lies over that terminal, so the box is the place to write to it. */
-  const reads = single && open && !!theirs && !whose.isOwn;
+  const reads = single && (words.isComing || (open && !!theirs && !whose.isOwn));
   const place = useBoxPlace(sessionId, { active, speaks: !!approval || working || runner.awaitingAnswer || reads });
   const { hidden, there } = place;
   const rest = short ? REST.short : REST.full;
@@ -154,7 +153,6 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   const [covers, setCovers] = useState(open);
   useMotionValueEvent(at, "change", (v) => setCovers(v > .99));
   const showWords = useHandler(() => {
-    words.settle();
     setCovers(true);
     setOpen(true);
   });
@@ -433,7 +431,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   }, ".terminal-area");
 
   const focusPane = () => {
-    words.settle();
+    words.touch();
     setFocusedSession(sessionId);
     if (!active) focusSession(sessionId);
   };
@@ -550,7 +548,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               sessionId={sessionId}
               covered={covered}
               isBehind={single && open && covers}
-              opensWords={words.isLooking}
+              opensWords={words.isComing}
               onActivity={onActivity}
               onFirstCommand={onFirstCommand}
               isActive={active}

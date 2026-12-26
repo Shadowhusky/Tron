@@ -1,0 +1,151 @@
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
+import { Agents } from "../helpers/agents";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
+import { expectScreen, firstSession } from "../helpers/screen";
+import { sel } from "../helpers/selectors";
+import { removeFolder } from "../helpers/shell";
+import { slowDown } from "../helpers/slow";
+
+/** A phone on a slow connection: what it shows until everything is there, how often it has to ask, and how much goes over the line. */
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
+
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(400), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
+const terminal = (page: Page) => page.locator(".workspace-tab[data-active] .xterm-screen:visible").first();
+const heading = (page: Page) => page.locator(sel.conversation).locator("visible=true").locator(".thread-head h3").last();
+const box = (page: Page) => page.locator(sel.boxText).locator("visible=true");
+async function run(page: Page, line: string) {
+  await terminal(page).click();
+  await page.keyboard.type(line);
+  await page.keyboard.press("Enter");
+}
+
+let profile: string;
+let agents: Agents;
+let app: ElectronApplication;
+let page: Page;
+test.beforeEach(async () => {
+  profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
+  agents = new Agents(path.join(profile, "home"));
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal" }));
+  app = await launchTron(profile, { ...process.env, HOME: agents.home, SHELL: process.env.SHELL });
+  page = await app.firstWindow();
+  await expectScreen(terminal(page), 15_000).toMatch(/\S/);
+});
+test.afterEach(async () => {
+  await quitTron(app);
+  removeFolder(profile);
+});
+async function start() {
+  await run(page, "claude");
+  await expectScreen(terminal(page), 15_000).toMatch(/^❯ ?$/m);
+}
+
+test("words that come late open by themselves, and until then the terminal keeps its size", async ({ browser }) => {
+  await start();
+  await run(page, "What is in this folder?");
+  const sizes = agents.sizes.length;
+  await servingFromApp(page, async (url, ipc) => {
+    const { code } = await ipc<{ code: string }>("devices.code");
+    const phone = await (await browser.newContext(PHONE)).newPage();
+    await slowDown(phone);
+    const waiting: (() => void)[] = [];
+    let isLate = true;
+    await phone.routeWebSocket(/./, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => server.send(message));
+      server.onMessage((message) => (isLate && String(message).includes('"said":[') ? void waiting.push(() => socket.send(message)) : socket.send(message)));
+    });
+    await phone.goto(`${url}/#${code}`);
+    const reading = phone.locator(".shell").getByText("Reading the conversation…");
+    await expect(reading).toBeVisible({ timeout: 15_000 });
+    await expect(phone.locator(sel.box).locator("visible=true")).toContainText("What you type goes to Claude Code");
+    // Whoever touches the box meanwhile does not bring up the terminal.
+    await box(phone).tap();
+    await phone.waitForTimeout(6_000);
+    await look(phone, "words-late");
+    await expect(reading).toBeVisible();
+    isLate = false;
+    waiting.forEach((send) => send());
+    await expect(heading(phone)).toHaveText("What is in this folder?");
+    expect(agents.sizes.length).toBe(sizes);
+  });
+});
+
+test("a look just before the agent has begun does not hide what it says", async ({ browser }) => {
+  const id = await firstSession(page);
+  await servingFromApp(page, async (url, ipc) => {
+    await ipc("terminal.said", { sessionId: id });
+    await start();
+    await run(page, "What is in this folder?");
+    const phone = await signedInBrowser(browser, url, ipc, PHONE);
+    await expect(heading(phone)).toHaveText("What is in this folder?", { timeout: 15_000 });
+  });
+});
+
+test("a phone that was here before has the words after a few ways there and back", async ({ browser }) => {
+  const WAY = 1_000;
+  await start();
+  await run(page, "What is in this folder?");
+  await servingFromApp(page, async (url, ipc) => {
+    const phone = await signedInBrowser(browser, url, ipc, PHONE);
+    await expect(heading(phone)).toHaveText("What is in this folder?", { timeout: 15_000 });
+    await slowDown(phone, { roundTrip: WAY });
+    await phone.addInitScript(() => {
+      const Plain = window.WebSocket;
+      const times = ((window as unknown as { __times: Record<string, number> }).__times = {} as Record<string, number>);
+      window.WebSocket = class extends Plain {
+        constructor(...given: ConstructorParameters<typeof WebSocket>) {
+          super(...given);
+          times.calls ??= performance.now();
+        }
+      };
+      const look = () => (document.querySelector(".thread-head h3")?.textContent?.startsWith("What is") ? (times.shows = performance.now()) : requestAnimationFrame(look));
+      look();
+    });
+    await phone.reload();
+    await expect(heading(phone)).toHaveText("What is in this folder?", { timeout: 30_000 });
+    const { calls, shows } = await phone.evaluate(() => (window as unknown as { __times: Record<string, number> }).__times);
+    // Its first contact, its key against what every page asks first, and the session with its words. It was twice as many.
+    expect((shows - calls) / WAY).toBeLessThan(5);
+  });
+});
+
+test("hardly anything goes over the line while an agent works", async ({ browser }) => {
+  fs.writeFileSync(path.join(agents.bin, "fill"), "#!/bin/sh\nfor i in $(seq 1 1400); do echo \"line $i of a long build: compiled module $i in $i ms without a warning\"; done\n", { mode: 0o755 });
+  // The real one draws its last line again ten times a second.
+  fs.writeFileSync(path.join(agents.bin, "claude-draws"), `#!/bin/sh\nn=0\nwhile [ $n -lt 600 ]; do n=$((n+1)); printf '\\r\\033[2K\\033[38;5;174m* Cogitating... \\033[39m(%ss, %s tokens, esc to interrupt)' $((n/10)) $((n*7)); sleep 0.1; done\n`, { mode: 0o755 });
+  await run(page, "fill");
+  await expectScreen(terminal(page), 15_000).toContain("line 1400");
+  await servingFromApp(page, async (url, ipc) => {
+    let bytes = 0;
+    const real = new URL(url);
+    const line = net.createServer((phone) => {
+      const tron = net.connect(Number(real.port), real.hostname);
+      for (const [from, to] of [[phone, tron], [tron, phone]]) {
+        from.on("data", (data: Buffer) => ((bytes += data.length), to.write(data)));
+        from.on("close", () => to.destroy()).on("error", () => {});
+      }
+    });
+    await new Promise<void>((done) => line.listen(0, "127.0.0.1", done));
+    try {
+      const phone = await signedInBrowser(browser, `http://127.0.0.1:${(line.address() as net.AddressInfo).port}`, ipc, PHONE);
+      await expectScreen(terminal(phone), 15_000).toContain("line 1400");
+      await run(page, "claude-draws");
+      await expectScreen(terminal(phone), 15_000).toContain("Cogitating");
+      await phone.waitForTimeout(3_000);
+      bytes = 0;
+      await phone.waitForTimeout(10_000);
+      // Ten megabytes an hour would be 28 KB. It was 470 KB.
+      expect(bytes).toBeGreaterThan(200);
+      expect(bytes).toBeLessThan(28_000);
+    } finally {
+      line.close();
+    }
+  });
+});

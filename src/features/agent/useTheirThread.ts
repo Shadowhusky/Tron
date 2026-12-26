@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { Answer, Have, Holds } from "../../../shared/transcript.cjs";
+import type { Have, Holds } from "../../../shared/transcript.cjs";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { agentToRead } from "../../services/agentActivity";
+import { askSaid } from "../../services/said";
 import type { AgentStep } from "../../types";
 import { TheirThread } from "./theirThread";
 import { countSections } from "./threadModel";
@@ -61,7 +62,7 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
 
   const ask = async (agent: string, earlier: boolean): Promise<void> => {
     const now = read.current;
-    const answer = (await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_SAID, { sessionId, have: now?.have, earlier }).catch(() => null)) as Answer | null;
+    const answer = await askSaid(sessionId, now?.have, earlier).catch(() => null);
     if (!answer) return now ? undefined : setShown(null);
     const { said, isNew, cwd, ...have } = answer;
     if (!now || isNew) read.current = { have, thread: new TheirThread(said, have.key), added: 0, pieces: 0 };
@@ -98,12 +99,16 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     if (!isOpen) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
     let lookedAt = 0;
+    let isAsked = !isHurried;
     const look = () => {
       soon = undefined;
       lookedAt = Date.now();
       const agent = agentToRead(sessionId);
-      if (agent) void next(agent);
-      return !!agent;
+      if (!agent) return false;
+      if (!isAsked) setShown((was) => was ?? undefined);
+      isAsked = true;
+      void next(agent);
+      return true;
     };
     if (!look()) read.current = null;
     const stop = window.electron?.ipcRenderer?.on?.(IPC.TERMINAL_INCOMING_DATA, ({ id }: { id: string }) => {

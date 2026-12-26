@@ -68,6 +68,9 @@ export function agentThere(sessionId: string): string | null {
 /** Only these keep a conversation that Tron can read. */
 const READABLE = ["Claude Code", "Codex"];
 export function agentToRead(sessionId: string) {
-  const there = agentThere(sessionId) ?? appSessions().find(({ id }) => id === sessionId)?.agent;
+  const told = appSessions().find(({ id }) => id === sessionId);
+  // On another computer its words are kept there.
+  if (told?.machine) return null;
+  const there = agentThere(sessionId) ?? told?.agent;
   return READABLE.find((name) => name === there) ?? null;
 }

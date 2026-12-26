@@ -102,6 +102,13 @@ test.describe("The front door", () => {
     expect(await huge.untilClosed(2000)).toBe(true);
     expect(huge.heard).toHaveLength(1);
 
+    // This one is short on its way, and huge once it is unpacked.
+    const packed = connect();
+    await packed.wait((m) => m.type === "signin");
+    packed.send(JSON.stringify({ type: "signin", code: "A".repeat(4_000_000) }));
+    expect(await packed.untilClosed(2000)).toBe(true);
+    expect(packed.heard).toHaveLength(1);
+
     const silent = connect();
     await silent.wait((m) => m.type === "signin");
     expect(await silent.untilClosed(8000)).toBe(false);
