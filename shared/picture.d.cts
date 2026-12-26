@@ -15,6 +15,7 @@ export class Picture {
   clear(): void;
   take(above?: number): Drawing | null;
   read(count: number, onlyOutput?: boolean): string;
+  shows(count: number): string;
   readonly takesPastes: boolean;
   dispose(): void;
 }

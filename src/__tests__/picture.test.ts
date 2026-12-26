@@ -298,6 +298,19 @@ describe("the picture of a terminal", () => {
     expect(picture.takesPastes).toBe(true);
   });
 
+  it("tells what is on the screen from what was there before, also where that moves up when it is erased", () => {
+    for (const windows of [undefined, 26100]) {
+      const picture = new Picture({ cols: 40, rows: 10, windows });
+      picture.write("Usage limit reached\r\nContinuing automatically at 3pm\x1b[2J\x1b[HCancelled\r\n❯ ");
+      expect(picture.shows(14)).toBe("Cancelled\n❯");
+      picture.write(`\r\n${Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\r\n")}`);
+      expect(picture.shows(14)).toBe(Array.from({ length: 10 }, (_, i) => `line ${i + 2}`).join("\n"));
+      expect(picture.shows(2)).toBe("line 10\nline 11");
+      picture.dispose();
+      expect(picture.shows(2)).toBe("");
+    }
+  });
+
   it("can be emptied like the page", async () => {
     const picture = pictureOf("one\r\ntwo\r\n~ ❯ typed", 20, 3);
     picture.clear();

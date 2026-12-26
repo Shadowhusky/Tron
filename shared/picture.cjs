@@ -145,8 +145,20 @@ class Picture {
     const start = marks.findLastIndex(({ words }) => words.startsWith("TronBlockStart"));
     const over = start < 0 ? undefined : marks.slice(start).find(({ words }) => words.startsWith("TronBlockEnd"));
     const from = Math.max(0, marks[start]?.marker.line ?? 0);
+    return this.#lines(count, from, over ? over.marker.line - (over.x ? 0 : 1) : active.baseY + this.#term.rows - 1);
+  }
+
+  /** The last lines of those on the screen. What was erased can stand above it, as on Windows. */
+  shows(count) {
+    this.#catchUp();
+    if (!this.#term) return "";
+    const { baseY } = this.#term.buffer.active;
+    return this.#lines(count, baseY, baseY + this.#term.rows - 1);
+  }
+
+  #lines(count, from, end) {
+    const { active } = this.#term.buffer;
     const lines = [];
-    let end = over ? over.marker.line - (over.x ? 0 : 1) : active.baseY + this.#term.rows - 1;
     while (end >= from && !active.getLine(end)?.translateToString(true).trim()) end--;
     for (let y = end, line = ""; y >= from && lines.length < count; y--) {
       const row = active.getLine(y);
