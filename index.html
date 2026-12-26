@@ -52,7 +52,7 @@
   <body>
     <div id="root"></div>
     <!-- The empty desk, in place until the app has drawn its own. -->
-    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i><p role="status">The connection broke off. Trying again.<button type="button" id="tron-again">Try now</button></p></div>
+    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i><p role="status">The connection broke off. Trying again.<button type="button" id="tron-again">Try now</button></p><p>Loading Tron</p></div>
     <style>
       #tron-loader { --desk: #101113; --paper: #17181b; --box: #25272b; position: fixed; inset: 0; z-index: 9999; background: var(--desk); }
       .light > body > #tron-loader { --desk: #eceef1; --paper: #fff; --box: #fff; }
@@ -61,7 +61,11 @@
       #tron-loader > i:first-child { top: 8px; bottom: 108px; height: auto; background: var(--paper); }
       #tron-loader > p { display: none; position: absolute; right: 8px; bottom: 8px; left: 8px; box-sizing: border-box; height: 94px; margin: 0; padding: 0 22px; align-items: center; justify-content: space-between; gap: 16px; color: #a9aeb6; font: 14px/20px "Tron Sans", system-ui, sans-serif; }
       .light > body > #tron-loader > p { color: #5b616b; }
-      .tries > body > #tron-loader > p { display: flex; }
+      /* On a slow line it takes a while, and then the page says so. */
+      #tron-loader > p:last-child { display: flex; opacity: 0; animation: tron-slow .2s 2s forwards; }
+      @keyframes tron-slow { to { opacity: 1; } }
+      .tries > body > #tron-loader > p:first-of-type { display: flex; }
+      .tries > body > #tron-loader > p:last-child { display: none; }
       #tron-again { flex-shrink: 0; padding: 12px 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
       .light > body #tron-again { color: #121417; }
       @media (min-width: 860px) and (pointer: fine), (min-width: 1000px) { #tron-loader > :is(i, p) { left: 232px; } }

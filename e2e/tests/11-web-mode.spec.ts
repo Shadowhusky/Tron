@@ -31,6 +31,21 @@ test.describe("Web Mode", () => {
     await expect(page.locator(sel.tabBar)).toBeVisible();
   });
 
+  test("a page whose program takes a while says that it is loading", async ({ page }) => {
+    await page.route(/\/assets\/index-[^/]+\.js/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 4_000));
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "commit" });
+    const words = page.getByText("Loading Tron");
+    await expect(words).toHaveCSS("opacity", "0");
+    await expect(words).toHaveCSS("opacity", "1", { timeout: 3_500 });
+    await expect(page.getByText("The connection broke off.")).toBeHidden();
+    if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/start-slow.png` });
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
+    await expect(words).toHaveCount(0);
+  });
+
   test("a part of the page that does not arrive at once comes a little later", async ({ page }) => {
     let missing = 2;
     await page.route(/\/assets\/ConnectPage-[^/]+\.js/, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));
