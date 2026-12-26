@@ -14,6 +14,8 @@ import { expectTidy } from "../helpers/tidy";
 /** A session without a shell says why, forgets nothing, and leaves all others alone. */
 
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
+/** Windows has no short name for it. */
+const HOME = /^~$|[\\/]home$/;
 const terminal = (page: Page) => page.locator(".workspace-tab[data-active] .xterm-screen:visible").first();
 const state = (page: Page) => page.locator(".workspace-tab[data-active]").getByTestId("pane-state");
 
@@ -96,19 +98,19 @@ test.describe("in the app", () => {
     await open();
     await state(page).getByRole("button", { name: "Use the home folder" }).click();
     await expect(state(page)).toHaveCount(0);
-    await expect(page.locator(sel.cwdDisplay)).toHaveText("~");
+    await expect(page.locator(sel.cwdDisplay)).toHaveText(HOME);
     await terminal(page).click();
-    await page.keyboard.type("echo still $((40 + 2))");
+    await page.keyboard.type("echo still-$((40+2))");
     await page.keyboard.press("Enter");
-    await expectScreen(terminal(page)).toContain("still 42");
+    await expectScreen(terminal(page)).toContain("still-42");
   });
 
   test("a phone sees the session that waits as well, and what it showed", async ({ browser }) => {
     const shop = path.join(profile, "shop");
     fs.mkdirSync(shop);
-    await page.locator(sel.boxText).fill(`cd "${shop}"; echo before $((40 + 2))`);
+    await page.locator(sel.boxText).fill(`cd "${shop}"; echo before-$((40+2))`);
     await page.keyboard.press("Enter");
-    await expectScreen(terminal(page)).toContain("before 42");
+    await expectScreen(terminal(page)).toContain("before-42");
     await expect(page.locator(sel.cwdDisplay)).toContainText("shop");
     await quitTron(app);
     fs.renameSync(shop, `${shop} away`);
@@ -119,21 +121,22 @@ test.describe("in the app", () => {
     await servingFromApp(page, async (url, ipc) => {
       const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
       // Behind the list it begins with one that can be used.
-      await expect(phone.locator(sel.cwdDisplay).first()).toHaveText("~", { timeout: 15_000 });
+      await expect(phone.locator(sel.cwdDisplay).first()).toHaveText(HOME, { timeout: 15_000 });
       const row = phone.locator(".session-row", { hasText: "shop" });
       await expect(row).toContainText("No folder");
       await look(phone, "away-phone-list");
       await row.locator(".session-open").tap();
       await expect(state(phone)).toContainText("The folder “shop” is not there. This session goes on when it is back.");
-      await expectScreen(terminal(phone)).toContain("before 42");
+      await expectScreen(terminal(phone)).toContain("before-42");
       await expectTidy(phone, "a session whose folder is away, on a phone");
       await look(phone, "away-phone");
 
       fs.renameSync(`${shop} away`, shop);
       await expect(state(phone)).toHaveCount(0, { timeout: 15_000 });
-      await phone.locator(sel.boxText).locator("visible=true").fill('echo again $((40 + 2)) in "${PWD##*/}"');
+      await phone.locator(sel.boxText).locator("visible=true").fill("echo again-$((40+2))");
       await phone.keyboard.press("Enter");
-      await expectScreen(terminal(phone), 15_000).toContain("again 42 in shop");
+      await expectScreen(terminal(phone), 15_000).toContain("again-42");
+      await expect(phone.locator(sel.cwdDisplay).locator("visible=true")).toContainText("shop");
     });
   });
 
@@ -157,7 +160,7 @@ test.describe("in the app", () => {
       await state(phone).getByRole("button", { name: "Use the home folder" }).tap();
       await expect(state(phone)).toHaveCount(0, { timeout: 15_000 });
       await expect(state(page)).toHaveCount(0);
-      await expect(page.locator(sel.cwdDisplay).locator("visible=true")).toHaveText("~");
+      await expect(page.locator(sel.cwdDisplay).locator("visible=true")).toHaveText(HOME);
     });
   });
 
@@ -173,9 +176,9 @@ test.describe("in the app", () => {
     await expect(state(page)).toHaveCount(0);
     await expectScreen(terminal(page), 15_000).toMatch(/\S/);
     await terminal(page).click();
-    await page.keyboard.type("echo here $((40 + 2))");
+    await page.keyboard.type("echo here-$((40+2))");
     await page.keyboard.press("Enter");
-    await expectScreen(terminal(page)).toContain("here 42");
+    await expectScreen(terminal(page)).toContain("here-42");
   });
 
   test("a new session is there although its shell takes long", async () => {
@@ -199,9 +202,9 @@ test.describe("in the app", () => {
     await page.getByTestId(first).click();
     await expect(state(page)).toHaveCount(0);
     await terminal(page).click();
-    await page.keyboard.type("echo other $((40 + 2))");
+    await page.keyboard.type("echo other-$((40+2))");
     await page.keyboard.press("Enter");
-    await expectScreen(terminal(page)).toContain("other 42");
+    await expectScreen(terminal(page)).toContain("other-42");
   });
 });
 
@@ -216,6 +219,8 @@ test("a server of its own keeps the folder as well", async ({ browser }) => {
     await page.locator(sel.boxText).fill(`cd "${shop}"`);
     await page.keyboard.press("Enter");
     await expect(page.locator(sel.cwdDisplay)).toContainText("shop");
+    // On Windows it ends at once, and only what is on the disk by then is left.
+    await page.waitForTimeout(2_500);
     await server.stop();
     fs.renameSync(shop, `${shop} away`);
     await server.start();
@@ -226,9 +231,9 @@ test("a server of its own keeps the folder as well", async ({ browser }) => {
     await expect(state(page)).toHaveCount(0, { timeout: 20_000 });
     await expect(page.locator(sel.cwdDisplay)).toContainText("shop");
     await terminal(page).click();
-    await page.keyboard.type("pwd; echo there $((40 + 2))");
+    await page.keyboard.type("pwd; echo there-$((40+2))");
     await page.keyboard.press("Enter");
-    await expectScreen(terminal(page)).toMatch(/shop\s[^]*there 42/);
+    await expectScreen(terminal(page)).toMatch(/shop\s[^]*there-42/);
   } finally {
     await server.end();
   }

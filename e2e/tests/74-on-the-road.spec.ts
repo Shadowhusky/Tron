@@ -183,8 +183,8 @@ async function breaksAt(phone: Page, channel: string, after = 0) {
 }
 
 test("a phone that loses its connection the first time shows what is open on the computer, and begins nothing there", async ({ browser }) => {
-  await run(page, "echo already $((40 + 2))");
-  await expectScreen(terminal(page)).toContain("already 42");
+  await run(page, "echo already-$((40+2))");
+  await expectScreen(terminal(page)).toContain("already-42");
   await servingFromApp(page, async (url, ipc) => {
     const { code } = await ipc<{ code: string }>("devices.code");
     const phone = await (await browser.newContext(PHONE)).newPage();
@@ -193,7 +193,7 @@ test("a phone that loses its connection the first time shows what is open on the
     await phone.goto(`${url}/#${code}`);
     await expect(phone.getByText("The connection broke off. Trying again.")).toBeVisible();
     await look(phone, "first-without-line");
-    await expectScreen(terminal(phone), 20_000).toContain("already 42");
+    await expectScreen(terminal(phone), 20_000).toContain("already-42");
     expect(line.isDone()).toBe(true);
     await expect(page.locator(".session-row")).toHaveCount(1);
     await expect(phone.locator(sel.box).locator("visible=true").getByTestId("pane-state")).toHaveCount(0, { timeout: 15_000 });
