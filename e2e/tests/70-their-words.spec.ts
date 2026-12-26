@@ -378,8 +378,10 @@ test.describe("in the app", () => {
     await expect(sheet(page)).toContainText("37%");
     await expect(sheet(page)).toContainText("96K of 258K tokens");
     await expect(sheet(page).locator("dl > div")).toHaveText([/^5 hours34% used, resets at/, /^This week41% used, resets/]);
-    // The seconds that it has worked go from its row a moment later.
-    await expect(page.locator(".session-row")).toHaveText("home");
+    // The seconds that it has worked come and go in its row for a moment.
+    await expect(async () => {
+      for (let i = 0; i < 6; i++) await expect(page.locator(".session-row")).toHaveText("home", { timeout: 1 }).then(() => page.waitForTimeout(500));
+    }).toPass({ timeout: 40_000 });
     await expectTidy(page, "how much of the plan Codex has used");
     await look(page, "context-sheet-codex");
   });
