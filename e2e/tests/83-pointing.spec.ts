@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { isAgentRequest, startModel } from "../helpers/model";
+import { keyOf } from "../helpers/keys";
 import { clickRow, expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
@@ -80,6 +81,8 @@ async function openShop(page: Page) {
   const frame = page.frameLocator(".page-body > iframe");
   await expect(frame.locator(".pay")).toBeVisible({ timeout: 15_000 });
   const at = async (selector: string, way = { x: 0.5, y: 0.5 }) => {
+    // The glass that lies over the page meanwhile.
+    await expect(frame.locator("html > div[popover]")).toBeAttached();
     const { x, y, width, height } = (await frame.locator(selector).boundingBox())!;
     await page.mouse.move(x + width * way.x, y + height * way.y, { steps: 3 });
     await page.waitForTimeout(100);
@@ -112,6 +115,14 @@ test("what somebody points at reaches the agent, with its place in the code and 
   await expectTidy(page, "two places that somebody has pointed at");
   await page.keyboard.type("should say that tax is included");
   await look(page, "point-two");
+  // Somebody who is quicker than the picture is heard as well.
+  await click(".row:first-of-type");
+  await click("h1");
+  await expect(chips(page)).toHaveText(["1Pay now", "2Total $112.00", "3Cap $24.00", "4Your cart"]);
+  await box(page).getByRole("button", { name: "Leave out Your cart" }).click();
+  await box(page).getByRole("button", { name: "Leave out Cap $24.00" }).click();
+  await expect(field(page)).toHaveValue("should say that tax is included");
+  await field(page).focus();
   // The page has heard nothing of all this.
   expect(await frame.locator("body").evaluate(() => (window as { paid?: boolean }).paid)).toBeUndefined();
 
@@ -150,11 +161,14 @@ test("the wrong part is changed for the right one, and leaving keeps what was po
   await expect(box(page)).toHaveCount(0);
   await frame.locator(".pay").click();
   expect(await frame.locator("body").evaluate(() => (window as { paid?: boolean }).paid)).toBe(true);
-  await point.click();
+  // The page has the keys now, and the head gives them back.
+  await page.getByRole("textbox", { name: "Address" }).focus();
+  await page.keyboard.press(keyOf("pointAt"));
   await expect(chips(page)).toHaveText(["1Total $112.00"]);
   await expect(field(page)).toHaveValue("is too close to the rows");
 
   // The glass over the page lets it scroll.
+  await expect(frame.locator("html > div[popover]")).toBeAttached();
   const body = (await page.locator(".page-body").boundingBox())!;
   await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
   await page.mouse.wheel(0, 300);
@@ -175,7 +189,10 @@ test("without an agent in a terminal the model hears it, with the picture", asyn
     const { click } = await openShop(page);
     await useServer(page, model.address, "seer");
     await goTo(page, "last");
-    await page.getByRole("button", { name: "Point at something" }).click();
+    await page.keyboard.press(keyOf("commandPalette"));
+    await page.keyboard.type("point at");
+    await page.keyboard.press("Enter");
+    await expect(box(page)).toBeVisible();
     await click(".row:first-of-type");
     await expect(field(page)).toBeFocused();
     // Nothing to say yet, and the key leads to where it is said.

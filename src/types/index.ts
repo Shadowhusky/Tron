@@ -126,6 +126,7 @@ export interface HotkeyMap {
   normalSize: string;
   overview: string;
   nextCalling: string;
+  pointAt: string;
   [key: string]: string;
 }
 

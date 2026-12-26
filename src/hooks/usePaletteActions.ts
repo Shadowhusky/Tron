@@ -74,6 +74,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
       { id: "next-calling", label: "Go to the session that waits for you", hint: key("nextCalling"), section: "Sessions and panes", run: onNext },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },
       { id: "browser", label: "Open a web page", section: "Sessions and panes", run: () => openBrowserTab() },
+      isElectronApp() && !!activeSessionId?.startsWith("browser-") && { id: "point", label: "Point at something in this page", hint: key("pointAt"), section: "Sessions and panes", run: send("tron:point", { sessionId: activeSessionId }) },
       { id: "saved", label: "Saved sessions", section: "Sessions and panes", run: onOpenSaved },
       !isSshOnly() && { id: "past", label: "Go on with a past conversation", section: "Sessions and panes", run: onOpenPast },
       { id: "rename", label: "Rename this session", section: "Sessions and panes", run: send("tron:renameActiveTab") },

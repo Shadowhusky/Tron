@@ -150,6 +150,8 @@ module.exports = (wish) => {
     const marks = new Map();
     let mouse = null;
     let answer = null;
+    /** A click that came before anybody has asked for the next one. */
+    let early = null;
     let frame = 0;
 
     const under = ({ x, y }) => {
@@ -219,8 +221,8 @@ module.exports = (wish) => {
 
     host.addEventListener("pointermove", ({ clientX: x, clientY: y }) => (mouse = { x, y }));
     document.documentElement.addEventListener("pointerleave", () => (mouse = null));
-    host.addEventListener("click", ({ clientX: x, clientY: y }) => {
-      const el = answer && under({ x, y });
+    const pick = (at) => {
+      const el = under(at);
       if (!el) return;
       const { n, last } = answer;
       const before = marks.get(last)?.el;
@@ -228,7 +230,8 @@ module.exports = (wish) => {
       // Not in the picture that is taken now.
       mouse = null;
       tell({ ...about(n), touches: !!before && (before.contains(el) || el.contains(before)) });
-    });
+    };
+    host.addEventListener("click", ({ clientX: x, clientY: y }) => (answer ? pick({ x, y }) : (early = { x, y })));
     host.addEventListener("contextmenu", (e) => e.preventDefault());
     // The glass lies over everything that scrolls.
     host.addEventListener("wheel", (e) => {
@@ -260,6 +263,9 @@ module.exports = (wish) => {
         new Promise((resolve) => {
           tell(null);
           answer = Object.assign(resolve, { n, last });
+          const at = early;
+          early = null;
+          if (at) pick(at);
         }),
       wider: ({ n, by }) => {
         const mark = marks.get(n);

@@ -21,6 +21,7 @@ export const SHORTCUT_GROUPS: { name: string; shortcuts: Shortcut[] }[] = [
       { id: "splitHorizontal", label: "Split to the right", desktop: true },
       { id: "splitVertical", label: "Split downwards", desktop: true },
       { id: "splitWith", label: "Split with another machine" },
+      { id: "pointAt", label: "Point at something in a web page", desktop: true },
       { id: "maximizePane", label: "Fill the window with one pane" },
       { id: "focusPaneLeft", label: "Go to the pane on the left" },
       { id: "focusPaneRight", label: "Go to the pane on the right" },

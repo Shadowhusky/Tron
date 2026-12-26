@@ -131,6 +131,8 @@
   background: var(--scrim);
 }
 .dialog-scrim[data-align="top"] { align-items: flex-start; padding-top: 10vh; }
+/* What is closing already is in nobody's way. */
+:is(.dialog-scrim, .palette-scrim):has(> [inert]), .drawer-scrim:has(+ [inert]) { pointer-events: none; }
 .dialog {
   display: flex;
   flex-direction: column;

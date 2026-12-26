@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, MousePointerClick } from "lucide-react";
+import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { AddressField } from "../../features/pages/AddressField";
 import { PointBox } from "../../features/pages/PointBox";
 import { usePointing } from "../../features/pages/usePointing";
 import { usePage } from "../../features/pages/usePage";
 import { usePageColour } from "../../features/pages/usePageColour";
+import { formatHotkey, useHotkey } from "../../hooks/useHotkey";
 import { openUrlExternally } from "../../services/portForwards";
 import { httpFallback } from "../../utils/browserUrl";
 import { isElectronApp } from "../../utils/platform";
@@ -22,7 +24,8 @@ interface BrowserPaneProps {
 const NO_PAGE = "https://www.google.com";
 
 export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: BrowserPaneProps) {
-  const { sessions, closePane, focusSession } = useLayout();
+  const { sessions, activeSessionId, closePane, focusSession } = useLayout();
+  const { hotkeys } = useConfig();
   const frame = useRef<HTMLIFrameElement>(null);
   const page = usePage(sessionId, initialUrl === NO_PAGE ? "" : initialUrl, frame, sessions.get(sourceSessionId ?? ""));
   const colour = usePageColour(sessionId);
@@ -31,6 +34,13 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
   // The field may only come with the first place.
   const points = usePointing(sessionId, frame, loads, () => requestAnimationFrame(() => words.current?.focus()));
   const { url, outcome } = page;
+  const canPoint = isElectronApp() && outcome?.is === "loaded";
+  useHotkey("pointAt", () => activeSessionId === sessionId && canPoint && points.toggle(), [activeSessionId, sessionId, canPoint]);
+  useEffect(() => {
+    const point = (e: Event) => (e as CustomEvent).detail?.sessionId === sessionId && canPoint && points.toggle();
+    window.addEventListener("tron:point", point);
+    return () => window.removeEventListener("tron:point", point);
+  });
   const address = (outcome && "address" in outcome && outcome.address) || url;
 
   // A click inside the page only reaches this window as the loss of its focus.
@@ -77,7 +87,7 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
         }
       >
         {isElectronApp() && (
-          <button type="button" className="icon-button" aria-label="Point at something" title="Point at something and say what should change" aria-pressed={points.isOn} disabled={outcome?.is !== "loaded"} onClick={points.toggle}>
+          <button type="button" className="icon-button" aria-label="Point at something" title={`Point at something and say what should change (${formatHotkey(hotkeys.pointAt)})`} aria-pressed={points.isOn} disabled={!canPoint} onClick={points.toggle}>
             <MousePointerClick />
           </button>
         )}
