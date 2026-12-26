@@ -35,9 +35,20 @@ test.describe("Web Mode", () => {
     let missing = 2;
     await page.route(/\/assets\/ConnectPage-[^/]+\.js/, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));
     await page.reload();
-    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
-    await page.locator(sel.connectMachine).click();
-    await expect(page.locator(sel.connectPage)).toBeVisible({ timeout: 10_000 });
+    const connect = async () => {
+      await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
+      await page.locator(sel.connectMachine).click();
+    };
+    await connect();
+    // Older browsers remember for good that it has failed. There a new page helps, and that is one press away.
+    const reload = page.getByRole("button", { name: "Reload" });
+    await expect(page.locator(sel.connectPage).or(reload)).toBeVisible({ timeout: 10_000 });
+    if (await reload.isVisible()) {
+      missing = 0;
+      await reload.click();
+      await connect();
+    }
+    await expect(page.locator(sel.connectPage)).toBeVisible();
     expect(missing).toBeLessThan(0);
   });
 
