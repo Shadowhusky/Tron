@@ -29,6 +29,8 @@ test.beforeEach(async () => {
   for (const name of ["orchard", "shop"]) {
     fs.mkdirSync(folder(name), { recursive: true });
     agents.keeps(folder(name), [[`Look at the ${name}`, "Done."]]);
+    // The last one comes first, so they may not be of the same moment.
+    await new Promise((done) => setTimeout(done, 50));
   }
   agents.keeps(folder("gone"), [["A folder that is not there any more", "Done."]]);
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark" }));
