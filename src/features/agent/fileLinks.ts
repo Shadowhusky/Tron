@@ -66,6 +66,9 @@ async function markIn(paragraph: Element, cwd: string, disk: Disk) {
   }
 }
 
+/** A computer that does not answer is asked again, a little later each time. Then it stays plain text. */
+const AGAIN_MS = [1_000, 4_000, 15_000];
+
 /** Once an answer is finished and on screen, the files that it names become links, as far as they are there. */
 export function useFileLinks(answer: RefObject<HTMLElement | null>, { text, growing, sessionId, isSsh, cwd = "" }: { text: string; growing: boolean; sessionId: string; isSsh: boolean; cwd?: string }) {
   useEffect(() => {
@@ -83,8 +86,12 @@ export function useFileLinks(answer: RefObject<HTMLElement | null>, { text, grow
     const seen = new IntersectionObserver(([{ isIntersecting }]) => {
       if (!isIntersecting) return;
       seen.disconnect();
-      // Without an answer from that computer it stays plain text.
-      void look().catch(() => {});
+      void (async () => {
+        for (const wait of [...AGAIN_MS, 0]) {
+          if (stop.signal.aborted || (await look().then(() => true, () => !wait))) return;
+          await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+      })();
     });
     seen.observe(answer.current!);
     return () => {
