@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { Comebacks } from "../../shared/comebacks.cjs";
 import { PAST, PastConversations, type PartOf, type Wanted } from "../../shared/pastConversations.cjs";
+import { GoesOn, type Waiting } from "../../shared/goesOn.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
@@ -205,7 +206,7 @@ let isEnding = false;
 /** Kill all tracked child processes and PTY sessions. Persists history to disk first. */
 export async function cleanupAllServerSessions() {
   isEnding = true;
-  await comebacks.finish();
+  await Promise.all([comebacks.finish(), limits.agents.stop()]);
   histories.closeAll();
 
   shellWords.stopHidden();
@@ -442,11 +443,25 @@ export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => tra
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
+const openIn = () => transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0));
+
+/** Agents that have reached a limit of their plan and go on when it is over. `onWaiting` hears which ones wait. */
+export const limits = {
+  onWaiting: (() => {}) as (now: Waiting) => void,
+  agents: new GoesOn(() => path.join(os.homedir(), ".tron", "goes-on.json"), {
+    said: saidIn,
+    openIn,
+    wroteAt: (id) => outputs.get(id)?.says.wroteAt ?? 0,
+    type: (id, data) => writeToSession(id, data, true),
+    tell: (now) => limits.onWaiting(now),
+  }),
+};
+
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */
 export const findConversations = async ({ words, have }: Wanted = {}, who: string) => {
-  const openIn = await transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0));
-  return have === undefined ? past.find(words, openIn) : past.findSaid(words, have, openIn, who);
+  const open = await openIn();
+  return have === undefined ? past.find(words, open) : past.findSaid(words, have, open, who);
 };
 export { PAST };
 export const pastSaid = (about: PartOf) => past.read(about).catch(() => null);

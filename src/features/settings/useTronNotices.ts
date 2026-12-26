@@ -4,8 +4,9 @@ import { IPC } from "../../constants/ipc";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useKeychain } from "../../hooks/useKeychain";
-import { isElectronApp } from "../../utils/platform";
+import { isElectronApp, isTouchDevice } from "../../utils/platform";
 import { useCallsOffer } from "../calls/useCallsOffer";
+import { useLimits } from "../limits/useLimits";
 import { useUpdateNotices } from "../updates/useUpdateNotices";
 import { isWatchingJoins, onDevicesChanged, type Joined } from "./useDevices";
 import { webServerOf } from "./useWebServer";
@@ -42,6 +43,7 @@ export function useTronNotices(): TronNotice[] {
   useEffect(() => onDevicesChanged((device) => device && !isWatchingJoins() && setJoined((now) => [...now, device])), []);
 
   const offer = useCallsOffer();
+  const limits = useLimits();
   const app = isElectronApp();
   const server = webServerOf(config);
   const hide = (id: string) => setGone((now) => [...now, id]);
@@ -80,6 +82,10 @@ export function useTronNotices(): TronNotice[] {
       onOpen: app ? () => void window.electron.ipcRenderer.showItemInFolder(kept) : undefined,
       onDismiss: () => hide(kept),
     });
+  }
+  // The box of the session in front says so on a phone.
+  for (const limit of isTouchDevice() ? [] : limits) {
+    if (!limit.goesOn) notices.push({ id: limit.id, name: limit.name, text: limit.text, kind: "limit", onDismiss: () => hide(limit.id), action: { label: limit.label, run: limit.act } });
   }
   if (keychain?.locked) {
     notices.push({

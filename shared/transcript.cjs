@@ -35,7 +35,12 @@ function linesIn(bytes, { isOfUse, readLine }, start) {
   }
   return lines;
 }
-const saidIn = (bytes, language, start) => linesIn(bytes, language, start).flatMap(({ said }) => said);
+/** Numbers stand beside every answer, and only the last ones count. */
+function lastNumbers(said) {
+  const last = said.findLastIndex(({ holds }) => holds);
+  return said.filter(({ holds }, at) => !holds || at === last);
+}
+const saidIn = (bytes, language, start) => lastNumbers(linesIn(bytes, language, start).flatMap(({ said }) => said));
 
 async function readBetween(file, from, to) {
   const handle = await fs.promises.open(file, "r");

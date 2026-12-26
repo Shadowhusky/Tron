@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Answer, Have } from "../../../shared/transcript.cjs";
+import type { Answer, Have, Holds } from "../../../shared/transcript.cjs";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { agentToRead } from "../../services/agentActivity";
@@ -21,6 +21,8 @@ export interface Theirs {
   /** So many requests have come in above the first ones, in so many pieces. */
   added: number;
   pieces: number;
+  /** How full its context is, and how much of its plan is used, as far as it says so. */
+  holds?: Holds;
   /** Something was said just now. */
   isFresh: boolean;
   /** Brings what was said before. Missing at the beginning. */
@@ -73,8 +75,8 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
       if (!said.length) return isMore ? ask(agent, false) : undefined;
       now.thread.add(said);
     }
-    const { thread: { steps }, added, pieces } = read.current!;
-    setShown((was) => ({ agent, key: have.key, cwd, steps, added, pieces, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
+    const { thread: { steps, holds }, added, pieces } = read.current!;
+    setShown((was) => ({ agent, key: have.key, cwd, steps, added, pieces, holds, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
     if (!now || isNew || earlier) return;
     setIsFresh(true);
     clearTimeout(ages.current);

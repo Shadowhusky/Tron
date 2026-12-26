@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { IPC } from "../constants/ipc";
 import type { LineColour, Tab } from "../types";
 import { appSessions, watchAppSessions } from "../services/appSessions";
+import { useLimitWatch } from "../services/limits";
 import { getHostName } from "../services/mode";
 import { getRemoteHostName } from "../services/remote-bridge";
 import { useAgentStatuses, type AgentStatus } from "../hooks/useAgentStatuses";
@@ -32,9 +33,9 @@ interface MachineContextType {
   machineOf: (sessionId: string) => Machine & { colour: LineColour };
   /** The computer that runs Tron. */
   here: { name: string; colour: LineColour };
-  setColour: (key: string, colour: LineColour) => void;
   /** The colours that were given before: here, or in the app for its machines. */
   given: Record<string, LineColour>;
+  setColour: (key: string, colour: LineColour) => void;
 }
 
 const MachineContext = createContext<MachineContextType | null>(null);
@@ -85,6 +86,9 @@ const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNo
   const { sessions, closed } = useLayout();
   const statuses = useAgentStatuses();
   const byId = useMemo(() => new Map(statuses.map((s) => [s.sessionId, s])), [statuses]);
+  const open = useMemo(() => [...sessions.keys()], [sessions]);
+  const works = useMemo(() => statuses.flatMap(({ sessionId, active, permission }) => (active && !permission ? [sessionId] : [])), [statuses]);
+  useLimitWatch(open, works);
   useAgentNames();
   const inApp = useSyncExternalStore(watchAppSessions, appSessions);
   const latest = nameSessions(groups, sessions, readAgentName, (id) => inApp.find((one) => one.id === id)?.name);
@@ -127,11 +131,11 @@ export const MachineProvider: React.FC<{ children: React.ReactNode }> = ({ child
     () => ({ ...lent, ...Object.fromEntries([...inApp].map(([key, { colour }]) => [key, colour])), ...config.machineColours }),
     [lent, inApp, config.machineColours],
   );
+  const colours = useMemo(() => assignColours([...machines.values()], given), [machines, given]);
 
   useEffect(() => {
     if (!isLoaded) return;
     const saved = config.machineColours ?? {};
-  const colours = useMemo(() => assignColours([...machines.values()], given), [machines, given]);
     const known = [...machines.values()].filter((m) => (m.kind === "ssh" || m.kind === "remote") && !inApp.has(m.key));
     if (known.every((m) => saved[m.key])) return;
     updateConfig({ machineColours: { ...saved, ...Object.fromEntries(known.map((m) => [m.key, colours[m.key]])) } });

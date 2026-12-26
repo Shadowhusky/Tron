@@ -110,19 +110,36 @@ async function choose(rows, answers) {
   return mark;
 }
 
+/** The plan has reached a limit. The real one can offer what to do then, and takes nothing else until that is closed. */
+let close = null;
+async function reached({ kind, until, hasMenu }) {
+  const text = "You've hit your 5-hour limit · resets 3pm";
+  keep("assistant", { isApiErrorMessage: true, error: "rate_limit", apiErrorStatus: 429, message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text }] }, quotaLimits: { status: "rejected", rateLimitType: kind, resetsAt: until / 1000 } });
+  say("  ⎿ " + text + "\n");
+  if (!hasMenu) return;
+  say("\n What do you want to do?\n\n ❯ 1. Stop and wait for limit to reset\n   2. Upgrade your plan\n\n Esc to cancel\n");
+  await new Promise((done) => {
+    close = done;
+    choosing = (key) => key === "\r" && done();
+  });
+  choosing = close = null;
+  say("\x1b[2J\x1b[H❯ Build it\n  ⎿ " + text + "\n");
+}
+
 /** The turn that goes on. Another one, or null, ends it. */
 let busy = null;
 /** Step by step what a test has written down: words, tools with their results, questions, and pauses in between. */
 async function work(steps) {
   const mine = (busy = {});
   title("◐");
-  for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends } of steps) {
+  for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends, limit } of steps) {
     await pause(after);
     if (busy !== mine) return;
     if (says || ends) {
       answered({ type: "text", text: says ?? ends }, ends && "end_turn");
       say("⏺ " + (says ?? ends) + "\n");
     }
+    if (limit) await reached(limit);
     if (!uses) continue;
     const [name, input] = uses;
     const tool = "toolu_" + randomUUID();
@@ -138,6 +155,7 @@ async function work(steps) {
   box();
 }
 function interrupt() {
+  if (close) return close();
   if (!busy) return;
   busy = null;
   asked([{ type: "text", text: "[Request interrupted by user]" }]);
@@ -270,6 +288,8 @@ export interface Turn {
   takes?: number;
   asks?: boolean;
   ends?: string;
+  /** The plan has reached a limit, which is over at this moment. */
+  limit?: { kind: string; until: number; hasMenu?: boolean };
 }
 
 const wordsOf = (asked: string | object[]) => (typeof asked === "string" ? asked : (asked as { text?: string }[]).map(({ text = "" }) => text).join(""));
@@ -324,6 +344,12 @@ export class Agents {
     const at = path.join(folder, ".claude", "skills", name);
     fs.mkdirSync(at, { recursive: true });
     fs.writeFileSync(path.join(at, "SKILL.md"), `---\nname: ${name}\ndescription: ${about}\n${hint ? `argument-hint: "${hint}"\n` : ""}---\n\n# ${name}\n`);
+  }
+
+  /** What somebody has asked Claude Code, in every conversation. */
+  asked(): string[] {
+    const file = path.join(this.home, ".claude", "history.jsonl");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line).display) : [];
   }
 
   /** What Claude Code does for a request that says exactly this. */

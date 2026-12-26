@@ -20,6 +20,8 @@ export interface AppSession {
   away?: string;
   /** Whoever sits at the computer sees this one, or has seen it last. */
   isFront?: boolean;
+  /** The agent in its terminal, when what it says can be read. Known here before the terminal has been drawn. */
+  agent?: string;
   /** The device that it was begun on, until somebody opens it at the computer. */
   from?: { name: string; kind: string };
 }
@@ -54,8 +56,6 @@ export function watchAppSessions(watch: () => void) {
 export const appSessions = () => list ?? NONE;
 export const isListed = () => list !== null;
 
-/** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
-export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
 const SOON = 1_000;
 /** What the app says of a session that it has just begun for this page. It comes a moment after the session itself. */
 export const heardOf = (id: string) =>
@@ -74,6 +74,8 @@ export const heardOf = (id: string) =>
     look();
   });
 
+/** What a device shows that has nothing open: what is in front on the computer, or another one that can be reached. */
+export async function nextInApp(closed?: Set<string>): Promise<string | undefined> {
   if (!isFromApp()) return undefined;
   hear(await window.electron?.ipcRenderer?.invoke(IPC.APP_SESSIONS).catch(() => null));
   const there = appSessions().filter(({ id, away }) => away === undefined && !closed?.has(id));

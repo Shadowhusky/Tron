@@ -4,8 +4,8 @@ import { onSettings, type Data } from "./ipc/config";
 /** Whoever was called to their phone, or has put it away for a moment, finds the computer awake for so long. */
 const LINGERS_MS = 30 * 60_000;
 
-/** What goes on here without anybody at the computer. `served`: devices can come. */
-const now = { works: false, asks: false, served: false };
+/** What goes on here without anybody at the computer. `served`: devices can come. `waits`: an agent goes on by itself soon. */
+const now = { works: false, asks: false, served: false, waits: false };
 let wanted = { forAgents: true, forDevices: false };
 let workedAt = -Infinity;
 let lookedAt = -Infinity;
@@ -15,7 +15,7 @@ let window: () => BrowserWindow | null = () => null;
 
 function settle() {
   const left = (since: number) => since + LINGERS_MS - Date.now();
-  const works = now.works && wanted.forAgents;
+  const works = (now.works || now.waits) && wanted.forAgents;
   const lingers = Math.max(left(lookedAt), now.served && wanted.forAgents ? left(workedAt) : 0);
   clearTimeout(later);
   if (lingers > 0) later = setTimeout(settle, lingers);

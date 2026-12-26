@@ -215,6 +215,8 @@ environment:
 - A conversation of any length is there at once. Scroll up for what was said earlier, or search it with `⌘F`
 - **See what the agent has seen.** Pictures that you sent stand above its steps, and a step like "Looked at page.png" opens the screenshot. A press shows it in full, two fingers or a pinch on the trackpad make it larger
 - **Find any past conversation** with `⌘P` (`Ctrl+Shift+P` elsewhere), by its name, its folder or the words of any request, and press Enter to go on with it. "Past conversations" in the `+` menu lists them all, on a phone too, and also finds words that the agent has said. Such a conversation opens at that place to be read, with its steps and pictures, and only goes on when you press "Go on". One that is open already is shown instead of opened twice. Claude Code deletes its conversations after 30 days, unless you set another time there
+- **When the limit of your plan stops them, one press lets them go on later.** Tron says which limit it is and until when. "Go on then" counts for all agents that have stopped, and each gets a "continue" when the limit is over, also when a menu is in the way or Tron was started again meanwhile. The computer stays awake for that up to eight hours. Whoever writes to an agent before goes on themselves, and nothing is sent
+- **How full the context is** stands beside the agent's name, wherever the box belongs to it. A press shows more, for Codex also how much of its limits is used, and "Shorten it now" sends `/compact`
 - Tron reads the files that Claude Code and Codex keep on the computer they run on. It works for agents on this computer, and on another one where Tron runs. It does not work for an agent that you start over SSH
 
 ### Agents that open terminals
@@ -265,10 +267,10 @@ Use **Test** to authenticate without starting a shell. For a new host or an olde
 - **Answer Claude Code with one press.** On a touch screen its questions stand in the box with their own answers to press, and so do those of Codex. No arrow keys needed
 - **The computer stays awake** while an agent works and while you use it from another device. The screen can go dark. Settings → Agent turns the first off, and Settings → Remote access can keep it awake for devices that may come at any time. On battery, or with the lid closed, a laptop sleeps as usual
 - SSH sessions of the app stand under the name of their machine. The phone needs no key for it: typing, files, pictures and one more terminal there go through your computer
+- **Your saved machines are there too.** "Connect a machine" on the phone lists what is saved in the app, with the same names and colours, and one press connects. Your computer does that with the password that it has. The phone never gets to see it. When something is missing, the phone asks for it, and what you save there is saved in the app
 - A link to `localhost` opens on the phone, also when the dev server only listens on the computer itself or on a server behind it. Tron gives each such page a port of its own, usually 40000 and the last four digits, and lets in only the device that pressed the link. Changes arrive live, as at the computer. This does not work behind a reverse proxy or in a container, where only Tron's own port can be reached
 - After sleep, terminals on other machines are checked at once and reconnect in place
-- **Your saved machines are there too.** "Connect a machine" on the phone lists what is saved in the app, with the same names and colours, and one press connects. Your computer does that with the password that it has. The phone never gets to see it. When something is missing, the phone asks for it, and what you save there is saved in the app
-- While the window of the app is closed on a Mac, devices get shells of their own from the server, as they do from a server without the app
+- **On a Mac you can close the window, and everything goes on**: sessions, agents, and whatever a phone or another computer has open. Click Tron in the Dock and the window is back as it was. `⌘Q` quits. On Windows and Linux the program ends with its window
 
 ### Reconnecting in a browser
 

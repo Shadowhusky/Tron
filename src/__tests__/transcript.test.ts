@@ -126,6 +126,24 @@ describe("what stands in the file of Claude Code", () => {
     expect(failed(`API Error: 500 ${"x".repeat(300)}`)).toMatchObject([{ text: `API Error: 500 ${"x".repeat(185)}…`, detail: `API Error: 500 ${"x".repeat(300)}` }]);
   });
 
+  it("tells which limit was reached and when it is over, and how full its context is", () => {
+    const usage = { input_tokens: 3, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 40_000, output_tokens: 90 };
+    const answer = line("assistant", { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "It was off by one." }], stop_reason: "end_turn", usage });
+    expect(readLine(answer).map(({ says, ends, holds }) => ({ says, ends, holds }))).toEqual([
+      { says: "It was off by one.", ends: true, holds: undefined },
+      { says: undefined, ends: undefined, holds: { used: 41_003, model: "claude-opus-5-5" } },
+    ]);
+    const limit = (status: string) => line("assistant", { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "You've hit your 5-hour limit · resets 3pm" }] },
+      { isApiErrorMessage: true, error: "rate_limit", apiErrorStatus: 429, quotaLimits: { status, rateLimitType: "five_hour", resetsAt: 1_800_000_900 } });
+    expect(readLine(limit("rejected"))).toMatchObject([{ fails: "You've hit your 5-hour limit · resets 3pm", limit: { kind: "five_hour", until: 1_800_000_900_000 } }]);
+    expect(readLine(limit("allowed_warning"))[0]).not.toHaveProperty("limit");
+    const thread = new TheirThread([user("Go"), answer].flatMap(readLine));
+    expect(thread.holds).toEqual({ used: 41_003, model: "claude-opus-5-5" });
+    thread.add(readLine(line("system", null, { subtype: "compact_boundary", compactMetadata: { trigger: "auto", preTokens: 41_003, postTokens: 6_000 } })));
+    expect(thread.holds?.used).toBe(6_000);
+    expect(shown(thread.steps)).toEqual(["separator: Go", "done: It was off by one.", "system: Shortened the earlier context"]);
+  });
+
   it("goes back where somebody went back", () => {
     const thread = new TheirThread();
     const add = (one: string) => thread.add(readLine(one));
@@ -374,6 +392,23 @@ describe("what stands in the file of Codex", () => {
     expect(shown(thread(asks("Go"), event({ type: "task_complete", turn_id: "turn-1", last_agent_message: null, error: { message: "You've hit your usage limit." } })).steps)).toEqual(["separator: Go", "error: You've hit your usage limit."]);
     const back = thread(asks("One", "a"), asks("Two", "b"), asks("Three", "c"), event({ type: "thread_rolled_back", num_turns: 2 }), asks("Another two", "d"));
     expect(shown(back.steps)).toEqual(["separator: One", "separator: Another two"]);
+  });
+
+  it("tells how much of its context and of the plan is used, and that a limit was reached", () => {
+    const counted = (used: number, more = {}) => event({ type: "token_count", info: { last_token_usage: { total_tokens: 96_000 }, model_context_window: 258_400 }, rate_limits: { primary: { used_percent: used, window_minutes: 300, resets_at: 1_800_000_900 }, secondary: { used_percent: 41, window_minutes: 10_080, resets_at: 1_800_400_000 }, ...more } });
+    const { holds, steps } = thread(asks("Go"), counted(12), says("I look."), counted(34));
+    expect(holds).toEqual({ used: 96_000, of: 258_400, limits: [{ minutes: 300, used: 34, until: 1_800_000_900_000 }, { minutes: 10_080, used: 41, until: 1_800_400_000_000 }] });
+    expect(shown(steps)).toEqual(["separator: Go", "message: I look."]);
+
+    const { limitIn } = load("../../shared/goesOn.cjs") as { limitIn(said: object[]): object | null };
+    const over = (info: unknown) => event({ type: "task_complete", turn_id: "turn-1", last_agent_message: null, error: { message: "You've hit your usage limit.", codex_error_info: info } });
+    const said = (...lines: string[]) => lines.flatMap(codexSays.readLine);
+    expect(limitIn(said(asks("Go"), counted(100), over("usage_limit_exceeded")))).toEqual({ kind: "five_hour", until: 1_800_000_900_000, isPlain: true });
+    expect(limitIn(said(asks("Go"), counted(34, { secondary: { used_percent: 100, window_minutes: 10_080, resets_at: 1_800_400_000 } }), over("usage_limit_exceeded")))).toEqual({ kind: "seven_day", until: 1_800_400_000_000, isPlain: true });
+    // Nobody knows when that is over, and another error is no limit.
+    expect(limitIn(said(asks("Go"), over("usage_limit_exceeded")))).toBeNull();
+    expect(limitIn(said(asks("Go"), counted(100), over("other")))).toBeNull();
+    expect(limitIn(said(asks("Go"), counted(100), says("Done.", "final_answer"), event({ type: "task_complete", last_agent_message: "Done." })))).toBeNull();
   });
 
   it("was written in another way before 0.160", () => {

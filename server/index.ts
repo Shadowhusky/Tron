@@ -40,6 +40,7 @@ import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
 import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
+import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
 setLanguage();
@@ -872,8 +873,18 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
   "devices.https": () => certificate?.now ?? { state: "off" },
   "devices.httpsAgain": () => certificate?.again(),
 };
+/** Agents that wait for the end of a limit, in the shells of the app and in those of this server. */
+let waitingInApp: Waiting = {};
+const waiting = () => ({ ...waitingInApp, ...terminal.limits.agents.waiting() });
+terminal.limits.onWaiting = () => tellAll("terminal.waitingChanged", waiting());
+terminal.limits.agents.start();
+
 serveAppSessions({
   tellAll,
+  waits: (now) => {
+    waitingInApp = now;
+    tellAll("terminal.waitingChanged", waiting());
+  },
   isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
   isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
   deviceOf: async (clientId) => {
@@ -883,6 +894,7 @@ serveAppSessions({
   },
   heard: caller.heardApp,
   ended: caller.ended,
+  handOver: ssh.handOver,
 });
 answerApp({
   ...deviceChannels,
@@ -894,7 +906,6 @@ answerApp({
 });
 
 // Channels completely blocked in SSH-only mode (no local PTY or filesystem)
-  handOver: ssh.handOver,
 const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.create",
   "terminal.conversations",
@@ -931,6 +942,8 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.getSystemInfo",
   "terminal.readHistory",
   "terminal.said",
+  "terminal.limit",
+  "terminal.goOn",
   "terminal.saidPicture",
   "terminal.agentWords",
   "terminal.clearHistory",
@@ -1041,6 +1054,8 @@ async function handleInvoke(
     case "ssh.inspectHost":
       return connections.inspectHost(data);
     case "ssh.connect": {
+      const inTheApp = data?.isNew ? await connectInApp(data, clientId, pushEvent) : null;
+      if (inTheApp) return inTheApp;
       const settings = await settingsOf(device).read().catch(() => undefined);
       return own(await ssh.createSSHSession(
         await withSecrets(data),
@@ -1054,8 +1069,6 @@ async function handleInvoke(
     }
     case "ssh.testConnection":
       return ssh.testConnection(await withSecrets(data));
-      const inTheApp = data?.isNew ? await connectInApp(data, clientId, pushEvent) : null;
-      if (inTheApp) return inTheApp;
     case "ssh.disconnect":
       return ssh.disconnectSession(data);
     case "ssh.profiles.read":
@@ -1091,6 +1104,12 @@ async function handleInvoke(
       return terminal.findConversations({ words: String(data?.words ?? ""), ...(Number.isInteger(data?.have) && { have: data.have }) }, clientId);
     case "terminal.pastSaid":
       return terminal.pastSaid(data ?? {});
+    case "terminal.limit":
+      return terminal.limits.agents.limit(data?.sessionId);
+    case "terminal.goOn":
+      return terminal.limits.agents.want(data?.sessionId, data?.on === true);
+    case "terminal.waiting":
+      return waiting();
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.saidPicture":

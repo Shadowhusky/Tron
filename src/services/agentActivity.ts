@@ -2,6 +2,7 @@ import { guessAgent, NOTHING, type Guess } from "../features/terminal/agentWatch
 import type { ProgramStatus } from "../features/terminal/programStatus";
 import { agentIn, programIn } from "../features/terminal/waiting";
 import { detectAgentBrand } from "../utils/externalAgentStatus";
+import { appSessions } from "./appSessions";
 import { isAtPrompt, runningBlock, runningCommand, shellTells } from "./blocks";
 import { readAgentTitle, readProgramStatus, readTitleActivity } from "./programSays";
 import { readScreenBuffer } from "./terminalBuffer";
@@ -66,4 +67,7 @@ export function agentThere(sessionId: string): string | null {
 
 /** Only these keep a conversation that Tron can read. */
 const READABLE = ["Claude Code", "Codex"];
-export const agentToRead = (sessionId: string) => READABLE.find((name) => name === agentThere(sessionId)) ?? null;
+export function agentToRead(sessionId: string) {
+  const there = agentThere(sessionId) ?? appSessions().find(({ id }) => id === sessionId)?.agent;
+  return READABLE.find((name) => name === there) ?? null;
+}

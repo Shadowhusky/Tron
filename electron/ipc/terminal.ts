@@ -21,6 +21,7 @@ import * as shellWords from "../../shared/shellWords.cjs";
 import { consoleBuild } from "../../shared/startShell.cjs";
 import type { CommandAnswer, CommandAsk, CommandGone } from "../../shared/tronCommand.cjs";
 import { PAST, PastConversations, type PartOf, type Wanted } from "../../shared/pastConversations.cjs";
+import { GoesOn, type Waiting } from "../../shared/goesOn.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
 import { HandOver, TypedWhole } from "../../shared/typedWhole.cjs";
 import { VisibleCommands } from "../../shared/visibleCommands.cjs";
@@ -122,6 +123,18 @@ export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => tra
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 /** What somebody can write to that agent: its commands, or the files where it works that are called like `wanted`. */
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
+
+/** Agents that have reached a limit of their plan and go on when it is over. `onWaiting` hears which ones wait. */
+export const limits = {
+  onWaiting: (() => {}) as (now: Waiting) => void,
+  agents: new GoesOn(() => path.join(app.getPath("userData"), "goes-on.json"), {
+    said: saidIn,
+    openIn: async () => transcripts.openIn(host.running ? await host.call("agents") : []),
+    wroteAt: (id) => (host.sessions.has(id) ? host.call("wroteAt", id) : 0),
+    type: (id, data) => host.tell({ type: "write", id, data }),
+    tell: (now) => limits.onWaiting(now),
+  }),
+};
 
 const past = new PastConversations();
 /** What somebody has talked about with agents in terminals of this computer. */
@@ -431,6 +444,11 @@ export function registerTerminalHandlers(
   });
 
   ipcMain.handle("terminal.said", (_event, { sessionId, have, earlier }: { sessionId: string; have?: Have; earlier?: boolean }) => saidIn(sessionId, have, earlier));
+  ipcMain.handle("terminal.limit", (_event, { sessionId }: { sessionId: string }) => limits.agents.limit(sessionId));
+  ipcMain.handle("terminal.goOn", (_event, { sessionId, on }: { sessionId: string; on: boolean }) => limits.agents.want(sessionId, on));
+  ipcMain.handle("terminal.waiting", () => limits.agents.waiting());
+  limits.agents.start();
+  finishBeforeQuit(() => limits.agents.isUnsaved, () => limits.agents.stop());
   ipcMain.handle("terminal.agentWords", (_event, { sessionId, wanted }: { sessionId: string; wanted?: string }) => agentWords(sessionId, wanted));
   ipcMain.handle("terminal.saidPicture", (_event, { sessionId, at }: { sessionId: string; at: string }) => saidPicture(sessionId, at));
 

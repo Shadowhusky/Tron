@@ -643,6 +643,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         active={active}
         terminalFocused={keys.inTerminal && !reads}
         reads={reads}
+        holds={theirs?.holds}
         draft={agent.draftInput}
         working={working}
         replying={runner.awaitingAnswer}

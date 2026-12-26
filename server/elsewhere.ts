@@ -14,7 +14,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; agent?: string; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string; on?: boolean;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -84,11 +84,14 @@ export function serveAppSessions(given: Here) {
     "app.command": ({ step, ask }: { step: "asks" | "gone"; ask: { id: string } }) => {
       for (const push of screens.get(ask.id)?.values() ?? []) push(`command.${step}`, ask);
     },
+    "app.machinesChanged": () => here.tellAll("ssh.profilesChanged", null),
+    "app.waitingChanged": here.waits,
     "app.commandEnded": ({ id, command }: { id: string; command: Ended }) => {
       if (visible().some((one) => one.id === id)) here.ended(id, command);
     },
   });
   askApp<Shared[] | null>("app.sessions").then(hear, () => {});
+  askApp<Waiting>("app.waiting").then(here.waits, () => {});
 }
 
 const idOf = (data: About) => (typeof data === "string" ? data : (data?.sessionId ?? data?.reconnectId)) ?? "";
@@ -129,9 +132,6 @@ export const createInApp = async ({ cwd, of }: { cwd?: string; of?: string }, cl
   return make("app.create", { cwd, of }, client, push).catch(() => null);
 };
 
-function letGo(id: string, client: string) {
-  if (!screens.get(id)?.delete(client)) return;
-  if (!screens.get(id)!.size) screens.delete(id);
 /** What each device was told about saved machines. Only what it changes in that goes to the app. */
 const told = new Map<string, SavedMachine[]>();
 async function machinesFor(client: string) {
@@ -157,6 +157,9 @@ export async function connectInApp(machine: { sessionId: string }, client: strin
 /** With what is saved in the app, for a connection of this server. A page never gets to see that. */
 export const withSecrets = <T extends object>(machine: T): Promise<T> => (inApp ? askApp<T>("app.withSecrets", machine) : Promise.resolve(machine));
 
+function letGo(id: string, client: string) {
+  if (!screens.get(id)?.delete(client)) return;
+  if (!screens.get(id)!.size) screens.delete(id);
   tellApp("app.detach", { id, client });
 }
 
@@ -165,12 +168,14 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "app.sessions") return Promise.resolve(inApp && !shared ? null : visible());
   if (!inApp) return undefined;
   const more = typeof data === "object" ? data : null;
+  if (channel === "ssh.profiles.read") return machinesFor(client);
+  if (channel === "ssh.profiles.write") return changeMachines(client, Array.isArray(data) ? data : []);
   if (channel === "terminal.conversations") return askApp("app.conversations", { words: more?.words, have: more?.have, client });
   const id = idOf(data);
   const isOpen = visible().some((one) => one.id === id);
-  if (channel === "ssh.profiles.read") return machinesFor(client);
-  if (channel === "ssh.profiles.write") return changeMachines(client, Array.isArray(data) ? data : []);
   const closed = () => Promise.reject(new Error("That terminal is closed in the app."));
+  // It may still be on its way.
+  if (channel === "ssh.disconnect" && !here.isOwn(id)) return askApp("app.giveUp", id).then(() => true);
   // A device that asks again for one that has gone gets a shell of its own instead, as after a restart.
   if (channel === "terminal.create") return isOpen ? open(id, client, push) : far.has(id) ? closed() : undefined;
   if (channel === "app.open") return isOpen ? open(id, client, push) : closed();
@@ -187,6 +192,8 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.getMissed") return askApp("app.missed", { ...asked, at: more?.at });
   if (channel === "terminal.said") return askApp("app.said", { ...asked, have: more?.have, earlier: more?.earlier });
   if (channel === "terminal.saidPicture") return askApp("app.saidPicture", { ...asked, at: more?.at });
+  if (channel === "terminal.limit") return askApp("app.limit", asked);
+  if (channel === "terminal.goOn") return askApp("app.goOn", { ...asked, on: more?.on === true });
   if (channel === "terminal.agentWords") return askApp("app.agentWords", { ...asked, wanted: more?.wanted });
   if (channel === "terminal.readHistory") return askApp("app.readHistory", { ...asked, lines: more?.lines });
   if (channel === "terminal.getCwd") return askApp("app.cwd", asked);
@@ -249,5 +256,5 @@ export function away(client: string) {
 /** It is not coming back, or not allowed to. */
 export function letGoAll(isGone: (client: string) => boolean) {
   for (const [id, watching] of [...screens]) for (const client of [...watching.keys()]) if (isGone(client)) letGo(id, client);
-}
   for (const client of [...told.keys()]) if (isGone(client)) told.delete(client);
+}

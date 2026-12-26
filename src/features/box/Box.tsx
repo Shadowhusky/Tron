@@ -13,11 +13,13 @@ import { agentToRead } from "../../services/agentActivity";
 import { aiService, type Abilities } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { shortName } from "../../services/ai/providerNames";
+import { useLimits } from "../limits/useLimits";
 import { useRunningCommand, type Block } from "../../services/blocks";
 import { pressKeys, typeLine } from "../../services/keys";
 import { readAgentTitle } from "../../services/programSays";
 import { useAlternateBuffer, useWait } from "../../services/terminalBuffer";
 import { useNotes } from "../changes/notes";
+import type { Holds } from "../../../shared/transcript.cjs";
 import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { atShell } from "../../utils/droppedFiles";
@@ -44,6 +46,7 @@ import { asksAboutIt, runnable } from "./readAs";
 import { Secret } from "./Secret";
 import { SuggestionList } from "./SuggestionList";
 import { TerminalKeys } from "./TerminalKeys";
+import { TheirContext } from "./TheirContext";
 import type { Suggestion } from "./suggest";
 import { copiesOf, tellAgent } from "./toAgent";
 import { useAct } from "./useAct";
@@ -109,6 +112,8 @@ interface BoxProps {
   terminalFocused: boolean;
   /** The conversation with the agent in the terminal lies over it. */
   reads: boolean;
+  /** How full the context of that agent is, once it has answered. */
+  holds?: Holds;
   draft: string | undefined;
   /** The agent is busy. */
   working: boolean;
@@ -148,7 +153,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, working, replying, online, trouble, abilities, offered, approval, queue } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -207,6 +212,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const talks = (touch || reads) && toAgent;
   /** The name of a command has begun. It is ended first, for nobody has seen yet what would be sent. */
   const isBegun = lines.isGiven && /^[^\s:_\-./]/.test(lines.ghost);
+  const limit = useLimits().find(({ sessions }) => sessions.includes(sessionId));
   const isBare = toAgent && /^\s*[/$]\s*$/.test(text) && !lines.picked;
   const busy = useWorks(sessionId, talks && reads);
   const asked = (wait === "answer" || wait === "line") && !working;
@@ -652,6 +658,7 @@ export const Box = memo(function Box(props: BoxProps) {
         {shortName({ name: asks.model, provider: asks.provider })} can’t look at images.
       </BoxNote>
     )
+    : limit && !text && !along ? <BoxNote action={{ label: limit.label, run: limit.act }}>{limit.goesOn ? limit.text : `${limit.name}. ${limit.text}`}</BoxNote>
     : null;
 
   return (
@@ -745,6 +752,7 @@ export const Box = memo(function Box(props: BoxProps) {
                   <span className="box-end">
                     {working ? <Working onShow={props.onShowThread} />
                       : hiding ? null
+                      : talks && !notes.to && holds?.used ? <TheirContext agent={program} holds={holds} isFree={!busy} onShorten={() => void tellAgent(sessionId, [], "/compact", null)} />
                       : notes.to || talks ? <span className="box-model"><span>{notes.to ?? program}</span></span>
                       : <ModelMenu sessionId={sessionId} thinks={!!abilities?.thinks} open={choosingModel} onOpenChange={setChoosingModel} />}
                     <ContextRing sessionId={sessionId} hidden={working || hiding || talks} onModel={onModel} onNew={props.onNew} />

@@ -12,7 +12,7 @@ import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
 import { machines, type SSHConnectionConfig, type SSHProfile } from "./ssh";
 import type { Heard, Order } from "./shells";
-import { agentWords, far, findConversations, host, onDevices, saidIn, saidPicture } from "./terminal";
+import { agentWords, far, findConversations, host, limits, onDevices, saidIn, saidPicture } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
@@ -118,6 +118,8 @@ const LEFT = 60;
 
 /** Connecting to another computer takes a while. */
 const PATIENCE = 30_000;
+/** For an agent that goes on within so long, the computer stays awake. */
+const NIGHT_MS = 8 * 60 * 60_000;
 /** A shell of this one does not. */
 const STARTS = 5_000;
 let page: () => BrowserWindow | null = () => null;
@@ -158,6 +160,9 @@ const answers = {
   "app.said": ({ have, earlier, ...asked }: Asked & { have?: Have; earlier?: boolean }) => (opened(asked), saidIn(asked.id, have, earlier)),
   "app.saidPicture": ({ at, ...asked }: Asked & { at: string }) => (opened(asked), saidPicture(asked.id, at)),
   "app.agentWords": ({ wanted, ...asked }: Asked & { wanted?: string }) => (opened(asked), agentWords(asked.id, wanted)),
+  "app.limit": (asked: Asked) => (opened(asked), limits.agents.limit(asked.id)),
+  "app.goOn": ({ on, ...asked }: Asked & { on: boolean }) => (opened(asked), limits.agents.want(asked.id, on)),
+  "app.waiting": () => limits.agents.waiting(),
   "app.readHistory": (asked: Asked & { lines?: number }) => (opened(asked), call("readHistory", asked.id, asked.lines)),
   "app.cwd": (asked: Asked) => (opened(asked), call("cwd", asked.id)),
   "app.foreground": (asked: Asked) => (opened(asked), call("foreground", asked.id)),
@@ -165,11 +170,6 @@ const answers = {
   "app.clearHistory": (asked: Asked) => (opened(asked), call("clearHistory", asked.id)),
   "app.changes": ({ id, client, asked }: Asked & { asked: Parameters<typeof answerChanges>[0] }) => (opened({ id, client }), answerChanges({ ...asked, sessionId: id }, screenOf(client))),
   "app.run": (asked: Asked & { command: string }) => (opened(asked), call("run", asked.id, String(asked.command))),
-  "app.create": (about: { cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
-  "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
-  "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
-  "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
-  "app.conversation": ({ since, ...asked }: Asked & { since?: number }) => (opened(asked), wish("conversation", { sessionId: asked.id, since })),
   /** Without a password among them. A device can only ask to be connected, see `app.connect`. */
   "app.machines": machines.lent,
   "app.changeMachines": (changes: Changes<SSHProfile>) => machines.change(changes),
@@ -177,6 +177,11 @@ const answers = {
   "app.withSecrets": (machine: SSHConnectionConfig) => machines.withSecrets(machine),
   "app.connect": async ({ machine, from }: { machine: SSHConnectionConfig; from: Device }) => (page() ? wish("connect", { machine: await machines.withSecrets(machine), from }) : null),
   "app.giveUp": (id: string) => machines.giveUp(id),
+  "app.create": (about: { cwd?: string; of?: string; from: Device }) => wish("new", about, STARTS),
+  "app.putAbove": ({ history, ...asked }: Asked & { history: string }) => (opened(asked), isHere(asked.id) && host.call("setHistory", asked.id, String(history))),
+  "app.another": ({ cwd, from, ...asked }: Asked & { cwd?: string; from: Device }) => (opened(asked), wish("another", { sessionId: asked.id, cwd, from })),
+  "app.again": (asked: Asked) => (opened(asked), wish("again", { sessionId: asked.id })),
+  "app.conversation": ({ since, ...asked }: Asked & { since?: number }) => (opened(asked), wish("conversation", { sessionId: asked.id, since })),
   "app.act": ({ act, about, ...asked }: Asked & { act: string; about?: unknown }) => (opened(asked), wish("act", { sessionId: asked.id, act, about })),
   "app.close": ({ device, ...asked }: Asked & { device: string }) => {
     if (shows(asked)) wish("close", { sessionId: asked.id, device }).catch(() => {});
@@ -223,6 +228,16 @@ export function windowClosed() {
 
 export function registerElsewhereHandlers(window: typeof page) {
   page = window;
+  machines.onChange = () => {
+    page()?.webContents.send("ssh.profilesChanged");
+    tellServer?.("app.machinesChanged");
+  };
+  limits.onWaiting = (now) => {
+    goesOn({ waits: Object.values(now).some((until) => until - Date.now() < NIGHT_MS) });
+    page()?.webContents.send("terminal.waitingChanged", now);
+    tellServer?.("app.waitingChanged", now);
+  };
+  limits.onWaiting(limits.agents.waiting());
   serveFromApp(answers, serveDevices);
   ipcMain.on("app.wishDone", (_event, { n, ...done }: { n: number } & Granted) => wishes.get(n)?.(done));
   ipcMain.on("app.conversationChanged", (_event, change: { id: string }) => watched.has(change.id) && tellServer?.("app.conversationChanged", change));
@@ -238,8 +253,8 @@ export function registerElsewhereHandlers(window: typeof page) {
     goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, asks, machine, away, isFront, from }) => ({
-        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(isFront === true && { isFront }),
+      .map(({ id, name, working, needsYou, asks, machine, away, isFront, agent, from }) => ({
+        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),

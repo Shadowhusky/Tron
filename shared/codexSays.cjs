@@ -12,7 +12,7 @@ const isOfUse = (beginning) => beginning.includes('"type":"event_msg"');
 /** See claudeSays.cjs. */
 const isSpoken = (head) => /"type":"(?:AgentMessage|UserMessage|agent_message|user_message)"/.test(head);
 
-const OF_USE = /"type":"(?:item_completed|task_complete|turn_aborted|thread_rolled_back|user_message|agent_message)"/;
+const OF_USE = /"type":"(?:item_completed|task_complete|turn_aborted|thread_rolled_back|user_message|agent_message|token_count)"/;
 /** What Codex says to itself in the name of the person. */
 const BY_ITSELF = /^\s*(?:<(?:environment_context|user_instructions|permissions|collaboration_mode)\b|# AGENTS\.md instructions)/;
 const TAGS = /<\/?send_user_message_question_reply[^>]*>/g;
@@ -84,9 +84,21 @@ function completed({ item, started_at_ms: began, completed_at_ms: ended }) {
 /** Before 0.160 a request had two lists of them, their addresses and their files. */
 const namedIn = (images, files) => [...(images ?? []).map(fromAddress), ...(files ?? []).map((path) => ({ path }))];
 
+/** Its parts of a plan, like 5 hours and a week. */
+const limitsIn = ({ primary, secondary }) =>
+  [primary, secondary].flatMap((one) => (one ? [{ minutes: one.window_minutes, used: one.used_percent, until: one.resets_at * 1000 }] : []));
+function counted({ info, rate_limits: rates }) {
+  const { last_token_usage: last, model_context_window: of } = info ?? {};
+  const limits = limitsIn(rates ?? {});
+  return last || limits.length ? [{ holds: { ...(last && { used: last.total_tokens }), ...(of && { of }), ...(limits.length && { limits }) } }] : [];
+}
+/** When it is over stands in the numbers before, see `limitIn` in goesOn.cjs. */
+const isLimit = ({ codex_error_info: info }) => /usage_?limit/i.test(typeof info === "string" ? info : JSON.stringify(info ?? ""));
+
 const EVENTS = {
+  token_count: counted,
   item_completed: completed,
-  task_complete: ({ error }) => (error?.message ? [{ fails: error.message }] : [{ note: "over" }]),
+  task_complete: ({ error }) => (error?.message ? [{ fails: error.message, ...(isLimit(error) && { limit: { kind: "plan", until: 0, isPlain: true } }) }] : [{ note: "over" }]),
   turn_aborted: () => [{ note: "stopped" }],
   thread_rolled_back: ({ num_turns: back }) => [{ back }],
   // Before 0.160 it wrote these instead of items.

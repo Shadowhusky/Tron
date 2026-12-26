@@ -24,6 +24,10 @@ export const IPC = {
   TERMINAL_CLOSE: "terminal.close",
   TERMINAL_READ_HISTORY: "terminal.readHistory",
   TERMINAL_SAID: "terminal.said",
+  TERMINAL_LIMIT: "terminal.limit",
+  TERMINAL_GO_ON: "terminal.goOn",
+  TERMINAL_WAITING: "terminal.waiting",
+  TERMINAL_WAITING_CHANGED: "terminal.waitingChanged",
   TERMINAL_SAID_PICTURE: "terminal.saidPicture",
   TERMINAL_AGENT_WORDS: "terminal.agentWords",
   TERMINAL_CONVERSATIONS: "terminal.conversations",
@@ -112,11 +116,11 @@ export const IPC = {
   // SSH — main→renderer events
   SSH_STATUS_CHANGE: "ssh.statusChange",
   SSH_FORWARDS_CHANGED: "ssh.forwardsChanged",
+  SSH_PROFILES_CHANGED: "ssh.profilesChanged",
 
   // Menu — main→renderer events
   MENU_CREATE_TAB: "menu.createTab",
   MENU_CLOSE_TAB: "menu.closeTab",
-  SSH_PROFILES_CHANGED: "ssh.profilesChanged",
   MENU_BRING_BACK: "menu.bringBack",
   MENU_SIZE: "menu.size",
   /** The system handed Tron folders to open, and the page takes them. */
@@ -204,11 +208,11 @@ export const IPC = {
   WINDOW_CLOSE_HEARD: "window.closeHeard",
   WINDOW_CLOSE_CONFIRMED: "window.closeConfirmed",
   WINDOW_CLOSE_CANCELLED: "window.closeCancelled",
+  WINDOW_PUT_AWAY: "window.putAway",
+  WINDOW_SHOW: "window.show",
+  WINDOW_QUIT: "window.quit",
 } as const;
 
 /** Dynamic channel: terminal echo for a specific session */
 export const terminalEchoChannel = (sessionId: string) =>
-  WINDOW_PUT_AWAY: "window.putAway",
-  WINDOW_SHOW: "window.show",
-  WINDOW_QUIT: "window.quit",
   `terminal.echo:${sessionId}`;

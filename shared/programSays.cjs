@@ -14,6 +14,8 @@ const BY_HAND_MS = 2_000;
 /** A terminal says such things by itself: what it is, where the cursor stands, whether it has the focus. */
 const ANSWER = /^\x1b(?:\[[?>\d;]*[cnRtuIOy]|[\]P])/;
 const isAnswer = (data) => ANSWER.test(data);
+/** Keys for a menu are none, also when they are its numbers. */
+const isText = (data) => !/^\d$/.test(data) && /[^\x00-\x20\x7f]/.test(data.replace(/\x1b(?:\[[\d;?<]*[A-Za-z~]|O[A-Z]|[^])/g, ""));
 /** Ended with ⌃C, here and on Windows. */
 const STOPPED = new Set([130, -1073741510, 3221225786]);
 
@@ -32,6 +34,7 @@ class ProgramSays {
   #ended = null;
   #last = null;
   #typedAt = 0;
+  #wroteAt = 0;
   #isAgents = false;
   #isAgentsTurn = false;
   /** The last one with a sign, and what followed without one. */
@@ -58,6 +61,7 @@ class ProgramSays {
   typed(data = "") {
     if (isAnswer(data)) return;
     this.#typedAt = Date.now();
+    if (isText(data)) this.#wroteAt = this.#typedAt;
     if (data.includes("\r")) this.#isAgentsTurn = false;
   }
 
@@ -80,6 +84,11 @@ class ProgramSays {
 
   get typedAt() {
     return this.#typedAt;
+  }
+
+  /** When somebody has typed a text there last. */
+  get wroteAt() {
+    return this.#wroteAt;
   }
 
   /** What runs, as it was typed, since when, and whether an agent has typed it. Null at the prompt. */

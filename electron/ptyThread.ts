@@ -135,6 +135,8 @@ const calls = {
     const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
     return pid === undefined ? null : { pid, ptsName, reports: comebacks.reports(id) };
   },
+  /** When somebody has typed a text there last. */
+  wroteAt: (id: string) => outputs.get(id)?.says.wroteAt ?? 0,
   cwd: (id: string) => folders.get(id)?.get() ?? null,
   history: historyOf,
   picture: pictureOf,

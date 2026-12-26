@@ -463,11 +463,11 @@ The steps are under Workflow. `release:win`, `release:linux` and `release:all` m
 - `TRON_TEST_TAILSCALE` names a program in place of Tailscale. Fixtures name one in the test's own folder that does not exist until `tailscaleIn(folder)` puts a stand-in there, so tests never see or call the machines of whoever runs them. Set it in every script that starts the app or the server.
 - `ZDOTDIR` of a Tron that runs the tests leads zsh to that Tron's files; scripts start with `env -u ZDOTDIR`. `TRON_TEST_SHELLS=/a/bash:/b/fish` adds real shells to `shellMarkers.test.ts`.
 - `SHOW_UI=true` shows the window. Linux needs it (under `xvfb-run`): a hidden window gets one frame a second there. `TRON_TEST_PACKAGE=release/linux-unpacked/tron` runs the suite against a finished package
+- `TRON_TEST_SLOW=6` makes the pages of the tests six times slower. What a fast computer draws in two steps then comes in one, or the other way round. That has found a view that jumped, a place that was lost and a form that stayed cut off
 - Press shortcuts with `keyOf("newTab")` (`e2e/helpers/keys.ts`) and type into shells with the words in `e2e/helpers/shell.ts`: Windows starts PowerShell, and programs of Git for Windows between two commands disturb what is typed ahead
 - Every push to `next/**` runs all tests on Linux, Windows and a Mac (`.github/workflows/tests.yml`). Pictures and traces of failed app tests are kept there for three days: `gh run download <id>`
 - **A robot presses every button there is** (`e2e/helpers/presses.ts`, the four `*-presses-*` specs) and fails for each one that does nothing. It only runs on GitHub's Linux (`mayPress`): it also stops programs at a port and opens others. A new screen gets a line there, as it does in `expectTidy`.
 - One spec per area in `e2e/tests`. `19-remote-access` starts from an empty profile, like a new install
-- `TRON_TEST_SLOW=6` makes the pages of the tests six times slower. What a fast computer draws in two steps then comes in one, or the other way round. That has found a view that jumped, a place that was lost and a form that stayed cut off
 - Serial execution (`workers: 1`)
 - Unit tests (vitest) are scoped to `src/**` via `test.include` in `vite.config.ts` — keeps Playwright specs and `.claude/worktrees` checkouts out of the glob.
 

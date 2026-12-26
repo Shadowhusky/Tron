@@ -26,6 +26,23 @@ interface Words {
   /** Nobody asked for it just now. Its time had come. */
   isPlanned?: true;
 }
+/** A limit of a plan, and when it is over, in milliseconds. */
+export interface Limit {
+  /** As the agent calls it: `five_hour`, `seven_day` or another one. */
+  kind: string;
+  until: number;
+  /** The agent asks nothing when it is reached. Claude Code can have a menu open then. */
+  isPlain?: true;
+}
+/** How much of its context an agent uses, in tokens, and how much of its plan. */
+export interface Holds {
+  used?: number;
+  /** Only where the agent says so. */
+  of?: number;
+  model?: string;
+  /** In percent, for so many minutes each. */
+  limits?: { minutes: number; used: number; until: number }[];
+}
 /** One line of what was said, as far as somebody reads it. It has one of the fields below `at`. */
 export interface Said {
   id: string;
@@ -45,8 +62,11 @@ export interface Said {
   /** With that the turn is over. */
   ends?: true;
   thinks?: string;
-  /** The service did not answer, or the plan has reached its limit. */
+  /** The service did not answer, or the plan has reached its `limit`. */
   fails?: string;
+  limit?: Limit;
+  /** Beside what was said, or alone. */
+  holds?: Holds;
   uses?: { id: string; name: string; input: Record<string, unknown> };
   got?: { id: string; text: string; pictures?: PictureSize[]; failed?: true; refused?: true }[];
   /** What was asked last, noted once more, but not all of it. A turn can go on for hours. */

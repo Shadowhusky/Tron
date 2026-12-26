@@ -88,6 +88,7 @@
 }
 .box-machine > span, .box-model > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .box-model { max-width: 200px; }
+.box-model > small { flex-shrink: 0; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 :is(.box-machine, .box-model, .box-working):is(:hover, [data-state="open"]):is(button) { background: var(--hover); color: var(--ink); }
 .box-working { font-variant-numeric: tabular-nums; }
 .box-working > time { min-width: 32px; }
@@ -102,6 +103,10 @@
 .context-sheet > header > b { font-weight: 600; }
 .context-sheet > header > span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .context-sheet > p { padding: 3px 9px 8px; color: var(--ink-2); line-height: 1.45; }
+.plan { margin: 0 9px 8px; line-height: 20px; }
+.plan > div { display: flex; justify-content: space-between; gap: 12px; }
+.plan dt { color: var(--ink); }
+.plan dd { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .context-text { max-height: 60vh; overflow: auto; padding: 14px 16px; border-radius: 10px; background: var(--field); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 /* The key says what happens next. It is the only thing filled with the colour of the machine. */

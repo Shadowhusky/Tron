@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Reorder } from "framer-motion";
-import { ArrowDown, ArrowUp, Bookmark, Copy, Pencil, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Bookmark, CirclePause, Copy, Pencil, X } from "lucide-react";
 import type { Tab } from "../../types";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, type MachineGroup } from "../../contexts/MachineContext";
 import { useDragGate } from "../../hooks/useDragGate";
 import { useLongPress } from "../../hooks/useLongPress";
+import { whenIs } from "../../features/limits/words";
+import { goOnThen } from "../../services/limits";
 import { readScreenBuffer } from "../../services/terminalBuffer";
+import { useWaiting } from "../../services/waiting";
 import { leaves } from "../../utils/machines";
 import { spring } from "../../utils/motion";
 import { isTouchDevice } from "../../utils/platform";
@@ -48,6 +51,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
 
   const active = tab.id === activeTabId;
   const panes = leaves(tab.root);
+  const waits = useWaiting()[panes[0].sessionId];
   const at = group.tabs.indexOf(tab);
   /** An agent has opened it, and it stands below the session of that one. */
   const isBelow = !!tab.openedBy && group.tabs.slice(0, at).some((other) => leaves(other.root).some((pane) => pane.sessionId === tab.openedBy));
@@ -172,6 +176,7 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
             <MenuItem icon={ArrowDown} disabled={at === group.tabs.length - 1} onSelect={() => onMove(tab, 1)}>Move down</MenuItem>
           </>
         )}
+        {waits && <MenuItem icon={CirclePause} onSelect={() => void goOnThen([panes[0].sessionId], false)}>{`Don’t go on ${whenIs(waits)}`}</MenuItem>}
         <MenuRule />
         <Swatches machine={group} />
         <MenuRule />

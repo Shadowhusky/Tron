@@ -68,11 +68,18 @@ function did({ type, text, thinking, id, name, input }, isLast) {
   return type === "tool_use" ? { uses: { id, name, input: short(input ?? {}) } } : null;
 }
 
-function said({ message: { content, stop_reason: ends, model }, isApiErrorMessage }) {
-  if (isApiErrorMessage) return [{ fails: textIn(content) }];
+/** A limit of the plan, and the moment when it is over. */
+const limitIn = ({ status, rateLimitType: kind, resetsAt } = {}) => (status === "rejected" && resetsAt > 0 ? { limit: { kind: String(kind), until: resetsAt * 1000 } } : {});
+/** What an answer had to take in is how full the context was. */
+const holdsIn = ({ usage: { input_tokens: sent = 0, cache_creation_input_tokens: kept = 0, cache_read_input_tokens: known = 0 }, model }) => ({ holds: { used: sent + kept + known, model } });
+
+function said({ message, isApiErrorMessage, quotaLimits }) {
+  const { content, stop_reason: ends, model, usage } = message;
+  if (isApiErrorMessage) return [{ fails: textIn(content), ...limitIn(quotaLimits) }];
   // Words that Claude Code puts there itself, for a turn without an answer.
   if (model === "<synthetic>") return [];
-  return (content ?? []).map((block, i) => did(block, ends === "end_turn" && i === content.length - 1));
+  const parts = (content ?? []).map((block, i) => did(block, ends === "end_turn" && i === content.length - 1));
+  return usage ? [...parts, holdsIn(message)] : parts;
 }
 
 const OF_USE = /"type":"(?:user|assistant|queued_command|last-prompt)"|"subtype":"compact_boundary"/;
@@ -80,7 +87,7 @@ const OF_USE = /"type":"(?:user|assistant|queued_command|last-prompt)"|"subtype"
 function readLine(line) {
   if (!OF_USE.test(line)) return [];
   const entry = JSON.parse(line);
-  const { type, subtype, uuid, parentUuid, timestamp, isSidechain, message, attachment, lastPrompt } = entry;
+  const { type, subtype, uuid, parentUuid, timestamp, isSidechain, message, attachment, lastPrompt, compactMetadata: { postTokens } = {} } = entry;
   if (type === "last-prompt") {
     const was = asked({ message: { content: lastPrompt ?? "" } })?.asks?.text;
     return was ? [{ id: "", after: null, at: 0, was }] : [];
@@ -88,7 +95,7 @@ function readLine(line) {
   if (!uuid || isSidechain) return [];
   const results = type === "user" && Array.isArray(message?.content) ? message.content.filter((block) => block.type === "tool_result") : [];
   const parts =
-    subtype === "compact_boundary" ? [{ note: "shortened" }]
+    subtype === "compact_boundary" ? [{ note: "shortened" }, postTokens > 0 && { holds: { used: postTokens } }]
     : results.length ? [{ got: results.map(answered) }]
     : type === "user" && message ? [asked(entry)]
     : type === "assistant" && message ? said(entry)

@@ -14,6 +14,8 @@ export class ProgramSays {
   readonly started: number;
   /** When somebody typed there last. */
   readonly typedAt: number;
+  /** When it was a text, and not only a key for a menu. */
+  readonly wroteAt: number;
   readonly last: Ended | null;
   readonly said: string | null;
   readonly agent: { working: boolean; needsYou: boolean; title: string } | null;

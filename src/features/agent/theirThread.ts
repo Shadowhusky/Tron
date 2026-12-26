@@ -1,4 +1,4 @@
-import type { PictureSize, Said } from "../../../shared/transcript.cjs";
+import type { Holds, PictureSize, Said } from "../../../shared/transcript.cjs";
 import { applyCliEvent } from "../../services/ai/cliAgent/thread";
 import { picturesAt } from "../../services/conversationPictures";
 import type { AgentStep, AgentTodo, AttachedImage } from "../../types";
@@ -50,6 +50,8 @@ interface Cut {
 /** What an agent in the terminal and somebody have said, as the steps of a conversation with Tron's own agent. */
 export class TheirThread {
   steps: AgentStep[] = [];
+  /** How full its context is, and how much of its plan is used. */
+  holds?: Holds;
   #said: Said[] = [];
   /** Everything before the last request, and what followed that one. */
   #before: AgentStep[] = [];
@@ -80,6 +82,10 @@ export class TheirThread {
   add(said: Said[]) {
     this.#said.push(...said);
     for (const one of said) {
+      if (one.holds) {
+        this.holds = { ...this.holds, ...one.holds };
+        continue;
+      }
       if (one.was) {
         if (!this.#before.length && this.#run[0]?.step !== "separator") this.#was ||= withoutPlaces(one.was) || one.was;
         continue;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { IPC } from "../constants/ipc";
 import { useLayout } from "../contexts/LayoutContext";
 import { useMachines, useSessionNames, useStatuses } from "../contexts/MachineContext";
+import { agentToRead } from "../services/agentActivity";
 import type { AppSession } from "../services/appSessions";
 import { actHere, conversationFor, noDeviceLooks, type Acts } from "../services/conversations";
 import type { TerminalSession } from "../types";
@@ -23,6 +24,26 @@ interface Wish {
   since?: number;
 }
 
+const LOOK_MS = 1_000;
+/** The agents whose words can be read, by session. Nothing tells when one begins or ends, so this looks. */
+function useAgentsToRead(terminals: { sessionId: string }[]): Record<string, string> {
+  const [found, setFound] = useState("{}");
+  useEffect(() => {
+    if (!isElectronApp()) return;
+    const look = () => setFound(JSON.stringify(Object.fromEntries(terminals.flatMap(({ sessionId }) => {
+      const agent = agentToRead(sessionId);
+      return agent ? [[sessionId, agent]] : [];
+    }))));
+    const first = setTimeout(look);
+    const timer = setInterval(look, LOOK_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [terminals]);
+  return useMemo(() => JSON.parse(found), [found]);
+}
+
 /**
  * Tells the main process what the app's terminals are called and whether an agent in one works or waits, so that
  * signed-in devices can open them elsewhere, and the computer stays awake until agents are done. Those on another Tron
@@ -34,14 +55,15 @@ export function useShareSessions() {
   const names = useSessionNames();
   const statuses = useStatuses();
   const terminals = useMemo(() => tabs.flatMap((tab) => leaves(tab.root)).filter((pane) => !pane.contentType || pane.contentType === "terminal"), [tabs]);
+  const agents = useAgentsToRead(terminals);
   // Whoever has the settings open was in a terminal before.
   const [front, setFront] = useState(activeSessionId);
   if (activeSessionId !== front && terminals.some(({ sessionId }) => sessionId === activeSessionId)) setFront(activeSessionId);
   const told = useMemo(() => {
-    const agents = [...statuses.values()].filter(({ active }) => active);
+    const busy = [...statuses.values()].filter(({ active }) => active);
     return JSON.stringify({
-      works: agents.some(({ permission }) => !permission),
-      asks: agents.some(({ permission }) => permission),
+      works: busy.some(({ permission }) => !permission),
+      asks: busy.some(({ permission }) => permission),
       sessions: terminals.flatMap(({ sessionId: id }): AppSession[] => {
         const session = sessions.get(id);
         if (!session || session.remoteUrl || session.exited != null) return [];
@@ -53,11 +75,12 @@ export function useShareSessions() {
           ...(isOverSsh(session) && { machine: { key, name, colour } }),
           ...(session.disconnected && { away: whyAway(session.disconnected) }),
           ...(id === front && { isFront: true }),
+          ...(agents[id] && { agent: agents[id] }),
           ...(session.from && { from: { name: session.from.name, kind: session.from.kind } }),
         }];
       }),
     });
-  }, [terminals, front, sessions, names, statuses, machineOf]);
+  }, [terminals, front, sessions, names, statuses, agents, machineOf]);
 
   const isNew = useRef(true);
   useEffect(() => {
@@ -73,6 +96,7 @@ export function useShareSessions() {
     const does = {
       new: () => openForDevice(wish),
       another: () => openForDevice(wish),
+      connect: () => openForDevice(wish),
       again: () => reconnectSSH(sessionId),
       conversation: async () => conversationFor(sessionId, since),
       act: async () => actHere(sessionId, act!, about),
@@ -86,4 +110,3 @@ export function useShareSessions() {
   });
   useEffect(() => window.electron?.ipcRenderer?.on?.(IPC.APP_WISHES, grant), [grant]);
 }
-      connect: () => openForDevice(wish),
