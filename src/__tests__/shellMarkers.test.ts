@@ -96,11 +96,12 @@ class Session {
   async run(line: string): Promise<Marker[]> {
     const from = this.out.length;
     this.term.write(`${line}\r`);
-    // On a busy Mac PowerShell loses it all the same, and then it is typed again.
+    // On a busy Mac PowerShell loses it all the same, or only the Return behind it. Then it is typed again.
     for (let i = 0; !posix(this.kind) && i < 5; i++) {
-      const heard = await expect.poll(() => this.out.length, { timeout: 10_000 }).toBeGreaterThan(from).then(() => true, () => false);
-      if (heard) break;
-      this.term.write(`${line}\r`);
+      const hears = (what: () => number, least: number) => expect.poll(what, { timeout: 10_000 }).toBeGreaterThan(least).then(() => true, () => false);
+      if (!(await hears(() => this.out.length, from))) this.term.write(`${line}\r`);
+      else if (await hears(() => this.prompts(from), 0)) break;
+      else this.term.write("\r");
     }
     await this.ready(from);
     return this.markers(from);
