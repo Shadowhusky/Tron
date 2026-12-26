@@ -11,8 +11,9 @@ export const ipcOf = (page: Page): Ipc => (channel, ...data) =>
 /** Starts the app's web server for this computer only, and stops it afterwards. */
 export async function servingFromApp(app: Page, work: (url: string, ipc: Ipc) => Promise<void>) {
   const ipc = ipcOf(app);
-  const port = await freePort();
-  expect((await ipc<{ success: boolean }>("webServer.start", port, false)).success).toBe(true);
+  // Somebody else may have taken the port since then, and Tron goes on to the next one.
+  const { success, port } = await ipc<{ success: boolean; port: number }>("webServer.start", await freePort(), false);
+  expect(success).toBe(true);
   try {
     await work(`http://127.0.0.1:${port}`, ipc);
   } finally {
