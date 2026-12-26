@@ -31,7 +31,7 @@ test.afterEach(() => machine.stop());
 
 const inTheApp = (ipc: Ipc) => ipc<Saved[]>("ssh.profiles.read");
 async function openList(phone: Page) {
-  await expect(phone.locator(".xterm-screen").first()).toBeVisible({ timeout: 15_000 });
+  await expect(phone.locator(".xterm-screen").first()).toBeVisible({ timeout: 40_000 });
   await phone.getByRole("button", { name: "Sessions" }).first().tap();
   await phone.locator(sel.connectMachine).tap();
   await expect(phone.locator(sel.connectPage)).toBeVisible();

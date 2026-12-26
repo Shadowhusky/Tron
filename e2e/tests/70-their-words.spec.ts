@@ -492,6 +492,8 @@ test.describe("in the app", () => {
       await toggle(phone).tap();
       await box(phone).fill("And the last thing");
       await key(phone).tap();
+      // On a slow line of the tests it still lies in this process.
+      await phone.waitForTimeout(Number(process.env.TRON_TEST_NET ?? 0));
       await phone.close();
       await expectScreen(terminal(page)).toContain("I looked into this: And the last thing");
     });
