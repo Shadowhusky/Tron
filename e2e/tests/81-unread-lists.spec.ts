@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { answers } from "../helpers/answers";
+import { makeProject } from "../helpers/project";
 import { sel } from "../helpers/selectors";
 import { expectTidy } from "../helpers/tidy";
 
@@ -65,3 +66,16 @@ for (const { name, channel, head, busy, testId } of [
     await expect(palette).not.toContainText(head);
     await expect(palette).toBeVisible();
   });
+
+test("a file that cannot be read says why, and has another try", async ({ electronApp, page }) => {
+  const project = makeProject();
+  await answers(electronApp, "file.readFile", "fail");
+  await page.evaluate((filePath) => void window.dispatchEvent(new CustomEvent("tron:openEditorTab", { detail: { filePath } })), project.at("src/cart.ts"));
+  await expect(page.getByText("cart.ts could not be opened")).toBeVisible();
+  await expect(page.getByText("The disk does not answer.")).toBeVisible();
+  await expectTidy(page, "a file that cannot be read");
+  await answers(electronApp, "file.readFile", "work");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".cm-content")).toContainText("export function total");
+  await project.clean();
+});

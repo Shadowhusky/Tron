@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { IPC } from "../../constants/ipc";
 import { getDraft, keepDraft, type OpenFile } from "../../services/drafts";
 import { getRemoteConnection } from "../../services/remote-bridge";
+import { sayError } from "../../utils/sayError";
 import type { FileHome } from "./fileHome";
 import { readText, writeText } from "./fileText";
 
@@ -14,11 +15,12 @@ interface Reply {
 /** Why the last save did not happen. */
 export type Trouble = { is: "changed" } | { is: "failed"; text: string };
 
-function reason(error = ""): string {
-  if (/EACCES|EPERM|permission denied/i.test(error)) return "You are not allowed to change this file.";
+function reason(error = "", does: "open" | "change" = "change"): string {
+  if (/EACCES|EPERM|permission denied/i.test(error)) return `You are not allowed to ${does} this file.`;
+  if (/ENOENT|no such file/i.test(error)) return "It is not there any more.";
   if (/EROFS|read-only file system/i.test(error)) return "This disk cannot be written to.";
   if (/ENOSPC|no space left/i.test(error)) return "The disk is full.";
-  return error || "The computer it is on did not answer.";
+  return sayError(error) || "The computer it is on did not answer.";
 }
 
 async function ask(home: FileHome, channel: string, data: object): Promise<Reply> {
@@ -59,7 +61,7 @@ export function useFile(sessionId: string, filePath: string, home: FileHome) {
     const reply = await ask(home, IPC.FILE_READ, { filePath });
     const next = reply.success ? readText(reply.content ?? "") : null;
     setTrouble(null);
-    setProblem(next ? null : { text: reply.success ? "This is not a text file." : reason(reply.error), again: !reply.success });
+    setProblem(next ? null : { text: reply.success ? "This is not a text file." : reason(reply.error, "open"), again: !reply.success });
     if (next) update({ ...next, round: (file?.round ?? 0) + 1 });
   };
 

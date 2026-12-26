@@ -74,7 +74,7 @@
 .change-line > b { font-weight: 400; }
 .change-line[data-sign="+"] { background: var(--field); color: var(--ink); }
 .change-line[data-sign="-"] { color: var(--ink-3); }
-.change-line[data-sign="+"] > b { color: var(--green); }
+.change-line[data-sign="+"] > b { color: var(--code-string); }
 .change-line[data-sign="-"] > b { color: var(--danger); }
 .change-line mark { border-radius: 3px; background: color-mix(in srgb, var(--ink) 15%, transparent); color: inherit; }
 .change-line[data-marked] { background: color-mix(in srgb, var(--ink) 16%, var(--bg)); color: var(--ink); }
