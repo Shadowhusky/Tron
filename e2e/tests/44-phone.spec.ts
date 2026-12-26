@@ -86,7 +86,7 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
     const missing = page.getByTestId("terminal-keys").locator("visible=true").getByRole("button");
     await expect(missing).toHaveCount(8);
     await expectTidy(page, `${name}, with a program that has its keyboard`);
-    for (const { width } of await missing.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()))) expect(width).toBeGreaterThanOrEqual(screen.width < 360 ? 31 : 34);
+    for (const { width } of await missing.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()))) expect(width).toBeGreaterThanOrEqual(screen.width < 360 ? 28 : 34);
     await page.keyboard.press("Enter");
 
     await keyboard(0);

@@ -290,7 +290,8 @@
 /* The smallest phones, and larger ones that show everything bigger. */
 @container box (max-width: 320px) {
   .terminal-keys { gap: 2px; }
-  .terminal-keys > button { font-size: 12px; }
+  .terminal-keys > button { flex-basis: 29px; font-size: 12px; }
+  .terminal-keys > button:not(:has(svg)) { flex-basis: 34px; }
 }
 @container box (max-width: 480px) {
   .decision { padding-top: 16px; }
