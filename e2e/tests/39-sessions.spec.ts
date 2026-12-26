@@ -107,9 +107,8 @@ test("after a crash everything is there as well", async ({}, info) => { // eslin
     await box(page).fill("half a request");
     await page.waitForTimeout(3_000);
     const before = await names(page);
-    const isOver = new Promise((done) => app.process().once("exit", done));
-    app.process().kill("SIGKILL");
-    await isOver;
+    // On Windows the process that a test knows is only the shell that has started it.
+    await app.evaluate(() => process.kill(process.pid, "SIGKILL")).catch(() => {});
     // What belonged to it notices that a moment later, and until then it counts as open.
     await expect.poll(() => programsAt(profile), { timeout: 20_000 }).toBe("");
 
