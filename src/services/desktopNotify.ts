@@ -1,3 +1,6 @@
+import { IPC } from "../constants/ipc";
+import { isElectronApp } from "../utils/platform";
+
 // Synced from config by App — AgentStore (not React) can't read ConfigContext.
 let enabled = true;
 
@@ -14,7 +17,8 @@ export function notifyDesktop(title: string, body: string, sessionId: string): v
   if (document.hasFocus()) return;
   const n = new Notification(title, { body });
   n.onclick = () => {
-    window.focus();
+    if (isElectronApp()) window.electron?.ipcRenderer?.send(IPC.WINDOW_SHOW, {});
+    else window.focus();
     window.dispatchEvent(new CustomEvent("tron:focusSession", { detail: { sessionId } }));
     n.close();
   };

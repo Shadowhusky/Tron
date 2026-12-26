@@ -24,7 +24,8 @@ test("the question before closing waits for as long as it takes", async ({ elect
   await page.keyboard.press("Enter");
   await screen(page).toContain("worked");
 
-  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  // On a Mac only quitting ends anything.
+  await electronApp.evaluate(({ app, BrowserWindow }) => (process.platform === "darwin" ? app.quit() : BrowserWindow.getAllWindows()[0].close()));
   const question = page.getByTestId("close-confirm-modal");
   await expect(question).toBeVisible();
   await page.waitForTimeout(6500);
@@ -34,6 +35,63 @@ test("the question before closing waits for as long as it takes", async ({ elect
   await page.getByTestId("close-confirm-cancel").click();
   await expect(question).toBeHidden();
   await screen(page).toContain("worked");
+});
+
+test("on a Mac a closed window ends nothing, and the Dock brings it back", async ({ electronApp, page }) => {
+  test.skip(process.platform !== "darwin", "Elsewhere the program ends with its window.");
+  // Nothing of it may show up on the screen of whoever is at the computer.
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    process.argv = process.argv.filter((word) => word !== "--hidden");
+    const [win] = BrowserWindow.getAllWindows();
+    const did = ((globalThis as { did?: string[] }).did = [] as string[]);
+    let isSeen = true;
+    Object.assign(win, { show: () => (did.push("show"), (isSeen = true)), hide: () => (did.push("hide"), (isSeen = false)), focus: () => {}, isVisible: () => isSeen });
+  });
+  const did = () => electronApp.evaluate(() => (globalThis as { did?: string[] }).did!.splice(0));
+  const close = () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  const choose = (label: string) => electronApp.evaluate(({ Menu }, label) => Menu.getApplicationMenu()!.items.flatMap(({ submenu }) => submenu?.items ?? []).find((item) => item.label === label)!.click(), label);
+  const sessions = page.locator(sel.session);
+
+  await page.locator(".xterm-screen").first().click();
+  await page.keyboard.type("for i in $(seq 1 200); do echo tick $i; sleep 0.2; done");
+  await page.keyboard.press("Enter");
+  await screen(page).toContain("tick 3");
+  await close();
+  await expect(page.getByTestId("window-stays")).toContainText("⌘Q quits");
+  if (process.env.LOOK_OUT) {
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${process.env.LOOK_OUT}/window-stays.png` });
+  }
+  expect(await did()).toEqual([]);
+  await page.getByTestId("window-put-away").click();
+  await expect.poll(did).toEqual(["hide"]);
+  expect(await openWindows(electronApp)).toBe(1);
+  await screen(page).toContain("tick 20");
+
+  // ⌘W would close a session that nobody sees. ⌘T brings the window along.
+  await choose("Close Pane");
+  await page.waitForTimeout(500);
+  await expect(sessions).toHaveCount(1);
+  expect(await did()).toEqual([]);
+  await choose("New Session");
+  await expect(sessions).toHaveCount(2);
+  expect(await did()).toEqual(["show"]);
+
+  // From then on it is only closed.
+  await close();
+  await expect.poll(did).toEqual(["hide"]);
+  await expect(page.getByTestId("window-stays")).toHaveCount(0);
+  await electronApp.evaluate(({ app }) => void app.emit("activate", {}, false));
+  await expect.poll(did).toEqual(["show"]);
+
+  // Quitting asks, and nobody would see that question in a window that is away.
+  await close();
+  await expect.poll(did).toEqual(["hide"]);
+  await electronApp.evaluate(({ app }) => app.quit());
+  await expect(page.getByTestId("close-confirm-modal")).toBeVisible();
+  expect(await did()).toEqual(["show"]);
+  await page.getByTestId("close-confirm-cancel").click();
+  await expect(sessions).toHaveCount(2);
 });
 
 test("shells outlive a page that crashes", async ({ electronApp, page }) => {

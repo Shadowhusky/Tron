@@ -77,6 +77,8 @@ let mainWindow: BrowserWindow | null = null;
 let forceQuit = false;
 let quitPending = false; // true when Cmd+Q / dock quit is waiting for user confirmation
 let unheard: ReturnType<typeof setTimeout> | undefined;
+/** Put away on a Mac, where closing the window ends nothing. */
+let isAway = false;
 /** When the computer began to shut down, or somebody to log out. Another program can still call that off. */
 let endingSince = 0;
 const isEnding = () => Date.now() - endingSince < 60_000;
@@ -88,9 +90,21 @@ power.on("ending", () => {
 /** The page asks the person, for as long as they need. Only a page that does not even hear the question is closed over its head. */
 function askToClose(win: BrowserWindow) {
   if (win.webContents.isCrashed()) return leave();
-  win.webContents.send("window.confirmClose", { ending: isEnding() });
+  win.webContents.send("window.confirmClose", { ending: isEnding(), stays: isMac && !quitPending });
   clearTimeout(unheard);
   unheard = setTimeout(leave, 5000);
+}
+
+/** Its sessions and agents go on, and so do devices. A click in the Dock brings it back as it was. */
+function putAway() {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+  isAway = true;
+  const hide = () => isAway && win.hide();
+  if (!win.isFullScreen()) return hide();
+  // Its own space would stay behind, black and empty.
+  win.once("leave-full-screen", hide);
+  win.setFullScreen(false);
 }
 
 function leave() {
@@ -117,6 +131,10 @@ function endNow() {
 
 // --- Menu Helper ---
 const createMenu = (win: BrowserWindow) => {
+  const inWindow = (channel: string, ...about: unknown[]) => () => {
+    if (isAway) showWindow();
+    win.webContents.send(channel, ...about);
+  };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? ([
@@ -142,23 +160,18 @@ const createMenu = (win: BrowserWindow) => {
         {
           label: "New Session",
           accelerator: isMac ? "Cmd+T" : "Ctrl+Shift+T",
-          click: () => {
-            win.webContents.send("menu.createTab");
-          },
+          click: inWindow("menu.createTab"),
         },
         {
           label: "Close Pane",
           accelerator: isMac ? "Cmd+W" : "Ctrl+Shift+W",
-          click: () => {
-            win.webContents.send("menu.closeTab");
-          },
+          // Nobody closes what they cannot see.
+          click: () => isAway || win.webContents.send("menu.closeTab"),
         },
         {
           label: "Bring Back Last Closed",
           accelerator: isMac ? "Cmd+Shift+T" : "Ctrl+Shift+Z",
-          click: () => {
-            win.webContents.send("menu.bringBack");
-          },
+          click: inWindow("menu.bringBack"),
         },
         { type: "separator" },
         isMac ? { role: "close" } : { role: "close", accelerator: "Alt+F4" },
@@ -168,9 +181,9 @@ const createMenu = (win: BrowserWindow) => {
     {
       label: "View",
       submenu: [
-        { label: "Bigger", accelerator: "CmdOrCtrl+Plus", click: () => win.webContents.send("menu.size", 1) },
-        { label: "Smaller", accelerator: "CmdOrCtrl+-", click: () => win.webContents.send("menu.size", -1) },
-        { label: "Normal Size", accelerator: isMac ? "Cmd+Alt+0" : "Ctrl+0", click: () => win.webContents.send("menu.size", 0) },
+        { label: "Bigger", accelerator: "CmdOrCtrl+Plus", click: inWindow("menu.size", 1) },
+        { label: "Smaller", accelerator: "CmdOrCtrl+-", click: inWindow("menu.size", -1) },
+        { label: "Normal Size", accelerator: isMac ? "Cmd+Alt+0" : "Ctrl+0", click: inWindow("menu.size", 0) },
         { type: "separator" },
         // Without keys: Ctrl+R belongs to the shell, and nobody wants to load a terminal again by accident.
         { label: "Reload Window", click: () => win.webContents.reload() },
@@ -251,6 +264,7 @@ const createWindow = () => {
   const shouldHide = process.argv.includes("--hidden");
   forceQuit = false;
   quitPending = false;
+  isAway = false;
   const { bounds, fills } = placeForWindow();
   mainWindow = new BrowserWindow({
     ...bounds,
@@ -374,7 +388,17 @@ registerChangesHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
 // --- Window close response from renderer ---
-ipcMain.on("window.closeHeard", () => clearTimeout(unheard));
+ipcMain.on("window.closeHeard", (_event, answer?: { asks?: boolean }) => {
+  clearTimeout(unheard);
+  // A question that nobody can see would hold up the end for good.
+  if (answer?.asks && mainWindow && (!mainWindow.isVisible() || mainWindow.isMinimized())) showWindow();
+});
+ipcMain.on("window.putAway", () => {
+  clearTimeout(unheard);
+  putAway();
+});
+ipcMain.on("window.quit", () => app.quit());
+ipcMain.on("window.show", () => showWindow());
 ipcMain.on("window.closeConfirmed", leave);
 ipcMain.on("window.closeCancelled", () => {
   clearTimeout(unheard);
@@ -411,6 +435,7 @@ ipcMain.on("app.waiting", (_, count: unknown) => {
 // --- App lifecycle ---
 const showWindow = () => {
   if (!mainWindow || mainWindow.isDestroyed()) return createWindow();
+  isAway = false;
   // A test must not take the focus from whoever is at the computer.
   if (process.argv.includes("--hidden")) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -450,7 +475,7 @@ app.whenReady().then(async () => {
   createWindow();
   void refreshDockIcon();
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow || isAway) showWindow();
   });
   app.on("second-instance", showWindow);
 

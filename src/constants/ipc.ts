@@ -208,4 +208,7 @@ export const IPC = {
 
 /** Dynamic channel: terminal echo for a specific session */
 export const terminalEchoChannel = (sessionId: string) =>
+  WINDOW_PUT_AWAY: "window.putAway",
+  WINDOW_SHOW: "window.show",
+  WINDOW_QUIT: "window.quit",
   `terminal.echo:${sessionId}`;
