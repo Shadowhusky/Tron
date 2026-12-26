@@ -5,6 +5,19 @@ type Module<P> = { default: ComponentType<P> };
 
 const waiting: (() => Promise<unknown>)[] = [];
 
+/** On a train a part may not arrive at once. React would remember for good that it has failed. */
+const AGAIN_MS = [300, 1_000, 3_000];
+async function patiently<T>(load: () => Promise<T>): Promise<T> {
+  for (const wait of AGAIN_MS) {
+    try {
+      return await load();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return load();
+}
+
 /**
  * A part of the page that is loaded the first time it is shown, or before that while the page has nothing to do.
  * Once it is here it shows without a gap. What somebody types into right after calling it, like the palette, belongs
@@ -14,7 +27,7 @@ export function onDemand<P extends object>(load: () => Promise<Module<P>>) {
   let loaded: Module<P> | undefined;
   let loading: Promise<Module<P>> | undefined;
   const fetch = () =>
-    (loading ??= load().then(
+    (loading ??= patiently(load).then(
       (module) => (loaded = module),
       (error) => {
         loading = undefined;

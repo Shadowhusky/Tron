@@ -20,6 +20,26 @@
         if (theme === "modern") document.documentElement.classList.add("modern");
         if (sessionStorage.getItem("tron_box_away")) document.documentElement.classList.add("box-away");
       } catch {}
+      // On a train the page can arrive without its program. It asks for that again by itself, a little later each time.
+      if (location.protocol !== "file:") {
+        let tries = 0;
+        try {
+          tries = Number(sessionStorage.getItem("tron_tries"));
+        } catch {}
+        const again = () => {
+          try {
+            sessionStorage.setItem("tron_tries", tries + 1);
+          } catch {}
+          location.reload();
+        };
+        addEventListener("error", ({ target }) => {
+          if ((target.tagName !== "SCRIPT" && target.rel !== "stylesheet") || document.querySelector("#root > *")) return;
+          if (tries) document.documentElement.classList.add("tries");
+          setTimeout(again, Math.min(15000, 1000 * 2 ** tries));
+          addEventListener("online", again);
+        }, true);
+        addEventListener("click", ({ target }) => target.id === "tron-again" && again());
+      }
     </script>
     <!-- Until the stylesheet is here a page is white, also in a dark room. -->
     <style>
@@ -32,15 +52,21 @@
   <body>
     <div id="root"></div>
     <!-- The empty desk, in place until the app has drawn its own. -->
-    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i></div>
+    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i><p role="status">The connection broke off. Trying again.<button type="button" id="tron-again">Try now</button></p></div>
     <style>
       #tron-loader { --desk: #101113; --paper: #17181b; --box: #25272b; position: fixed; inset: 0; z-index: 9999; background: var(--desk); }
       .light > body > #tron-loader { --desk: #eceef1; --paper: #fff; --box: #fff; }
       .modern > body > #tron-loader { --desk: #0f482d; }
       #tron-loader > i { position: absolute; right: 8px; bottom: 8px; left: 8px; height: 94px; border-radius: 12px; background: var(--box); }
       #tron-loader > i:first-child { top: 8px; bottom: 108px; height: auto; background: var(--paper); }
-      @media (min-width: 860px) and (pointer: fine), (min-width: 1000px) { #tron-loader > i { left: 232px; } }
+      #tron-loader > p { display: none; position: absolute; right: 8px; bottom: 8px; left: 8px; box-sizing: border-box; height: 94px; margin: 0; padding: 0 22px; align-items: center; justify-content: space-between; gap: 16px; color: #a9aeb6; font: 14px/20px "Tron Sans", system-ui, sans-serif; }
+      .light > body > #tron-loader > p { color: #5b616b; }
+      .tries > body > #tron-loader > p { display: flex; }
+      #tron-again { flex-shrink: 0; padding: 12px 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+      .light > body #tron-again { color: #121417; }
+      @media (min-width: 860px) and (pointer: fine), (min-width: 1000px) { #tron-loader > :is(i, p) { left: 232px; } }
       @media (max-width: 599px) {
+        #tron-loader > p { right: 12px; bottom: 10px; left: 12px; height: 100px; }
         #tron-loader > i { right: 12px; bottom: 10px; left: 12px; height: 100px; border-radius: 14px; background: var(--box); }
         #tron-loader > i:first-child { inset: 0; border-radius: 0; }
       }

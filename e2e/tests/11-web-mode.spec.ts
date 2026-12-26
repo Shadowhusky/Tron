@@ -14,6 +14,33 @@ test.describe("Web Mode", () => {
     await expect(page.locator(sel.session).first()).toBeAttached();
   });
 
+  test("a page that arrives without its program asks for it again, and says so", async ({ page }) => {
+    let missing = 3;
+    const program = /\/assets\/index-[^/]+\.js/;
+    await page.route(program, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));
+    await page.reload();
+    await expect(page.getByText("The connection broke off. Trying again.")).toBeVisible();
+    if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/start-again.png` });
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#tron-again")).toHaveCount(0);
+
+    // Whoever does not want to wait presses.
+    missing = 4;
+    await page.reload();
+    for (let i = 0; i < 3; i++) await Promise.all([page.waitForEvent("load"), page.locator("#tron-again").click()]);
+    await expect(page.locator(sel.tabBar)).toBeVisible();
+  });
+
+  test("a part of the page that does not arrive at once comes a little later", async ({ page }) => {
+    let missing = 2;
+    await page.route(/\/assets\/ConnectPage-[^/]+\.js/, (route) => (missing-- > 0 ? route.abort("connectionfailed") : route.continue()));
+    await page.reload();
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
+    await page.locator(sel.connectMachine).click();
+    await expect(page.locator(sel.connectPage)).toBeVisible({ timeout: 10_000 });
+    expect(missing).toBeLessThan(0);
+  });
+
   test("no console errors about readSessions or writeSessions", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));

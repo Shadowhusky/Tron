@@ -47,6 +47,9 @@ const fontsReady = () =>
 const atTheDoor = () => new Promise<void>((resolve) => watchDoor(() => theDoor() && resolve()))
 
 async function boot() {
+  try {
+    sessionStorage.removeItem("tron_tries")
+  } catch { /* some browsers keep nothing for a page */ }
   const fonts = fontsReady()
   // The web shim also sets window.electron. Only the preload exposes the native bridge.
   if (!(window as any)._electronBridge) {
