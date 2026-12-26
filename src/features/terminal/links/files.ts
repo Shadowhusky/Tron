@@ -202,8 +202,9 @@ function fits(file: string, { parts, cut, head }: Wanted): number {
   // Dots can stand for the first letters of a name.
   const partly = cut && same === parts.length - 1 && !!names[same]?.endsWith(parts[same]);
   const all = same === parts.length || partly;
-  const starts = head.replace(/^~[\\/]/, "").replace(/^\.[\\/]/, "").split(/[\\/]/).join("/");
-  if (cut) return all && file.split(/[\\/]/).join("/").includes(starts) ? parts.length : 0;
+  // What stands before the dots begins with the whole name of a folder.
+  const starts = head.replace(/^~[\\/]/, "").replace(/^\.[\\/]/, "").split(/[\\/]/).join("/").replace(/^(?!\/)/, "/");
+  if (cut) return all && `/${file.split(/[\\/]/).join("/")}`.includes(starts) ? parts.length : 0;
   // In a container or on a server the same files lie in another folder. Those of a package are not the project's.
   return all || (same >= 2 && !parts.slice(same).some((part) => /\s|^(?:node_modules|site-packages|registry)$/.test(part))) ? same : 0;
 }
