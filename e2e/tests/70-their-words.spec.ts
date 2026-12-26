@@ -368,7 +368,9 @@ test.describe("in the app", () => {
 
     // Codex says more: how much there is, and what the plan has left.
     await run(page, "/exit");
-    await start(page, "codex");
+    await expectScreen(terminal(page)).toMatch(/~ ❯ ?$/);
+    await run(page, "codex");
+    await expectScreen(terminal(page), 15_000).toMatch(/OpenAI Codex[^]*^❯ ?$/m);
     await run(page, "Look around");
     await toggle(page).click();
     await expect(number(page)).toHaveText("Codex96K");

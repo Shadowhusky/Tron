@@ -271,6 +271,7 @@
 }
 @container box (max-width: 520px) {
   .box-model { max-width: 128px; }
+  .box-model:has(> small) { max-width: 160px; }
   /* No room for its name. The ring next to it opens it, right here. */
   .box-chips + .box-end > :not(.key) { display: none; }
   .box-end:has(.context-ring) > .box-model { width: 0; margin: 0; padding: 0; overflow: hidden; pointer-events: none; opacity: 0; }

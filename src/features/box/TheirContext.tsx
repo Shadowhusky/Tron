@@ -35,7 +35,7 @@ export function TheirContext({ agent, holds: { used = 0, of, limits = [] }, isFr
         <Popover.Content ref={fadesOut} side="top" align="end" sideOffset={8} collisionPadding={8} className="menu context-sheet tron-pop" aria-label={`What ${agent} can see`} data-testid="context-sheet" {...focus}>
           <header>
             <b>What {agent} can see</b>
-            <span>{of ? `${Math.min(100, Math.round((used / of) * 100))}%` : inShort(used)}</span>
+            {of && <span>{Math.min(100, Math.round((used / of) * 100))}%</span>}
           </header>
           <p>{of ? `${inShort(used)} of ${inShort(of)} tokens` : `${used.toLocaleString("en-US")} tokens`}, read again for every answer. A long conversation costs more of your plan.</p>
           {limits.length > 0 && (
