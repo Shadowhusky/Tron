@@ -74,7 +74,8 @@ test("on a phone two taps start an agent, and its conversation is there to write
     await rows(phone).first().tap();
     await expect(phone.getByRole("combobox", { name: "What you type goes to Claude Code" }).locator("visible=true")).toBeVisible({ timeout: 20_000 });
     await look(phone, "start-agent-phone-there");
-    expect(agents.starts).toEqual([{ name: "claude", args: [], cwd: folder("shop") }]);
+    // The box says so as soon as the agent is on its way.
+    await expect.poll(() => agents.starts).toEqual([{ name: "claude", args: [], cwd: folder("shop") }]);
     // It is a session of the app as well.
     await expect(page.locator(".session-row")).toHaveCount(2);
   });
