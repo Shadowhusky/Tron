@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import { createHash } from 'node:crypto'
 import type { AnyNode, Plugin as Style } from 'postcss'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -51,6 +51,16 @@ const hoverNeedsMouse: Style = {
   },
 }
 
+const isAtStart = (id: string, infoOf: Rollup.GetModuleInfo, seen = new Set<string>()): boolean => {
+  if (seen.has(id)) return false
+  seen.add(id)
+  const info = infoOf(id)
+  return !!info && (info.isEntry || info.importers.some((by) => isAtStart(by, infoOf, seen)))
+}
+/** What the page needs of others at its start. That stays the same from one version to the next, so a device keeps it. The icons change too often. */
+const libraries: Rollup.GetManualChunk = (id, { getModuleInfo }) =>
+  /\/node_modules\/(?!.*\/?lucide-react\/)/.test(id) && isAtStart(id, getModuleInfo) ? 'libraries' : undefined
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), contentPolicy()],
@@ -66,6 +76,7 @@ export default defineConfig(({ mode }) => ({
   base: './', // Important: use relative paths for Electron
   build: {
     outDir: 'dist-react', // Build React app to dist-react to avoid conflict with Electron main
+    rollupOptions: { output: { manualChunks: libraries } },
   },
   esbuild: {
     drop: mode === 'production' ? ['console', 'debugger'] : [],
