@@ -61,6 +61,10 @@ const picturesNote = (own: AttachedImage[], all: AttachedImage[]) =>
   : own.length ? `[IMAGES] The user attached ${own.length === 1 ? "one image" : `${own.length} images`} to this task. You see ${own.length === 1 ? "it" : "them"} in this message.`
   : `[IMAGES] The ${all.length === 1 ? "image" : `${all.length} images`} in this message came with an earlier request. The user may still mean ${all.length === 1 ? "it" : "them"}.`;
 
+const GO_ON_MS = 5_000;
+/** What a model gets to know of the terminal helps, but nobody waits for it for long, and a question does without. */
+const orGoOn = <T,>(known: Promise<T>, instead: T) => Promise.race([known.catch(() => instead), new Promise<T>((resolve) => setTimeout(resolve, GO_ON_MS, instead))]);
+
 /**
  * Extracts agent orchestration logic from the terminal pane component.
  * Manages running agent tasks, command execution, and permission handling.
@@ -483,19 +487,19 @@ export function useAgentRunner(
           // directly on the remote connection.
           const remoteConn = isRemote ? getRemoteConnection(sessionId) : null;
           const pathsFetcher = remoteConn
-            ? remoteConn.invoke("config.getSystemPaths").catch(() => null)
+            ? remoteConn.invoke("config.getSystemPaths")
             : isSSH
               ? Promise.resolve(null) // SSH sessions don't need local system paths
-              : window.electron.ipcRenderer.invoke(IPC.CONFIG_GET_SYSTEM_PATHS).catch(() => null);
+              : window.electron.ipcRenderer.invoke(IPC.CONFIG_GET_SYSTEM_PATHS);
 
           // Run fetches in parallel for speed
           const [rawHistory, fetchedCwd, paths, files, sysInfo] = await Promise.all([
-            window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_HISTORY, sessionId),
-            window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_CWD, sessionId),
-            pathsFetcher,
+            orGoOn(window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_HISTORY, sessionId), ""),
+            orGoOn(window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_CWD, sessionId), null),
+            orGoOn(pathsFetcher, null),
             // So that the agent knows what already exists. An older Tron at the other end cannot say.
-            (window.electron.ipcRenderer.invoke(IPC.PROJECT_FILES, { sessionId }) as Promise<string[]>).catch(() => []),
-            window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_SYSTEM_INFO, sessionId).catch(() => null),
+            orGoOn(window.electron.ipcRenderer.invoke(IPC.PROJECT_FILES, { sessionId }) as Promise<string[]>, []),
+            orGoOn(window.electron.ipcRenderer.invoke(IPC.TERMINAL_GET_SYSTEM_INFO, sessionId), null),
           ]);
 
           sessionHistory = cleanContextForAI(rawHistory);

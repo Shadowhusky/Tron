@@ -244,15 +244,20 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 .head-button svg { width: 15px; height: 15px; stroke-width: 1.75; }
 .link-speed { min-width: 46px; text-align: right; }
 
-/* Above the last output of a pane that lost its machine. One line, whatever it says. */
+/* What is the matter with a session, and what to do about it. A sentence that has no room beside its button stands above it. */
 .offline-bar {
+  --start: calc(var(--inset) - 12px);
+  --above: 0px;
+  --line: 40px;
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   flex-shrink: 0;
-  gap: 4px;
-  height: 40px;
+  column-gap: 4px;
   margin: 0 8px 8px;
-  padding: 0 6px 0 calc(var(--inset) - 12px);
+  padding: var(--above) 6px 0 calc(var(--start) + 26px);
   border-radius: 9px;
   background: var(--field);
   font-size: 13.5px;
@@ -260,8 +265,11 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 }
 .offline-bar[data-tried] { animation: speaks-up .9s ease-out; }
 @keyframes speaks-up { from, 40% { background: color-mix(in srgb, var(--danger) 26%, var(--field)); } }
-.offline-bar > p { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.offline-bar > .button { min-height: 30px; padding: 4px 10px; color: var(--ink); font-size: 13px; }
+.offline-bar > .state-slot { position: absolute; top: var(--above); left: var(--start); height: var(--line); }
+.offline-bar > p { flex: 1 1 auto; min-width: 0; padding-block: calc((var(--line) - 20px) / 2); font-variant-numeric: tabular-nums; line-height: 20px; }
+/* These take turns every few seconds, and nothing may jump. */
+.offline-bar > p[data-steady] { flex-basis: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline-bar > .button { min-height: 30px; margin-block: calc((var(--line) - 30px) / 2); padding: 4px 10px; color: var(--ink); font-size: 13px; }
 
 .ports { width: 344px; max-width: calc(100vw - 16px); padding: 12px 14px 4px; }
 .ports > b, .ports form > label:first-child { display: block; font-weight: 600; line-height: 20px; }
@@ -326,14 +334,14 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
 }
 
 @container offline-bar (max-width: 460px) {
-  .offline-bar > .button + .button { display: none; }
+  .offline-bar > .button + .button, .offline-bar > p[data-steady] > span { display: none; }
 }
 
 @media (pointer: coarse) {
   .head-button { height: 40px; padding: 0 10px; font-size: 14px; }
   .head-button svg { width: 18px; height: 18px; }
-  .offline-bar { height: 48px; font-size: 14px; }
-  .offline-bar > .button { min-height: 44px; padding: 4px 12px; font-size: 15px; }
+  .offline-bar { --line: 44px; font-size: 14px; }
+  .offline-bar > .button { min-height: 44px; margin-block: 0; padding: 4px 12px; font-size: 15px; }
   .check { min-height: 44px; font-size: 15px; }
   .check > input { width: 20px; height: 20px; }
   .ports { width: 360px; }

@@ -2,6 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, expect } from "../fixtures/app";
 import { submit } from "../helpers/agent";
+import { answers } from "../helpers/answers";
 import { isAgentRequest } from "../helpers/model";
 import { useServer } from "../helpers/settings";
 
@@ -9,7 +10,7 @@ const REPLY = JSON.stringify({ tool: "final_answer", content: "Here it is." });
 const record = (content: string, finish?: string) => `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: finish ?? null }] })}\n\n`;
 
 /** A model on this computer that is quiet for a while before it answers, or whose first answer breaks off. */
-async function startModel(behave: "quiet" | "broken") {
+async function startModel(behave: "quiet" | "broken" | "well") {
   let asked = 0;
   const server = http.createServer((request, response) => {
     let body = "";
@@ -24,7 +25,7 @@ async function startModel(behave: "quiet" | "broken") {
       asked++;
       const answer = () => response.end(record(REPLY, "stop") + "data: [DONE]\n\n");
       if (behave === "quiet") return void setTimeout(answer, 20_000);
-      if (asked > 1) return answer();
+      if (behave === "well" || asked > 1) return answer();
       response.write(record(REPLY.slice(0, 18)));
       setTimeout(() => request.socket.destroy(), 500);
     });
@@ -59,6 +60,18 @@ test("a connection that breaks in the middle of an answer is said and asked agai
     await expect(conversation).toContainText("Here it is.", { timeout: 20_000 });
     await expect(conversation).toContainText("The connection broke, asking again");
     expect(model.asked()).toBe(2);
+  } finally {
+    model.stop();
+  }
+});
+
+test("a question goes on without what cannot be read of the terminal", async ({ electronApp, page }) => {
+  const model = await startModel("well");
+  try {
+    await useServer(page, model.address, "slowpoke");
+    await answers(electronApp, "terminal.getHistory", "fail");
+    await answers(electronApp, "project.files", "never come");
+    await expect(await submit(page, "what is in this folder")).toContainText("Here it is.", { timeout: 20_000 });
   } finally {
     model.stop();
   }

@@ -13,7 +13,8 @@ export async function expectInSight(page: Page, screen: string) {
 
 /**
  * Finds controls and letters of which a part is missing, because something around them ends too early, texts that lie on
- * top of each other or under a surface, signs that have lost their shape, and parts that scroll sideways. What can be scrolled into view is
+ * top of each other or under a surface, sentences that end in dots, signs that have lost their shape, and parts that
+ * scroll sideways. What can be scrolled into view is
  * not missing. Runs in the page, so it cannot use anything from outside itself.
  */
 export function readSight(): string[] {
@@ -88,6 +89,8 @@ export function readSight(): string[] {
     if (el.closest(OWN) || el.closest("svg") || !shown(el)) continue;
     const style = getComputedStyle(el);
     if (/auto|scroll/.test(style.overflowX) && el.clientWidth && el.scrollWidth > el.clientWidth + 1 && !el.matches(WIDE)) faults.push(`${nameOf(el)} scrolls sideways, ${el.scrollWidth}px in ${el.clientWidth}px`);
+    // A name may end in dots, but not what Tron has to say. Two states that take turns keep to one line.
+    if (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 && el.closest("[role=status], [role=alert]") && !el.matches("[data-steady]")) faults.push(`${nameOf(el)} (${short(el.textContent!)}) ends in dots`);
     // In a line of text an element has no size of its own, so a wheel that turns there is only a stroke.
     if (style.display === "inline" && /^(I|B|EM|SPAN|DIV)$/.test(el.tagName) && /^[1-9][\d.]*px$/.test(String(el.computedStyleMap().get("width")))) faults.push(`${nameOf(el)} has lost its shape in a line of text`);
   }

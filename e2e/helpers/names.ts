@@ -34,7 +34,8 @@ export async function findCramped(page: Page) {
   const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const look = async () => {
     const gaps = await page.evaluate(readGaps);
-    return [...(await page.evaluate(readSight)), ...gaps.flatMap(({ what, fault }) => (/cut off|to nothing|text -/.test(fault) ? [`${what}: ${fault}`] : []))];
+    // A name may end in dots, wherever it stands.
+    return [...(await page.evaluate(readSight)).filter((fault) => !fault.endsWith("ends in dots")), ...gaps.flatMap(({ what, fault }) => (/cut off|to nothing|text -/.test(fault) ? [`${what}: ${fault}`] : []))];
   };
   try {
     for (const [n, { text, place }] of (await texts.evaluate(({ found }) => found.map(({ text, place }) => ({ text, place })))).entries()) {
