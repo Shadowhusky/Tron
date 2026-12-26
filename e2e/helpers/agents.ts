@@ -148,7 +148,18 @@ let busy = null;
 /** Step by step what a test has written down: words, tools with their results, questions, and pauses in between. */
 async function work(steps) {
   const mine = (busy = {});
-  title("◐");
+  let turns = 0;
+  const turn = () => busy === mine && !choosing && !close && title("◐◓◑◒"[turns++ % 4]);
+  turn();
+  // As long as it works the real one turns its sign, and one that stands still counts as stopped.
+  const sign = setInterval(turn, 1000);
+  try {
+    await take(steps, mine);
+  } finally {
+    clearInterval(sign);
+  }
+}
+async function take(steps, mine) {
   for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends, limit, holds } of steps) {
     await pause(after);
     if (busy !== mine) return;

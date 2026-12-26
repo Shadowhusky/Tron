@@ -25,7 +25,7 @@ const TURNS: Record<string, Turn[]> = {
     { uses: ["Bash", { command: "git log --oneline" }], got: "", asks: true },
     { ends: "Here they are:\n\n- Faster search" },
   ],
-  "Run all the tests": [{ uses: ["Bash", { command: "npm test" }], got: "214 passed", takes: 11_000 }, { ends: "All **214 tests** pass. Shall I commit it?" }],
+  "Run all the tests": [{ uses: ["Bash", { command: "npm test" }], got: "214 passed", takes: 14_000 }, { ends: "All **214 tests** pass. Shall I commit it?" }],
 };
 
 let profile: string;
