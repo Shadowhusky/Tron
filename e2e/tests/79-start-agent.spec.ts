@@ -56,6 +56,7 @@ test("one press in the menu shows the projects, and a second one starts the agen
   // It is also there among everything else, and the first letters are enough.
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.dispatchEvent(new Event("tron:openCommandPalette")));
+  await expect(page.getByTestId("command-palette-input")).toBeFocused();
   await page.keyboard.type("shop");
   await expect(page.getByTestId("command-palette").getByRole("option", { name: /^shop Claude Code in/ })).toBeVisible();
 });

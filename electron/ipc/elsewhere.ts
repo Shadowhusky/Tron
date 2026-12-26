@@ -262,8 +262,8 @@ export function registerElsewhereHandlers(window: typeof page) {
     goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, asks, machine, away, isFront, agent, from }) => ({
-        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
+      .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, isFront, agent, from }) => ({
+        id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(hasNews === true && { isNew: true }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),
