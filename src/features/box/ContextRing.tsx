@@ -20,8 +20,8 @@ interface ContextRingProps {
 
 /** How much of what the model can take in is used, and what that is. */
 export const ContextRing = memo(function ContextRing({ sessionId, hidden, onModel, onNew }: ContextRingProps) {
-  const { percent, text, managed, summarising, summarise } = useSessionContext(sessionId);
   const { models, label } = useCurrentModel(sessionId);
+  const { percent, text, managed, summarising, summarise, look } = useSessionContext(sessionId, !hidden && models.length > 0);
   const [looking, setLooking] = useState(false);
   /** How shortening went. */
   const [said, setSaid] = useState("");
@@ -30,7 +30,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
 
   return (
     <>
-      <Popover.Root onOpenChange={() => setSaid("")}>
+      <Popover.Root onOpenChange={(open) => (setSaid(""), open && look())}>
         <Popover.Trigger asChild>
           <button type="button" className="context-ring" data-testid="context-ring" aria-label={`${percent}% of the context is used`} title="What the model can see" onPointerDown={keepFocus}>
             <svg viewBox="0 0 16 16" aria-hidden>

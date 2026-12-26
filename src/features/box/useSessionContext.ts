@@ -9,9 +9,10 @@ import { aiService, providerUsesBaseUrl } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import type { AgentStep, AIConfig, AIModel } from "../../types";
 import { contextCharsFor } from "../../utils/modelContext";
+import { onSameComputer } from "../../utils/platform";
 import { composeContext, describeThread, readTerminal, type TerminalText } from "./context";
 
-const CHECK_EVERY = 3000;
+const CHECK_EVERY = { here: 3_000, away: 15_000 };
 const FULL = 90;
 const SETTLE = 1000;
 const EMPTY: TerminalText = { text: "", program: null, idle: true };
@@ -29,8 +30,8 @@ export function configFor(model: Pick<AIModel, "name" | "provider">, saved?: Rec
   };
 }
 
-/** The history of a session, read again only after something was printed. */
-function useTerminalText(sessionId: string) {
+/** The history of a session, read again only after something was printed. It is large, so nothing is read before it is `wanted`. */
+function useTerminalText(sessionId: string, wanted: boolean) {
   const [terminal, setTerminal] = useState(EMPTY);
   const changed = useRef(true);
   const read = useHandler(async () => {
@@ -39,27 +40,31 @@ function useTerminalText(sessionId: string) {
     if (typeof history === "string") setTerminal(readTerminal(history));
   });
 
+  const look = useHandler(() => void (changed.current && read()));
+
+  useEffect(
+    () =>
+      window.electron?.ipcRenderer.on(IPC.TERMINAL_INCOMING_DATA, (message: { id?: string }) => {
+        if (message?.id === sessionId) changed.current = true;
+      }),
+    [sessionId],
+  );
   useEffect(() => {
-    const stop = window.electron?.ipcRenderer.on(IPC.TERMINAL_INCOMING_DATA, (message: { id?: string }) => {
-      if (message?.id === sessionId) changed.current = true;
-    });
-    void read();
-    const timer = setInterval(() => changed.current && read(), CHECK_EVERY);
-    return () => {
-      stop?.();
-      clearInterval(timer);
-    };
-  }, [read, sessionId]);
+    if (!wanted) return;
+    look();
+    const timer = setInterval(look, onSameComputer() ? CHECK_EVERY.here : CHECK_EVERY.away);
+    return () => clearInterval(timer);
+  }, [look, wanted]);
 
   const forget = async () => {
     await window.electron?.ipcRenderer.invoke(IPC.TERMINAL_CLEAR_HISTORY, sessionId);
     setTerminal(EMPTY);
   };
-  return { terminal, forget };
+  return { terminal, look, forget };
 }
 
-/** How much of the model's memory a session uses. It is summarised before it runs out. */
-export function useSessionContext(sessionId: string) {
+/** How much of the model's memory a session uses, for whoever `sees` it. It is summarised before it runs out. */
+export function useSessionContext(sessionId: string, sees: boolean) {
   const { sessions, updateSession, updateSessionConfig } = useLayout();
   const { config } = useConfig();
   const { agentThread, setAgentThread, isAgentRunning } = useAgent(sessionId);
@@ -83,7 +88,10 @@ export function useSessionContext(sessionId: string) {
     updateSessionConfig(sessionId, configFor(pick, saved));
   }, [config.providerConfigs, inApp, model, models, sessionId, updateSessionConfig]);
 
-  const { terminal, forget } = useTerminalText(sessionId);
+  // Nothing is spent on a model before the first request since the app started.
+  const [before] = useState(agentThread.length);
+  const isAsked = agentThread.length > before;
+  const { terminal, look, forget } = useTerminalText(sessionId, !managed && (sees || isAsked));
   const thread = useMemo(() => describeThread(agentThread), [agentThread]);
   const text = useMemo(
     () => composeContext(session?.cwd || "~/", terminal.text, thread, summary),
@@ -115,10 +123,8 @@ export function useSessionContext(sessionId: string) {
     }
   });
 
-  // Nothing is spent on a model before the first request since the app started.
-  const [before] = useState(agentThread.length);
   const failedAt = useRef(0);
-  const due = percent >= FULL && !managed && !terminal.program && terminal.idle && !isAgentRunning && !summarising && agentThread.length > before;
+  const due = percent >= FULL && !managed && !terminal.program && terminal.idle && !isAgentRunning && !summarising && isAsked;
   useEffect(() => {
     // After a failure it waits until there is clearly more to summarise.
     if (!due || text.length < failedAt.current * 1.1) return;
@@ -126,5 +132,5 @@ export function useSessionContext(sessionId: string) {
     return () => clearTimeout(timer);
   }, [due, text.length, summariseAlone]);
 
-  return { percent, text, managed, summarising, summarise };
+  return { percent, text, managed, summarising, summarise, look };
 }
