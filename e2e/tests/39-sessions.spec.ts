@@ -5,7 +5,7 @@ import { expect, launchTron, quitTron, test, VERSION } from "../fixtures/app";
 import { keyOf } from "../helpers/keys";
 import { expectScreen, screenText } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { removeFolder } from "../helpers/shell";
+import { programsAt, removeFolder } from "../helpers/shell";
 
 const PROMPT = /[❯%$#>]\s*$/;
 const screen = (page: Page) => page.locator(".xterm-screen").locator("visible=true").first();
@@ -110,6 +110,8 @@ test("after a crash everything is there as well", async ({}, info) => { // eslin
     const isOver = new Promise((done) => app.process().once("exit", done));
     app.process().kill("SIGKILL");
     await isOver;
+    // What belonged to it notices that a moment later, and until then it counts as open.
+    await expect.poll(() => programsAt(profile), { timeout: 20_000 }).toBe("");
 
     app = await launchTron(profile);
     page = await app.firstWindow();
