@@ -164,6 +164,15 @@ test("what an answer names is a link as soon as it is found, also when the searc
     ipcMain.removeHandler("file.named");
     ipcMain.handle("file.named", (_event, { folder }: { folder: string }) => ({ success: true, top: folder, ...(asked++ < 2 ? { files: [], later: true } : { files, later: false }) }));
   }, [path.join("src", "ui", "Panes.tsx")]);
+  // A busy page hears of several changes at once, and only the last one holds.
+  await page.evaluate(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(hear: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, it) => hear([...entries.map((entry) => Object.create(entry, { isIntersecting: { value: false } })), ...entries], it), options);
+      }
+    };
+  });
   try {
     await useServer(page, model.address, "reads");
     await goTo(page, project.top);

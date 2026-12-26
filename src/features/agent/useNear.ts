@@ -19,8 +19,8 @@ export function useNear(edge: RefObject<HTMLElement | null>, side: keyof typeof 
       // What came may have been short, and then this is still near.
       requestAnimationFrame(() => requestAnimationFrame(ask));
     };
-    const watch = new IntersectionObserver(([entry]) => {
-      isNear = entry.isIntersecting;
+    const watch = new IntersectionObserver((entries) => {
+      isNear = entries.at(-1)!.isIntersecting;
       void ask();
     }, { root: edge.current!.closest(".thread-scroll"), rootMargin: AHEAD[side] });
     watch.observe(edge.current!);

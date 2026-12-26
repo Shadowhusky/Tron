@@ -95,8 +95,9 @@ export function useFileLinks(answer: RefObject<HTMLElement | null>, { text, grow
       for (const paragraph of answer.current!.querySelectorAll(PARAGRAPHS)) if (!stop.signal.aborted) await markIn(paragraph, cwd, disk);
       return isAll;
     };
-    const seen = new IntersectionObserver(([{ isIntersecting }]) => {
-      if (!isIntersecting) return;
+    const seen = new IntersectionObserver((entries) => {
+      // Several come at once when the page was busy, and only the last one holds.
+      if (!entries.at(-1)!.isIntersecting) return;
       seen.disconnect();
       void (async () => {
         for (const wait of [...AGAIN_MS, 0]) {

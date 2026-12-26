@@ -105,7 +105,10 @@ function useScrolledPast(target: RefObject<HTMLElement | null>, head: RefObject<
     if (!on || !el) return;
     const top = head.current?.clientHeight ?? 0;
     const watch = new IntersectionObserver(
-      ([entry]) => setPast(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0)),
+      (entries) => {
+        const { isIntersecting, boundingClientRect, rootBounds } = entries.at(-1)!;
+        setPast(!isIntersecting && boundingClientRect.top < (rootBounds?.top ?? 0));
+      },
       { root: el.closest(".thread-scroll"), rootMargin: `${-top}px 0px 0px 0px` },
     );
     watch.observe(el);
