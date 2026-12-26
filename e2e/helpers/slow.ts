@@ -7,10 +7,16 @@ const UP = 50_000;
 /** Passes on what comes, in its order: so many milliseconds later, and no faster than the line can take it. */
 function late(send: (message: string | Buffer) => void, latency: number, speed: number) {
   let free = 0;
+  const line: { at: number; message: string | Buffer }[] = [];
+  // One timer for all, for of two on a busy computer the later one can be first.
+  const next = () => {
+    while (line.length && line[0].at <= Date.now()) send(line.shift()!.message);
+    if (line.length) setTimeout(next, line[0].at - Date.now());
+  };
   return (message: string | Buffer) => {
-    const now = Date.now();
-    free = Math.max(free, now) + (message.length / speed) * 1000;
-    setTimeout(send, free + latency - now, message);
+    free = Math.max(free, Date.now()) + (message.length / speed) * 1000;
+    line.push({ at: free + latency, message });
+    if (line.length === 1) setTimeout(next, latency);
   };
 }
 

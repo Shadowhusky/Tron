@@ -346,6 +346,40 @@ test.describe("in the app", () => {
     });
   });
 
+  test("the box says how full the context is and what that means, and has it shortened", async ({ browser }) => {
+    agents.turns({ "Look around": [{ ends: "There is a lot.", holds: 148_200 }], "/compact": [{ ends: "Shorter now.", holds: 21_000 }] });
+    await open();
+    await start(page);
+    await run(page, "Look around");
+    const number = (where: Page) => where.getByTestId("their-context");
+    const sheet = (where: Page) => where.getByTestId("context-sheet");
+    await servingFromApp(page, async (url, ipc) => {
+      const phone = await signedInBrowser(browser, url, ipc, PHONE);
+      await expect(number(phone)).toHaveText("Claude Code148K", { timeout: 15_000 });
+      await look(phone, "context-phone");
+      await number(phone).tap();
+      await expect(sheet(phone)).toContainText("148,200 tokens, read again for every answer.");
+      await expectTidy(phone, "how full the context is");
+      await look(phone, "context-sheet-phone");
+      await sheet(phone).getByRole("button", { name: /Shorten it now/ }).tap();
+      await expect(sheet(phone)).toBeHidden();
+      await expect(number(phone)).toHaveText("Claude Code21K", { timeout: 15_000 });
+    });
+
+    // Codex says more: how much there is, and what the plan has left.
+    await run(page, "/exit");
+    await start(page, "codex");
+    await run(page, "Look around");
+    await toggle(page).click();
+    await expect(number(page)).toHaveText("Codex96K");
+    await number(page).click();
+    await expect(sheet(page)).toContainText("37%");
+    await expect(sheet(page)).toContainText("96K of 258K tokens");
+    await expect(sheet(page).locator("dl > div")).toHaveText([/^5 hours34% used, resets at/, /^This week41% used, resets/]);
+    await expectTidy(page, "how much of the plan Codex has used");
+    await look(page, "context-sheet-codex");
+  });
+
   test("a phone changes the size of the terminal only while it shows it", async ({ browser }) => {
     await open();
     await start(page);

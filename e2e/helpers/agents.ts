@@ -70,7 +70,10 @@ const asked = (content, more) => {
   keep("user", { message: { role: "user", content }, ...more });
   if (typeof content === "string") fs.appendFileSync(path.join(home, "history.jsonl"), JSON.stringify({ display: content, pastedContents: {}, timestamp: Date.now(), project: process.cwd(), sessionId: id }) + "\n");
 };
-const answered = (block, stop_reason = "tool_use") => keep("assistant", { message: { role: "assistant", content: [block], stop_reason } });
+const answered = (block, stop_reason = "tool_use", holds = 0) => {
+  const usage = holds && { model: "claude-opus-5-5", usage: { input_tokens: 4, cache_creation_input_tokens: 196, cache_read_input_tokens: holds - 200, output_tokens: 90 } };
+  keep("assistant", { message: { role: "assistant", content: [block], stop_reason, ...usage } });
+};
 /** What somebody has asked, alone or with a picture. Results and stops come from the person as well. */
 const words = (content) => (typeof content === "string" ? content : content.some(({ type }) => type === "image") && content.find(({ type }) => type === "text")?.text);
 const messages = () => {
@@ -132,11 +135,11 @@ let busy = null;
 async function work(steps) {
   const mine = (busy = {});
   title("◐");
-  for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends, limit } of steps) {
+  for (const { after = 0, says, uses, got = "", failed, takes = 200, asks, ends, limit, holds } of steps) {
     await pause(after);
     if (busy !== mine) return;
     if (says || ends) {
-      answered({ type: "text", text: says ?? ends }, ends && "end_turn");
+      answered({ type: "text", text: says ?? ends }, ends && "end_turn", holds);
       say("⏺ " + (says ?? ends) + "\n");
     }
     if (limit) await reached(limit);
@@ -232,12 +235,20 @@ const id = args[0] === "resume" ? args[1] : now.getTime().toString(16).padStart(
 const two = (number) => String(number).padStart(2, "0");
 const day = path.join(os.homedir(), ".codex", "sessions", String(now.getFullYear()), two(now.getMonth() + 1), two(now.getDate()));
 let ordinal = 0;
-function keep(item, turn) {
+function write(payload) {
   fs.mkdirSync(day, { recursive: true });
-  const at = Date.now();
-  const line = { timestamp: new Date(at).toISOString(), ordinal: ordinal++, type: "event_msg", payload: { type: "item_completed", thread_id: id, turn_id: turn, item: { id: "item-" + ordinal, ...item }, started_at_ms: at - 1500, completed_at_ms: at } };
+  const line = { timestamp: new Date().toISOString(), ordinal: ordinal++, type: "event_msg", payload };
   fs.appendFileSync(path.join(day, "rollout-" + now.toISOString().slice(0, 19).replaceAll(":", "-") + "-" + id + ".jsonl"), JSON.stringify(line) + "\n");
 }
+function keep(item, turn) {
+  const at = Date.now();
+  write({ type: "item_completed", thread_id: id, turn_id: turn, item: { id: "item-" + (ordinal + 1), ...item }, started_at_ms: at - 1500, completed_at_ms: at });
+}
+/** How much of its context and of the plan is used. */
+const count = () => {
+  const resets = (hours) => Math.floor(Date.now() / 1000) + hours * 3600;
+  write({ type: "token_count", info: { last_token_usage: { total_tokens: 96000 }, model_context_window: 258400 }, rate_limits: { primary: { used_percent: 34, window_minutes: 300, resets_at: resets(2) }, secondary: { used_percent: 41, window_minutes: 10080, resets_at: resets(70) } } });
+};
 const title = () => say("\x1b]0;⠿ Codex\x07");
 say("OpenAI Codex (v0.180.0)\n" + (args[0] === "resume" ? "Going on with " + id : "A new conversation"));
 title();
@@ -250,6 +261,7 @@ listen(
     keep({ type: "UserMessage", content: [{ type: "text", text }] }, turn);
     keep({ type: "CommandExecution", command: ["/bin/zsh", "-lc", "ls"], parsed_cmd: [{ type: "unknown", cmd: "ls" }], status: "completed", aggregated_output: "src", exit_code: 0 }, turn);
     keep({ type: "AgentMessage", content: [{ type: "Text", text: answer(text) }], phase: "final_answer" }, turn);
+    count();
     say("• " + answer(text));
     comesBackWith(own, "resume", id);
     title();
@@ -288,6 +300,8 @@ export interface Turn {
   takes?: number;
   asks?: boolean;
   ends?: string;
+  /** So many tokens stand in its context then. */
+  holds?: number;
   /** The plan has reached a limit, which is over at this moment. */
   limit?: { kind: string; until: number; hasMenu?: boolean };
 }
