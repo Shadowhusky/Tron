@@ -12,8 +12,8 @@ const source = fs
   .join("\n");
 /** What Tron says itself is as long as it is. A lone word in small letters is one of its own only between two values. */
 const isOwn = (text: string) => (/\s|^\p{Lu}/u.test(text) ? source.includes(text) : /^\p{L}+$/u.test(text) && new RegExp(`[>}] ?${text} ?[<{]`).test(source));
-/** Short forms that Tron makes from numbers and keys, what lies behind a text field, and steps, where the folder gives way to the name of a file. */
-const SHORT = "kbd, time, mark, output, .key, .terminal-keys, .step-result, .step-label, .connect-slot, .change-count, .change-kind, .change-gap, .made-files, .composer-copy";
+/** Short forms that Tron makes from numbers and keys, tables, which scroll sideways, what lies behind a text field, and steps, where the folder gives way to the name of a file. */
+const SHORT = "kbd, time, mark, output, table, .plan, .key, .terminal-keys, .step-result, .step-label, .connect-slot, .change-count, .change-kind, .change-gap, .made-files, .home-code, .composer-copy";
 /** People and programs give names of any length, and a model has no place in its name where a line could end. */
 const NAMES = [
   "qwen_coder_480b_a35b_instruct_with_a_name_that_never_ends_and_has_no_place_to_break_q4_k_m_gguf",
@@ -42,17 +42,18 @@ export async function findCramped(page: Page) {
       seen.add(place);
       const write = (words: string) => texts.evaluate(({ found }, [n, words]) => void (found[n].node.data = words), [n, words] as const);
       for (const name of NAMES) {
+        const before = new Set(await look());
+        await write(name);
         let wrong: string[] = [];
-        // What was only moving is in its place the next time.
-        for (let tries = 0; tries < 3; tries++) {
-          const before = new Set(await look());
-          await write(name);
+        // What follows with a spring gets the time to arrive.
+        for (let tries = 0; tries < 10; tries++) {
           await frames();
           wrong = (await look()).filter((fault) => !before.has(fault));
-          await write(text);
-          await frames();
           if (!wrong.length) break;
+          await page.waitForTimeout(100);
         }
+        await write(text);
+        await frames();
         for (const fault of wrong) faults.add(`“${text.trim().slice(0, 40)}” in ${place}, as long as it can be: ${fault}`);
       }
     }
