@@ -99,14 +99,15 @@
 .context-ring circle { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: 2; }
 .context-ring circle + circle { stroke: var(--ink-2); transition: stroke-dasharray .3s ease-out; }
 .context-sheet { width: 280px; }
+.context-sheet:has(> .plan) { width: min(332px, 100vw - 16px); }
 .context-sheet > header { display: flex; justify-content: space-between; padding: 6px 9px 0; }
 .context-sheet > header > b { font-weight: 600; }
 .context-sheet > header > span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .context-sheet > p { padding: 3px 9px 8px; color: var(--ink-2); line-height: 1.45; }
 .plan { margin: 0 9px 8px; line-height: 20px; }
 .plan > div { display: flex; justify-content: space-between; gap: 12px; }
-.plan dt { color: var(--ink); }
-.plan dd { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.plan dt { flex-shrink: 0; color: var(--ink); }
+.plan dd { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
 .context-text { max-height: 60vh; overflow: auto; padding: 14px 16px; border-radius: 10px; background: var(--field); font: 400 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 /* The key says what happens next. It is the only thing filled with the colour of the machine. */
