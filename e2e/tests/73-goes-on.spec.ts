@@ -13,6 +13,8 @@ import { expectTidy } from "../helpers/tidy";
 /** An agent that has reached the limit of its plan goes on by itself when that is over, once somebody has said so. */
 
 test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
+// A limit is waited for as it is, and that alone takes most of a minute.
+test.describe.configure({ timeout: 120_000 });
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));

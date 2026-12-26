@@ -368,7 +368,8 @@ test.describe("in the app", () => {
 
     // Codex says more: how much there is, and what the plan has left.
     await run(page, "/exit");
-    await expectScreen(terminal(page)).toMatch(/Resume this session with[^]*[❯>]\s*$/);
+    // On Windows it goes without a word.
+    await expectScreen(terminal(page)).toMatch(/\/exit\n─+\n.*shortcuts\n[^]*[❯>]\s*$/);
     await run(page, "codex");
     await expectScreen(terminal(page), 15_000).toMatch(/OpenAI Codex[^]*^❯ ?$/m);
     await run(page, "Look around");
