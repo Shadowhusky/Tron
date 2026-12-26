@@ -191,7 +191,7 @@ environment:
 - While a dev server runs, its address stands at the top of its terminal. A press opens the page in your browser, in Tron or beside the terminal
 - Built-in editor for the files you open from the terminal
 - Pictures in the terminal, from programs that draw them with sixel or the iTerm protocol (`imgcat`)
-- The session list shows whether Claude Code, Codex and other agents work, wait for you or are done. Programs can say so themselves (OSC 7501)
+- The session list shows whether Claude Code, Codex and other agents work, wait for you or are done, and on a phone what each of them said last. Programs can say so themselves (OSC 7501)
 - Closing asks only when something is still running. **Bring back** (`⌘⇧T`) opens what was closed last, with its output
 - If a shell ends, its pane offers a new one and keeps the output
 
