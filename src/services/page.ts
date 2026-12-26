@@ -3,6 +3,7 @@
  * let in. Each tab is a page of its own, so that two of them never fight over the same sessions.
  */
 const TOKEN = "tron_device_token";
+const COMING = "tron_coming";
 const THIS_TAB = "tron_page";
 const LAST_TABS = "tron_pages";
 const LAYOUT = "tron_layout_v1";
@@ -23,6 +24,26 @@ export const deviceToken = () => guarded(() => localStorage.getItem(TOKEN)) ?? t
 export function keepToken(given: string) {
   token = given;
   guarded(() => localStorage.setItem(TOKEN, given));
+}
+/** What this browser will be known by once its code has let it in. */
+interface Coming {
+  token: string;
+  code: string;
+}
+let inMemory: Coming | null = null;
+export const coming = () => guarded(() => JSON.parse(sessionStorage.getItem(COMING) ?? "null") as Coming | null) ?? inMemory;
+/** It makes that itself, for the answer of the server can get lost. With the same code it is the same one. */
+export function comeWith(code: string): Coming {
+  const before = coming();
+  if (before && code && before.code === code) return before;
+  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  inMemory = { token, code };
+  guarded(() => sessionStorage.setItem(COMING, JSON.stringify(inMemory)));
+  return inMemory;
+}
+export function hasCome() {
+  inMemory = null;
+  guarded(() => sessionStorage.removeItem(COMING));
 }
 /** One tab that signs in does it for all of this browser. */
 export const onTokenElsewhere = (then: () => void) =>

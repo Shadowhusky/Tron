@@ -116,6 +116,31 @@ test("a phone that was here before has the words after a few ways there and back
   });
 });
 
+for (const [what, isLoaded] of [["when its connection breaks", false], ["when it is loaded again", true]] as const) {
+  test(`a phone that has not heard that its code was right is in all the same, ${what}`, async ({ browser }) => {
+    await servingFromApp(page, async (url, ipc) => {
+      const { code } = await ipc<{ code: string }>("devices.code");
+      const phone = await (await browser.newContext(PHONE)).newPage();
+      let lost = 0;
+      await phone.routeWebSocket(/./, (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((message) => server.send(message));
+        server.onMessage((message) => {
+          if (lost || !String(message).startsWith('{"type":"mode"')) return socket.send(message);
+          lost++;
+          if (!isLoaded) void socket.close();
+        });
+      });
+      await phone.goto(`${url}/?skip-setup=true#${code}`);
+      await expect.poll(() => lost, { timeout: 15_000 }).toBe(1);
+      if (isLoaded) await phone.reload();
+      await expectScreen(terminal(phone), 20_000).toMatch(/\S/);
+      expect(await ipc<object[]>("devices.list")).toHaveLength(1);
+      expect(await phone.evaluate(() => sessionStorage.getItem("tron_coming"))).toBeNull();
+    });
+  });
+}
+
 test("a new session is there with the press, and what is typed waits for its shell", async ({ browser }) => {
   await run(page, "echo the-first-$((6*7))");
   await servingFromApp(page, async (url, ipc) => {

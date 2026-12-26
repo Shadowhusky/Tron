@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -137,6 +138,25 @@ test.describe("The front door", () => {
     const again = await connect().signIn({ code });
     expect(again.type).toBe("refused");
     expect(["gone", "slow"]).toContain(again.why);
+  });
+
+  test("a page that has not heard the answer comes in with the key that it has made, and nobody else does", async () => {
+    const { code } = await server.pair();
+    const newToken = randomBytes(32).toString("base64url");
+    const devices = () => JSON.parse(fs.readFileSync(server.file("devices.json"), "utf8")) as { id: string }[];
+    for (let i = 0; i < 2; i++) expect(await connect().signIn({ code, newToken, ...PHONE })).toMatchObject({ type: "mode", token: newToken });
+    expect(await connect().signIn({ newToken })).toMatchObject({ type: "mode", token: newToken });
+    expect(await connect().signIn({ token: newToken })).toMatchObject({ type: "mode" });
+    expect(devices()).toHaveLength(1);
+    expect(await connect().signIn({ code, newToken: randomBytes(32).toString("base64url") })).toMatchObject({ type: "refused" });
+    await later(1100);
+    // One that could be guessed is not taken, and neither is one of before.
+    for (const more of [{ newToken: "short" }, { newToken: { length: 43 } }, { token: "x".repeat(43) }]) {
+      const { type, token } = await connect().signIn({ code: (await server.pair()).code, ...more, ...PHONE });
+      expect(type).toBe("mode");
+      expect(token).toMatch(/^[\w-]{43}$/);
+      expect(token).not.toBe("x".repeat(43));
+    }
   });
 
   test("a code can be typed in any form, a new one replaces the old, and it runs out", async () => {

@@ -7,7 +7,7 @@
 import { StreamCursor, tellOutputMissing } from "./streamCursor";
 import { setMode, setSshOnly, setFromApp, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
-import { deviceToken, forgetDevice, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
+import { comeWith, coming, deviceToken, forgetDevice, hasCome, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
 import { hearProgram } from "./program";
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
@@ -186,15 +186,19 @@ function introduce(socket: WebSocket) {
   const code = (sent = entered);
   entered = "";
   offered = deviceToken();
+  // A password is not kept anywhere.
+  const newToken = (code ? comeWith(door?.needs === "password" ? "" : code) : coming())?.token;
   const page = tabPage() || undefined;
-  socket.send(JSON.stringify({ type: "signin", token: offered || undefined, code: code || undefined, page, visit, isNew: !modeResolved, device: describeBrowser(navigator) }));
+  socket.send(JSON.stringify({ type: "signin", token: offered || undefined, newToken, code: code || undefined, page, visit, isNew: !modeResolved, device: describeBrowser(navigator) }));
 }
+/** Whether there is something to sign in with. */
+const hasPass = () => !!(deviceToken() || coming() || entered);
 
 /** The server says what it needs. Whoever has that has given it already. */
 function hearNeeds(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
   asked = needs ? { host, needs, app } : null;
   if (introduced === socket) return;
-  if (asked && !deviceToken() && !entered) return turnBack(asked);
+  if (asked && !hasPass()) return turnBack(asked);
   introduce(socket);
 }
 
@@ -225,6 +229,7 @@ function refused(at: Door, refusal: Refusal) {
     entered = sent;
     return void (reconnectTimer = setTimeout(connect, refusal.wait * 1000));
   }
+  if (refusal.why !== "slow") hasCome();
   if (refusal.why !== "removed") return turnBack({ ...at, refusal: { ...refusal, until: Date.now() + (refusal.wait ?? 0) * 1000 } });
   // Another tab may have signed in since.
   if (deviceToken() !== offered) {
@@ -245,7 +250,7 @@ function connect() {
   ws.onopen = () => {
     if (ws !== socket) return;
     lastRx = Date.now();
-    if (deviceToken() || entered) introduce(socket);
+    if (hasPass()) introduce(socket);
   };
 
   ws.onmessage = (event) => {
@@ -268,6 +273,8 @@ function connect() {
     if (msg.type === "mode") {
       if (connected) return;
       if (msg.token) keepToken(msg.token);
+      sent = "";
+      hasCome();
       if (!settlePage(msg.page)) return loadAgain();
       setKeepsDevices(!!msg.devices);
       hearProgram(msg.program);
@@ -330,6 +337,8 @@ function connect() {
     if (ws !== socket) return;
     ws = null;
     if (door) return setDoor({ ...door, trying: false, refusal: { why: "away" } });
+    // Nobody knows whether the code has arrived.
+    if (!connected) entered ||= sent;
     connected = false;
     measure(null);
     connectionFailed = ++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
@@ -469,7 +478,7 @@ export function initWebSocketBridge() {
     if (code) history.replaceState(history.state, "", location.pathname + location.search);
     return code;
   };
-  entered = codeFromAddress();
+  entered = codeFromAddress() || (coming()?.code ?? "");
   window.addEventListener("hashchange", () => {
     const code = codeFromAddress();
     if (code) signIn(code);

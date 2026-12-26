@@ -53,9 +53,9 @@ export class Devices {
     return (await this.list()).find((device) => device.token === wanted);
   }
 
-  /** The token is told once, here. */
-  async add(about: { name?: unknown; kind?: unknown } | undefined, withPassword = false) {
-    const token = randomBytes(32).toString("base64url");
+  /** The token is told once, here. A page can bring one that it has just made, and then it knows it also when this gets lost. */
+  async add(about: { name?: unknown; kind?: unknown } | undefined, withPassword = false, made?: unknown) {
+    const token = typeof made === "string" && /^[\w-]{43}$/.test(made) ? made : randomBytes(32).toString("base64url");
     const now = Date.now();
     const device: Device = {
       id: randomBytes(16).toString("hex"),

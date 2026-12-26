@@ -105,6 +105,9 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
     const typed = text(first.code, 1_000);
     const known = await devices.find(first.token);
     if (known) return { device: known, joins: !!typed && gate.codes && code.take(typed) === "right" };
+    // The code has let it in before, and the page has not heard of that.
+    const isBack = await devices.find(first.newToken);
+    if (isBack) return { device: isBack, token: String(first.newToken), joins: false };
     if (!typed) return { why: "removed" };
     const wait = patience.wait(caller);
     if (wait) return { why: "slow", wait };
@@ -116,7 +119,7 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
       return { why: gate.password ? "wrong" : how };
     }
     patience.right(caller);
-    return { ...(await devices.add(first.device as Message | undefined, isPassword)), joins: true };
+    return { ...(await devices.add(first.device as Message | undefined, isPassword, first.newToken)), joins: true };
   }
 
   /** It cannot show a page to sign in, so it gets words that it shows where its terminal would be. */
@@ -178,8 +181,9 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
     }
     const { device, token, joins } = result;
     if (ws.readyState !== WebSocket.OPEN) {
-      // It never heard its token.
-      if (token) await devices.remove(device.id);
+      // It never heard its token, unless it has made that itself.
+      if (token && token !== first.newToken) await devices.remove(device.id);
+      else if (joins) onJoin(device);
       return null;
     }
     isKnown();
