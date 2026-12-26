@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Have } from "../../../shared/transcript.cjs";
 import { useHandler } from "../../hooks/useHandler";
 import { readPast, type Past } from "../../services/pastConversations";
@@ -43,7 +44,10 @@ export function usePastThread({ id, place }: Past) {
       Object.assign(now, { have, isEnd });
     }
     const { thread: { steps }, added, pieces, isEnd: isAtEnd } = read.current!;
-    setShown({ steps, cwd, added, pieces, isBegun: !have.from, isEnd: isAtEnd, isAround: !!now || isAtEnd });
+    const show = () => setShown({ steps, cwd, added, pieces, isBegun: !have.from, isEnd: isAtEnd, isAround: !!now || isAtEnd });
+    // What was found stands last until more comes in below. The page has to see it like that once.
+    if (now) show();
+    else flushSync(show);
     if (!now && !isAtEnd) await ask();
   };
   /** One question after the other, for each goes on where the last one ended. */
