@@ -119,7 +119,7 @@ async function choose(rows, answers) {
  */
 let close = null;
 async function reached({ kind, until, hasMenu, isItself }) {
-  const text = "You've hit your 5-hour limit · resets 3pm";
+  const text = kind === "seven_day" ? "You've hit your weekly limit · resets Monday at 9am" : "You've hit your 5-hour limit · resets 3pm";
   keep("assistant", { isApiErrorMessage: true, error: "rate_limit", apiErrorStatus: 429, message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text }] }, quotaLimits: { status: "rejected", rateLimitType: kind, resetsAt: until / 1000 } });
   say("  ⎿ " + text + "\n");
   if (isItself) {
