@@ -3,6 +3,7 @@ import { isOutOfReach, reach } from "../../services/reach";
 import type { TerminalSession } from "../../types";
 import { httpFallback, isMixedContentBlocked } from "../../utils/browserUrl";
 import { isHere } from "../../utils/machines";
+import { sayError } from "../../utils/sayError";
 
 export interface Problem {
   title: string;
@@ -50,7 +51,7 @@ export async function checkPage(url: string, guessed: boolean, source?: Terminal
   if (tried && tried.is !== "loading") return tried;
   return reach(url, source).then(
     (address) => ({ is: "loading", address }),
-    (error: Error) => ({ is: "failed", problem: { title: "This page could not be opened", text: error.message, best: "again" } }),
+    (error: unknown) => ({ is: "failed", problem: { title: "This page could not be opened", text: sayError(error), best: "again" } }),
   );
 }
 

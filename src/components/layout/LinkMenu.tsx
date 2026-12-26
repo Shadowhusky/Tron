@@ -7,6 +7,7 @@ import { usePortForwards } from "../../hooks/usePortForwards";
 import { ensureLocalForward, openUrlExternally } from "../../services/portForwards";
 import { isOutOfReach, reach } from "../../services/reach";
 import { parseLoopbackUrl, rewriteToForward } from "../../utils/portForward";
+import { sayError } from "../../utils/sayError";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../ui/Menu";
 
 interface ClickedLink {
@@ -45,7 +46,7 @@ export function LinkMenu() {
   useEffect(() => {
     if (!link || !isAway) return;
     let here = true;
-    find(link).then((address) => here && setFound({ link, address }), (error: Error) => here && setFound({ link, error: error.message }));
+    find(link).then((address) => here && setFound({ link, address }), (error: unknown) => here && setFound({ link, error: sayError(error) }));
     return () => void (here = false);
   }, [link, isAway, find]);
   const { address, error } = (found?.link === link && found) || {};
@@ -68,7 +69,7 @@ export function LinkMenu() {
       if (rec.status === "active") return rewriteToForward(url, rec.localPort);
       toast(`Could not forward the port: ${rec.error}`);
     } catch (e) {
-      toast(`Could not forward the port: ${(e as Error).message}`);
+      toast(`Could not forward the port: ${sayError(e)}`);
     }
     return url;
   };
@@ -76,7 +77,7 @@ export function LinkMenu() {
   const openOutside = () => {
     if (!isAway) return void resolved().then(openUrlExternally);
     if (address) return openUrlExternally(address);
-    find(link!).then(openUrlExternally, (error: Error) => toast(error.message));
+    find(link!).then(openUrlExternally, (error: unknown) => toast(sayError(error)));
   };
   const from = loopback || isAway ? link?.sessionId : undefined;
   return (

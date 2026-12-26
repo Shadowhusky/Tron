@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents } from "../helpers/agents";
+import { answers } from "../helpers/answers";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { TestServer } from "../helpers/server";
@@ -27,18 +28,6 @@ test.describe("in the app", () => {
     page = await app.firstWindow();
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
   }
-  /** Stands before the part of the app that starts shells: it fails, or never answers for this session. */
-  const starts = (how: "fails" | "hangs" | "works", id = "") =>
-    app.evaluate(({ ipcMain }, { how, id }) => {
-      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...given: unknown[]) => unknown> })._invokeHandlers;
-      const held = globalThis as unknown as { real?: (...given: unknown[]) => unknown };
-      held.real ??= handlers.get("terminal.create")!;
-      handlers.set("terminal.create", (event, about) => {
-        if (how === "fails") throw new Error("forkpty(3) failed.");
-        if (how === "hangs" && (about as { reconnectId?: string }).reconnectId === id) return new Promise(() => {});
-        return held.real!(event, about);
-      });
-    }, { how, id });
 
   test.beforeEach(async () => {
     profile = fs.realpathSync.native(fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-")));
@@ -114,13 +103,13 @@ test.describe("in the app", () => {
   });
 
   test("a shell that does not start says why, and has another try", async () => {
-    await starts("fails");
+    await answers(app, "terminal.create", "fail");
     await page.getByTestId("tab-create").click();
     await expect(page.locator(".session-row")).toHaveCount(2, { timeout: 15_000 });
-    await expect(state(page)).toContainText("The shell did not start. This computer has no more terminals to give. Close some, then try again.");
+    await expect(state(page)).toContainText("The shell did not start. The disk does not answer.");
     await expectTidy(page, "a shell that did not start");
     await look(page, "no-shell");
-    await starts("works");
+    await answers(app, "terminal.create", "work");
     await state(page).getByRole("button", { name: "Try again" }).click();
     await expect(state(page)).toHaveCount(0);
     await expectScreen(terminal(page), 15_000).toMatch(/\S/);
@@ -130,13 +119,21 @@ test.describe("in the app", () => {
     await expectScreen(terminal(page)).toContain("here 42");
   });
 
+  test("a new session is there although its shell takes long", async () => {
+    await answers(app, "terminal.create", "never come");
+    await page.getByTestId("tab-create").click();
+    await expect(page.locator(".session-row")).toHaveCount(2);
+    await expect(state(page)).toContainText("The shell takes long to start.");
+    await expectTidy(page, "a shell that takes long");
+  });
+
   test("one shell that takes long holds up nothing but itself", async () => {
     await page.getByTestId("tab-create").click();
     await expect(page.locator(".session-row")).toHaveCount(2);
     await expectScreen(terminal(page), 15_000).toMatch(/\S/);
     const first = (await page.locator(".session-row .session-open").first().getAttribute("data-testid"))!;
     const slow = await page.evaluate(() => Object.keys(Object.fromEntries((window as unknown as { __layoutSessions: Map<string, unknown> }).__layoutSessions)).at(-1)!);
-    await starts("hangs", slow);
+    await answers(app, "terminal.create", "never come", { reconnectId: slow });
     await page.reload();
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 15_000 });
     await expect(state(page)).toContainText("The shell takes long to start.");

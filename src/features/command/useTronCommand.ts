@@ -5,6 +5,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { useHandler } from "../../hooks/useHandler";
 import { requestEditorReveal } from "../../services/editorReveal";
 import { nameFromCommand } from "../../utils/machines";
+import { sayError } from "../../utils/sayError";
 import { dropAsk, hearAsk } from "./asks";
 
 /** Does in the window what the `tron` command may do. Whoever had to be asked has said yes by then. */
@@ -24,7 +25,7 @@ export function useTronCommand() {
     return {};
   };
   const hear = useHandler(async (ask: CommandAsk) => {
-    const answer = await act(ask).catch((error: Error): CommandDone => ({ refused: error.message }));
+    const answer = await act(ask).catch((error: unknown): CommandDone => ({ refused: sayError(error) }));
     window.electron?.ipcRenderer?.send(IPC.COMMAND_DONE, { id: ask.id, n: ask.n, answer });
   });
 

@@ -65,6 +65,7 @@ import { PaneLinks, PanePlace } from "./PanePlace";
 import { NoShell } from "./NoShell";
 import { PaneState } from "./PaneState";
 import { writeClipboardText } from "../../utils/clipboard";
+import { sayError } from "../../utils/sayError";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
 const ChangesSheet = onDemand(() => import("../../features/changes/components/ChangesSheet").then((m) => ({ default: m.ChangesSheet })));
@@ -269,7 +270,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       const copied = await writeClipboardText(saved.filePath);
       say(`Session log saved: **${saved.logId}**\n\n${saved.filePath}${copied ? "\n\nPath copied to clipboard." : ""}`);
     } catch (e) {
-      say(`The log could not be saved: ${(e as Error).message}`);
+      say(`The log could not be saved: ${sayError(e)}`);
     }
   };
   const clearScreen = () => window.dispatchEvent(new CustomEvent("tron:clearTerminal", { detail: { sessionId } }));

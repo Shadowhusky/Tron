@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
+import { isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 
 describe("reconnectDelay", () => {
   it("backs off exponentially from 5s and caps at 60s", () => {
@@ -20,13 +20,5 @@ describe("isPermanentConnectError", () => {
     expect(isPermanentConnectError("Timed out while waiting for handshake")).toBe(false);
     expect(isPermanentConnectError("getaddrinfo ENOTFOUND devbox")).toBe(false);
     expect(isPermanentConnectError("Reconnect timed out")).toBe(false);
-  });
-});
-
-describe("cleanConnectError", () => {
-  it("drops Electron's IPC wrapper", () => {
-    expect(cleanConnectError("Error invoking remote method 'ssh.connect': Error: connect ECONNREFUSED 10.0.0.2:22"))
-      .toBe("connect ECONNREFUSED 10.0.0.2:22");
-    expect(cleanConnectError("connect ETIMEDOUT")).toBe("connect ETIMEDOUT");
   });
 });

@@ -6,6 +6,7 @@ import { keepFocus } from "./Key";
 import { useCurrentModel } from "./ModelMenu";
 import { useSessionContext } from "./useSessionContext";
 import { fadesOut } from "../../utils/glide";
+import { sayError } from "../../utils/sayError";
 
 const SHOWN = 50_000;
 const AROUND = 2 * Math.PI * 6;
@@ -64,7 +65,7 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
               onClick={() =>
                 summarise().then(
                   (left) => setSaid(`Shortened. It takes ${left}% now.`),
-                  (e: Error) => setSaid(`That did not work: ${e.message || "the model did not answer"}`),
+                  (e: unknown) => setSaid(`That did not work: ${sayError(e) || "the model did not answer"}`),
                 )
               }
             >

@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { IPC } from "../../constants/ipc";
 import { useStatuses } from "../../contexts/MachineContext";
 import { isElectronApp } from "../../utils/platform";
-import { cleanConnectError } from "../../utils/reconnect";
+import { sayError } from "../../utils/sayError";
 
 type State = Awaited<ReturnType<typeof window.electron.ipcRenderer.getUpdateStatus>>;
 
@@ -18,7 +18,7 @@ const WENT_WRONG = {
 const explain = (error: string | null) =>
   !error ? ""
   : OFFLINE.test(error) ? "Check your connection to the internet."
-  : cleanConnectError(error).split("\n")[0].slice(0, 140);
+  : sayError(error).split("\n")[0].slice(0, 140);
 
 /** "Check for updates" also brings back what was put off. */
 export const MANUAL_CHECK = "tron:manual-update-check";

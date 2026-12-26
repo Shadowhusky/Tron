@@ -3,6 +3,7 @@ import { callsState, refuseCalls, wantCalls, type CallsState } from "../../servi
 import { keepsDevices } from "../../services/mode";
 import { describeBrowser } from "../../services/signIn";
 import { isElectronApp } from "../../utils/platform";
+import { sayError } from "../../utils/sayError";
 
 const KEY = ["calls"];
 
@@ -19,7 +20,7 @@ export function useCalls() {
   const { data: state } = useQuery({ queryKey: KEY, queryFn: callsState, enabled: !isElectronApp() && keepsDevices(), staleTime: Infinity, retry: false });
   const change = async (how: () => Promise<CallsState>) => {
     const next = await how().catch((error: Error) => {
-      window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: `That did not work. ${error.message}` } }));
+      window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: `That did not work. ${sayError(error)}` } }));
       return callsState();
     });
     client.setQueryData(KEY, next);

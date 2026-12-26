@@ -6,7 +6,7 @@ import { openUrlExternally, removePortForward } from "../../../services/portForw
 import type { PortForward } from "../../../types";
 import { isTouchDevice } from "../../../utils/platform";
 import { describeForward, forwardLocalAddress } from "../../../utils/portForward";
-import { cleanConnectError } from "../../../utils/reconnect";
+import { sayError } from "../../../utils/sayError";
 import { PortForwardForm } from "./PortForwardForm";
 import { useFloating } from "../../../hooks/useFloating";
 import { writeClipboardText } from "../../../utils/clipboard";
@@ -40,7 +40,7 @@ export function PortForwardsChip({ sessionId, forwards, canOpenLocally, classNam
       await removePortForward(sessionId, forward.id);
       content.current?.focus();
     } catch (e) {
-      setProblem(`Could not stop it. ${cleanConnectError((e as Error).message)}`);
+      setProblem(`Could not stop it. ${sayError(e)}`);
     }
   };
 

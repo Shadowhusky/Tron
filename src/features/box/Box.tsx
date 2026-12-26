@@ -25,6 +25,7 @@ import type { AttachedImage } from "../../types";
 import { isDefinitelyNaturalLanguage } from "../../utils/commandClassifier";
 import { atShell } from "../../utils/droppedFiles";
 import { isTouchDevice } from "../../utils/platform";
+import { sayError } from "../../utils/sayError";
 import { opensAgent, programIn } from "../terminal/waiting";
 import { commandSnapshot, type AssistantMode, type Attachment } from "../agent/assistant";
 import { AddMenu } from "./AddMenu";
@@ -306,7 +307,7 @@ export const Box = memo(function Box(props: BoxProps) {
       setText(answer.command);
       setFound({ asked, about: answer.about });
     } catch (e) {
-      setProblem(`That did not work: ${e instanceof Error && e.message ? e.message : "the model did not answer"}`);
+      setProblem(`That did not work: ${sayError(e) || "the model did not answer"}`);
     }
   };
   const find = (asked: string) =>

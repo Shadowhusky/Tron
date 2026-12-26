@@ -13,8 +13,3 @@ export function reconnectDelay(failures: number): number {
 export function isPermanentConnectError(message: string): boolean {
   return /authenticat|permission denied|profile not found|host key|SSH agent not available|SSH session belongs|no saved password|passphrase|unauthorized|forbidden|\b40[13]\b|asks for (a code|its password)/i.test(message);
 }
-
-/** Strip Electron's "Error invoking remote method 'x': Error: " wrapper for display. */
-export function cleanConnectError(message: string): string {
-  return message.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error:\s*)+/, "");
-}

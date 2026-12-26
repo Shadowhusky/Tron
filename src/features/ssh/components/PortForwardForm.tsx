@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { addPortForward } from "../../../services/portForwards";
 import type { PortForwardSpec, PortForwardType } from "../../../types";
 import { readPlace } from "../../../utils/portForward";
-import { cleanConnectError } from "../../../utils/reconnect";
+import { sayError } from "../../../utils/sayError";
 import { Field } from "../../connect/Field";
 
 interface PortForwardFormProps {
@@ -52,7 +52,7 @@ export function PortForwardForm({ sessionId, machine, openInside }: PortForwardF
       setHere("");
       form.current?.querySelector("input")?.focus();
     } catch (e) {
-      setProblem({ text: cleanConnectError((e as Error).message) });
+      setProblem({ text: sayError(e) });
     } finally {
       setBusy(false);
     }

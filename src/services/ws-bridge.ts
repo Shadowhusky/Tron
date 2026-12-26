@@ -299,7 +299,7 @@ function connect() {
       setSshOnly(!!msg.sshOnly);
       setHostName(msg.host);
       setFromApp(!!msg.app);
-      for (const channel of (msg.early ?? []) as string[]) keepEarly(channel, undefined, answerTo(`early:${channel}`, channel));
+      for (const channel of (msg.early ?? []) as string[]) keepEarly(channel, undefined, answerTo(`early:${channel}`));
       if (!modeResolved && _modeResolve) {
         modeResolved = true;
         _modeResolve(mode);
@@ -342,9 +342,7 @@ function connect() {
     connected = false;
     measure(null);
     connectionFailed = ++reconnectAttempts >= MAX_RECONNECT_BEFORE_FAIL;
-    rejectPendingInvokes(
-      "Connection interrupted. Check the terminal before retrying.",
-    );
+    rejectPendingInvokes();
     _notifyConnectionChange();
     if (!pageHidden)
       reconnectTimer = setTimeout(
@@ -359,10 +357,13 @@ function connect() {
   };
 }
 
-function rejectPendingInvokes(reason: string) {
+/** Nobody knows anything about what was asked. */
+export class NoAnswer extends Error {}
+
+function rejectPendingInvokes() {
   for (const pending of pendingInvokes.values()) {
     clearTimeout(pending.timer);
-    pending.reject(new Error(reason));
+    pending.reject(new NoAnswer("The connection was interrupted. Look at the terminal before you try again."));
   }
   pendingInvokes.clear();
   messageQueue.length = 0;
@@ -408,20 +409,16 @@ function invoke(channel: string, data?: any): Promise<any> {
     (modeResolved && !isServerConnected()) ||
     (!connected && messageQueue.length >= 256)
   ) {
-    return Promise.reject(
-      new Error(
-        "WebSocket server unreachable. Start the server with: npm run dev:web",
-      ),
-    );
+    return Promise.reject(new NoAnswer("The computer with Tron cannot be reached right now."));
   }
   const id = newId();
-  const answer = answerTo(id, channel);
+  const answer = answerTo(id);
   sendRaw(JSON.stringify({ type: "invoke", id, channel, data }));
   return answer;
 }
 
 /** The answer that comes with this id. */
-const answerTo = (id: string, channel: string) =>
+const answerTo = (id: string) =>
   new Promise<unknown>((resolve, reject) => {
     // 120s for long-running commands (docker build, npm install, etc.)
     // Short timeout caused premature failures for legitimate operations.
@@ -429,7 +426,7 @@ const answerTo = (id: string, channel: string) =>
       pendingInvokes.delete(id);
       const queued = messageQueue.findIndex((raw) => JSON.parse(raw).id === id);
       if (queued >= 0) messageQueue.splice(queued, 1);
-      reject(new Error(`IPC invoke timeout: ${channel}`));
+      reject(new NoAnswer("The computer with Tron did not answer."));
     }, 120000);
     pendingInvokes.set(id, { resolve, reject, timer });
   });
@@ -497,7 +494,7 @@ export function initWebSocketBridge() {
     drop();
     if (door?.trying) setDoor({ ...door, trying: false, refusal: { why: "away" } });
     // Reject pending invokes — their responses would go to the dead WS
-    rejectPendingInvokes("WebSocket reconnecting");
+    rejectPendingInvokes();
     connect();
   }
 

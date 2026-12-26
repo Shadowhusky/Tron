@@ -1,5 +1,5 @@
 import { explainRefusal, SignInNeeded, whereToFind } from "../../services/signIn";
-import { cleanConnectError } from "../../utils/reconnect";
+import { sayError } from "../../utils/sayError";
 import type { Draft, Need } from "./draft";
 import type { Listed } from "./machineList";
 
@@ -59,11 +59,11 @@ export function explain(error: unknown, draft: Draft): Failure {
     const text = (refusal && explainRefusal(refusal, needs)) || whereToFind(error);
     return { text, need: "code", changes: { asks: needs, ...(refusal?.why === "gone" && { code: "" }) } };
   }
-  const message = cleanConnectError(error instanceof Error ? error.message : String(error));
-  if (draft.via === "tron") return { text: TRON.find(([pattern]) => pattern.test(message))?.[1] ?? message };
+  const message = error instanceof Error ? error.message : String(error);
+  if (draft.via === "tron") return { text: TRON.find(([pattern]) => pattern.test(message))?.[1] ?? sayError(error) };
   for (const [pattern, say] of SSH) {
     const found = pattern.exec(message);
     if (found) return say(draft, found[1]);
   }
-  return { text: message };
+  return { text: sayError(error) };
 }

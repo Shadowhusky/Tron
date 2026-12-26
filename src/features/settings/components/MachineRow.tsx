@@ -3,7 +3,8 @@ import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { Swatches } from "../../../components/layout/Swatches";
 import { Menu, MenuItem, MenuRule } from "../../../components/ui/Menu";
 import { useLayout } from "../../../contexts/LayoutContext";
-import { cleanConnectError, isPermanentConnectError } from "../../../utils/reconnect";
+import { isPermanentConnectError } from "../../../utils/reconnect";
+import { sayError } from "../../../utils/sayError";
 import type { Wanted } from "../../connect/ConnectPage";
 import type { SavedMachine } from "../useSavedMachines";
 
@@ -37,8 +38,8 @@ export function MachineRow({ machine, onRemove }: { machine: SavedMachine; onRem
         await createSSHTab({ ...profile, password: savedPassword, passphrase: savedPassphrase });
       }
     } catch (error) {
-      const said = cleanConnectError(error instanceof Error ? error.message : "");
-      if (isPermanentConnectError(said)) show(machine, { resume: true, error: said });
+      const said = sayError(error);
+      if (isPermanentConnectError(String(error))) show(machine, { resume: true, error: said });
       setProblem(`Could not connect. ${said}`.trim());
     }
     setConnecting(false);

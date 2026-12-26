@@ -16,7 +16,7 @@ import { giveKeysBack } from "../services/keys";
 import { isFromApp, isSshOnly } from "../services/mode";
 import { withoutKeys } from "../services/ai/storedKeys";
 import { leftBy, putAbove } from "../services/sessionPicture";
-import { isServerConnected, onServerReconnect } from "../services/ws-bridge";
+import { isServerConnected, NoAnswer, onServerReconnect } from "../services/ws-bridge";
 import { otherTabs } from "../services/page";
 import { SignInNeeded } from "../services/signIn";
 import { shortName } from "../services/ai/providerNames";
@@ -39,9 +39,10 @@ import { savedSessions } from "../services/savedSessions";
 import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
 import { readLayout, savedLayout } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
-import { cleanConnectError, isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
+import { isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { newId as uuid } from "../utils/id";
 import { isElectronApp } from "../utils/platform";
+import { sayError } from "../utils/sayError";
 import { referenceTo, referenceToAgent, type Agent, type Past } from "../services/pastConversations";
 import { awaitProgram } from "../services/programSays";
 import { connectRemote, disconnectRemote, createRemotePTY, getRemoteConnectionId, getActiveRemoteConnections, reviveRemoteSession, unregisterRemoteSession } from "../services/remote-bridge";
@@ -83,8 +84,9 @@ interface Wanted {
 type Made = Pick<TerminalSession, "id" | "noShell">;
 const stateOf = ({ noShell }: Made) => ({ exited: noShell ? 1 : null, noShell });
 
-/** So long the window waits for its shells. */
+/** So long the window waits for its shells, and a new session for its own. */
 const START_MS = 4_000;
+const SOON_MS = 400;
 /** A drive that is connected again tells nobody. */
 const AWAY_MS = 3_000;
 
@@ -246,8 +248,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
   /** Starts a shell, or finds the one that is there. On the line of a phone it takes more than one try. */
   const createPTY = async ({ cwd, reconnectId, ...how }: Wanted): Promise<Made> => {
-    const MAX_RETRIES = 3;
-    const DELAYS = [0, 1000, 2000]; // exponential-ish backoff
+    const waits = isElectronApp() ? [0] : [0, 1000, 2000];
 
     /** Parse createSession result — handles both old string and new object format. */
     const parseResult = (result: any): Made => {
@@ -262,11 +263,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     };
     let text = "";
 
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      if (attempt > 0) {
-        console.warn(`[Layout] createPTY retry ${attempt}/${MAX_RETRIES - 1} (reconnectId=${reconnectId?.slice(0, 8) ?? "none"})`);
-        await new Promise(r => setTimeout(r, DELAYS[attempt]));
-      }
+    for (const [attempt, wait] of waits.entries()) {
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       try {
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
           ...usualSize(),
@@ -277,7 +275,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         return parseResult(result);
       } catch (err) {
         console.warn(`[Layout] createPTY attempt ${attempt + 1} failed:`, err);
-        text = cleanConnectError((err as Error)?.message ?? "");
+        text = sayError(err);
       }
     }
 
@@ -361,12 +359,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
   /** Count a failed connect for a disconnected pane and return its new `disconnected` state. */
   const recordConnectFailure = (sessionId: string, err: unknown, overSsh = false): NonNullable<TerminalSession["disconnected"]> => {
-    const error = cleanConnectError(err instanceof Error ? err.message : String(err));
+    const error = sayError(err);
     const failures = (reconnectFailuresRef.current.get(sessionId)?.failures ?? 0) + 1;
     const nextAt = Date.now() + reconnectDelay(failures);
     reconnectFailuresRef.current.set(sessionId, { failures, nextAt });
     const goesOn = sessionsRef.current.get(sessionId)?.disconnected?.goesOn;
-    if (!isPermanentConnectError(error)) return { error, retryAt: nextAt, goesOn };
+    if (!isPermanentConnectError(String(err))) return { error, retryAt: nextAt, goesOn };
     return { error, manualOnly: true, signIn: overSsh || err instanceof SignInNeeded, goesOn };
   };
   // Guard: prevent save effect from running before init has read saved state
@@ -618,10 +616,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               return;
             }
           }
-        } catch (e: any) {
+        } catch (e) {
           console.error("Failed to hydrate state:", e);
           // If the error is a server connection issue, restore tabs offline
-          if (e?.message?.includes("unreachable") || e?.message?.includes("timeout") || e?.message?.includes("WebSocket")) {
+          if (e instanceof NoAnswer) {
             const offlineTabs = restoreTabsOffline(parsed.tabs, parsed.sessionCwds || {}, parsed);
             if (offlineTabs) {
               setSessions(offlineTabs.sessions);
@@ -752,12 +750,13 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       setTabs((prev) => [...prev, { id, title: "New Tab", root: { type: "leaf", sessionId }, activeSessionId: sessionId }]);
       show(id);
     };
-    if (isElectronApp() || !isServerConnected()) return add(await shellHere(cwd, begins?.with));
-
-    // Its shell is at the other end of a line, and nobody should wait for that, or type into the session of before.
     const newId = uuid();
+    const starts = shellHere(cwd, begins?.with, newId);
+    // In the app it is there at once. At the other end of a line, or when it takes long, nobody should wait for it, or type into the session of before.
+    const isHere = isElectronApp() && (await Promise.race([starts, new Promise<null>((resolve) => setTimeout(resolve, SOON_MS, null))]));
+    if (isHere) return add(isHere);
     add({ id: newId, title: "Terminal", isStarting: true, ...(isFromApp() && { inApp: { isMadeHere: true } }) });
-    const made = await shellHere(cwd, begins?.with, newId);
+    const made = await starts;
     if (made.inApp) await heardOf(newId);
     updateSession(newId, { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId), exited: made.id === newId ? made.exited : 1, noShell: made.noShell });
   };
@@ -797,7 +796,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       setTabs((prev) => [...prev, { id, title: made.title, root: { type: "leaf", sessionId: made.id }, activeSessionId: made.id }]);
       show(id);
     } catch (e) {
-      toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
+      toast(`Could not connect: ${sayError(e)}`);
     }
   };
 
@@ -805,7 +804,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       await showFromApp(id, true);
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error));
+      toast(sayError(error));
       return false;
     }
     agents?.openAgain(id);
@@ -1076,7 +1075,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (id) return;
     const ended = endedRef.current.pop();
     if (!ended) return toast("There is nothing to bring back.");
-    for (const tab of ended) await loadSavedTab(tab).catch((e: Error) => toast(e.message));
+    for (const tab of ended) await loadSavedTab(tab).catch((e: unknown) => toast(sayError(e)));
   };
 
   /** A page that goes away takes along what was closed. */
@@ -1217,7 +1216,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       made = await open();
     } catch (e) {
-      return toast(`Could not connect: ${cleanConnectError((e as Error).message)}`);
+      return toast(`Could not connect: ${sayError(e)}`);
     }
     if (!made) return;
     const newSessionId = made.id;
@@ -1643,7 +1642,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       newRoot = await cloneNode(tabToDuplicate.root);
     } catch (e) {
-      toast(`Could not open the copy: ${cleanConnectError((e as Error).message)}`);
+      toast(`Could not open the copy: ${sayError(e)}`);
       return;
     }
 
@@ -1859,7 +1858,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     const state = session?.disconnected;
     if (!state || reconnectInFlightRef.current.has(sessionId) || (state.manualOnly && !manual)) return;
     // The app does that by itself.
-    if (session.inApp) return manual ? window.electron!.ipcRenderer.invoke(IPC.APP_AGAIN, { sessionId }).then(() => {}, (error: Error) => toast(error.message)) : undefined;
+    if (session.inApp) return manual ? window.electron!.ipcRenderer.invoke(IPC.APP_AGAIN, { sessionId }).then(() => {}, (error: unknown) => toast(sayError(error))) : undefined;
     reconnectInFlightRef.current.add(sessionId);
     updateSession(sessionId, { disconnected: { ...state, connecting: true } });
     try {

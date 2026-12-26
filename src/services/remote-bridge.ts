@@ -50,6 +50,9 @@ class RemoteConnection {
   readonly url: string;
   /** What the other computer calls itself. */
   hostName = "";
+  private get called() {
+    return this.hostName || this.url.replace(/^\w+:\/\//, "");
+  }
   /** Persistent token reused across reconnections so the server maps the new WS to the same client. It also names its page there. */
   private readonly clientToken: string;
   /** What the other computer gave this one when it let it in. */
@@ -210,7 +213,7 @@ class RemoteConnection {
       // Reject all pending invokes so callers don't hang
       for (const [id, pending] of this.pendingInvokes) {
         clearTimeout(pending.timer);
-        pending.reject(new Error(`Remote connection closed: ${this.url}`));
+        pending.reject(new Error(`The connection to ${this.called} was interrupted.`));
         this.pendingInvokes.delete(id);
       }
 
@@ -276,7 +279,7 @@ class RemoteConnection {
     // Reject all pending invokes
     for (const [id, pending] of this.pendingInvokes) {
       clearTimeout(pending.timer);
-      pending.reject(new Error(`Remote connection lost: ${this.url}`));
+      pending.reject(new Error(`The connection to ${this.called} was interrupted.`));
       this.pendingInvokes.delete(id);
     }
 
@@ -350,13 +353,13 @@ class RemoteConnection {
   invoke(channel: string, data?: any): Promise<any> {
     // Fast-fail when disconnected and not actively reconnecting
     if (!this.isConnected()) {
-      return Promise.reject(new Error(`Remote server unreachable: ${this.url}`));
+      return Promise.reject(new Error(`${this.called} cannot be reached right now.`));
     }
     return new Promise((resolve, reject) => {
       const id = newId();
       const timer = setTimeout(() => {
         this.pendingInvokes.delete(id);
-        reject(new Error(`Remote IPC invoke timeout: ${channel}`));
+        reject(new Error(`${this.called} did not answer.`));
       }, channel==="terminal.create"?15_000:120_000);
 
       this.pendingInvokes.set(id, { resolve, reject, timer });
@@ -394,7 +397,7 @@ class RemoteConnection {
     this.connected = false;
     for (const [, pending] of this.pendingInvokes) {
       clearTimeout(pending.timer);
-      pending.reject(new Error("Remote connection disconnected"));
+      pending.reject(new Error(`The connection to ${this.called} was closed.`));
     }
     this.pendingInvokes.clear();
 

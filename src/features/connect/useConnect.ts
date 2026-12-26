@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { machineKey } from "../../utils/machines";
+import { sayError } from "../../utils/sayError";
 import { attempt, type Attempt, type Goal, type Ways } from "./attempt";
 import { change, defaultName, problemWith, toProfile, tronOrigin, type Draft, type Need } from "./draft";
 import { explain, type Failure } from "./explain";
@@ -110,7 +111,7 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
         await forgetKey({ host: draft.host.trim(), port: Number(draft.port) });
         setActive({ ...active, draft, attempt: { step: "key", goal, pin } });
       } catch (e) {
-        fail({ text: (e as Error).message });
+        fail({ text: sayError(e) });
       }
     },
     save: async (): Promise<Draft | null> => {
@@ -128,7 +129,7 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
         setActive(null);
         return draft;
       } catch (e) {
-        fail({ text: (e as Error).message });
+        fail({ text: sayError(e) });
         return null;
       }
     },
@@ -139,7 +140,7 @@ export function useConnect(ways: Ways, onConnected: (key: string, draft: Draft) 
         setActive(null);
         return true;
       } catch (e) {
-        fail({ text: (e as Error).message });
+        fail({ text: sayError(e) });
         return false;
       }
     },

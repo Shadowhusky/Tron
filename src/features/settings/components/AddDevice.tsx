@@ -8,7 +8,7 @@ import { useCountdown } from "../../../hooks/useCountdown";
 import { showCode } from "../../../services/signIn";
 import { isElectronApp } from "../../../utils/platform";
 import { qrPath } from "../../../utils/qr";
-import { cleanConnectError } from "../../../utils/reconnect";
+import { sayError } from "../../../utils/sayError";
 import { askDevices, onDevicesChanged, watchJoins, type Invitation, type Joined } from "../useDevices";
 
 /** The names and the numbers that computers have in Tailscale. */
@@ -47,7 +47,7 @@ export function AddDevice({ round, onAgain, onClose }: AddDeviceProps) {
     let gone = false;
     askDevices<Invitation>(IPC.DEVICES_CODE).then(
       (invitation) => !gone && setMade({ round, invitation }),
-      (e: Error) => !gone && setMade({ round, problem: cleanConnectError(e.message) }),
+      (e: Error) => !gone && setMade({ round, problem: sayError(e) }),
     );
     const stopHearing = onDevicesChanged((device) => !gone && device && setJoined({ ...device, round }));
     const stopWatching = watchJoins();

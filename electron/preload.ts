@@ -201,6 +201,12 @@ ipcRenderer.on("terminal.port", ({ ports: [port] }) => {
 });
 ipcRenderer.send("terminal.connect");
 
+/** Electron puts its own words in front of what went wrong, and somebody may get to read that. */
+const ask = (channel: string, ...about: unknown[]) =>
+  ipcRenderer.invoke(channel, ...about).catch((error: Error) => {
+    throw new Error(error.message.replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, ""));
+  });
+
 /** Asked through the port, the answer cannot overtake output that the page has not seen yet. */
 function askShells(port: MessagePort, type: "terminal.getHistory" | "terminal.getPicture", id: string, above?: number) {
   const n = ++asked;
@@ -224,9 +230,9 @@ const electronAPI = {
         throw new Error(`IPC invoke not allowed: ${channel}`);
       }
       if (channel === "terminal.getPicture" && shells && shellSessions.has(data?.sessionId)) {
-        return askShells(shells, channel, data.sessionId, data.above).then((picture) => picture ?? ipcRenderer.invoke(channel, data));
+        return askShells(shells, channel, data.sessionId, data.above).then((picture) => picture ?? ask(channel, data));
       }
-      const answer = ipcRenderer.invoke(channel, data);
+      const answer = ask(channel, data);
       if (channel === "terminal.create") void answer.then((created) => created?.sessionId && shellSessions.add(created.sessionId), () => {});
       return answer;
     },
@@ -262,37 +268,37 @@ const electronAPI = {
     },
     // Typed helpers for specific IPC calls
     checkCommand: (command: string) =>
-      ipcRenderer.invoke("terminal.checkCommand", command),
+      ask("terminal.checkCommand", command),
     getCwd: (sessionId: string) =>
-      ipcRenderer.invoke("terminal.getCwd", sessionId),
+      ask("terminal.getCwd", sessionId),
     getCompletions: (prefix: string, cwd?: string, sessionId?: string) =>
-      ipcRenderer.invoke("terminal.getCompletions", { prefix, cwd, sessionId }),
+      ask("terminal.getCompletions", { prefix, cwd, sessionId }),
     getHistory: (sessionId: string) =>
       shells && shellSessions.has(sessionId)
-        ? askShells(shells, "terminal.getHistory", sessionId).then((text) => (text as string | null) ?? ipcRenderer.invoke("terminal.getHistory", sessionId))
-        : ipcRenderer.invoke("terminal.getHistory", sessionId),
+        ? askShells(shells, "terminal.getHistory", sessionId).then((text) => (text as string | null) ?? ask("terminal.getHistory", sessionId))
+        : ask("terminal.getHistory", sessionId),
     scanCommands: () =>
-      ipcRenderer.invoke("terminal.scanCommands") as Promise<string[]>,
+      ask("terminal.scanCommands") as Promise<string[]>,
     getShellHistory: () =>
-      ipcRenderer.invoke("terminal.getShellHistory") as Promise<string[]>,
+      ask("terminal.getShellHistory") as Promise<string[]>,
     execInTerminal: (sessionId: string, command: string) =>
-      ipcRenderer.invoke("terminal.execInTerminal", { sessionId, command }),
+      ask("terminal.execInTerminal", { sessionId, command }),
     // Config
     readConfig: () =>
-      ipcRenderer.invoke("config.read") as Promise<Record<string, unknown> | null>,
+      ask("config.read") as Promise<Record<string, unknown> | null>,
     writeConfig: (data: Record<string, unknown>) =>
-      ipcRenderer.invoke("config.write", data) as Promise<boolean>,
+      ask("config.write", data) as Promise<boolean>,
     // Sessions (agent state)
     readSessions: () =>
-      ipcRenderer.invoke("sessions.read") as Promise<Record<string, unknown> | null>,
+      ask("sessions.read") as Promise<Record<string, unknown> | null>,
     writeSessions: (data: Record<string, unknown>) =>
-      ipcRenderer.invoke("sessions.write", data) as Promise<boolean>,
+      ask("sessions.write", data) as Promise<boolean>,
     writeSessionsSync: (data: Record<string, unknown>) =>
       ipcRenderer.sendSync("sessions.writeSync", data) as boolean,
     getSystemPaths: () =>
-      ipcRenderer.invoke("config.getSystemPaths") as Promise<Record<string, string>>,
+      ask("config.getSystemPaths") as Promise<Record<string, string>>,
     getSystemInfo: (sessionId?: string) =>
-      ipcRenderer.invoke("terminal.getSystemInfo", sessionId) as Promise<{
+      ask("terminal.getSystemInfo", sessionId) as Promise<{
         platform: string;
         arch: string;
         shell: string;
@@ -305,17 +311,17 @@ const electronAPI = {
       model: string;
       apiKey?: string;
       baseUrl?: string;
-    }) => ipcRenderer.invoke("ai.testConnection", config),
+    }) => ask("ai.testConnection", config),
     selectFolder: (defaultPath?: string) =>
-      ipcRenderer.invoke("system.selectFolder", defaultPath) as Promise<string | null>,
+      ask("system.selectFolder", defaultPath) as Promise<string | null>,
     openExternal: (url: string) =>
-      ipcRenderer.invoke("shell.openExternal", url) as Promise<void>,
+      ask("shell.openExternal", url) as Promise<void>,
     openPath: (filePath: string) =>
-      ipcRenderer.invoke("shell.openPath", filePath) as Promise<string>,
+      ask("shell.openPath", filePath) as Promise<string>,
     showItemInFolder: (filePath: string) =>
-      ipcRenderer.invoke("shell.showItemInFolder", filePath) as Promise<string>,
+      ask("shell.showItemInFolder", filePath) as Promise<string>,
     flushStorage: () =>
-      ipcRenderer.invoke("system.flushStorage") as Promise<void>,
+      ask("system.flushStorage") as Promise<void>,
     saveSessionLog: (data: {
       sessionId: string;
       session: Record<string, unknown>;
@@ -323,7 +329,7 @@ const electronAPI = {
       agentThread: unknown[];
       contextSummary?: string;
     }) =>
-      ipcRenderer.invoke("log.saveSessionLog", data) as Promise<{
+      ask("log.saveSessionLog", data) as Promise<{
         success: boolean;
         logId?: string;
         filePath?: string;
@@ -331,47 +337,47 @@ const electronAPI = {
       }>,
     // SSH
     testSSHConnection: (config: any) =>
-      ipcRenderer.invoke("ssh.testConnection", config) as Promise<{ success: boolean; error?: string }>,
+      ask("ssh.testConnection", config) as Promise<{ success: boolean; error?: string }>,
     disconnectSSH: (sessionId: string) =>
-      ipcRenderer.invoke("ssh.disconnect", sessionId) as Promise<boolean>,
+      ask("ssh.disconnect", sessionId) as Promise<boolean>,
     readSSHProfiles: () =>
-      ipcRenderer.invoke("ssh.profiles.read") as Promise<any[]>,
+      ask("ssh.profiles.read") as Promise<any[]>,
     writeSSHProfiles: (profiles: any[]) =>
-      ipcRenderer.invoke("ssh.profiles.write", profiles) as Promise<boolean>,
+      ask("ssh.profiles.write", profiles) as Promise<boolean>,
     readRemoteProfiles: () =>
-      ipcRenderer.invoke("remote.profiles.read") as Promise<any[]>,
+      ask("remote.profiles.read") as Promise<any[]>,
     writeRemoteProfiles: (profiles: any[]) =>
-      ipcRenderer.invoke("remote.profiles.write", profiles) as Promise<boolean>,
+      ask("remote.profiles.write", profiles) as Promise<boolean>,
     // Sync Tabs
     readSyncTabs: () =>
-      ipcRenderer.invoke("savedTabs.read") as Promise<any[]>,
+      ask("savedTabs.read") as Promise<any[]>,
     writeSyncTabs: (tabs: any[]) =>
-      ipcRenderer.invoke("savedTabs.write", tabs) as Promise<boolean>,
+      ask("savedTabs.write", tabs) as Promise<boolean>,
     // Terminal history stats (web mode only — Electron stubs return empty)
     getPersistedHistoryStats: () =>
-      ipcRenderer.invoke("terminal.history.getStats") as Promise<{ fileCount: number; totalBytes: number }>,
+      ask("terminal.history.getStats") as Promise<{ fileCount: number; totalBytes: number }>,
     clearAllPersistedHistory: () =>
-      ipcRenderer.invoke("terminal.history.clearAll") as Promise<{ deletedCount: number }>,
+      ask("terminal.history.clearAll") as Promise<{ deletedCount: number }>,
     // Web Server
     startWebServer: (port: number, expose?: boolean, https?: boolean) =>
-      ipcRenderer.invoke("webServer.start", port, expose, https) as Promise<{ success: boolean; port?: number; error?: string }>,
+      ask("webServer.start", port, expose, https) as Promise<{ success: boolean; port?: number; error?: string }>,
     stopWebServer: () =>
-      ipcRenderer.invoke("webServer.stop") as Promise<{ success: boolean }>,
+      ask("webServer.stop") as Promise<{ success: boolean }>,
     getWebServerStatus: () =>
-      ipcRenderer.invoke("webServer.status") as Promise<{ running: boolean; port: number | null; expose: boolean; localIPs: string[]; error: string | null }>,
+      ask("webServer.status") as Promise<{ running: boolean; port: number | null; expose: boolean; localIPs: string[]; error: string | null }>,
     checkPort: (port: number) =>
-      ipcRenderer.invoke("webServer.checkPort", port) as Promise<{ available: boolean; by?: string }>,
+      ask("webServer.checkPort", port) as Promise<{ available: boolean; by?: string }>,
     killPort: (port: number) =>
-      ipcRenderer.invoke("webServer.killPort", port) as Promise<{ success: boolean }>,
+      ask("webServer.killPort", port) as Promise<{ success: boolean }>,
     // Updater
     checkForUpdates: () =>
-      ipcRenderer.invoke("updater.checkForUpdates") as Promise<void>,
+      ask("updater.checkForUpdates") as Promise<void>,
     downloadUpdate: () =>
-      ipcRenderer.invoke("updater.downloadUpdate") as Promise<void>,
+      ask("updater.downloadUpdate") as Promise<void>,
     quitAndInstall: () =>
-      ipcRenderer.invoke("updater.quitAndInstall") as Promise<void>,
+      ask("updater.quitAndInstall") as Promise<void>,
     getUpdateStatus: () =>
-      ipcRenderer.invoke("updater.getStatus") as Promise<{
+      ask("updater.getStatus") as Promise<{
         status: string;
         updateInfo: { version: string; releaseNotes: string } | null;
         downloadProgress: { percent: number; bytesPerSecond: number; transferred: number; total: number } | null;
@@ -379,17 +385,17 @@ const electronAPI = {
         lastError: string | null;
       }>,
     getAppVersion: () =>
-      ipcRenderer.invoke("updater.getVersion") as Promise<string>,
+      ask("updater.getVersion") as Promise<string>,
     readClipboardImage: () =>
-      ipcRenderer.invoke("clipboard.readImage") as Promise<string | null>,
+      ask("clipboard.readImage") as Promise<string | null>,
     readClipboardFilePaths: () =>
-      ipcRenderer.invoke("clipboard.readFilePaths") as Promise<string[] | null>,
+      ask("clipboard.readFilePaths") as Promise<string[] | null>,
     /** Walk standard skill directories under cwd + ~ — Anthropic Agent
      *  Skills format. Returns {name, description, path, source} entries
      *  parseable from SKILL.md YAML front-matter. Free interop with the
      *  Claude Code / Warp / Cursor / Codex skill ecosystems. */
     discoverSkills: (cwd?: string) =>
-      ipcRenderer.invoke("skills.discover", { cwd }) as Promise<
+      ask("skills.discover", { cwd }) as Promise<
         Array<{
           name: string;
           description: string;
@@ -398,7 +404,7 @@ const electronAPI = {
         }>
       >,
     readSkill: (path: string) =>
-      ipcRenderer.invoke("skills.read", { path }) as Promise<{
+      ask("skills.read", { path }) as Promise<{
         success: boolean;
         content?: string;
         error?: string;

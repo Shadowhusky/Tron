@@ -34,6 +34,7 @@ import type { SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { loadWhenIdle, onDemand } from "../ui/onDemand";
 import { isElectronApp, isMacOS, isTouchDevice } from "../../utils/platform";
+import { sayError } from "../../utils/sayError";
 import CommandPalette, { type Looking } from "../ui/CommandPalette";
 import { Drawer } from "../ui/Drawer";
 import { Once } from "../ui/Once";
@@ -191,7 +192,7 @@ export function AppShell() {
       if (!tab) return;
       saveTab(tabId, names.get(leaves(tab.root)[0].sessionId) ?? tab.title)
         .then(() => send("tron:toast", { message: "Saved. Find it under Saved sessions." }))
-        .catch((e: Error) => send("tron:toast", { message: e.message }));
+        .catch((e: unknown) => send("tron:toast", { message: sayError(e) }));
     },
     [tabs, names, saveTab],
   );
