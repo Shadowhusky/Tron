@@ -136,13 +136,16 @@ export function readSight(): string[] {
   const all = document.head.appendChild(document.createElement("style"));
   all.textContent = "* { pointer-events: auto !important; }";
   const alpha = (css: string) => (css === "transparent" ? 0 : Number(/^rgba\(.*, ([\d.]+)\)$/.exec(css)?.[1] ?? 1));
-  const solid = (el: Element) => alpha(getComputedStyle(el).backgroundColor) > 0.9;
+  const solid = (el: Element) => alpha(getComputedStyle(el).backgroundColor) > 0.9 && shown(el);
   /** How deep an element lies in a pile. Text that sticks out of its element is not hit itself, but what it is in. */
   const depth = (pile: Element[], el: Element) => {
     for (let at: Element | null = el, n = 0; at && n < 3; at = at.parentElement, n++) if (pile.includes(at)) return pile.indexOf(at);
     return -1;
   };
-  const scrolls = (el: Element) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+  const scrolls = (el: Element) => {
+    const { overflowX, overflowY } = getComputedStyle(el);
+    return (/auto|scroll/.test(overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(overflowX) && el.scrollWidth > el.clientWidth + 1);
+  };
   /** The surface that hides this text for good. One that has come over the whole page is meant to, and from under a head that stays one can scroll. */
   const cover = ({ el, left, top, right, bottom }: (typeof lines)[number]) => {
     const pile = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
@@ -150,17 +153,12 @@ export function readSight(): string[] {
     const by = at > 0 && pile.slice(0, at).find((one) => solid(one) && !one.contains(el) && !el.contains(one));
     if (!by) return;
     let stays = false;
-    for (let up: Element | null = by; up && !up.contains(el); up = up.parentElement) stays ||= getComputedStyle(up).position === "sticky";
-    for (let up: Element | null = el, isBelow = true; up && up !== document.body; up = up.parentElement) {
-      if (isBelow && up.contains(by)) {
-        if (up.id === "root") return;
-        if (!stays) return by;
-        isBelow = false;
-      }
-      if (scrolls(up)) return;
-      if (!isBelow && /auto|scroll/.test(getComputedStyle(up).overflowY)) return by;
-    }
-    return stays ? by : undefined;
+    let both: Element = by;
+    for (; !both.contains(el); both = both.parentElement!) stays ||= getComputedStyle(both).position === "sticky";
+    if (both === document.body || both.id === "root") return;
+    // A head that stays does so in whatever scrolls around it.
+    for (let up: Element | null = el; up && (stays || up !== both.parentElement); up = up.parentElement) if (scrolls(up)) return;
+    return by;
   };
   for (const line of lines) {
     const by = cover(line);
