@@ -37,7 +37,7 @@ import { AgentContext } from "./AgentContext";
 import { runningProgram } from "../services/running";
 import { savedSessions } from "../services/savedSessions";
 import { closeQuestion, isSession, panesOf, putBack, type Closed } from "../utils/closedTabs";
-import { readLayout, savedLayout } from "../utils/savedLayout";
+import { readLayout, savedLayout, type Dated } from "../utils/savedLayout";
 import { pruneTermSnapshots, setItemEvictingSnapshots } from "../utils/termSnapshot";
 import { isPermanentConnectError, reconnectDelay } from "../utils/reconnect";
 import { newId as uuid } from "../utils/id";
@@ -417,17 +417,18 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
     const state = savedLayout(kept, activeTabId, tabHistoryRef.current, sessions);
-    const text = JSON.stringify(state);
-    if (text === lastSavedRef.current) return;
-    lastSavedRef.current = text;
+    const same = JSON.stringify(state);
+    if (same === lastSavedRef.current) return;
+    lastSavedRef.current = same;
+    const dated = { ...state, savedAt: Date.now() };
     const isElsewhere = otherTabs();
     pruneTermSnapshots(localStorage, { has: (id) => sessions.has(id) || isElsewhere(id) });
-    if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, text)) {
+    if (!setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, JSON.stringify(dated))) {
       // Still over quota: drop the stale copy so hydration uses the file backup below
       try { localStorage.removeItem(STORAGE_KEYS.LAYOUT); } catch { /* storage unavailable */ }
     }
-    // Async backup to file (survives localStorage loss, private mode, etc.)
-    window.electron?.ipcRenderer?.writeSessions?.({ _layout: state })?.catch?.(() => { });
+    // Async backup to file (survives localStorage loss, private mode, a crash, etc.)
+    window.electron?.ipcRenderer?.writeSessions?.({ _layout: dated })?.catch?.(() => { });
   }, [tabs, activeTabId, sessions]);
 
   // Hydration / Initialization
@@ -462,12 +463,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           window.electron?.ipcRenderer?.writeSessions?.({ _discardLayout: false, _layout: null })?.catch?.(() => { });
           return void (await begin());
         }
-        // File-backed layout is a FALLBACK only — localStorage is the primary
-        // source because it's written synchronously and survives app crashes.
-        // Only use the file when localStorage is empty or damaged (private mode,
-        // storage cleared, first launch after migration, etc.).
-        if (!readLayout(localStorage.getItem(STORAGE_KEYS.LAYOUT)) && sessionsData && (sessionsData as any)._layout) {
-          fileLayout = JSON.stringify((sessionsData as any)._layout, withoutKeys);
+        // Chromium writes localStorage to the disk only now and then, so after a crash it can be minutes behind the
+        // file. In a browser all its tabs share the file, and it only counts where nothing else is left.
+        const { _layout: filed } = (sessionsData ?? {}) as { _layout?: Dated };
+        const own = readLayout(localStorage.getItem(STORAGE_KEYS.LAYOUT));
+        if (filed && (!own || (isElectronApp() && (filed.savedAt ?? 0) > (own.savedAt ?? 0)))) {
+          fileLayout = JSON.stringify(filed, withoutKeys);
           setItemEvictingSnapshots(localStorage, STORAGE_KEYS.LAYOUT, fileLayout);
         }
       } catch { /* ignore — continue with normal hydration */ }

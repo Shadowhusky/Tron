@@ -88,6 +88,42 @@ test("sessions go where they are dragged or moved", async ({ page }) => {
   await expect.poll(() => names(page)).toEqual(["Two", "One", "Three"]);
 });
 
+test("after a crash everything is there as well", async ({}, info) => { // eslint-disable-line no-empty-pattern
+  const profile = info.outputPath("profile");
+  fs.mkdirSync(path.join(profile, "home", "work"), { recursive: true });
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
+    configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark", viewMode: "terminal",
+  }));
+  let app: ElectronApplication = await launchTron(profile);
+  try {
+    let page = await app.firstWindow();
+    await expectScreen(screen(page), 20_000).toMatch(PROMPT);
+    // What a page keeps for itself is on the disk by then, and what comes later is not.
+    await page.waitForTimeout(7_000);
+    await page.keyboard.press(keyOf("newTab"));
+    await expect(page.locator(sel.session)).toHaveCount(2);
+    await run(page, "cd ~/work; echo remember-$((40+2))");
+    await expectScreen(screen(page)).toMatch(/^remember-42$/m);
+    await box(page).fill("half a request");
+    await page.waitForTimeout(3_000);
+    const before = await names(page);
+    const isOver = new Promise((done) => app.process().once("exit", done));
+    app.process().kill("SIGKILL");
+    await isOver;
+
+    app = await launchTron(profile);
+    page = await app.firstWindow();
+    await expect(page.locator(".session-name")).toHaveText(before, { timeout: 20_000 });
+    await expect(inFront(page)).toHaveText("work");
+    const shown = () => page.locator(".workspace-tab[data-active] [data-pane-session]").evaluate((el: HTMLElement) => window.__tronScreen!(el.dataset.paneSession!, 200));
+    await expect.poll(shown).toMatch(/^remember-42\s*$/m);
+    await expect(box(page)).toHaveValue("half a request");
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
+});
+
 test("after a restart everything is where it was", async ({}, info) => { // eslint-disable-line no-empty-pattern
   test.setTimeout(150_000);
   const profile = info.outputPath("profile");

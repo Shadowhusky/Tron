@@ -27,6 +27,11 @@ export function savedLayout(tabs: Tab[], activeTabId: string, tabHistory: string
   };
 }
 
+/** When it was kept. Older versions did not write that down. */
+export interface Dated {
+  savedAt?: number;
+}
+
 function soundNode(node: LayoutNode | undefined): LayoutNode | null {
   if (node?.type === "leaf") return typeof node.sessionId === "string" ? node : null;
   if (node?.type !== "split" || !Array.isArray(node.children)) return null;
@@ -37,7 +42,7 @@ function soundNode(node: LayoutNode | undefined): LayoutNode | null {
 
 /** Reads what was kept. A tab that cannot be read is left out and does not take the others with it. */
 export function readLayout(text: string | null) {
-  let kept: Partial<ReturnType<typeof savedLayout>> | null;
+  let kept: (Partial<ReturnType<typeof savedLayout>> & Dated) | null;
   try {
     kept = JSON.parse(text ?? "null");
   } catch {

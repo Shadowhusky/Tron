@@ -1,28 +1,33 @@
 import { useSyncExternalStore } from "react";
 import { IPC } from "../constants/ipc";
 import { STORAGE_KEYS } from "../constants/storage";
-import { isTouchDevice } from "../utils/platform";
+import { isElectronApp, isTouchDevice } from "../utils/platform";
 import { appSessions, watchAppSessions } from "./appSessions";
+import { savedSessions } from "./savedSessions";
 
 /** So many are kept. Closed sessions are among them, and nobody asks for those. */
 const MOST = 100;
 
 /** Sessions of this page in which something has ended while nobody looked. */
-const own = new Set<string>(readKept());
+const own = new Set<string>();
 let onScreen: ReadonlySet<string> = new Set();
 let news: ReadonlySet<string> = new Set();
 const watchers = new Set<() => void>();
 let started = false;
 
-function readKept(): string[] {
+const take = (kept: unknown) => Array.isArray(kept) && kept.forEach((id) => typeof id === "string" && own.add(id));
+/** In the app beside its sessions, where a crash takes nothing away. */
+async function readKept() {
+  if (isElectronApp()) return void take((await savedSessions())?._news);
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(STORAGE_KEYS.NEWS) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((id) => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
+    take(JSON.parse(localStorage.getItem(STORAGE_KEYS.NEWS) ?? "[]"));
+  } catch { /* unreadable */ }
 }
-const keep = () => localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify([...own].slice(-MOST)));
+function keep() {
+  const kept = [...own].slice(-MOST);
+  if (isElectronApp()) void window.electron?.ipcRenderer?.writeSessions?.({ _news: kept })?.catch?.(() => {});
+  else localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(kept));
+}
 
 /** A phone has no window in front of others. What it shows is in sight. */
 const isSomebodyThere = () => (isTouchDevice() ? !document.hidden : document.hasFocus());
@@ -48,6 +53,7 @@ function start() {
   watchAppSessions(refresh);
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", refresh);
+  void readKept().then(refresh);
   refresh();
 }
 
