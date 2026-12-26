@@ -144,6 +144,8 @@ test("changes are read in the place of the conversation, and a comment goes to t
 
   const sheet = await comment(page, "let sum = 0 // cents", "Say why in a comment.");
   await expect(sheet.locator(".change-name", { hasText: "说明.md" })).toContainText("价格/");
+  // The press on a line may have scrolled, and only what is near is drawn.
+  await sheet.locator(".changes-scroll").evaluate((list) => list.scrollTo(0, 0));
   await expect(sheet.locator(".change-file", { hasText: "logo.png" })).toBeVisible();
   await expect(sheet).toContainText("A file that is not text");
   await expect(sheet).toContainText("No new line at the end of the file");

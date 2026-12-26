@@ -409,14 +409,19 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
   test.setTimeout(120_000);
   await resize(electronApp, 1280, 720);
   const port = await freePort();
-  await page.evaluate(
-    async (webServer) => {
-      const ipc = window.electron.ipcRenderer;
-      await ipc.writeConfig({ ...(await ipc.readConfig()), webServer });
-    },
-    { enabled: false, port, expose: false },
-  );
-  await page.reload();
+  // What the page still had to save from its start may go over this.
+  await expect(async () => {
+    await page.evaluate(
+      async (webServer) => {
+        const ipc = window.electron.ipcRenderer;
+        await ipc.writeConfig({ ...(await ipc.readConfig()), webServer });
+      },
+      { enabled: false, port, expose: false },
+    );
+    await page.reload();
+    await expect(page.locator(sel.tabBar)).toBeVisible();
+    expect((await page.evaluate(() => window.electron.ipcRenderer.readConfig()))?.webServer?.port).toBe(port);
+  }).toPass();
   await openSettings(page, "remote-access");
   const on = page.getByTestId("toggle-webServer");
   await on.click();
