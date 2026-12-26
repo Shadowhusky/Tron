@@ -106,6 +106,9 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
               e.preventDefault();
               setMenu({ x: e.clientX, y: e.clientY });
             }}
+            // The middle button closes it, and must not begin to scroll on Windows.
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onAuxClick={(e) => e.button === 1 && i === 0 && onClose(tab)}
           >
             <SessionSign sessionId={id} />
             {i === 0 && draft !== null ? (

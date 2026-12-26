@@ -13,12 +13,15 @@ test.describe("Sessions", () => {
     await expect(page.locator(sel.boxText).locator("visible=true")).toHaveCount(1);
   });
 
-  test("the cross on a row closes it", async ({ page }) => {
+  test("the cross on a row closes it, and so does the middle button of the mouse", async ({ page }) => {
     const sessions = page.locator(sel.session);
     await page.locator(sel.tabCreate).click();
-    await expect(sessions).toHaveCount(2);
+    await page.locator(sel.tabCreate).click();
+    await expect(sessions).toHaveCount(3);
     await sessions.last().hover();
     await page.locator(sel.sessionClose).last().click();
+    await expect(sessions).toHaveCount(2);
+    await sessions.first().click({ button: "middle" });
     await expect(sessions).toHaveCount(1);
   });
 
