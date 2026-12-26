@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { createHash } from 'node:crypto'
+import type { AnyNode, Plugin as Style } from 'postcss'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -30,9 +31,30 @@ const contentPolicy = (): Plugin => ({
   },
 })
 
+const HOVER = /:hover(?![-\w])/
+/** Without a mouse, `:is(:hover, :focus-visible)` still means the focus, and `.button:hover` nothing at all. */
+const withoutHover = (selector: string) => selector.replace(/:hover\s*,\s*|,\s*:hover(?=\s*[,)])/g, '')
+const needsMouse = (at?: AnyNode): boolean => !!at && ((at.type === 'atrule' && /hover: ?hover/.test(at.params)) || needsMouse(at.parent as AnyNode))
+
+/** A finger would leave the look of a mouse above whatever it has tapped last, until it taps something else. */
+const hoverNeedsMouse: Style = {
+  postcssPlugin: 'hover-needs-mouse',
+  OnceExit(root, { AtRule }) {
+    root.walkRules(HOVER, (rule) => {
+      if (needsMouse(rule)) return
+      const others = rule.selectors.map(withoutHover).filter((selector) => !HOVER.test(selector))
+      if (others.length) rule.cloneBefore({ selectors: others })
+      const media = new AtRule({ name: 'media', params: '(any-hover: hover)' })
+      rule.replaceWith(media)
+      media.append(rule.clone({ selectors: rule.selectors.filter((selector) => HOVER.test(selector)) }))
+    })
+  },
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), contentPolicy()],
+  css: { postcss: { plugins: [hoverNeedsMouse] } },
   test: {
     // Unit tests only — e2e/ is Playwright's, and .claude/worktrees holds
     // stale checkouts whose specs must not leak into vitest's glob.

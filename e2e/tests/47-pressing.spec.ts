@@ -109,8 +109,8 @@ test("on a phone one tap opens the options of a machine, whatever the row shows 
       const row = phone.locator(".connect-row", { hasText: name });
       await row.getByRole("button", { name: `Options for ${name}` }).tap();
       await expect(row.getByRole("button", { name: "More options" })).toBeVisible();
-      // The last thing that was tapped looks as if a mouse were above it.
-      await phone.locator("#connect-title").tap();
+      // A finger leaves nothing behind that looks as if a mouse were there.
+      await expect(row.getByRole("button", { name: `Close ${name}` })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expectTidy(phone, `the options of ${name}`);
       await row.getByRole("button", { name: `Close ${name}` }).tap();
     }

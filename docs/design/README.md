@@ -52,6 +52,7 @@ Everything with an edge, which is a fill, a border or a ring, has the same room 
 - **Text needs 10 px** to the edge of a panel, and 6 px to the side and 4 px above and below on a button or a chip. It sits in the middle of its button.
 - **A long text ends in dots or fades out.** It is never cut through a letter or a line, and never squeezed to a sliver: what gives way does so completely. A box of code shows whole lines.
 - **A dialog that is taller than the screen scrolls** and keeps its buttons in sight.
+- **A finger leaves no highlight behind.** Phones keep the look of a mouse above whatever was tapped last. `vite.config.ts` gives every `:hover` rule the condition that there is a mouse, so nothing may show only on hover on a touch screen.
 - **Nothing is cut off, and nothing lies on top of something else.** That includes the field of a button that only shows under the pointer. An empty box has one grey text, the hint or nothing. When somebody presses its key with nothing typed, that text comes forward for a moment and the caret stands there.
 - **At the bottom of a phone** the box stands 20 px from the edge, just above the line there. The strip that the system asks for is higher, and only what scrolls may use it.
 
