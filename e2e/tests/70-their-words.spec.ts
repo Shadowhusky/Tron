@@ -378,6 +378,8 @@ test.describe("in the app", () => {
     await expect(sheet(page)).toContainText("37%");
     await expect(sheet(page)).toContainText("96K of 258K tokens");
     await expect(sheet(page).locator("dl > div")).toHaveText([/^5 hours34% used, resets at/, /^This week41% used, resets/]);
+    // The seconds that it has worked go from its row a moment later.
+    await expect(page.locator(".session-row")).toHaveText("home");
     await expectTidy(page, "how much of the plan Codex has used");
     await look(page, "context-sheet-codex");
   });
