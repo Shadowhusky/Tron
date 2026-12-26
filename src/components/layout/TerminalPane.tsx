@@ -289,7 +289,10 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     box.current?.use(text, more);
   });
   const changes = useChangesSheet(sessionId, open, setOpen);
-  const tell = useHandler((text: string) => void tellAgent(sessionId, [], text, null));
+  const tell = useHandler((text: string) => {
+    void tellAgent(sessionId, [], text, null);
+    theirs?.onTold(text);
+  });
   const focusBox = useHandler(toBox);
   const onAskAgain = useHandler((prompt: string, { mode = "agent", images = [], attachment = null }: Partial<AskOptions> = {}) => void ask(prompt, { mode, images, attachment }));
   const keys = usePaneKeys({
@@ -614,6 +617,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
               onAsk={onAskAgain}
               onNew={startOver}
               onClose={single ? undefined : closeThread}
+              onShowTerminal={single ? toScreen : undefined}
             />
           </ErrorBoundary>
           {changes.face === "changes" && (
@@ -664,6 +668,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onAway={putAway}
         onShowThread={openThread}
         onShowTerminal={toScreen}
+        onTold={reads ? theirs?.onTold : undefined}
         onNew={startOver}
       />
       <PaneMenu sessionId={sessionId} asked={asked} onClose={() => setAsked(null)} onSelectText={() => setSelecting(readViewportText(sessionId))} />

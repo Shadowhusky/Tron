@@ -4,8 +4,8 @@ import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { agentToRead } from "../../services/agentActivity";
 import { askSaid } from "../../services/said";
-import type { AgentStep } from "../../types";
-import { TheirThread } from "./theirThread";
+import type { AgentStep, AttachedImage } from "../../types";
+import { TAKES_MS, TheirThread } from "./theirThread";
 import { countSections } from "./threadModel";
 
 /** The conversation of an agent in the terminal, which it keeps itself. */
@@ -26,8 +26,12 @@ export interface Theirs {
   holds?: Holds;
   /** Something was said just now. */
   isFresh: boolean;
+  /** Something is on its way there. */
+  isSending: boolean;
   /** Brings what was said before. Missing at the beginning. */
   onEarlier?: () => Promise<void>;
+  /** Somebody has sent this to it from here. */
+  onTold: (text: string, images?: AttachedImage[]) => void;
 }
 
 /** What they print is in their file a moment later. One that works prints all the time. */
@@ -48,36 +52,44 @@ const requests = (steps: AgentStep[]) => steps.filter(({ step }) => step === "se
  * the sheet is closed. `isHurried` before that, when nobody knows yet whether there is something to read.
  */
 export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: boolean): Theirs | null | undefined {
-  const [shown, setShown] = useState<(Omit<Theirs, "onEarlier" | "isFresh"> & { isAll: boolean }) | null | undefined>(null);
+  const [shown, setShown] = useState<(Omit<Theirs, "onEarlier" | "onTold" | "isFresh"> & { isAll: boolean }) | null | undefined>(null);
   const [isFresh, setIsFresh] = useState(false);
   const [was, setWas] = useState(false);
   if (was !== isOpen) {
     setWas(isOpen);
     if (isOpen) setShown(agentToRead(sessionId) ? (shown ?? undefined) : null);
   }
-  const read = useRef<{ have: Have; thread: TheirThread; added: number; pieces: number } | null>(null);
+  const read = useRef<{ agent: string; cwd?: string; have: Have; thread: TheirThread; added: number; pieces: number } | null>(null);
   const asking = useRef<Promise<void>>(Promise.resolve());
   const waits = useRef(false);
   const ages = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const late = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(late.current), []);
+  const show = () => {
+    const { agent, cwd, have, thread, added, pieces } = read.current!;
+    const { steps, holds, isSending } = thread;
+    setShown((was) => ({ agent, key: have.key, cwd, steps, added, pieces, holds, isSending, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
+    clearTimeout(late.current);
+    if (isSending) late.current = setTimeout(() => (thread.look(), read.current?.thread === thread && show()), TAKES_MS);
+  };
 
   const ask = async (agent: string, earlier: boolean): Promise<void> => {
     const now = read.current;
     const answer = await askSaid(sessionId, now?.have, earlier).catch(() => null);
     if (!answer) return now ? undefined : setShown(null);
     const { said, isNew, cwd, ...have } = answer;
-    if (!now || isNew) read.current = { have, thread: new TheirThread(said, have.key), added: 0, pieces: 0 };
+    if (!now || isNew) read.current = { agent, cwd, have, thread: new TheirThread(said, have.key), added: 0, pieces: 0 };
     else if (earlier) {
       const { thread } = now;
       const count = countSections(thread.steps, false);
-      read.current = { have, thread, added: now.added + countSections(thread.addEarlier(said), false) - count, pieces: now.pieces + 1 };
+      read.current = { ...now, have, added: now.added + countSections(thread.addEarlier(said), false) - count, pieces: now.pieces + 1 };
     } else {
       const isMore = have.to > now.have.to;
-      now.have = have;
+      Object.assign(now, { have, cwd });
       if (!said.length) return isMore ? ask(agent, false) : undefined;
       now.thread.add(said);
     }
-    const { thread: { steps, holds }, added, pieces } = read.current!;
-    setShown((was) => ({ agent, key: have.key, cwd, steps, added, pieces, holds, askedAt: requests(steps).at(-1)?.payload?.startedAt ?? (was?.key === have.key ? was.askedAt : Date.now()), isAll: !have.from }));
+    show();
     if (!now || isNew || earlier) return;
     setIsFresh(true);
     clearTimeout(ages.current);
@@ -95,6 +107,11 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
     return asking.current;
   });
 
+  const onTold = useHandler((text: string, images?: AttachedImage[]) => void (read.current?.thread.sends(text, images) && show()));
+
+  useEffect(() => {
+    if (isOpen) read.current?.thread.forgetLate();
+  }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -124,5 +141,5 @@ export function useTheirThread(sessionId: string, isOpen: boolean, isHurried: bo
 
   if (!shown) return shown;
   const { isAll, ...theirs } = shown;
-  return { ...theirs, isFresh, ...(!isAll && { onEarlier: () => next(theirs.agent, true) }) };
+  return { ...theirs, isFresh, onTold, ...(!isAll && { onEarlier: () => next(theirs.agent, true) }) };
 }

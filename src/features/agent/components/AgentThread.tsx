@@ -29,6 +29,8 @@ export interface AgentThreadProps {
   onNew: () => void;
   /** Missing when the conversation is the whole screen. */
   onClose?: () => void;
+  /** Missing when it is not. */
+  onShowTerminal?: () => void;
   /** The conversation of an agent in the terminal, in the place of the one with Tron's own. */
   theirs?: Theirs & Pick<Now, "running" | "pending">;
   /** Where there are two conversations: whose this is, and the way to the other one. */
@@ -87,7 +89,7 @@ const noPlace = () => {};
 /** The room on either side of the buttons at the top. */
 const BESIDE = 8;
 
-function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentThreadProps) {
+function Sheet({ sessionId, onUse, onAsk, onNew, onClose, onShowTerminal: showTerminal, theirs, who }: AgentThreadProps) {
   const own = useAgent(sessionId);
   const { agentThread, isAgentRunning, pendingCommand, pendingKind, scrollPosition, setScrollPosition } = theirs
     ? { agentThread: theirs.steps, isAgentRunning: theirs.running, pendingCommand: theirs.pending, pendingKind: undefined, scrollPosition: undefined, setScrollPosition: noPlace }
@@ -180,7 +182,7 @@ function Sheet({ sessionId, onUse, onAsk, onNew, onClose, theirs, who }: AgentTh
     localStorage.setItem(STORAGE_KEYS.WHOLE_THOUGHTS, String(on));
   }, []);
   const agent = theirs?.agent;
-  const actions = useMemo(() => ({ sessionId, isSsh, agent, put, ask, hold, wholeThoughts, setWholeThoughts }), [sessionId, isSsh, agent, put, ask, hold, wholeThoughts, setWholeThoughts]);
+  const actions = useMemo(() => ({ sessionId, isSsh, agent, put, ask, showTerminal, hold, wholeThoughts, setWholeThoughts }), [sessionId, isSsh, agent, put, ask, showTerminal, hold, wholeThoughts, setWholeThoughts]);
 
   // The headings leave room for the buttons beside them, whose names have different lengths.
   const tools = useRef<HTMLDivElement>(null);

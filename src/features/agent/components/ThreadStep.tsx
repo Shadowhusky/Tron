@@ -93,11 +93,12 @@ function Output({ row, cut, cwd }: { row: StepRow; cut: boolean; cwd?: string })
 interface ThreadStepProps {
   row: StepRow;
   cwd?: string;
-  /** The terminal seems to wait for the person. Lets the agent go on. */
-  onContinue?: () => void;
+  /** Where somebody can do something about it, and what. */
+  act?: string;
+  onAct?: () => void;
 }
 
-export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: ThreadStepProps) {
+export const ThreadStep = memo(function ThreadStep({ row, cwd, act, onAct }: ThreadStepProps) {
   const { sessionId, isSsh, hold, wholeThoughts, setWholeThoughts } = useThread();
   const [choice, setChoice] = useState<boolean | null>(null);
   // Once a row has opened by itself it stays open, whatever comes after it.
@@ -139,7 +140,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         {row.folder && <span className="step-folder"><bdi>{row.folder}</bdi></span>}
         <span className="step-name">{name}</span>
       </span>
-      {!onContinue && (
+      {!act && (
         <span className="step-result">
           {!live ? row.result : row.nextCheck ? <Countdown key={row.nextCheck} ms={row.nextCheck} /> : <Elapsed since={row.since} />}
         </span>
@@ -155,7 +156,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, onContinue }: Thr
         ) : (
           <div className="step-line" title={row.full || row.folder + name}>{label}</div>
         )}
-        {onContinue && <button type="button" className="quiet-button" onClick={onContinue}>Continue</button>}
+        {act && <button type="button" className="quiet-button" onClick={onAct}>{act}</button>}
       </div>
       {open && (
         <div ref={body} className="step-body" data-peek={choice === null || undefined}>

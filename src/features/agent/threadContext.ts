@@ -10,6 +10,8 @@ export interface ThreadActions {
   agent?: string;
   put: (text: string, opts?: { mode?: AssistantMode; attachment?: Attachment | null }) => void;
   ask: (prompt: string, along?: Along) => void;
+  /** Missing where it stands beside the conversation. */
+  showTerminal?: () => void;
   /** Keeps the view still while something in it opens. */
   hold: () => void;
   /** Thoughts show every word while they grow, not one sentence at a time. */

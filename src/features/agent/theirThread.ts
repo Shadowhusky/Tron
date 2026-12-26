@@ -25,6 +25,8 @@ const baseOf = (path: string) => path.split(/[\\/]/).at(-1)!;
 /** A command that somebody ran themselves. */
 const isRun = ({ step, payload }: AgentStep) => step === "executed" && !payload;
 const isSpoken = ({ step }: AgentStep) => step === "separator" || step === "message" || step === "done";
+/** With these a turn is over, and nothing is done until somebody says something. */
+export const isOver = (steps: AgentStep[]) => ["done", "stopped", "error"].includes(steps.at(-1)?.step ?? "done");
 const todosIn = ({ todos }: Input) => (Array.isArray(todos) ? (todos as AgentTodo[]).filter((todo) => typeof todo?.content === "string") : []);
 const questionsIn = ({ questions }: Input) => (Array.isArray(questions) ? (questions as Input[]).map(({ question }) => textOf(question)).filter(Boolean) : []);
 
@@ -47,9 +49,30 @@ interface Cut {
   lead: number;
 }
 
+/** What somebody has sent from here, until the agent has written it down. */
+interface Sent {
+  id: string;
+  text: string;
+  images: AttachedImage[];
+  at: number;
+}
+/** An agent breaks its lines anew, and nobody sends the same long beginning twice. */
+const inShort = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 200);
+/** These are for the program itself, which writes down something else, or nothing. */
+const IS_COMMAND = /^\s*[/!$#]/;
+/** What stands below it meanwhile. */
+export const SENDING: AgentStep = { step: "silent", output: "Sending" };
+/** An agent that is free takes what it gets at once. */
+export const TAKES_MS = 10_000;
+
 /** What an agent in the terminal and somebody have said, as the steps of a conversation with Tron's own agent. */
 export class TheirThread {
+  /** All of it, and at the end what is on its way. */
   steps: AgentStep[] = [];
+  #sent: Sent[] = [];
+  #times = 0;
+  /** Since when it has nothing to do. */
+  #freeAt = 0;
   /** How full its context is, and how much of its plan is used. */
   holds?: Holds;
   #said: Said[] = [];
@@ -101,14 +124,54 @@ export class TheirThread {
     const isCut = steps.length > 0 && steps[0].step !== "separator" && !isRun(steps[0]);
     if (!isCut) this.#standIn = null;
     else if (this.#standIn?.output !== this.#was) this.#standIn = { step: "separator", output: this.#was, payload: { ...this.#cut, isCut } };
-    this.steps = this.#standIn ? [this.#standIn, ...steps] : steps;
-    return this.steps;
+    this.#kept = this.#standIn ? [this.#standIn, ...steps] : steps;
+    return this.look();
+  }
+  #kept: AgentStep[] = [];
+
+  /** Somebody has sent this from here. False for what the agent will not write down like that. */
+  sends(text: string, images: AttachedImage[] = []) {
+    if (IS_COMMAND.test(text) || !(text.trim() || images.length)) return false;
+    this.#sent.push({ id: `sent-${++this.#times}`, text: text.trim(), images, at: Date.now() });
+    this.look();
+    return true;
+  }
+  get isSending() {
+    return this.#sent.length > 0;
+  }
+  /** Whoever comes back to the conversation has seen in the terminal what became of it. */
+  forgetLate() {
+    this.#sent = this.#sent.filter(({ at }) => Date.now() - at < TAKES_MS);
+    this.look();
+  }
+
+  /** What is on its way begins a turn of its own, or waits for the end of the one that goes on. */
+  look() {
+    const isFree = isOver(this.#kept);
+    const now = Date.now();
+    this.#freeAt = isFree ? this.#freeAt || now : 0;
+    const steps = this.#sent.flatMap(({ id, text, images, at }, i): AgentStep[] => {
+      const output = text || (images.length > 1 ? `${images.length} pictures` : "A picture");
+      if (i || !isFree) return [{ step: "steered", output, payload: { images, isWaiting: true } }];
+      const isLate = now - Math.max(at, this.#freeAt) >= TAKES_MS;
+      return [{ step: "separator", output, payload: { startedAt: at, id, images } }, isLate ? { step: "asks", output: "Not picked up yet", payload: { isLate } } : SENDING];
+    });
+    return (this.steps = steps.length ? [...this.#kept, ...steps] : this.#kept);
+  }
+
+  /** The agent takes one after the other, so those before it are not coming any more. */
+  #take(words: NonNullable<Said["asks"]>) {
+    const text = inShort(readWords(words));
+    const at = this.#sent.findIndex((sent) => (sent.text ? inShort(sent.text) === text : sent.images.length === words.pictures.length));
+    return at < 0 ? undefined : this.#sent.splice(0, at + 1).at(-1);
   }
 
   /** Takes in what was said before everything else. */
   addEarlier(said: Said[]) {
     const later = this.#said;
+    const sent = this.#sent;
     const cut = this.#standIn && this.#cut;
+    this.#sent = [];
     this.#said = [];
     this.#before = [];
     this.#run = [];
@@ -120,7 +183,9 @@ export class TheirThread {
     this.add(said);
     if (cut) this.#goOn(cut);
     this.#standIn = null;
-    return this.add(later);
+    this.add(later);
+    this.#sent = sent;
+    return this.look();
   }
 
   /** The steps that follow now were read before the ones that are there. */
@@ -153,6 +218,10 @@ export class TheirThread {
 
   #ask({ id, after, at, asks, place }: Said) {
     const steps = [...this.#before, ...this.#run];
+    const sent = this.#take(asks!);
+    if (sent) this.#found.set(id, { id: sent.id, lead: 0 });
+    // Nobody has to load what was sent from here.
+    if (sent?.images.length) this.#pictures.set(`${place}/0`, sent.images);
     // Somebody went back and asked something else there. What came after that does not count any more.
     const from = after === null ? undefined : this.#after.get(after);
     this.#before = from !== undefined && steps.slice(from).some(isSpoken) ? steps.slice(0, from) : steps;
@@ -162,7 +231,10 @@ export class TheirThread {
 
   #with({ at, place, asks, adds = asks, says, ends, thinks, fails, uses, got, ran, note }: Said): AgentStep[] {
     const run = this.#run;
-    if (adds) return [...run, { step: "steered", output: readWords(adds), payload: this.#picturesOf(place, adds.pictures) }];
+    if (adds) {
+      this.#take(adds);
+      return [...run, { step: "steered", output: readWords(adds), payload: this.#picturesOf(place, adds.pictures) }];
+    }
     if (says !== undefined) {
       const spoken = applyCliEvent(run, { type: "text", text: says });
       return ends ? [...spoken.slice(0, -1), { ...spoken.at(-1)!, step: "done", payload: { finishedAt: at } }] : spoken;

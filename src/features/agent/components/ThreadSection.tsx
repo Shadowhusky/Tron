@@ -88,7 +88,7 @@ function Line({ item }: { item: TextItem }) {
         <div className="step-line">
           <Mark state={item.state} />
           <span className="step-said">{item.text}</span>
-          {item.kind === "added" && <span className="step-result">Added</span>}
+          {item.kind === "added" && <span className="step-result">{item.state === "running" ? "Waits" : "Added"}</span>}
           {item.kind === "answered" && <span className="step-result">Your answer</span>}
         </div>
       </div>
@@ -154,7 +154,7 @@ interface ThreadSectionProps {
 }
 
 export const ThreadSection = memo(function ThreadSection({ section, last, folds, rested = 0, onHides }: ThreadSectionProps) {
-  const { sessionId, agent, ask, hold } = useThread();
+  const { sessionId, agent, ask, hold, showTerminal } = useThread();
   const { items, cwd, running, prompt, along, steps, isCut } = section;
   const isFolded = folds && steps > 1;
   const { from, isOpen, press } = useInSight(items, { isFolded, isShortened: !!agent, rested });
@@ -189,10 +189,15 @@ export const ThreadSection = memo(function ThreadSection({ section, last, folds,
   const held = hides ? countSteps(items.slice(0, from)) : steps;
   const stoppedAt = last && !running && rows !== items ? rows.at(-1) : undefined;
   const goAgain = () => ask(CONTINUE);
+  const actOn = (row: StepRow) => {
+    if (row === stoppedAt) return { act: "Continue", onAct: goAgain };
+    if (row.isStuck) return showTerminal && { act: "Show the terminal", onAct: showTerminal };
+    return waitsForYou(row) ? { act: "Continue", onAct: goOn } : undefined;
+  };
   const show = (item: ThreadItem) => {
     switch (item.kind) {
       case "step":
-        return <ThreadStep key={item.key} row={item} cwd={cwd} onContinue={item === stoppedAt ? goAgain : waitsForYou(item) ? goOn : undefined} />;
+        return <ThreadStep key={item.key} row={item} cwd={cwd} {...actOn(item)} />;
       case "answer":
         return <ThreadAnswer key={item.key} item={item} cwd={cwd} made={item === items.at(-1) ? made : undefined} />;
       case "plan":

@@ -3,21 +3,23 @@ import { ChevronDown } from "lucide-react";
 import { Menu, MenuItem } from "../../../components/ui/Menu";
 import { useStatuses } from "../../../contexts/MachineContext";
 import type { AgentStep } from "../../../types";
+import { isOver, SENDING } from "../theirThread";
 import type { Now } from "../threadModel";
 import type { Theirs } from "../useTheirThread";
 import { AgentThread, type AgentThreadProps } from "./AgentThread";
 
-/** With these a turn is over, and nothing is done until somebody says something. */
-const OVER = ["done", "stopped", "error"];
-
 /** What the agent in the terminal does now. Its words say that a turn is over, its terminal that one still goes on. */
-function useNow({ agent, steps, isFresh }: Theirs, sessionId: string): { steps: AgentStep[] } & Pick<Now, "running" | "pending"> {
+function useNow({ agent, steps, isFresh, isSending }: Theirs, sessionId: string): { steps: AgentStep[] } & Pick<Now, "running" | "pending"> {
   const { active = false, permission = false, asks = "" } = useStatuses().get(sessionId) ?? {};
-  const running = (active || isFresh) && steps.length > 0 && !OVER.includes(steps.at(-1)!.step);
+  const running = (active || isFresh || isSending) && !isOver(steps);
   const isAsked = running && permission;
   const uses = useMemo(() => steps.slice(steps.map(({ step }) => step).lastIndexOf("separator") + 1).some(({ step }) => step === "executing"), [steps]);
   const question = asks.split("\n")[0] || `${agent} asks something`;
-  const shown = useMemo(() => (isAsked && !uses ? [...steps, { step: "asks", output: question }] : steps), [isAsked, uses, steps, question]);
+  const shown = useMemo(() => {
+    if (isAsked && !uses) return [...steps, { step: "asks", output: question }];
+    // It does something that its words say nothing of, like shortening them.
+    return active && steps.at(-1)?.payload?.isLate ? [...steps.slice(0, -1), SENDING] : steps;
+  }, [isAsked, uses, steps, question, active]);
   return { steps: shown, running, pending: isAsked && uses ? asks || question : null };
 }
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import type { Language } from "../../shared/transcript.cjs";
 import { TheirThread } from "../features/agent/theirThread";
@@ -155,6 +155,72 @@ describe("what stands in the file of Claude Code", () => {
     last = before;
     add(user("Now move it"));
     expect(shown(thread.steps)).toEqual(["separator: Rename the button", "done: Done.", "separator: Now move it"]);
+  });
+});
+
+describe("what was sent from here", () => {
+  const LATE = "asks: Not picked up yet";
+  const over = () => [user("Fix the total"), text("It was off by one.", true)].flatMap(readLine);
+  const added = (prompt: string) => line("attachment", null, { attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt } });
+  const last = (thread: TheirThread, n = 2) => shown(thread.steps).slice(-n);
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("stands there at once, and keeps its place when the agent has written it down", () => {
+    const thread = new TheirThread(over());
+    expect(thread.sends("And now the  tax,\nplease")).toBe(true);
+    expect(last(thread)).toEqual(["separator: And now the  tax,", "silent: Sending"]);
+    const key = () => readThread(thread.steps, { running: true, pending: null }).at(-1)!.key;
+    const before = key();
+    thread.add(readLine(user("And now the tax, please")));
+    expect(last(thread)).toEqual(["done: It was off by one.", "separator: And now the tax, please"]);
+    expect(thread.isSending).toBe(false);
+    expect(key()).toBe(before);
+    // Also when earlier requests come in above it, which may have the same words.
+    thread.sends("Fix the total");
+    thread.addEarlier([user("Fix the total"), text("Done.", true)].flatMap(readLine));
+    expect(thread.isSending).toBe(true);
+    expect(key()).toBe(before);
+  });
+
+  it("waits while the agent works, and begins a turn when it has not been read before the end", () => {
+    const thread = new TheirThread([user("Fix the total"), uses("t1", "Bash", { command: "npm test" })].flatMap(readLine));
+    thread.sends("Only the cart");
+    thread.sends("And then the tax");
+    expect(last(thread)).toEqual(["steered: Only the cart", "steered: And then the tax"]);
+    expect(readThread(thread.steps, { running: true, pending: null })[0].items.map((item) => (item as { state?: string }).state)).toEqual(["running", "running", "running"]);
+    thread.add(readLine(added("Only the cart")));
+    expect(last(thread, 3).map((one) => one.split(":")[0])).toEqual(["executing", "steered", "steered"]);
+    expect(thread.steps.filter(({ payload }) => payload?.isWaiting)).toHaveLength(1);
+    vi.advanceTimersByTime(60_000);
+    thread.add([got("t1", "14 passed"), text("Done.", true)].flatMap(readLine));
+    expect(last(thread)).toEqual(["separator: And then the tax", "silent: Sending"]);
+    thread.add(readLine(user("And then the tax")));
+    expect(last(thread)).toEqual(["done: Done.", "separator: And then the tax"]);
+  });
+
+  it("says so when nothing comes of it, until something else is taken or somebody has looked", () => {
+    const thread = new TheirThread(over());
+    thread.sends("This goes into a menu");
+    vi.advanceTimersByTime(9_000);
+    expect(shown(thread.look()).at(-1)).toBe("silent: Sending");
+    vi.advanceTimersByTime(1_000);
+    expect(shown(thread.look()).at(-1)).toBe(LATE);
+    thread.sends("Once more");
+    thread.add(readLine(user("Once more")));
+    expect(last(thread)).toEqual(["done: It was off by one.", "separator: Once more"]);
+
+    thread.add(readLine(text("Yes.", true)));
+    thread.sends("This one too");
+    vi.advanceTimersByTime(10_000);
+    thread.forgetLate();
+    expect(last(thread, 1)).toEqual(["done: Yes."]);
+  });
+
+  it("is not for commands of the agent itself, which writes down something else", () => {
+    const thread = new TheirThread(over());
+    for (const command of ["/compact", " /model opus", "!git status", "# Remember this", "$ship"]) expect(thread.sends(command)).toBe(false);
+    expect(last(thread, 1)).toEqual(["done: It was off by one."]);
   });
 });
 

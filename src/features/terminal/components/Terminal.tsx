@@ -18,6 +18,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { matchesHotkey } from "../../../hooks/useHotkey";
 import { IPC, terminalEchoChannel } from "../../../constants/ipc";
 import { agentThere } from "../../../services/agentActivity";
+import { setDrawn } from "../../../services/drawn";
 import type { CommandAsk } from "../../../../shared/tronCommand.cjs";
 import { setAsks } from "../../command/asks";
 import { awaitProgram, readAgentTitle, recallSaid, takeSaid } from "../../../services/programSays";
@@ -1086,6 +1087,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
         term.write("", () => {
           if (!mounted) return;
           isDrawn = true;
+          setDrawn(sessionId, true);
           isUnseen = isHidden();
           setIsSeen(!isUnseen);
           setIsThere(true);
@@ -1132,6 +1134,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
     } else {
       term.write("\r\n\x1b[33m[Mock Mode] Electron not detected.\x1b[0m\r\n");
     }
+    if (!window.electron) setDrawn(sessionId, true);
 
     // The keyboard's own animation sends touch moves that would scroll to the top,
     // and panes that do shrink with it should resize once, when it has settled.
@@ -1258,6 +1261,7 @@ const Terminal = ({ sessionId, onActivity, onFirstCommand, covered, isBehind = f
       unregisterReaders();
       setAlternateBuffer(sessionId, false);
       clearBlocks(sessionId);
+      setDrawn(sessionId, false);
       clearInterval(redrawing);
       disposableOnUserInput.dispose();
       links.dispose();

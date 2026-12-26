@@ -28,6 +28,8 @@ export interface StepRow extends StepText {
   since?: number;
   /** Milliseconds until the terminal is checked again. */
   nextCheck: number;
+  /** What was sent has got stuck in the terminal. */
+  isStuck?: boolean;
 }
 
 export interface PlanItem { kind: "plan"; key: string; todos: AgentTodo[] }
@@ -360,7 +362,7 @@ function readItems(at: Builder, steps: AgentStep[], now: Now | null, startedAt?:
         return;
       }
       case "steered":
-        return write("added", output, "", payload?.images);
+        return write("added", output, payload?.isWaiting ? "running" : "", payload?.images);
       case "answered":
         return write("answered", output);
       case "message":
@@ -393,7 +395,7 @@ function addLive(at: Builder, items: Unnamed[], last: AgentStep | undefined, tho
   const said = items.at(-1)?.kind === "ending" || (items.at(-1)?.kind === "answer" && streaming);
 
   if (quiet?.step === "asks") {
-    items.push(ownRow("waiting", { kind: "say", subject: quiet.output }, thought, { result: "Waiting for you" }, at.cwd));
+    items.push(ownRow("waiting", { kind: "say", subject: quiet.output }, thought, quiet.payload?.isLate ? { isStuck: true } : { result: "Waiting for you" }, at.cwd));
   } else if (pending && running.length) {
     const row = running.find((r) => pending.includes(r.deed.subject)) ?? running.at(-1)!;
     items[items.indexOf(row)] = stepRow(at, row.source!, "waiting", row.thought);

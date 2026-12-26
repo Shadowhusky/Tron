@@ -10,6 +10,7 @@ import { useHandler } from "../../hooks/useHandler";
 import { matchesHotkey } from "../../hooks/useHotkey";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { agentToRead } from "../../services/agentActivity";
+import { useIsDrawn } from "../../services/drawn";
 import { aiService, type Abilities } from "../../services/ai";
 import { isCliAgentProvider } from "../../services/ai/cliAgent/providers";
 import { shortName } from "../../services/ai/providerNames";
@@ -145,6 +146,8 @@ interface BoxProps {
   onShowThread: () => void;
   /** The answer comes in the terminal, which something may lie over. */
   onShowTerminal: () => void;
+  /** Something was sent to the agent in the terminal, whose conversation lies over it. */
+  onTold?: (text: string, images?: AttachedImage[]) => void;
   onNew: () => void;
 }
 
@@ -183,7 +186,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const shell = atShell(sessionId, machine);
   const images = useImages(shell, (places) => (field.current ? replaceText(field.current, field.current.selectionStart, field.current.selectionEnd, places) : setText((now) => now + places)), setProblem);
   /** What was sent while a picture was still made ready. */
-  /** Sent already, and waiting for its pictures or for a shell that starts. */
+  /** Sent already, and waiting for its pictures, for a shell that starts, or for the terminal, which tells who gets it. */
   const held = useRef<{ forced?: Act; steer: boolean; starts?: boolean } | null>(null);
   const telling = useRef(false);
   const [copying, setCopying] = useState(false);
@@ -204,10 +207,13 @@ export const Box = memo(function Box(props: BoxProps) {
   const filled = !!shown.trim() || pictured;
 
   /** A program has the terminal. What waits there for a command is a shell like any other. */
-  const taken = (running !== null || fullScreen) && wait !== "shell";
-  const program = programIn(running ?? "", wait) ?? "the program";
+  const isDrawn = useIsDrawn(sessionId);
+  /** The agent that runs there, as the app says, until the terminal is here to tell. */
+  const told = isDrawn ? null : agentToRead(sessionId);
+  const taken = (running !== null || fullScreen || !!told) && wait !== "shell";
+  const program = told ?? programIn(running ?? "", wait) ?? "the program";
   /** What is sent now goes to an agent that runs in the terminal. */
-  const toAgent = taken && !working && wait !== "secret" && !choice && (opensAgent(running ?? "") || !!readAgentTitle(sessionId));
+  const toAgent = taken && !working && wait !== "secret" && !choice && (!!told || opensAgent(running ?? "") || !!readAgentTitle(sessionId));
   /** On a touch screen the box is the place to write to it, and wherever its conversation covers the terminal. */
   const talks = (touch || reads) && toAgent;
   /** The name of a command has begun. It is ended first, for nobody has seen yet what would be sent. */
@@ -349,6 +355,7 @@ export const Box = memo(function Box(props: BoxProps) {
     setText((now) => (now === typed ? "" : now));
     setTexts((now) => now.filter((one) => !texts.includes(one)));
     for (const { id } of images.shown) images.remove(id);
+    props.onTold?.(typed, images.images);
     await tellAgent(sessionId, paths, typed, together(texts));
   };
 
@@ -360,6 +367,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (!gone) empty();
     if (toAgent) {
       typeLine(sessionId, /^[/$]/.test(value) ? value : command);
+      props.onTold?.(value);
       return void words.sent(value).then((isOnScreen) => isOnScreen && props.onShowTerminal());
     }
     if (taken && !working) return typeLine(sessionId, command);
@@ -369,7 +377,7 @@ export const Box = memo(function Box(props: BoxProps) {
   });
 
   const send = (forced?: Act, steer = false) => {
-    if (images.busy) {
+    if (images.busy || (online && !isDrawn)) {
       held.current = { forced, steer };
       return;
     }
@@ -404,10 +412,10 @@ export const Box = memo(function Box(props: BoxProps) {
   const sendLater = useHandler(send);
   useEffect(() => {
     const was = held.current;
-    if (images.busy || !was || (was.starts && !online)) return;
+    if (images.busy || !was || !isDrawn || (was.starts && !online)) return;
     held.current = null;
     sendLater(was.forced, was.steer);
-  }, [images.busy, online, sendLater]);
+  }, [images.busy, isDrawn, online, sendLater]);
 
   const onPaste = (e: ClipboardEvent) => {
     if (images.paste(e)) return e.preventDefault();
