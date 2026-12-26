@@ -287,6 +287,11 @@
   .box-row:not(:has(.context-ring)) > .box-add + .box-machine > span { display: none; }
   .box-row:not(:has(.context-ring)) > .box-add + .box-machine { padding-inline: 16px; }
 }
+/* The smallest phones, and larger ones that show everything bigger. */
+@container box (max-width: 320px) {
+  .terminal-keys { gap: 2px; }
+  .terminal-keys > button { font-size: 12px; }
+}
 @container box (max-width: 480px) {
   .decision { padding-top: 16px; }
   .decision > .decision-row { flex-direction: column; align-items: stretch; height: auto; gap: 12px; }

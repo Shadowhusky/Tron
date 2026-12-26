@@ -25,6 +25,7 @@ const PHONES = {
   "an iPhone Duo held upright": { width: 669, height: 790, strip: 34, keyboard: 330 },
   "a folded iPhone Duo": { width: 382, height: 580, keyboard: 290 },
   "a phone from its home screen": { width: 390, height: 844, strip: 34, keyboard: 336 },
+  "the smallest phone": { width: 320, height: 568, keyboard: 253 },
 };
 
 for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
@@ -85,7 +86,7 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
     const missing = page.getByTestId("terminal-keys").locator("visible=true").getByRole("button");
     await expect(missing).toHaveCount(8);
     await expectTidy(page, `${name}, with a program that has its keyboard`);
-    for (const { width } of await missing.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()))) expect(width).toBeGreaterThanOrEqual(34);
+    for (const { width } of await missing.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()))) expect(width).toBeGreaterThanOrEqual(screen.width < 360 ? 31 : 34);
     await page.keyboard.press("Enter");
 
     await keyboard(0);
