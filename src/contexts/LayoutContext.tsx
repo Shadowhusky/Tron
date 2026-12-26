@@ -68,6 +68,26 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+/** A shell that somebody wants. */
+interface Wanted {
+  cwd?: string;
+  reconnectId?: string;
+  /** The closed session that it takes the place of, or what is to begin there. */
+  of?: string;
+  /** What it is called from now on. With it a second try finds what the first one has made. */
+  newId?: string;
+  /** In the home folder, although its own is away. */
+  atHome?: boolean;
+}
+/** What came of it. */
+type Made = Pick<TerminalSession, "id" | "noShell">;
+const stateOf = ({ noShell }: Made) => ({ exited: noShell ? 1 : null, noShell });
+
+/** So long the window waits for its shells. */
+const START_MS = 4_000;
+/** A drive that is connected again tells nobody. */
+const AWAY_MS = 3_000;
+
 function toast(message: string) {
   window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 }
@@ -177,7 +197,7 @@ interface LayoutContextType {
   /** Retry every disconnected SSH/remote pane now. */
   reconnectAll: () => void;
   /** Respawn the PTY of a pane whose shell process died (keeps the same session id). */
-  restartShell: (sessionId: string) => Promise<void>;
+  restartShell: (sessionId: string, atHome?: boolean) => Promise<void>;
 }
 
 const LayoutContext = createContext<LayoutContextType | null>(null);
@@ -224,28 +244,23 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Terminals that the app has made or shown to this page. */
   const fromApp = useRef(new Map<string, TerminalSession["inApp"]>());
 
-  // Helper: Create a new PTY and return its ID (with retry for flaky mobile connections)
-  const createPTY = async (
-    cwd?: string,
-    reconnectId?: string,
-    /** The closed session that it takes the place of. */
-    of?: string,
-    /** What it is called from now on. With it a second try finds what the first one has made. */
-    newId?: string,
-  ): Promise<string> => {
+  /** Starts a shell, or finds the one that is there. On the line of a phone it takes more than one try. */
+  const createPTY = async ({ cwd, reconnectId, ...how }: Wanted): Promise<Made> => {
     const MAX_RETRIES = 3;
     const DELAYS = [0, 1000, 2000]; // exponential-ish backoff
 
     /** Parse createSession result — handles both old string and new object format. */
-    const parseResult = (result: any): string => {
+    const parseResult = (result: any): Made => {
       if (typeof result === "object" && result?.sessionId) {
+        if (result.away) return { id: result.sessionId, noShell: { why: "away", ...result.away } };
         if (result.reconnected) livePtyReconnectsRef.current.add(result.sessionId);
         if (result.cwd) startedIn.current.set(result.sessionId, result.cwd);
         if (result.inApp) fromApp.current.set(result.sessionId, result.inApp);
-        return result.sessionId;
+        return { id: result.sessionId };
       }
-      return result as string;
+      return { id: result as string };
     };
+    let text = "";
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       if (attempt > 0) {
@@ -256,18 +271,18 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
           ...usualSize(),
           cwd,
-          newId,
           reconnectId,
-          of,
+          ...how,
         });
         return parseResult(result);
       } catch (err) {
         console.warn(`[Layout] createPTY attempt ${attempt + 1} failed:`, err);
+        text = cleanConnectError((err as Error)?.message ?? "");
       }
     }
 
-    // All retries with reconnectId failed — try once without it (fresh PTY)
-    if (reconnectId) {
+    // In a browser it may belong to another device by now, and this one gets its own.
+    if (reconnectId && !isElectronApp()) {
       try {
         console.warn("[Layout] createPTY falling back to fresh PTY (no reconnectId)");
         const result = await window.electron!.ipcRenderer.invoke(IPC.TERMINAL_CREATE, {
@@ -280,8 +295,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     }
 
-    // Absolute last resort — mock session so the app doesn't crash
-    return `mock-${uuid()}`;
+    return { id: reconnectId ?? how.newId ?? uuid(), noShell: { why: "failed", text, of: how.of } };
   };
 
   // Server disconnected state — when true, tabs are restored from localStorage
@@ -461,6 +475,8 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           if (savedTabs.length === 0) return void (await begin());
 
           const newSessions = new Map<string, TerminalSession>();
+          /** What there is to do once the sessions are known. */
+          const late: (() => void)[] = [];
 
           // Recursively regenerate sessions for a layout node
           const regenerateNode = async (
@@ -484,6 +500,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
               let newId: string;
               let disconnected: TerminalSession["disconnected"];
+              let state: Partial<TerminalSession> = {};
 
               if (inApp) {
                 // Closed in the app meanwhile, it is gone here too.
@@ -497,11 +514,12 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 // Non-SSH session in SSH-only mode — cannot reconnect
                 return null;
               } else {
-                // Local PTY — try to reconnect to existing PTY, else create new
-                newId = await createPTY(cwd, oldId);
-                if (newId === oldId) {
-                  console.log(`Reconnected to PTY session: ${oldId}`);
-                }
+                // One shell that takes long holds up nothing but itself.
+                const starts = createPTY({ cwd, reconnectId: oldId });
+                const made = await Promise.race([starts, new Promise<null>((resolve) => setTimeout(resolve, START_MS, null))]);
+                newId = made?.id ?? oldId;
+                state = made ? stateOf(made) : { isStarting: true };
+                if (!made) late.push(() => void starts.then((made) => updateSession(oldId, { isStarting: undefined, ...stateOf(made) })));
               }
 
               const config = aiConfig || aiService.getConfig();
@@ -525,6 +543,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 // positives when a fresh PTY is created with the same session ID
                 // after the grace period expired (e.g. mobile OS killed the page).
                 reconnected: !!inApp || livePtyReconnectsRef.current.has(newId),
+                ...state,
               });
               return { ...node, sessionId: newId };
             } else {
@@ -577,6 +596,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           if (regeneratedTabs.length > 0) {
             setSessions(newSessions);
             setTabs(regeneratedTabs);
+            late.forEach((then) => then());
             // A web server keeps the conversations of every browser that uses it
             if (isElectronApp()) agents?.keepOnly(regeneratedTabs.flatMap((t) => leaves(t.root)).map((leaf) => leaf.sessionId));
             const liveIds = new Set(regeneratedTabs.map((t) => t.id));
@@ -664,9 +684,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
         try {
           livePtyReconnectsRef.current.delete(sessionId);
-          const newId = await createPTY(session.cwd, sessionId);
+          const { id: newId, noShell } = await createPTY({ cwd: session.cwd, reconnectId: sessionId });
+          if (noShell) updateSession(sessionId, { exited: 1, noShell });
           // The server has started anew, and so has this shell.
-          if (newId === sessionId && !livePtyReconnectsRef.current.has(sessionId)) {
+          else if (newId === sessionId && !livePtyReconnectsRef.current.has(sessionId)) {
             window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId, isNew: true } }));
           }
         } catch (err) {
@@ -701,9 +722,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   };
 
-  const shellHere = async (cwd?: string, of?: string, newId?: string): Promise<Pick<TerminalSession, "id" | "title" | "inApp">> => {
-    const id = await createPTY(cwd, undefined, of, newId);
-    return { id, title: "Terminal", inApp: fromApp.current.get(id) };
+  const shellHere = async (cwd?: string, of?: string, newId?: string): Promise<Pick<TerminalSession, "id" | "title" | "inApp" | "exited" | "noShell">> => {
+    const made = await createPTY({ cwd, of, newId });
+    return { id: made.id, title: "Terminal", inApp: fromApp.current.get(made.id), ...stateOf(made) };
   };
 
   /** `begins`: what Tron starts there, and what the session is called until that has a name of its own. */
@@ -738,7 +759,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     add({ id: newId, title: "Terminal", isStarting: true, ...(isFromApp() && { inApp: { isMadeHere: true } }) });
     const made = await shellHere(cwd, begins?.with, newId);
     if (made.inApp) await heardOf(newId);
-    updateSession(newId, made.id === newId ? { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId) } : { isStarting: undefined, exited: 1 });
+    updateSession(newId, { isStarting: undefined, inApp: made.inApp, cwd: cwd ?? startedIn.current.get(newId), exited: made.id === newId ? made.exited : 1, noShell: made.noShell });
   };
 
   /** Something is always open. A device shows what the app has, before it asks for one more. */
@@ -748,7 +769,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** One more shell on the computer that a session is on. */
-  const shellBeside = async (besideId: string, cwd?: string): Promise<Pick<TerminalSession, "id" | "title" | "remoteUrl" | "sshProfileId" | "inApp">> => {
+  const shellBeside = async (besideId: string, cwd?: string): Promise<Pick<TerminalSession, "id" | "title" | "remoteUrl" | "sshProfileId" | "inApp" | "exited" | "noShell">> => {
     const { remoteUrl, sshProfileId, inApp, title = "Remote" } = sessionsRef.current.get(besideId) ?? {};
     if (inApp?.machine) {
       const { sessionId: id } = (await window.electron!.ipcRenderer.invoke(IPC.APP_ANOTHER, { sessionId: besideId, cwd })) as { sessionId: string };
@@ -1368,23 +1389,44 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   /** Respawn a dead pane's PTY under the SAME session id — the mounted
    *  Terminal keeps its buffer and IPC wiring; the new shell's prompt simply
    *  appends. SSH panes have their own reconnect path. */
-  const restartShell = async (sessionId: string) => {
-    const session = sessions.get(sessionId);
+  const restartShell = async (sessionId: string, atHome = false) => {
+    const session = sessionsRef.current.get(sessionId);
     if (!session || isOverSsh(session)) return;
     try {
       const connId = session.remoteUrl ? getRemoteConnectionId(sessionId) : null;
       if (session.remoteUrl && !connId) return;
-      const newId = connId
-        ? (await createRemotePTY(connId, session.cwd, sessionId)).sessionId
-        : await createPTY(session.cwd, sessionId);
-      if (newId === sessionId) {
-        updateSession(sessionId, { exited: null, reconnected: false });
+      const { id, noShell }: Made = connId
+        ? { id: (await createRemotePTY(connId, session.cwd, sessionId)).sessionId }
+        : await createPTY({ cwd: session.cwd, reconnectId: sessionId, atHome, of: session.noShell?.why === "failed" ? session.noShell.of : undefined });
+      if (noShell?.why === "away" && session.noShell?.why === "away") return;
+      if (noShell) updateSession(sessionId, { noShell });
+      else if (id === sessionId) {
+        updateSession(sessionId, { exited: null, noShell: undefined, reconnected: false, ...(atHome && { cwd: startedIn.current.get(id) }) });
         window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } }));
       }
     } catch (err) {
       console.warn(`[Layout] restartShell failed for ${sessionId.slice(0, 8)}:`, err);
     }
   };
+
+  const isLooking = useRef(false);
+  const lookForFolders = useEffectEvent(async () => {
+    if (isLooking.current) return;
+    isLooking.current = true;
+    await Promise.all([...sessions.values()].filter(({ noShell }) => noShell?.why === "away").map(({ id }) => restartShell(id)));
+    isLooking.current = false;
+  });
+  const isAnyAway = [...sessions.values()].some(({ noShell }) => noShell?.why === "away");
+  useEffect(() => {
+    if (!isAnyAway) return;
+    const look = () => void lookForFolders();
+    const timer = setInterval(look, AWAY_MS);
+    window.addEventListener("focus", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [isAnyAway]);
 
   const toggleMaximizePane = (sessionId?: string) => {
     const tab = getActiveTab();
@@ -1680,7 +1722,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!elsewhere && isSshOnly()) return null;
 
       // A pane on another machine opens at once with its old output, then connects like any pane that lost its machine.
-      const newId = info?.sshProfileId ? `ssh-${uuid()}` : elsewhere ? uuid() : await createPTY(info?.cwd, undefined, oldId);
+      const { id: newId, ...made }: Made = info?.sshProfileId ? { id: `ssh-${uuid()}` } : elsewhere ? { id: uuid() } : await createPTY({ cwd: info?.cwd, of: oldId });
       newIds.set(oldId, newId);
       if (info?.terminalHistory && !elsewhere) await putAbove(newId, info.terminalHistory);
       setSessions((prev) =>
@@ -1697,6 +1739,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           inApp: fromApp.current.get(newId),
           pendingHistory: info?.terminalHistory,
           disconnected: elsewhere ? { connecting: true } : undefined,
+          ...stateOf({ id: newId, ...made }),
         }),
       );
       const agent = saved.agentState[oldId];

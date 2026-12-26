@@ -1,3 +1,5 @@
+import type { Away } from "../../shared/folderAway.cjs";
+
 // --- AI Types ---
 
 export type AIProvider = "ollama" | "lmstudio" | "openai" | "anthropic" | "gemini" | "deepseek" | "kimi" | "qwen" | "glm" | "minimax" | "openai-compat" | "anthropic-compat" | "claude-code" | "codex-cli";
@@ -262,6 +264,8 @@ export interface TerminalSession {
   isStarting?: boolean;
   /** Exit code of a shell that died mid-session — pane shows a restart overlay. Cleared on restart. */
   exited?: number | null;
+  /** Why no shell has started there. `exited` is set as well. */
+  noShell?: { why: "failed"; text: string; /** What was to begin with it. */ of?: string } | ({ why: "away" } & Away);
   /** Restored SSH/remote pane whose backend couldn't be reached. It keeps its last
    *  output and retries in the background; `manualOnly` (e.g. bad credentials) stops auto-retry. */
   disconnected?: {

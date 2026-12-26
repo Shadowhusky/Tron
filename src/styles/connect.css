@@ -258,6 +258,8 @@ button.head-button:active, .head-button[data-state="open"] { color: var(--ink); 
   font-size: 13.5px;
   container: offline-bar / inline-size;
 }
+.offline-bar[data-tried] { animation: speaks-up .9s ease-out; }
+@keyframes speaks-up { from, 40% { background: color-mix(in srgb, var(--danger) 26%, var(--field)); } }
 .offline-bar > p { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .offline-bar > .button { min-height: 30px; padding: 4px 10px; color: var(--ink); font-size: 13px; }
 

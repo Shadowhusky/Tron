@@ -40,6 +40,7 @@ import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
 import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, lastSaidInApp, letGoAll, machineOf, opened, opens, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
+import { awayFrom } from "../shared/folderAway.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
 
@@ -1051,7 +1052,11 @@ async function answerInvoke(
       if (inTheApp) return inTheApp;
       const settings = await settingsOf(device).read().catch(() => undefined);
       const { agentsComeBack } = (settings?.aiBehavior ?? {}) as { agentsComeBack?: boolean };
-      return own(terminal.createSession({ ...data, comesBack: agentsComeBack }, clientId, pushEvent));
+      const { reconnectId, cwd, atHome } = (data ?? {}) as { reconnectId?: string; cwd?: string; atHome?: boolean };
+      const away = cwd && !terminal.sessionExists(reconnectId ?? "") ? await awayFrom(cwd) : null;
+      // One that comes back waits for its folder, as in the app. A new one starts in the home folder.
+      if (away && reconnectId && !atHome) return { sessionId: reconnectId, away };
+      return own(terminal.createSession({ ...data, cwd: away ? undefined : cwd, comesBack: agentsComeBack }, clientId, pushEvent));
     }
     case "terminal.sessionExists":
       return terminal.sessionExists(data);

@@ -51,7 +51,7 @@ import { isOverSsh, LOCAL_MACHINE } from "../../utils/machines";
 import type { SheetLayout } from "../../utils/paneLayout";
 import { atShell } from "../../utils/droppedFiles";
 import { onDemand } from "../ui/onDemand";
-import { isTouchDevice, isWindowsPath } from "../../utils/platform";
+import { isElectronApp, isTouchDevice, isWindowsPath } from "../../utils/platform";
 import { Divider } from "../ui/Divider";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { MenuPoint } from "../ui/Menu";
@@ -62,6 +62,7 @@ import { DisconnectedBanner } from "./DisconnectedBanner";
 import { PaneHead } from "./PaneHead";
 import { PaneMenu } from "./PaneMenu";
 import { PaneLinks, PanePlace } from "./PanePlace";
+import { NoShell } from "./NoShell";
 import { PaneState } from "./PaneState";
 import { writeClipboardText } from "../../utils/clipboard";
 
@@ -446,7 +447,13 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
 
   const silent = useSlow(!online, NO_ANSWER_MS);
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
+  /** How often somebody has sent something to a session that waits for its folder. It would run whenever that is back, so it stays in the box. */
+  const [tries, setTries] = useState(0);
   const revive = () => {
+    if (session?.noShell?.why === "away") {
+      setTries((n) => n + 1);
+      return false;
+    }
     const isOver = session?.exited != null && online && !session.inApp;
     if (isOver) void layoutState.restartShell(sessionId);
     else if (session?.disconnected && !serverDisconnected) void layoutState.reconnectSession(sessionId);
@@ -461,10 +468,14 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       onReconnect={() => void layoutState.reconnectSession(sessionId)}
       onReconnectAll={layoutState.reconnectAll}
     />
+  ) : session?.noShell && !serverDisconnected ? (
+    <NoShell session={{ id: sessionId, noShell: session.noShell }} tries={tries} />
+  ) : session?.isStarting && isElectronApp() ? (
+    <PaneState busy>The shell takes long to start.</PaneState>
   ) : session?.exited != null && session.inApp && !serverDisconnected ? (
     <PaneState action={{ label: "Close", run: () => void layoutState.closePane(sessionId, true) }}>This session has ended.</PaneState>
   ) : session?.exited != null && !serverDisconnected ? (
-    <PaneState action={{ label: "Start it again", run: () => void layoutState.restartShell(sessionId) }}>
+    <PaneState action={{ label: "Start it again", run: () => layoutState.restartShell(sessionId) }}>
       The shell has ended{session.exited ? ` with code ${session.exited}` : ""}.
     </PaneState>
   ) : !online ? (

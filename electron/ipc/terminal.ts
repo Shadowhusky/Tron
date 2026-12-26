@@ -8,6 +8,7 @@ import { addForward, sshSessionIds, sshSessions } from "./ssh";
 import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { awayFrom } from "../../shared/folderAway.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { Resizable } from "../../shared/sessionOutput.cjs";
 import { HistoryStore } from "../../shared/sessionHistory.cjs";
@@ -278,7 +279,7 @@ export function registerTerminalHandlers(
   // Create Session (or reconnect to existing one)
   ipcMain.handle(
     "terminal.create",
-    async (_event, { cols, rows, cwd, newId, reconnectId = newId, of }) => {
+    async (_event, { cols, rows, cwd, newId, reconnectId = newId, of, atHome }) => {
       // If reconnectId is provided and a PTY with that ID exists, reuse it.
       // Do NOT resize here — the renderer's Terminal component will send the
       // correct dimensions after mounting and registering its data listener.
@@ -287,6 +288,11 @@ export function registerTerminalHandlers(
       if (reconnectId && host.sessions.has(reconnectId)) {
         return { sessionId: reconnectId, reconnected: true };
       }
+
+      const wanted = cwd || os.homedir();
+      const away = await awayFrom(wanted);
+      // One that comes back waits for its folder. Started somewhere else it would forget where it belongs, and its agent.
+      if (away && reconnectId !== newId && !atHome) return { sessionId: reconnectId, away };
 
       const { shell, args: shellArgs } = shellIntegration.detectShell();
       // Reuse old session ID when reconnecting after app restart
@@ -303,14 +309,7 @@ export function registerTerminalHandlers(
         delete cleanEnv.npm_config_production;
         delete cleanEnv.NODE_ENV;
 
-        // Validate cwd exists and is accessible — external drives, deleted dirs, permission issues
-        let safeCwd = cwd || os.homedir();
-        try {
-          fs.accessSync(safeCwd, fs.constants.R_OK | fs.constants.X_OK);
-        } catch {
-          console.warn(`[Terminal] CWD inaccessible, falling back to home: ${safeCwd}`);
-          safeCwd = os.homedir();
-        }
+        const safeCwd = away ? os.homedir() : wanted;
 
         // Markers around every command (zsh, bash, fish, PowerShell).
         const started = shellIntegration.integrate(shell, shellArgs, withCommand(cleanEnv, commandFolder()), path.join(app.getPath("userData"), "shell-init"));

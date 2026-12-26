@@ -281,14 +281,7 @@ export function createSession(
   }
 
   const { token, folder } = comebacks.begin(sessionId, { kind: shellIntegration.shellKind(shell), of, cwd: cwd || os.homedir(), isWanted: comesBack });
-  // Validate cwd exists and is accessible — external drives, deleted dirs, permission issues
-  let safeCwd = folder ?? (cwd || os.homedir());
-  try {
-    fs.accessSync(safeCwd, fs.constants.R_OK | fs.constants.X_OK);
-  } catch {
-    console.warn(`[Terminal] CWD inaccessible, falling back to home: ${safeCwd}`);
-    safeCwd = os.homedir();
-  }
+  const safeCwd = folder ?? (cwd || os.homedir());
 
   // Markers around every command, as in the app: blocks, long-command
   // notifications and block-based context for web-mode sessions.

@@ -144,6 +144,6 @@ export function usePaletteActions(options: Options): PaletteAction[] {
   }, [
     open, hosts, hotkeys, hidesBox, sessions, activeTabId, activeSessionId, maximizedSessionId,
     createTab, closeTabs, bringBack, duplicateTab, closePane, splitUserAction, toggleMaximizePane, openBrowserTab, openSettingsTab,
-    setTheme, stopAgentForSession, onConnect, onOpenSaved, onOpenPast, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, focusPane,
+    setTheme, stopAgentForSession, onConnect, onOpenSaved, onOpenPast, onStart, onSave, onSetup, onTutorial, onToggleSidebar, onToggleBox, onOverview, onNext, focusPane,
   ]);
 }
