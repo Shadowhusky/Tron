@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "url";
 import { plainEnvironment } from "../helpers/environment";
 import { homeAt, programsAt, removeFolder } from "../helpers/shell";
+import { slowDown } from "../helpers/slow";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -137,12 +138,38 @@ export const test = base.extend<AppFixture>({
       await page.waitForSelector('[data-testid="tab-bar"]', { timeout: 15_000 });
     }
 
+    await noteSlowCalls(page);
+    await slowDown(page);
     await use(page);
   },
 });
 
+/** What the page asks, where the answer takes longer than a second or never comes. */
+const noteSlowCalls = (page: Page) =>
+  page.evaluate(() => {
+    const { ipcRenderer } = window.electron!;
+    const { invoke } = ipcRenderer;
+    const calls = ((window as { __calls?: Map<number, string> }).__calls = new Map<number, string>());
+    let count = 0;
+    ipcRenderer.invoke = (channel, ...about) => {
+      const call = ++count;
+      const from = performance.now();
+      calls.set(call, `${channel} still waits, since ${new Date().toLocaleTimeString()}`);
+      const answer = invoke.call(ipcRenderer, channel, ...about);
+      const done = () => {
+        const took = Math.round(performance.now() - from);
+        if (took < 1000) calls.delete(call);
+        else calls.set(call, `${channel} took ${took} ms`);
+      };
+      Promise.resolve(answer).then(done, done);
+      return answer;
+    };
+  });
+
 /** For a failure on a machine that nobody can look at. */
 async function tellWhatItShows(page: Page) {
+  const calls = await page.evaluate(() => [...((window as { __calls?: Map<number, string> }).__calls?.values() ?? [])].slice(-30)).catch(() => []);
+  console.log(`Slow calls:\n${calls.join("\n") || "none"}`);
   console.log(await terminalsOf(page).catch(String));
   console.log(`The page says:\n${await page.locator("body").ariaSnapshot({ timeout: 5_000 }).catch(String)}`);
 }

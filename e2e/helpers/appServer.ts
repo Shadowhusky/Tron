@@ -1,5 +1,6 @@
 import { expect, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { freePort } from "./server";
+import { slowDown } from "./slow";
 
 export type Ipc = <T>(channel: string, ...data: unknown[]) => Promise<T>;
 
@@ -23,6 +24,7 @@ export async function servingFromApp(app: Page, work: (url: string, ipc: Ipc) =>
 export async function signedInBrowser(browser: Browser, url: string, ipc: Ipc, options: BrowserContextOptions = {}) {
   const { code } = await ipc<{ code: string }>("devices.code");
   const page = await (await browser.newContext(options)).newPage();
+  await slowDown(page);
   await page.goto(`${url}/?skip-setup=true#${code}`);
   return page;
 }

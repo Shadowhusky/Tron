@@ -1,5 +1,6 @@
 import { test as base, type Page } from "@playwright/test";
 import { TestServer } from "../helpers/server";
+import { slowDown } from "../helpers/slow";
 
 // Not the port of the app that runs on this computer.
 const WEB_PORT = Number(process.env.TRON_TEST_PORT) || 3889;
@@ -26,6 +27,7 @@ export const test = base.extend<{ page: Page }, { server: TestServer }>({
     await page.goto(await server.invite("?skip-setup=true"));
     await page.waitForSelector('[data-testid="tab-bar"]', { timeout: 15_000 });
 
+    await slowDown(page);
     await use(page);
     await context.close();
   },
