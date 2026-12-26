@@ -47,9 +47,9 @@ export const ContextRing = memo(function ContextRing({ sessionId, hidden, onMode
             </header>
             <p role="status">{said || "The terminal and this conversation. It is shortened before it gets full."}</p>
             <Popover.Close asChild>
-              <button type="button" className="menu-item" onClick={() => requestAnimationFrame(onModel)}>
+              <button type="button" className="menu-item" title={label} onClick={() => requestAnimationFrame(onModel)}>
                 <span>Model</span>
-                <kbd>{label}</kbd>
+                <small>{label}</small>
               </button>
             </Popover.Close>
             <Popover.Close asChild>

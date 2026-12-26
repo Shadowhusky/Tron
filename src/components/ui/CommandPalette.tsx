@@ -39,8 +39,10 @@ interface Row {
   id: string;
   section: string;
   label: ReactNode;
-  /** A key, or the machine. A touch screen has no room for it. */
+  /** Its keys. */
   hint?: string;
+  /** The machine it is on, or who takes it. A touch screen has no room for this, nor for keys. */
+  whose?: string;
   when?: string;
   detail?: ReactNode;
   /** The detail is what somebody said, and nothing that a program printed. */
@@ -209,7 +211,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
       id: p.id,
       section: "Sessions",
       label: p.name,
-      hint: p.machine,
+      whose: p.machine,
       detail,
       line: p.colour,
       run: () => revealSession(p.id),
@@ -259,7 +261,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
     }
     if (!sessionsOnly && search.length >= MIN_CONTENT_QUERY) found.push(...talks.slice(0, FEW));
     if (!sessionsOnly && search && (search.includes(" ") || found.length === 0)) {
-      found.push({ id: "ask", section: "Ask", label: search, hint: "Ask Tron", isLate: true, run: () => onAsk(search) });
+      found.push({ id: "ask", section: "Ask", label: search, whose: "Ask Tron", isLate: true, run: () => onAsk(search) });
     }
     if (!sessionsOnly && !isSshOnly() && search.length >= MIN_CONTENT_QUERY) {
       found.push({ id: "inside", section: "More", label: <>Look for “{search}” in all past conversations</>, isInside: true, isLate: true, run: () => (setLooking("conversations"), setAt(0), setChosen(false)) });
@@ -372,6 +374,7 @@ function Panel({ looking: opened, initialQuery = "", actions, onAsk, onClose }: 
                 {row.detail && <small data-said={row.isSaid || undefined}>{row.detail}</small>}
               </span>
               {row.hint && <kbd>{row.hint}</kbd>}
+              {row.whose && <em>{row.whose}</em>}
               {row.when && <time>{row.when}</time>}
             </button>
           </div>

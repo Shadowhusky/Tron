@@ -9,7 +9,7 @@
 .change-count { flex-shrink: 0; color: var(--ink-3); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* In the head of a terminal: how much changed. */
-.pane-count { height: 30px; padding: 0 9px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; -webkit-app-region: no-drag; }
+.pane-count { max-width: 220px; height: 30px; padding: 0 9px; overflow: hidden; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; -webkit-app-region: no-drag; }
 .pane-count[aria-pressed="true"] { background: var(--press); color: var(--ink); }
 .pane-branch { -webkit-app-region: no-drag; }
 
@@ -34,7 +34,8 @@
 }
 .changes-head { display: flex; align-items: center; flex-shrink: 0; gap: 4px; height: var(--head-h); padding: 0 8px 0 calc(var(--inset) - 14px); }
 .changes-scope { display: flex; align-items: center; gap: 5px; min-width: 0; height: 30px; padding: 0 9px 0 13px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; }
-.changes-scope svg { width: 14px; height: 14px; color: var(--ink-3); }
+.changes-scope > span { overflow: hidden; text-overflow: ellipsis; }
+.changes-scope svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-3); }
 .changes-head > .icon-button { margin-left: auto; }
 .changes-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: calc(48px + var(--grow, 0px)); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
 .changes ::-webkit-scrollbar-thumb { background: var(--thumb); }

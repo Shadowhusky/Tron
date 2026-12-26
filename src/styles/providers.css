@@ -52,6 +52,7 @@
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .provider-result > .problem { margin-right: 2px; }
 .provider-ask-short { display: none; }

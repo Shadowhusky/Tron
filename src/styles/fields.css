@@ -143,7 +143,7 @@ button.setting:disabled :is(b, .switch) { opacity: .5; }
 
 /* Labels that take turns in one place, all of them sizing it. */
 .button:has(> [data-shown]) { display: inline-grid; }
-.button:has(> [data-shown]) > * { grid-area: 1 / 1; visibility: hidden; justify-self: center; }
+.button:has(> [data-shown]) > * { display: flex; align-items: center; grid-area: 1 / 1; visibility: hidden; justify-self: center; }
 .button > [data-shown] { visibility: visible !important; }
 [data-hidden]:is(button) { visibility: hidden; }
 

@@ -104,6 +104,9 @@
 .context-sheet > header > b { font-weight: 600; }
 .context-sheet > header > span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .context-sheet > p { padding: 3px 9px 8px; color: var(--ink-2); line-height: 1.45; }
+/* The word stays whole, and the name beside it ends in dots. */
+.context-sheet > .menu-item > span:has(+ small) { flex: none; }
+.context-sheet > .menu-item > small { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--ink-3); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
 .plan { margin: 0 9px 8px; line-height: 20px; }
 .plan > div { display: flex; justify-content: space-between; gap: 12px; }
 .plan dt { flex-shrink: 0; color: var(--ink); }

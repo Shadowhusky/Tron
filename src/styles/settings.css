@@ -51,7 +51,9 @@
 
 .settings-foot { margin-top: 10px; max-width: 620px; color: var(--ink-2); font-size: 13px; line-height: 1.5; text-wrap: pretty; }
 .settings-empty { margin-bottom: 16px; color: var(--ink-2); font-size: 14px; }
-.settings-problem { margin-bottom: 16px; font-size: 14px; }
+.settings-problem { display: flex; align-items: center; min-height: 34px; margin-bottom: 12px; font-size: 14px; }
+.settings-problem > span { min-width: 0; }
+.settings-problem > .button { margin-left: 4px; }
 
 .looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
 .look { cursor: pointer; }
@@ -111,7 +113,7 @@
 .tool-actions:empty { display: none; }
 .tool-add { margin-top: 22px; }
 .settings-body h2 > small { color: var(--ink-3); font-size: 13px; font-weight: 400; }
-.dialog > .tool-command { margin: 12px 22px 0; }
+.dialog > .tool-command { margin: 12px 22px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog > .tool-field { margin: 14px 22px 0; }
 .dialog > .tool-says { min-height: 1.5em; margin: 10px 22px 0; }
 

@@ -37,6 +37,8 @@ body {
      keeping the UI above the virtual keyboard. Falls back to 100dvh. */
   height: var(--app-height, 100dvh);
   overflow: hidden;
+  /* Names of models, paths and addresses have no place to break. */
+  overflow-wrap: break-word;
 }
 
 #root {

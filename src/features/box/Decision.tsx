@@ -83,7 +83,7 @@ export function Decision({ approval, machine, decision }: DecisionProps) {
       )}
       {reason && <p className="decision-reason">{reason}.</p>}
       <div className="box-row decision-row">
-        <span className="box-machine" data-line={machine.colour}><i className="dot" />{machine.name}</span>
+        <span className="box-machine" data-line={machine.colour}><i className="dot" /><span>{machine.name}</span></span>
         <span className="box-end">
           <button type="button" className="button" data-kind="ghost" data-testid="approval-deny" onPointerDown={keepFocus} onClick={decision.no}>{no}</button>
           {lasting && (

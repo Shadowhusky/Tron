@@ -142,7 +142,7 @@
 .connect-cell[data-wide] { grid-column: 1 / -1; }
 .connect-pair { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; }
 .connect-cell > p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; font-size: 13px; line-height: 20px; }
-.connect-cell label { font-weight: 500; }
+.connect-cell label { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .connect-cell > p > button, .connect-choices > button { color: var(--ink-2); }
 .connect-cell > p > button:hover, .connect-choices > button:hover { color: var(--ink); }
 
@@ -161,8 +161,8 @@
 }
 .head-button[data-failed]::after, .connect-trouble > .state-slot::before { margin: 0; }
 
-.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.check > input { width: 15px; height: 15px; accent-color: var(--ink); }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.check > input { flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--ink); }
 
 .connect-choices {
   display: flex;

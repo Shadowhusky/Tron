@@ -60,7 +60,7 @@ function ScopeMenu({ sessionId, scope, main, last }: { sessionId: string; scope:
       label="What to compare"
       trigger={
         <button type="button" className="changes-scope" data-testid="changes-scope" title="What to compare">
-          {label}
+          <span>{label}</span>
           <ChevronDown aria-hidden />
         </button>
       }
