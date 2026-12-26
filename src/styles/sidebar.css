@@ -106,19 +106,19 @@
   border-radius: 8px;
   text-align: left;
 }
-.session-open > :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-open > span { font-size: 14px; line-height: 1.35; }
-.session-row[data-here] .session-open > span { font-weight: 600; }
-.session-row:is([data-lost], [data-elsewhere]) .session-open > span { color: var(--ink-3); }
+.session-head { display: flex; align-items: center; gap: 10px; }
+.session-name, .session-open > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-name { flex: 1; font-size: 14px; line-height: 1.35; }
+.session-row[data-here] .session-name { font-weight: 600; }
+.session-row:is([data-lost], [data-elsewhere]) .session-name { color: var(--ink-3); }
 .session-row[data-pane] .session-open { padding-left: 43px; }
 .session-row[data-pane] .session-state { left: 24px; }
-.session-row[data-pane] .session-open > span { color: var(--ink-2); font-size: 13px; }
-.session-row[data-pane][data-here] .session-open > span { color: var(--ink); }
+.session-row[data-pane] .session-name { color: var(--ink-2); font-size: 13px; }
+.session-row[data-pane][data-here] .session-name { color: var(--ink); }
 .session-open:focus-visible { outline-offset: -2px; }
 
 .session-note {
   flex-shrink: 0;
-  padding-right: 10px;
   color: var(--ink-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -194,11 +194,12 @@
   .machine-add svg { width: 19px; height: 19px; }
   .session-row { height: 56px; border-radius: 10px; }
   .session-row[data-pane] { height: 48px; }
-  .session-open > span { font-size: 16px; font-weight: 500; }
-  .session-row[data-here] .session-open > span { font-weight: 600; }
+  .session-name { font-size: 16px; font-weight: 500; }
+  .session-row[data-here] .session-name { font-weight: 600; }
   .session-open > small { margin-top: 1px; color: var(--ink-3); font: 400 12px/1.4 var(--font-mono); }
+  .session-open > small[data-said] { font: 400 13px/17px var(--font-sans); }
   .session-note { font-size: 13px; }
-  .needs-you { padding: 4px 9px 5px; font-size: 13px; }
+  .needs-you { margin-block: -3px; padding: 4px 9px 5px; font-size: 13px; }
   .sidebar-foot { height: 64px; gap: 8px; }
   .connect-machine { height: 46px; border-radius: 11px; background: var(--press); color: var(--ink); font-size: 16px; font-weight: 600; text-align: center; }
 }

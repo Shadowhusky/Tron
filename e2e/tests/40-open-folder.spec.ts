@@ -6,7 +6,7 @@ import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { removeFolder } from "../helpers/shell";
 
-const names = (page: Page) => page.locator(".session-open > span").allTextContents();
+const names = (page: Page) => page.locator(".session-name").allTextContents();
 const inFront = (page: Page) => page.locator(`${sel.session}[aria-current=page]`);
 
 test("a folder that the system hands over opens in a session of its own", async ({ page, electronApp }) => {

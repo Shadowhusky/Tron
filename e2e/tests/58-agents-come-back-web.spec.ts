@@ -21,7 +21,7 @@ test.beforeEach(async () => {
 test.afterEach(() => server.end());
 
 const screen = (page: Page) => page.locator(".xterm-screen:visible").first();
-const names = (page: Page) => page.locator(".session-open");
+const names = (page: Page) => page.locator(".session-name");
 async function talk(page: Page, words: string) {
   await screen(page).click();
   await page.keyboard.type("claude --verbose\n");

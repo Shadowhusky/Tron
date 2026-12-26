@@ -1,5 +1,6 @@
 // When to call a device, and which: nobody is called about something they can see, or while they sit at the computer.
 import type { Ended } from "../shared/programSays.cjs";
+import type { LastWords } from "../shared/transcript.cjs";
 import { Attention, LEFT, type Session } from "./attention.js";
 import { Calls } from "./calls.js";
 import { partsOf } from "./pages.js";
@@ -13,10 +14,11 @@ interface House {
   ownerOf: (session: string) => string | undefined;
   /** Whether somebody uses the computer itself. */
   isSomebodyHere: () => Promise<boolean>;
+  lastSaid: (session: string) => Promise<LastWords | null>;
 }
 type Agent = { working: boolean; needsYou: boolean; title: string } | null;
 
-export function callDevices({ file, host, elsewhere, ownerOf, isSomebodyHere }: House) {
+export function callDevices({ file, host, elsewhere, ownerOf, isSomebodyHere, lastSaid }: House) {
   const calls = new Calls(file);
   /** Pages that somebody can see, with when they were touched last. */
   const seen = new Map<string, number>();
@@ -32,9 +34,11 @@ export function callDevices({ file, host, elsewhere, ownerOf, isSomebodyHere }: 
     const devices = wanting.filter((device) => !looking.has(device));
     if (!devices.length) return "seen";
     if ([...seen.values()].some((at) => Date.now() - at < LEFT) || (await isSomebodyHere())) return "here";
+    const last = event.what === "finished" && !event.command ? await lastSaid(event.id) : null;
+    const says = last?.isAsked ? "" : last?.text;
     await Promise.all(devices.map((device) => {
       const waiting = attention.waiting().filter((session) => mayKnow(session, device)).length;
-      return calls.call(device, event, { host: elsewhere(event.id) ?? host, waiting });
+      return calls.call(device, { ...event, says }, { host: elsewhere(event.id) ?? host, waiting });
     }));
     return "told";
   });

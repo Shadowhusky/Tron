@@ -114,7 +114,7 @@ test("one more terminal there from the phone, which the app has too", async ({ p
     await mine.locator('[data-testid^="tab-close-"]').click();
     await expect(theirs.locator(".session")).toHaveCount(1);
     await expect(page.locator(".machine").last().locator(".session")).toHaveCount(1, { timeout: 15_000 });
-    await expect(page.locator(".machine").last().locator(".session-open")).toHaveText("deep");
+    await expect(page.locator(".machine").last().locator(".session-name")).toHaveText("deep");
   });
 });
 
@@ -162,7 +162,7 @@ test("the phone knows when that computer is offline, and when the session is ove
     await page.locator(".session-open").last().dblclick();
     await page.locator(".session-rename").fill("Night shift");
     await page.keyboard.press("Enter");
-    await expect(theirs.locator(".session-open")).toHaveText("Night shift");
+    await expect(theirs.locator(".session-name")).toHaveText("Night shift");
     machine.breakNetwork();
     const banner = phone.getByTestId("disconnected-banner");
     await expect(banner).toContainText("Reconnecting to sam@127.0.0.1", { timeout: 15_000 });
@@ -172,7 +172,7 @@ test("the phone knows when that computer is offline, and when the session is ove
     await expect(banner).toBeHidden({ timeout: 40_000 });
     await run(phone, "echo back-$((6*7))", "back-42");
     await phone.waitForTimeout(500);
-    await expect(theirs.locator(".session-open")).toHaveText("Night shift");
+    await expect(theirs.locator(".session-name")).toHaveText("Night shift");
 
     // Over in the app, it is over here. A reload does not bring a shell of this computer in its place.
     const row = page.locator(".session").last();

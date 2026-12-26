@@ -19,7 +19,7 @@ test.beforeEach(async () => {
 test.afterEach(() => server.end());
 
 const screen = (page: Page) => page.locator(".xterm-screen:visible").first();
-const names = (page: Page) => page.locator(".session-open");
+const names = (page: Page) => page.locator(".session-name");
 
 test("an agent asks in the browser, also after the page was loaded again", async ({ page }) => {
   await page.goto(await server.invite("?skip-setup=true"));

@@ -2,12 +2,19 @@ import { useState } from "react";
 import { useLayout } from "../../contexts/LayoutContext";
 import type { OpenInTheApp } from "../../hooks/useInTheApp";
 import { placeOf, type AppSession } from "../../services/appSessions";
+import { SessionLine } from "./SessionLine";
 
 const noteOf = ({ needsYou, away, from }: AppSession) =>
   needsYou ? <span className="needs-you">Needs you</span> : away !== undefined ? "Offline" : from ? placeOf(from) : "In the app";
 
+interface InTheAppProps extends OpenInTheApp {
+  /** There is room for a second line. */
+  preview: boolean;
+  onDone?: () => void;
+}
+
 /** A press opens the same shell. */
-export function InTheApp({ name, colour, list, onDone }: OpenInTheApp & { onDone?: () => void }) {
+export function InTheApp({ name, colour, list, preview, onDone }: InTheAppProps) {
   const { openAppSession } = useLayout();
   const [opening, setOpening] = useState("");
   const open = async (session: AppSession) => {
@@ -25,9 +32,12 @@ export function InTheApp({ name, colour, list, onDone }: OpenInTheApp & { onDone
               {(opening === session.id || session.working) && <i className="spinner" />}
             </span>
             <button type="button" className="session-open" title={session.name} onClick={() => void open(session)}>
-              <span>{session.name}</span>
+              <span className="session-head">
+                <span className="session-name">{session.name}</span>
+                <span className="session-note">{noteOf(session)}</span>
+              </span>
+              {preview && <SessionLine sessionId={session.id} inApp={session} />}
             </button>
-            <span className="session-note">{noteOf(session)}</span>
           </div>
         </li>
       ))}
@@ -36,7 +46,7 @@ export function InTheApp({ name, colour, list, onDone }: OpenInTheApp & { onDone
 }
 
 /** The same under the name of its machine, for a page that has no session of its own there. */
-export function InTheAppAlone(props: OpenInTheApp & { onDone?: () => void }) {
+export function InTheAppAlone(props: InTheAppProps) {
   return (
     <section className="machine" data-line={props.colour} aria-label={props.name}>
       <header>

@@ -24,6 +24,7 @@ export const IPC = {
   TERMINAL_CLOSE: "terminal.close",
   TERMINAL_READ_HISTORY: "terminal.readHistory",
   TERMINAL_SAID: "terminal.said",
+  TERMINAL_LAST_SAID: "terminal.lastSaid",
   TERMINAL_LIMIT: "terminal.limit",
   TERMINAL_GO_ON: "terminal.goOn",
   TERMINAL_WAITING: "terminal.waiting",

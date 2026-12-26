@@ -38,7 +38,7 @@ import { convert, dropOld, forget, pageFor, pageOf, partsOf, putAway, settingsOf
 import { brokenFiles, dataDir, keptFile, keychainState } from "./storage.js";
 import { handleMcp, stopTools } from "./handlers/mcp.js";
 import { power, wake } from "./power.js";
-import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, letGoAll, machineOf, opened, opens, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
+import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, lastSaidInApp, letGoAll, machineOf, opened, opens, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
@@ -637,6 +637,7 @@ const caller = callDevices({
   elsewhere: machineOf,
   ownerOf: (session) => terminal.getSessionOwners().get(session),
   isSomebodyHere: () => (inApp ? askApp<boolean>("app.isSomebodyHere").catch(() => false) : Promise.resolve(false)),
+  lastSaid: (session) => (inApp && !terminal.sessionExists(session) ? lastSaidInApp(session).catch(() => null) : terminal.lastSaidIn(session)),
 });
 terminal.onNews(caller);
 // The page connects again as soon as it can, and gets what it missed from the journal.
@@ -965,6 +966,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.getSystemInfo",
   "terminal.readHistory",
   "terminal.said",
+  "terminal.lastSaid",
   "terminal.limit",
   "terminal.goOn",
   "terminal.saidPicture",
@@ -1144,6 +1146,8 @@ async function answerInvoke(
       return waiting();
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
+    case "terminal.lastSaid":
+      return terminal.lastSaidIn(data?.sessionId);
     case "terminal.saidPicture":
       return terminal.saidPicture(data?.sessionId, String(data?.at));
     case "terminal.agentWords":

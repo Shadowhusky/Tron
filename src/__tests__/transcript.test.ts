@@ -336,6 +336,19 @@ describe("a large file", () => {
     expect(asked((await readBefore(at, size(at))).said)).toEqual(["First", "Last"]);
   });
 
+  it("tells what was said last without being read any further", async () => {
+    const last = (...lines: string[]) => transcript.readLast(file("last.jsonl", lines), claudeSays);
+    const work = Array.from({ length: 40 }, (_, i) => [uses(`t${i}`, "Bash", { command: "npm test" }), got(`t${i}`, "x".repeat(20_000))]).flat();
+    expect(await last()).toEqual({ text: "" });
+    expect(await last(user("<command-name>/clear</command-name>", { rowSource: "local" }))).toEqual({ text: "" });
+    expect(await last(user("Fix the total"), text("## Done\n\nThe **discount** was in\n- `src/cart.ts`", true))).toEqual({ text: "Done The discount was in src/cart.ts" });
+    expect(await last(user("Fix the total"), text("I look at the cart first."), ...work)).toEqual({ text: "I look at the cart first." });
+    expect(await last(text("Done.", true), user("And the\nrounding?"), ...work)).toEqual({ text: "And the rounding?", isAsked: true });
+    expect(await last(user("Fix it"), line("assistant", { content: [{ type: "text", text: "You've hit your limit · resets 3pm" }] }, { isApiErrorMessage: true }))).toEqual({ text: "You've hit your limit · resets 3pm" });
+    expect((await last(text("word ".repeat(100), true)))!.text).toMatch(/^(word ){47}word…$/);
+    expect(await last(text("Long ago."), ...Array.from({ length: 500 }, (_, i) => got(`t${i}`, "x".repeat(20_000))))).toBeNull();
+  });
+
   it("can be empty", async () => {
     const at = file("empty.jsonl", []);
     expect(await readBefore(at, 0)).toEqual({ from: 0, to: 0, said: [] });

@@ -12,7 +12,7 @@ import type { CommandAnswer } from "../../shared/tronCommand.cjs";
 import { ELSEWHERE } from "./sizes";
 import { machines, type SSHConnectionConfig, type SSHProfile } from "./ssh";
 import type { Heard, Order } from "./shells";
-import { agentWords, far, findConversations, host, limits, onDevices, saidIn, saidPicture } from "./terminal";
+import { agentWords, far, findConversations, host, lastSaidIn, limits, onDevices, saidIn, saidPicture } from "./terminal";
 import { serveFromApp } from "./web-server";
 
 type Machine = { key: string; name: string; colour: string };
@@ -158,6 +158,8 @@ const answers = {
   "app.picture": (asked: Asked & { above?: number }) => (opened(asked), ask("terminal.getPicture", asked.id, asked.above)),
   "app.missed": (asked: Asked & { at: number | null }) => (opened(asked), call("missed", asked.id, asked.at)),
   "app.said": ({ have, earlier, ...asked }: Asked & { have?: Have; earlier?: boolean }) => (opened(asked), saidIn(asked.id, have, earlier)),
+  /** A device shows this in its list, before it opens one of them. */
+  "app.lastSaid": (id: string) => lastSaidIn(id),
   "app.saidPicture": ({ at, ...asked }: Asked & { at: string }) => (opened(asked), saidPicture(asked.id, at)),
   "app.agentWords": ({ wanted, ...asked }: Asked & { wanted?: string }) => (opened(asked), agentWords(asked.id, wanted)),
   "app.limit": (asked: Asked) => (opened(asked), limits.agents.limit(asked.id)),

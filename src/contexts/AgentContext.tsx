@@ -12,6 +12,7 @@ import type { Conversation } from "../utils/conversation";
 import { IPC } from "../constants/ipc";
 import { threadAfterStop } from "../utils/threadAfterStop";
 import { notifyDesktop } from "../services/desktopNotify";
+import { askLastSaid } from "../services/lastSaid";
 import { whole } from "../services/conversationPictures";
 import { actInApp } from "../services/conversations";
 import { savedSessions } from "../services/savedSessions";
@@ -115,7 +116,9 @@ export class AgentStore {
         if (this.isSeen(d.sessionId)) return;
         if (d.kind === "needs-approval" && d.asks) this.pushNotification(d.sessionId, "waiting", d.asks, d.label);
         else if (d.kind === "needs-approval") this.pushNotification(d.sessionId, "waiting", `${d.label} ${WAITS[d.waitsFor ?? "permission"]}`);
-        else this.pushNotification(d.sessionId, "done", `${d.label} finished`);
+        else void askLastSaid(d.sessionId).then((said) => {
+          if (!this.isSeen(d.sessionId)) this.pushNotification(d.sessionId, "done", (!said?.isAsked && said?.text) || `${d.label} finished`, d.label);
+        });
       });
       window.addEventListener("tron:programCalls", (e: Event) => {
         const { sessionId, message } = (e as CustomEvent).detail as { sessionId: string; message: string };

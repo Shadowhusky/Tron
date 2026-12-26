@@ -18,6 +18,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "terminal.getPicture",
   "terminal.readHistory",
   "terminal.said",
+  "terminal.lastSaid",
   "terminal.limit",
   "terminal.goOn",
   "terminal.waiting",

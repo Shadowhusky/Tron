@@ -8,12 +8,12 @@ import { useDragGate } from "../../hooks/useDragGate";
 import { useLongPress } from "../../hooks/useLongPress";
 import { whenIs } from "../../features/limits/words";
 import { goOnThen } from "../../services/limits";
-import { readScreenBuffer } from "../../services/terminalBuffer";
 import { useWaiting } from "../../services/waiting";
 import { leaves } from "../../utils/machines";
 import { spring } from "../../utils/motion";
 import { isTouchDevice } from "../../utils/platform";
 import { Menu, MenuItem, MenuRule, type MenuPoint } from "../ui/Menu";
+import { SessionLine } from "./SessionLine";
 import { SessionNote, SessionSpinner } from "./SessionState";
 import { Swatches } from "./Swatches";
 
@@ -24,17 +24,11 @@ export interface TabActions {
   onSelect: (sessionId: string) => void;
 }
 
-/** The last line a session printed, for telling sessions apart without opening them. */
-function lastLine(sessionId: string): string {
-  const lines = readScreenBuffer(sessionId, 12)?.split("\n") ?? [];
-  return lines.map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
-}
-
 interface SessionRowProps extends TabActions {
   tab: Tab;
   group: MachineGroup;
   names: Map<string, string>;
-  /** Show what each session printed last, where there is room for a second line. */
+  /** There is room for a second line. */
   preview: boolean;
   onMove: (tab: Tab, by: -1 | 1) => void;
   onDropped: () => void;
@@ -98,7 +92,6 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
         const id = pane.sessionId;
         const here = active && activeSessionId === id;
         const page = pane.contentType === "browser" || pane.contentType === "editor";
-        const line = preview && !page ? lastLine(id) : "";
         const lost = !!sessions.get(id)?.disconnected;
         return (
           <div
@@ -147,11 +140,13 @@ export function SessionRow({ tab, group, names, preview, onMove, onDropped, onCl
                 }}
                 onDoubleClick={() => i === 0 && setDraft(names.get(id) ?? tab.title)}
               >
-                <span>{names.get(id)}</span>
-                {line && <small>{line}</small>}
+                <span className="session-head">
+                  <span className="session-name">{names.get(id)}</span>
+                  <span className="session-note"><SessionNote sessionId={id} /></span>
+                </span>
+                {preview && !page && <SessionLine sessionId={id} />}
               </button>
             )}
-            <span className="session-note"><SessionNote sessionId={id} /></span>
             {i === 0 && (
               <button
                 type="button"

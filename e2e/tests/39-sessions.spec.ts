@@ -10,7 +10,7 @@ import { removeFolder } from "../helpers/shell";
 const PROMPT = /[❯%$#>]\s*$/;
 const screen = (page: Page) => page.locator(".xterm-screen").locator("visible=true").first();
 const box = (page: Page) => page.locator(sel.boxText).locator("visible=true").first();
-const names = (page: Page) => page.locator(".session-open > span").allTextContents();
+const names = (page: Page) => page.locator(".session-name").allTextContents();
 const inFront = (page: Page) => page.locator(`${sel.session}[aria-current=page]`);
 
 async function run(page: Page, line: string) {

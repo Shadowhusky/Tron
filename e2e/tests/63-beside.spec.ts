@@ -22,7 +22,7 @@ console.log("${name} ready on http://localhost:" + (4000 + process.pid % 1000));
 process.stdin.on("data", (line) => console.log("${name} heard " + String(line).trim()));`);
 
 const screen = (page: Page) => page.locator(".xterm-screen:visible").first();
-const names = (page: Page) => page.locator(".session-open");
+const names = (page: Page) => page.locator(".session-name");
 const question = (page: Page) => page.locator(sel.approval);
 
 async function run(page: Page, line: string) {

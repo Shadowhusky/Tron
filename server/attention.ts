@@ -13,6 +13,8 @@ export interface Session {
 export interface Event extends Pick<Session, "id" | "name" | "asks"> {
   what: "needs" | "finished";
   command?: Ended;
+  /** The last words of an agent that has finished. */
+  says?: string;
 }
 /** `here`: somebody was there a moment ago, and may have seen it. */
 export type Told = "told" | "seen" | "here";

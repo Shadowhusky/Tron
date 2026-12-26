@@ -440,6 +440,7 @@ const transcripts = new Transcripts((id) => {
   return pid ? { pid, ptsName, reports: comebacks.reports(id), busyAt: outputs.get(id)?.says.busyAt } : null;
 }, (id) => folders.get(id)?.get());
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
+export const lastSaidIn = (id: string) => transcripts.last(id).catch(() => null);
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 

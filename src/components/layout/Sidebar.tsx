@@ -133,7 +133,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onO
   const { groups } = useMachines();
   const inTheApp = useInTheApp();
   const alone = [...inTheApp].filter(([key]) => !groups.some((group) => group.key === key));
-  const showAlone = ([key, machine]: (typeof alone)[number]) => <InTheAppAlone key={key} {...machine} onDone={onDone} />;
+  const showAlone = ([key, machine]: (typeof alone)[number]) => <InTheAppAlone key={key} {...machine} preview={roomy} onDone={onDone} />;
   const { hotkeys } = useConfig();
   const key = (action: string) => formatHotkey(hotkeys[action] ?? "");
 
@@ -208,7 +208,7 @@ export function Sidebar({ roomy = false, onOverview, onConnect, onOpenSaved, onO
         {alone.filter(([key]) => key === LOCAL_MACHINE).map(showAlone)}
         {groups.map((group) => {
           const more = inTheApp.get(group.key);
-          return <Machine key={group.key} group={group} inTheApp={more && <InTheApp {...more} onDone={onDone} />} roomy={roomy} onDone={onDone} {...actions} />;
+          return <Machine key={group.key} group={group} inTheApp={more && <InTheApp {...more} preview={roomy} onDone={onDone} />} roomy={roomy} onDone={onDone} {...actions} />;
         })}
         {alone.filter(([key]) => key !== LOCAL_MACHINE).map(showAlone)}
       </motion.div>

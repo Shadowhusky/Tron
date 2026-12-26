@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProgramSays } from "../../shared/programSays.cjs";
 import { callDevices } from "../../server/callDevices";
+import type { LastWords } from "../../shared/transcript.cjs";
 import { startPushService } from "./fixtures/pushService";
 
 let service: Awaited<ReturnType<typeof startPushService>>;
 let isAtComputer: boolean;
+let last: LastWords | null;
 let kept: unknown;
 let caller: ReturnType<typeof callDevices>;
 const file = { read: async () => kept, update: async (change: (value: unknown) => unknown) => ((kept = change(kept)), true) };
@@ -12,9 +14,10 @@ const owners: Record<string, string> = { "own-1": "phone.main", "own-2": "laptop
 
 beforeEach(async () => {
   isAtComputer = false;
+  last = null;
   kept = undefined;
   service = await startPushService();
-  caller = callDevices({ file: file as never, host: "Studio Mac", elsewhere: (id) => (id === "there" ? "pi" : undefined), ownerOf: (id) => owners[id], isSomebodyHere: async () => isAtComputer });
+  caller = callDevices({ file: file as never, host: "Studio Mac", elsewhere: (id) => (id === "there" ? "pi" : undefined), ownerOf: (id) => owners[id], isSomebodyHere: async () => isAtComputer, lastSaid: async () => last });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 });
 afterEach(() => {
@@ -73,6 +76,20 @@ describe("a device", () => {
     await pass(4);
     await calls(1);
     expect(phone.read(service.got[0].body)).toMatchObject({ notification: { title: "Fix the login", body: "Do you want to proceed?\nBash command: npm test\nOn Studio Mac" } });
+  });
+
+  it("hears what an agent says at the end, but not what it was asked", async () => {
+    const phone = service.browser("phone");
+    await caller.channels["calls.want"]({ ...phone.subscription, origin: ORIGIN }, "phone");
+    for (const [n, said] of [{ text: "The discount was taken twice." }, { text: "Fix the total", isAsked: true as const }, { text: "" }].entries()) {
+      last = said;
+      app("working");
+      await pass(20);
+      app("idle");
+      await pass(4);
+      await calls(n + 1);
+    }
+    expect(service.got.map(({ body }) => phone.read(body))).toMatchObject(["The discount was taken twice.\nOn Studio Mac", "Has finished on Studio Mac", "Has finished on Studio Mac"].map((body) => ({ notification: { title: "Fix the login", body } })));
   });
 
   it("hears where an agent is that works on another computer", async () => {

@@ -120,6 +120,7 @@ export const host = new ShellHost(historyFolder, (ended) => {
 /** What an agent in a terminal of this computer and somebody have said. */
 const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null), (id) => host.call("cwd", id));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
+export const lastSaidIn = (id: string) => transcripts.last(id).catch(() => null);
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 /** What somebody can write to that agent: its commands, or the files where it works that are called like `wanted`. */
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
@@ -445,6 +446,7 @@ export function registerTerminalHandlers(
   });
 
   ipcMain.handle("terminal.said", (_event, { sessionId, have, earlier }: { sessionId: string; have?: Have; earlier?: boolean }) => saidIn(sessionId, have, earlier));
+  ipcMain.handle("terminal.lastSaid", (_event, { sessionId }: { sessionId: string }) => lastSaidIn(sessionId));
   ipcMain.handle("terminal.limit", (_event, { sessionId }: { sessionId: string }) => limits.agents.limit(sessionId));
   ipcMain.handle("terminal.goOn", (_event, { sessionId, on }: { sessionId: string; on: boolean }) => limits.agents.want(sessionId, on));
   ipcMain.handle("terminal.waiting", () => limits.agents.waiting());

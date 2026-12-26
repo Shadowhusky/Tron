@@ -6,6 +6,7 @@ import type { Waiting } from "../shared/goesOn.cjs";
 import { changesIn, type SavedMachine } from "../shared/lentMachines.cjs";
 import type { Ended } from "../shared/programSays.cjs";
 import * as shellWords from "../shared/shellWords.cjs";
+import type { LastWords } from "../shared/transcript.cjs";
 import { answerApp, askApp, inApp, tellApp } from "./desktop.js";
 import type { EventPusher } from "./handlers/terminal.js";
 import { partsOf } from "./pages.js";
@@ -180,6 +181,9 @@ function letGo(id: string, client: string) {
   tellApp("app.detach", { id, client });
 }
 
+/** What was said last in a terminal of the app that the devices know of. */
+export const lastSaidInApp = (id: string) => askApp<LastWords | null>("app.lastSaid", id);
+
 /** Questions about a terminal of the app go to the app. Undefined for everything else. */
 export function askAboutApp(channel: string, data: About, client: string, push: EventPusher): Promise<unknown> | undefined {
   if (channel === "app.sessions") return Promise.resolve(inApp && !shared ? null : visible());
@@ -196,6 +200,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   // A device that asks again for one that has gone gets a shell of its own instead, as after a restart.
   if (channel === "terminal.create") return isOpen ? open(id, client, push) : far.has(id) ? closed() : undefined;
   if (channel === "app.open") return isOpen ? open(id, client, push) : closed();
+  if (channel === "terminal.lastSaid" && isOpen) return lastSaidInApp(id);
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", asked);

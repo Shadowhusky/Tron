@@ -675,6 +675,7 @@ const SESSION_IN_OBJECT_CHANNELS = new Set([
   "terminal.getMissed",
   "terminal.readHistory",
   "terminal.said",
+  "terminal.lastSaid",
   "terminal.saidPicture",
   "terminal.agentWords",
   "terminal.setHistory",

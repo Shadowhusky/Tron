@@ -9,6 +9,7 @@ const codexSays = require("./codexSays.cjs");
 const { programsOn, runs } = require("./programsOn.cjs");
 const { ProjectFiles } = require("./projectFiles.cjs");
 const { fromFile } = require("./saidPictures.cjs");
+const { withoutMarks } = require("./saidShort.cjs");
 
 const PIECE = 256 * 1024;
 /** Read in one go. Further back one has to ask again. */
@@ -52,11 +53,12 @@ async function readBetween(file, from, to) {
   }
 }
 
+const fillsScreens = (said) => said.length >= LINES || said.filter(({ asks }) => asks).length >= REQUESTS;
 /**
  * The last requests before `end` with everything that followed them, and where that begins. It reads pieces that grow
  * until there are enough. A single line can have megabytes, when a picture stands in it.
  */
-async function readBefore(file, end, language) {
+async function readBefore(file, end, language, isEnough = fillsScreens) {
   let bytes = Buffer.alloc(0);
   let from = end;
   let found = { from: end, to: end, said: [] };
@@ -69,7 +71,7 @@ async function readBefore(file, end, language) {
     // Nothing whole yet, but the next look goes on before it.
     if ((from && !start) || stop <= start) found = { from, to: end, said: [] };
     else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), language, from + start) };
-    if (found.said.length >= LINES || found.said.filter(({ asks }) => asks).length >= REQUESTS) break;
+    if (isEnough(found.said, end - from)) break;
   }
   return found;
 }
@@ -99,6 +101,20 @@ async function readOn(file, from, language) {
     // Nothing whole in all of that is a line with a picture. The next look goes on inside of it.
     if (isEnd || said.length >= LINES || bytes.length >= MOST) return { to: from + (bytes.lastIndexOf(NEW_LINE) + 1 || bytes.length), said, ...(isEnd && { isEnd }) };
   }
+}
+
+/** So many letters fill a row in a list, and a notification. Nobody waits for more than so many bytes to be read for it. */
+const LAST = { letters: 240, bytes: 4 * 1024 * 1024 };
+const wordsOf = ({ asks, adds = asks, says, fails }) => says ?? fails ?? (adds && !adds.isPlanned ? adds.text : "");
+const isWords = (one) => !!wordsOf(one)?.trim();
+/** What was said last, from its beginning and in one line. `isAsked`: to the agent, which has not said anything since. Null when that is too far back. */
+async function readLast(file, language) {
+  const { size } = await fs.promises.stat(file);
+  const { from, said } = await readBefore(file, size, language, (some, read) => read >= LAST.bytes || some.some(isWords));
+  const last = said.findLast(isWords);
+  if (!last) return from ? null : { text: "" };
+  const text = withoutMarks(wordsOf(last)).replace(/\s+/g, " ").trim();
+  return { text: text.length > LAST.letters ? `${text.slice(0, LAST.letters).trimEnd()}…` : text, ...(!last.says && !last.fails && { isAsked: true }) };
 }
 
 /** No line is longer than that, with all of its pictures. */
@@ -218,6 +234,12 @@ class Transcripts {
     return { key, cwd, from: have.from, ...(await readAfter(file, have.to, language)) };
   }
 
+  /** What was said last in a session, see `readLast`. Null where no agent is whose words can be read. */
+  async last(id) {
+    const now = await this.#conversation(id);
+    return now && (now.file ? readLast(now.file, now.language) : { text: "" });
+  }
+
   /** One picture of what a session has shown, or null when it is gone. */
   async picture(id, address) {
     const parts = partsOf(address);
@@ -227,4 +249,4 @@ class Transcripts {
 }
 const pick = ({ from, said }) => ({ from, said });
 
-module.exports = { Transcripts, partsOf, pictureIn, readAfter, readBefore, readPart };
+module.exports = { Transcripts, partsOf, pictureIn, readAfter, readBefore, readLast, readPart };

@@ -36,7 +36,7 @@ test.afterEach(async () => {
 });
 
 const screen = () => page.locator(".xterm-screen:visible").first();
-const names = () => page.locator(".session-open");
+const names = () => page.locator(".session-name");
 const question = (on = page) => on.getByTestId("approval");
 async function answer(how: "allow" | "always" | "deny", on = page) {
   await expect(question(on)).toBeVisible();

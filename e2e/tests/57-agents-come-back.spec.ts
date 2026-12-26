@@ -34,7 +34,7 @@ test.afterEach(async () => {
 });
 
 const screen = () => page.locator(".xterm-screen:visible").first();
-const names = () => page.locator(".session-open");
+const names = () => page.locator(".session-name");
 /** What the empty box says. */
 const hint = () => page.locator(".composer-hint").locator("visible=true");
 const args = () => agents.starts.map(({ name, args }) => [name, ...args]);
