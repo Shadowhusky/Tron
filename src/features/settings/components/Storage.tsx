@@ -35,6 +35,7 @@ export function Storage() {
   };
 
   const none = kept?.fileCount === 0;
+  const again = () => (setProblem(""), void look());
   return (
     <>
       <div className="setting">
@@ -47,9 +48,11 @@ export function Storage() {
               : `What ${kept.fileCount === 1 ? "1 session" : `${kept.fileCount} sessions`} printed, ${size(kept.totalBytes)}.`)}
           </small>
         </span>
-        <button type="button" className="button" data-testid="clear-history" disabled={!kept || none} onClick={() => setAsking(true)}>
-          Delete
-        </button>
+        {problem && !kept ? (
+          <button type="button" className="button" onClick={again}>Try again</button>
+        ) : (
+          <button type="button" className="button" data-testid="clear-history" disabled={!kept || none} onClick={() => setAsking(true)}>Delete</button>
+        )}
       </div>
       <Modal
         show={asking}

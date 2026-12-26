@@ -18,6 +18,9 @@ export type SavedMachine = Machine & ({ kind: "ssh"; profile: SshProfile } | { k
 const CHANNEL = { ssh: "ssh.profiles", remote: "remote.profiles" };
 const CHANGED = { ssh: "tron:ssh-profiles-changed", remote: "tron:remote-profiles-changed" };
 
+/** Whoever shows them reads them when one has changed. */
+const readAgain = () => void window.dispatchEvent(new Event(CHANGED.ssh));
+
 async function read<T>(kind: SavedMachine["kind"]): Promise<T[]> {
   const rows = await window.electron.ipcRenderer.invoke(`${CHANNEL[kind]}.read`);
   return Array.isArray(rows) ? rows : [];
@@ -89,5 +92,5 @@ export function useSavedMachines() {
     return found.map((m) => ({ ...m, colour: colours[m.key] })).sort((a, b) => a.name.localeCompare(b.name));
   }, [profiles, given]);
 
-  return { machines, failed, remove };
+  return { machines, failed, remove, readAgain };
 }

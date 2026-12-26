@@ -12,6 +12,7 @@ import { isElectronApp } from "../../../utils/platform";
 import { forwardOpensLocally } from "../../../utils/portForward";
 import { hereName } from "../providers";
 import { readPaste } from "../toolPaste";
+import { Problem } from "./Problem";
 
 const FROM: [ToolServer["from"], string][] = [
   ["claude", "From Claude Code"],
@@ -145,6 +146,7 @@ export function Tools() {
   const [round, setRound] = useState(0);
   const asked = useRef(0);
   const refresh = () => setRound((n) => n + 1);
+  const readAgain = () => (setProblem(""), refresh());
 
   useEffect(() => {
     if (isSshOnly()) return;
@@ -243,12 +245,8 @@ export function Tools() {
           </section>
         );
       })}
-      {[...(found?.unread ?? []).map((file) => `Could not read ${file}.`), problem].filter(Boolean).map((line) => (
-        <p key={line} className="settings-problem" role="alert">
-          <i className="problem" aria-hidden />
-          {line}
-        </p>
-      ))}
+      {found?.unread.map((file) => <Problem key={file} onAgain={refresh}>Could not read {file}.</Problem>)}
+      {problem && <Problem onAgain={found ? undefined : readAgain}>{problem}</Problem>}
       <button type="button" className="button tool-add" data-testid="add-tool" onClick={() => setAdding(true)}>
         Add a tool
       </button>

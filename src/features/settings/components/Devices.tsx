@@ -5,8 +5,10 @@ import Modal from "../../../components/ui/Modal";
 import { IPC } from "../../../constants/ipc";
 import { isElectronApp } from "../../../utils/platform";
 import { lastHere } from "../../../utils/lastHere";
+import { cleanConnectError } from "../../../utils/reconnect";
 import { askDevices, useDevices, watchJoins, type Device } from "../useDevices";
 import { AddDevice } from "./AddDevice";
+import { Problem } from "./Problem";
 
 const ICONS = { phone: Smartphone, tablet: Tablet, computer: Laptop, tron: SquareTerminal };
 
@@ -66,7 +68,7 @@ export function Devices({ reachable = true, letThemReach }: DevicesProps) {
     <section className="settings-group">
       <h2>Devices</h2>
       {error ? (
-        <p className="settings-empty">{error.message}</p>
+        <Problem onAgain={() => void refetch()}>{cleanConnectError(error.message)}</Problem>
       ) : devices?.length ? (
         <ul className="devices" data-testid="devices">
           {devices.map((device) => (

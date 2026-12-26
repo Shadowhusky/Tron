@@ -5,6 +5,7 @@ import { useConfig } from "../../../contexts/ConfigContext";
 import { useMachines } from "../../../contexts/MachineContext";
 import { useSavedMachines, type SavedMachine } from "../useSavedMachines";
 import { MachineRow } from "./MachineRow";
+import { Problem } from "./Problem";
 
 const connectOne = () => window.dispatchEvent(new CustomEvent("tron:open-ssh-modal"));
 
@@ -23,7 +24,7 @@ function consequences(machine: SavedMachine, open: boolean) {
 export function Machines() {
   const { config, updateConfig } = useConfig();
   const { groups } = useMachines();
-  const { machines, failed, remove } = useSavedMachines();
+  const { machines, failed, remove, readAgain } = useSavedMachines();
   const [removing, setRemoving] = useState<SavedMachine | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -51,10 +52,7 @@ export function Machines() {
         <p className="settings-empty">No machines yet. Connect one and it stays here, with its own colour.</p>
       )}
       {(failed || problem) && (
-        <p className="settings-problem" role="alert">
-          <i className="problem" aria-hidden />
-          {problem || "Could not read your saved machines."}
-        </p>
+        <Problem onAgain={problem ? undefined : readAgain}>{problem || "Could not read your saved machines."}</Problem>
       )}
       <button type="button" className="button" data-testid="connect-machine-settings" onClick={connectOne}>
         Connect a machine

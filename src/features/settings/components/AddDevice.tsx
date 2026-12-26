@@ -8,6 +8,7 @@ import { useCountdown } from "../../../hooks/useCountdown";
 import { showCode } from "../../../services/signIn";
 import { isElectronApp } from "../../../utils/platform";
 import { qrPath } from "../../../utils/qr";
+import { cleanConnectError } from "../../../utils/reconnect";
 import { askDevices, onDevicesChanged, watchJoins, type Invitation, type Joined } from "../useDevices";
 
 /** The names and the numbers that computers have in Tailscale. */
@@ -46,7 +47,7 @@ export function AddDevice({ round, onAgain, onClose }: AddDeviceProps) {
     let gone = false;
     askDevices<Invitation>(IPC.DEVICES_CODE).then(
       (invitation) => !gone && setMade({ round, invitation }),
-      (e: Error) => !gone && setMade({ round, problem: e.message }),
+      (e: Error) => !gone && setMade({ round, problem: cleanConnectError(e.message) }),
     );
     const stopHearing = onDevicesChanged((device) => !gone && device && setJoined({ ...device, round }));
     const stopWatching = watchJoins();
@@ -71,6 +72,7 @@ export function AddDevice({ round, onAgain, onClose }: AddDeviceProps) {
   const buttons = [
     ...(came ? [{ label: "Add another", type: "ghost" as const, onClick: onAgain }] : []),
     ...(over ? [{ label: "New code", type: "ghost" as const, onClick: onAgain }] : []),
+    ...(problem ? [{ label: "Try again", type: "ghost" as const, onClick: onAgain }] : []),
     { label: "Done", onClick: onClose, testId: "add-device-done" },
   ];
 
