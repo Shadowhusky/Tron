@@ -161,6 +161,41 @@ test("a new session is there with the press, and what is typed waits for its she
   });
 });
 
+test("a page that loses its connection while it loads keeps what it had open", async ({ browser }) => {
+  await page.locator(sel.tabCreate).first().click();
+  await expect(page.locator(".session-row")).toHaveCount(2);
+  await servingFromApp(page, async (url, ipc) => {
+    const { code } = await ipc<{ code: string }>("devices.code");
+    const phone = await (await browser.newContext(PHONE)).newPage();
+    // The first session is answered, and then the connection is gone.
+    let left = Infinity;
+    await phone.routeWebSocket(/./, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        if (!String(message).includes('"app.open"') || --left) return server.send(message);
+        setTimeout(() => (void server.close(), void socket.close()), 700);
+      });
+    });
+    await phone.goto(`${url}/#${code}`);
+    const own = phone.locator(".session-row:not([data-elsewhere])");
+    await phone.locator(".session-row[data-elsewhere] .session-open").first().tap();
+    await expect(own).toHaveCount(2);
+    await phone.waitForTimeout(1_000);
+    left = 2;
+    await phone.reload();
+    await expectScreen(terminal(phone), 20_000).toMatch(/\S/);
+    expect(left).toBeLessThan(1);
+    await phone.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    await expect(own).toHaveCount(2);
+    for (const row of await own.locator(".session-open").all()) {
+      await row.tap();
+      await expect(phone.locator(sel.box).locator("visible=true").getByTestId("pane-state")).toHaveCount(0, { timeout: 15_000 });
+      await expectScreen(terminal(phone), 15_000).toMatch(/\S/);
+      await phone.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    }
+  });
+});
+
 test("a connection that breaks while a session is made leaves one, and not two", async ({ browser }) => {
   await servingFromApp(page, async (url, ipc) => {
     const { code } = await ipc<{ code: string }>("devices.code");

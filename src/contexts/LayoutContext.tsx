@@ -477,7 +477,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
           const newSessions = new Map<string, TerminalSession>();
           /** What there is to do once the sessions are known. */
-          const late: (() => void)[] = [];
+          const late: (() => unknown)[] = [];
 
           // Recursively regenerate sessions for a layout node
           const regenerateNode = async (
@@ -504,8 +504,10 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
               let state: Partial<TerminalSession> = {};
 
               if (inApp) {
-                // Closed in the app meanwhile, it is gone here too.
-                if (!(await showFromApp(oldId, oldId === activeOf(savedTabs).activeSessionId).then(() => true, () => false))) return null;
+                const trouble = await showFromApp(oldId, oldId === activeOf(savedTabs).activeSessionId).then(() => null, (error: unknown) => error);
+                // Closed in the app meanwhile, it is gone here too. Without a connection it is asked for again as soon as there is one.
+                if (trouble && !(trouble instanceof NoAnswer)) return null;
+                if (trouble) late.push(() => isServerConnected() && showAgain(oldId));
                 newId = oldId;
               } else if (remoteUrl || sshProfileId) {
                 // Opens at once with its last output, and connects while everything else is already in use
@@ -668,7 +670,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         }
 
         if (session.inApp) {
-          await showFromApp(sessionId).catch(() => updateSession(sessionId, { exited: 0 }));
+          await showFromApp(sessionId).catch((error: unknown) => endFromApp(sessionId, error));
           continue;
         }
 
@@ -1266,6 +1268,14 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
     if (now) endSession(sessionId);
     else setAside({ tabs: [], pane: { tabId: tab.id, leaf: panes[at], before: tab.root, after } });
   };
+
+  /** The app has closed it. A connection that breaks says nothing about that, and the next one asks again. */
+  const endFromApp = (sessionId: string, error: unknown) => {
+    if (!(error instanceof NoAnswer)) updateSession(sessionId, { exited: 0 });
+  };
+  /** One more time for a terminal of the app that this page shows already. */
+  const showAgain = (sessionId: string) =>
+    void showFromApp(sessionId).then(() => window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId } })), (error: unknown) => endFromApp(sessionId, error));
 
   /** The same values again change nothing, so nothing is drawn or saved again. */
   const updateSession = (sessionId: string, change: Partial<TerminalSession> | ((was: TerminalSession) => Partial<TerminalSession>)) =>
@@ -1975,7 +1985,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!isOver || it.noShell) continue;
       // The app has another shell there now, under the same name.
       updateSession(id, { exited: null });
-      showFromApp(id).then(() => window.dispatchEvent(new CustomEvent("tron:terminalReattached", { detail: { sessionId: id } })), () => updateSession(id, { exited: 0 }));
+      showAgain(id);
     }
   });
   useEffect(() => {
