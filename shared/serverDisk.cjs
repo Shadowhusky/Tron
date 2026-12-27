@@ -9,6 +9,8 @@ const { frame, reader, startProgram } = require("./sshProgram.cjs");
 
 const LOOKER = fs.readFileSync(path.join(__dirname, "looker.py"), "utf8");
 const ANSWERS_MS = 30_000;
+/** So long a file that was there still is. */
+const THERE_MS = 10_000;
 /** Where the program has ended by itself, nobody starts it again for so long. */
 const AGAIN_MS = 30_000;
 const inflate = promisify(zlib.inflate);
@@ -75,6 +77,7 @@ class ServerDisk {
   #looker = null;
   #beganAt = 0;
   #home = null;
+  #seen = new Map();
 
   /** `session` has the connection of the moment, `sshClient`, and the number of its shell there, `shellThere`. */
   constructor(session) {
@@ -113,7 +116,12 @@ class ServerDisk {
   read = async (file, from, to) => (to > from ? this.#ask("read", { file, from, to }) : Buffer.alloc(0));
   text = async (file) => (await this.#ask("read", { file })).toString("utf8");
   list = async (folder) => (await this.#ask("names", { folder }).catch(() => [])).map(([name, isFolder]) => ({ name, isFolder }));
-  exists = (file) => this.#ask("exists", { file });
+  async exists(file) {
+    if (Date.now() - (this.#seen.get(file) ?? 0) < THERE_MS) return true;
+    const isThere = await this.#ask("exists", { file });
+    if (isThere) this.#seen.set(file, Date.now());
+    return isThere;
+  }
   /** Nobody waits for the first bytes of every picture. It has its size once it is there. */
   pictureSize() {
     return {};

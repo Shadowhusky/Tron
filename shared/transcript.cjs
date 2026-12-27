@@ -68,9 +68,10 @@ async function readBefore(where, end, isEnough = fillsScreens) {
   return found;
 }
 
-/** What was added since, as far as its lines are whole. */
-async function readAfter(where, from) {
-  const bytes = await readBetween(where, from, Math.min(await sizeOf(where), from + MOST));
+/** What was added since, as far as its lines are whole. `first` are the next bytes, if they are here already. */
+async function readAfter(where, from, first) {
+  let bytes = first ?? (await readBetween(where, from, from + PIECE));
+  if (bytes.length === PIECE) bytes = Buffer.concat([bytes, await readBetween(where, from + PIECE, from + MOST)]);
   const stop = bytes.lastIndexOf(NEW_LINE) + 1;
   // A line that is longer than that is passed over, and its rest says nothing.
   if (!stop && bytes.length === MOST) return { to: from + MOST, said: [] };
@@ -188,7 +189,8 @@ class Transcripts {
     if (codex) return { ...codex, language: codexSays, disk };
     const { shell, agent, at } = this.#known.get(id) ?? {};
     if (shell === pid && !agent && holdsNothing(at, busyAt)) return null;
-    let found = shell === pid && agent && (await disk.runs(agent.pid)) ? await conversationAmong([agent], { disk }) : null;
+    const [isThere, now] = shell === pid && agent ? await Promise.all([disk.runs(agent.pid), conversationAmong([agent], { disk })]) : [];
+    let found = isThere ? now : null;
     if (!found) {
       const programs = ((await disk.programsOn({ pid, ptsName })) ?? []).filter((program) => program.pid !== pid);
       found = await conversationAmong(programs, { disk });
@@ -233,11 +235,13 @@ class Transcripts {
     // Nothing has been said yet.
     if (!file) return { key, cwd, from: 0, to: 0, said: [], ...(have?.key !== key && { isNew: true }) };
     this.#shown.set(id, (this.#shown.get(id) ?? new Map()).set(key, where));
-    const size = await disk.sizeOf(file);
-    const isKnown = have?.key === key && Number.isInteger(have.from) && Number.isInteger(have.to) && 0 <= have.from && have.from <= have.to && have.to <= size;
+    const isSame = have?.key === key && Number.isInteger(have.from) && Number.isInteger(have.to) && 0 <= have.from && have.from <= have.to;
+    // A server can be far away, so nothing is asked after the other that can be asked at once.
+    const [size, more] = await Promise.all([disk.sizeOf(file), isSame && !earlier ? readBetween(where, have.to, have.to + PIECE) : undefined]);
+    const isKnown = isSame && have.to <= size;
     if (!isKnown) return { key, cwd, isNew: true, ...(await readBefore(where, size)) };
     if (earlier) return { key, cwd, to: have.to, ...pick(await readBefore(where, have.from)) };
-    return { key, cwd, from: have.from, ...(await readAfter(where, have.to)) };
+    return { key, cwd, from: have.from, ...(await readAfter(where, have.to, more)) };
   }
 
   /** The same of an agent that comes back when somebody looks. */
