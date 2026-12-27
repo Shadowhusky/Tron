@@ -81,9 +81,16 @@ async function pushedIn(cwd, env) {
   return { top, branch, sha: refs.get(ref), ...at, ...(seconds && { pushedAt: seconds * SECOND }) };
 }
 
+const behind = new Map();
 /** Whoever has several accounts gives GitHub other names in the settings of SSH. Reading them connects to nobody. */
-const hostBehind = (alias, env) =>
-  new Promise((resolve) => execFile("ssh", ["-G", alias], { env, timeout: 5 * SECOND, windowsHide: true }, (_, out) => resolve(/^hostname (\S+)$/m.exec(out ?? "")?.[1]?.toLowerCase() ?? alias)));
+function hostBehind(alias, env) {
+  if (!behind.has(alias)) {
+    behind.set(alias, new Promise((resolve) =>
+      execFile("ssh", ["-G", alias], { env, timeout: 5 * SECOND, windowsHide: true }, (_, out) => resolve(/^hostname (\S+)$/m.exec(out ?? "")?.[1]?.toLowerCase() ?? alias)),
+    ));
+  }
+  return behind.get(alias);
+}
 
 /** Where somebody has signed in with `gh`. */
 async function hostsOf(env) {
@@ -130,6 +137,9 @@ async function askGh(host, what, { as = "json" } = {}) {
 
 const BAD = new Set(["failure", "timed_out", "startup_failure"]);
 const timeOf = (text) => (text ? Date.parse(text) : undefined);
+// Whoever checks something says how it is called and where to read about it.
+const nameOf = (text) => String(text ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 200) || "A check";
+const pageOf = (...addresses) => addresses.find((address) => /^https?:\/\//i.test(address ?? ""));
 /** `waits`: for a machine. `asks`: somebody has to allow it on GitHub first. */
 const stateOf = (status, conclusion) =>
   status === "waiting" || conclusion === "action_required" ? "asks"
@@ -137,20 +147,20 @@ const stateOf = (status, conclusion) =>
   : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : "skipped";
 /** `job`: its log can be read. */
 const readRun = ({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) => ({
-  name,
+  name: nameOf(name),
   state: stateOf(status, conclusion),
   since: timeOf(started_at),
   till: timeOf(completed_at),
-  url: url ?? details_url ?? undefined,
+  url: pageOf(url, details_url),
   job: /\/actions\/runs\/\d+\/job\/(\d+)/.exec(details_url ?? url ?? "")?.[1],
 });
 /** Older services say it in another way. */
-const readStatus = ({ context: name, state, created_at, updated_at, target_url }) => ({
-  name,
+const readStatus = ({ context, state, created_at, updated_at, target_url }) => ({
+  name: nameOf(context),
   state: state === "pending" ? "runs" : state === "success" ? "passed" : "failed",
   since: timeOf(created_at),
   till: state === "pending" ? undefined : timeOf(updated_at),
-  url: target_url ?? undefined,
+  url: pageOf(target_url),
 });
 
 const isOver = ({ state }) => state !== "runs" && state !== "waits";
@@ -181,7 +191,7 @@ function sayChecks({ total, done, passed, failed, asks = 0, isOver }) {
   if (!isOver) return `${done} of ${total} checks are through`;
   if (asks) return `${passed} of ${total} checks passed, ${asks === 1 ? "one waits" : `${asks} wait`} for your yes on GitHub`;
   if (passed === total) return total === 1 ? "The check passed" : `All ${total} checks passed`;
-  return passed ? `${passed} of ${total} checks passed, the others were skipped` : "The checks were skipped";
+  return passed ? `${passed} of ${total} checks passed, the others were skipped or cancelled` : "The checks were skipped or cancelled";
 }
 
 /** What a log says about the failure: without the time before every line, and without what comes after it. */
@@ -292,7 +302,7 @@ class Checks {
       try {
         found = await this.#checksOf(place, true);
       } catch (error) {
-        const mayPass = error.why === "away" || (error.why === "signin" && ++refused < REFUSED_TIMES);
+        const mayPass = error.why === "away" || (error.why !== "missing" && ++refused < REFUSED_TIMES);
         if (!mayPass || times > MOST_TIMES) return void drop();
         continue;
       }
@@ -364,7 +374,7 @@ class Checks {
       const log = job && i < MOST_LOGS ? await this.#ask(place.host, `repos/${place.repo}/actions/jobs/${job}/logs`, { as: "text" }).catch(() => null) : null;
       if (!log) return { name, says: url ? `   ${url}` : "" };
       const { text, end } = endOf(log);
-      return { name, says: `   Its log: ${await keep(`${fileNameOf(name)}.log`, text)}`, end };
+      return { name, says: `   Its log: ${await keep(`${i + 1}-${fileNameOf(name)}.log`, text)}`, end };
     }));
     const read = logs.find(({ end }) => end);
     const about = [...logs.map(({ name, says }, i) => [`${i + 1}. ${name}`, says].filter(Boolean).join("\n")), ...(read ? [`\nThe end of the log of ${read.name}:\n\n${read.end}`] : [])].join("\n");

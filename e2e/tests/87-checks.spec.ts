@@ -6,9 +6,10 @@ import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents } from "../helpers/agents";
 import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { GitHub } from "../helpers/github";
+import { startModel } from "../helpers/model";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
-import { closeSettings, openSettings } from "../helpers/settings";
+import { closeSettings, openSettings, useServer } from "../helpers/settings";
 import { makeShop } from "../helpers/shop";
 import { onWindows, removeFolder } from "../helpers/shell";
 import { expectTidy } from "../helpers/tidy";
@@ -106,7 +107,7 @@ test("checks that fail after a push are said where it was done, and the agent of
   await expect(branch().locator(".state-slot")).toHaveCount(0);
   await expect.poll(() => agents.asked()).toHaveLength(1);
   const [told] = agents.asked();
-  expect(told).toMatch(/^1 of 3 checks failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. Please find out why, and fix it\.\n\nWhat failed\n1\. app \(windows-latest, 1\)\n {3}Its log: .*app-windows-latest-1\.log\n/);
+  expect(told).toMatch(/^1 of 3 checks failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. Please find out why, and fix it\.\n\nWhat failed\n1\. app \(windows-latest, 1\)\n {3}Its log: .*1-app-windows-latest-1\.log\n/);
   expect(told).toContain("expected 954 to be 955");
   expect(fs.readFileSync(/Its log: (.*)/.exec(told)![1], "utf8")).toContain("rounds once");
   // It was handed on, so nobody hears of it again.
@@ -128,6 +129,21 @@ test("without an agent the one that was used last in the project starts with it,
   expect(request).toMatch(/^The check failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. What failed, and where the logs are, stands in .*what-failed\.txt\. Please find out why, and fix it\.$/);
   expect(fs.readFileSync(/stands in (.*\.txt)/.exec(request)![1], "utf8")).toContain("expected 954 to be 955");
   await expect(page.locator(".notice")).toHaveCount(0);
+});
+
+test("Tron's own agent takes it when a model is set up and nobody else is there", async () => {
+  const heard: string[] = [];
+  const model = await startModel(["qwen3-coder"], (asked) => (heard.push(asked), JSON.stringify({ tool: "final_answer", content: "It rounds once now." })));
+  await useServer(page, model.address, "qwen3-coder");
+  github.checks({ units: "failure", lint: "success" });
+  await run(PUSH);
+  await expect(key()).toHaveText("Fix", { timeout: 15_000 });
+  await box().press("Enter");
+  await expect.poll(() => heard.join("\n"), { timeout: 20_000 }).toContain("1 of 2 checks failed on GitHub for what was pushed from here");
+  expect(heard.join("\n")).toContain("expected 954 to be 955");
+  await expect(card()).toHaveCount(0);
+  expect(agents.starts.filter(({ args }) => !args.includes("--version"))).toEqual([]);
+  model.stop();
 });
 
 test("where an agent has the terminal, a notice says it, and one press hands it over", async () => {

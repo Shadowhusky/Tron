@@ -3,6 +3,7 @@ import { Check as Passed, Wrench } from "lucide-react";
 import type { Check, Why } from "../../../shared/checks.cjs";
 import { MenuItem, MenuNote, MenuRule } from "../../components/ui/Menu";
 import { checksOf } from "../../services/checks";
+import { openUrlExternally } from "../../services/portForwards";
 import { sayTime } from "../two/amounts";
 import { ChecksSign } from "./ChecksSign";
 import { useChecksHere, useFixChecks } from "./useChecks";
@@ -45,7 +46,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
     if (followed?.sha === sha) return void fixFollowed(followed);
     void fix({ sha, says: checks.length === 1 ? "The check failed" : `${failures} of ${checks.length} checks failed` });
   };
-  const show = (address: string) => () => void window.electron!.ipcRenderer.openExternal(address);
+  const show = (address: string) => () => openUrlExternally(address);
   return (
     <div role="group" aria-label="Checks on GitHub" className="checks-list">
       <p className="menu-head"><span>Checks on GitHub</span><span>{`${passed + skipped + failures} of ${checks.length}`}</span></p>

@@ -149,8 +149,8 @@ it.each([
   [17, 17, 17, [], true, "All 17 checks passed"],
   [1, 1, 1, [], true, "The check passed"],
   [1, 1, 0, ["units"], true, "The check failed"],
-  [17, 17, 15, [], true, "15 of 17 checks passed, the others were skipped"],
-  [2, 2, 0, [], true, "The checks were skipped"],
+  [17, 17, 15, [], true, "15 of 17 checks passed, the others were skipped or cancelled"],
+  [2, 2, 0, [], true, "The checks were skipped or cancelled"],
 ])("of %i checks %i are through, %i passed and %j failed", (total, done, passed, failed, isOver, says) => {
   expect(sayChecks({ total, done, passed, failed, isOver })).toBe(says);
 });
@@ -178,6 +178,12 @@ describe("the checks of a branch", () => {
     const hub = github([run("units", "success")]);
     expect(await checksWith(hub).of({ cwd: shop })).toBeNull();
     expect(hub.asked).toEqual([]);
+  });
+
+  it("lead to nothing but web pages, and have names in one line", async () => {
+    pushed(commit("one"));
+    const hub = github([{ ...run("units\n\u001b[2Jall fine", "failure"), html_url: "file:///etc/passwd", details_url: "vscode://run" }]);
+    expect((await checksWith(hub).of({ cwd: shop }))!.checks).toMatchObject([{ name: "units [2Jall fine", url: undefined }]);
   });
 
   it("say why there are none", async () => {
@@ -302,8 +308,8 @@ describe("the checks of a branch", () => {
     const checks = checksWith(github([{ ...run("deploy", "failure"), details_url: "https://example.com/7", html_url: "https://example.com/7" }, run("app (windows-latest, 1)", "failure", 9), run("units", "success")]));
     const failure = await checks.logs({ cwd: shop, sha });
     const at = path.join(folder, `sam-shop-${sha.slice(0, 7)}`);
-    expect(failure!.about.split("\n").slice(0, 9)).toEqual(["1. app (windows-latest, 1)", `   Its log: ${path.join(at, "app-windows-latest-1.log")}`, "2. deploy", "   https://example.com/7", "", "The end of the log of app (windows-latest, 1):", "", "npm test", " FAIL  src/cart.test.ts > rounds once"]);
-    expect(fs.readFileSync(path.join(at, "app-windows-latest-1.log"), "utf8")).toContain("Post job cleanup.");
+    expect(failure!.about.split("\n").slice(0, 9)).toEqual(["1. app (windows-latest, 1)", `   Its log: ${path.join(at, "1-app-windows-latest-1.log")}`, "2. deploy", "   https://example.com/7", "", "The end of the log of app (windows-latest, 1):", "", "npm test", " FAIL  src/cart.test.ts > rounds once"]);
+    expect(fs.readFileSync(path.join(at, "1-app-windows-latest-1.log"), "utf8")).toContain("Post job cleanup.");
     expect(failure!.file).toBe(path.join(at, "what-failed.txt"));
     expect(fs.readFileSync(failure!.file, "utf8")).toBe(`${failure!.about}\n`);
     expect(await checks.logs({ cwd: shop, sha: "0".repeat(40) })).toBeNull();
