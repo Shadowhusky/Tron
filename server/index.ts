@@ -971,7 +971,6 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "cliAgent.respond",
   "cliAgent.stop",
   "cliAgent.complete",
-  "changes",
   // Forward listeners and -R targets would live on the gateway's own loopback,
   // shared by every user of the gateway.
   "ssh.forward.add",
@@ -1007,6 +1006,7 @@ const SSH_ONLY_SESSION_CHANNELS = new Set([
   "terminal.checkCommand",
   "rules.read",
   "project.files",
+  "changes",
 ]);
 
 /** Extract sessionId from invoke data for SSH-only validation. */

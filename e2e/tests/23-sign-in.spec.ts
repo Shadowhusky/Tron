@@ -3,8 +3,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { Agents } from "../helpers/agents";
 import { Client, freePort, TestServer } from "../helpers/server";
 import { onWindows } from "../helpers/shell";
+import { makeShop } from "../helpers/shop";
 import { startMachine } from "../helpers/ssh";
 
 /** What somebody who reaches the port can do. No browser: each test speaks to a real server. */
@@ -590,6 +592,28 @@ test.describe("Other ways in", () => {
     await machine.leave();
     // The gateway hears of it a moment later.
     await expect.poll(async () => JSON.stringify(await answer(client, "file.readFile", { ...file, sessionId }))).toContain("refused: Only SSH sessions");
+    await machine.stop();
+  });
+
+  test("a gateway shows what has changed where its SSH sessions are, to nobody else, and nothing of its own", async () => {
+    test.skip(onWindows, "The other computer needs a Unix shell, and it is this one");
+    await startWith({ TRON_MODE: "gateway" });
+    const machine = await startMachine("$ ", undefined, true);
+    const shop = makeShop(new Agents(machine.home));
+    const [client, other] = [connect(), connect()];
+    await client.signIn({ visit: "1" });
+    await other.signIn({ visit: "2" });
+    const host = { host: "127.0.0.1", port: Number(machine.address.split(":")[1]), username: "sam" };
+    const fingerprint = await client.invoke("ssh.inspectHost", host);
+    const { sessionId } = await client.invoke("ssh.connect", { ...host, id: "far", name: "", authMethod: "agent", fingerprint });
+    expect(await answer(client, "changes", { sessionId: "someone", call: "summary" })).toContain("refused: Only SSH sessions");
+    client.send({ type: "send", channel: "terminal.write", data: { id: sessionId, data: "cd Projects/shop\r" } });
+    await expect.poll(() => client.invoke("changes", { sessionId, call: "summary" }), { timeout: 15_000 }).toEqual({ value: { top: shop, branch: "main", files: 2, added: 2, removed: 1 } });
+    expect(await client.invoke("changes", { sessionId, call: "read", names: ["src/notes.md"] })).toMatchObject({ value: { files: [{ path: "src/notes.md", kind: "A", hunks: [{ lines: ["+Not done yet"] }] }] } });
+    expect(await client.invoke("changes", { sessionId, call: "lines", path: "../../../secret", start: 1, count: 9 })).toEqual({ why: "gone" });
+    // Copies and undo work on files of this computer.
+    for (const call of ["makeCopy", "throwAway", "letGo", "undo", "bringBack"]) expect(await client.invoke("changes", { sessionId, call, path: "/", name: "x", id: "x" })).toEqual({ why: "failed" });
+    for (const call of ["summary", "read"]) expect(await answer(other, "changes", { sessionId, call })).toContain("refused:");
     await machine.stop();
   });
 
