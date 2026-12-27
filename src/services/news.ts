@@ -3,7 +3,7 @@ import { IPC } from "../constants/ipc";
 import { STORAGE_KEYS } from "../constants/storage";
 import { isElectronApp, isTouchDevice } from "../utils/platform";
 import { appSessions, watchAppSessions } from "./appSessions";
-import { memory } from "./memory";
+import { memory, storedList } from "./memory";
 import { savedSessions } from "./savedSessions";
 
 /** So many are kept. Closed sessions are among them, and nobody asks for those. */
@@ -16,18 +16,22 @@ let news: ReadonlySet<string> = new Set();
 const watchers = new Set<() => void>();
 let started = false;
 
-const take = (kept: unknown) => Array.isArray(kept) && kept.forEach((id) => typeof id === "string" && own.add(id));
 /** In the app beside its sessions, where a crash takes nothing away. */
 async function readKept() {
-  if (isElectronApp()) return void take((await savedSessions())?._news);
-  try {
-    take(JSON.parse(memory.get(STORAGE_KEYS.NEWS) ?? "[]"));
-  } catch { /* unreadable */ }
+  const kept = isElectronApp() ? (await savedSessions())?._news : storedList(STORAGE_KEYS.NEWS);
+  if (Array.isArray(kept)) for (const id of kept) if (typeof id === "string") own.add(id);
 }
-function keep() {
-  const kept = [...own].slice(-MOST);
-  if (isElectronApp()) void window.electron?.ipcRenderer?.writeSessions?.({ _news: kept })?.catch?.(() => {});
-  else memory.set(STORAGE_KEYS.NEWS, JSON.stringify(kept));
+/** True when that is a change. The tabs of a browser keep theirs in one list. */
+function note(id: string, isNew: boolean) {
+  if (own.has(id) === isNew) return false;
+  const change = (list: Set<string>) => {
+    list[isNew ? "add" : "delete"](id);
+    return [...list].slice(-MOST);
+  };
+  const _news = change(own);
+  if (isElectronApp()) void window.electron?.ipcRenderer?.writeSessions?.({ _news })?.catch?.(() => {});
+  else memory.set(STORAGE_KEYS.NEWS, JSON.stringify(change(new Set(storedList(STORAGE_KEYS.NEWS)))));
+  return true;
 }
 
 /** A phone has no window in front of others. What it shows is in sight. */
@@ -37,7 +41,7 @@ const isInSight = (id: string) => onScreen.has(id) && isSomebodyThere();
 const isOfApp = (id: string) => appSessions().some((one) => one.id === id);
 
 function refresh() {
-  for (const id of onScreen) if (isInSight(id) && own.delete(id)) keep();
+  for (const id of onScreen) if (isInSight(id)) note(id, false);
   const now = [...own].filter((id) => !isOfApp(id));
   for (const { id, isNew } of appSessions()) {
     if (!isNew) continue;
@@ -61,16 +65,13 @@ function start() {
 /** Something has ended there. */
 export function addNews(id: string) {
   if (isOfApp(id) || isInSight(id)) return;
-  own.add(id);
-  keep();
+  note(id, true);
   refresh();
 }
 
 /** Somebody has seen it on a device. */
 export function hasSeen(id: string) {
-  if (!own.delete(id)) return;
-  keep();
-  refresh();
+  if (note(id, false)) refresh();
 }
 
 /** These sessions are on the screen now. */

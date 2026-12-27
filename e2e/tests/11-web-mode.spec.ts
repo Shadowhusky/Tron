@@ -4,6 +4,7 @@ import type { Page, Request } from "@playwright/test";
 import { test, expect } from "../fixtures/web";
 import { sel } from "../helpers/selectors";
 import { expectScreen } from "../helpers/screen";
+import { openSettings } from "../helpers/settings";
 import { show } from "../helpers/shell";
 import { waitForTerminalOutput } from "../helpers/wait";
 
@@ -241,6 +242,40 @@ test.describe("Web Mode", () => {
     await page.waitForTimeout(1_000);
 
     await expect(page.locator(sel.settingsPane)).toBeVisible({ timeout: 5_000 });
+  });
+
+  test("two tabs of one browser share their settings and what was typed, and neither undoes what the other did", async ({ page }) => {
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await openSettings(page, "appearance");
+    await openSettings(other, "agent");
+    await page.locator(sel.themeButton("light")).click();
+    await expect(other.locator("html")).toHaveClass(/light/);
+
+    const names = (tab: Page) => tab.getByTestId("toggle-aiTabTitles");
+    await names(other).click();
+    await expect(names(other)).toHaveAttribute("aria-checked", "false");
+    await openSettings(page, "agent");
+    await expect(names(page)).toHaveAttribute("aria-checked", "false");
+    for (const tab of [page, other]) {
+      await tab.reload();
+      await openSettings(tab, "agent");
+      await expect(names(tab)).toHaveAttribute("aria-checked", "false");
+      await expect(tab.locator("html")).toHaveClass(/light/);
+    }
+
+    for (const [n, tab] of [page, other].entries()) {
+      await tab.locator(sel.settingsBack).click();
+      await tab.locator(sel.boxText).first().fill(`echo tab ${n}`);
+      await tab.keyboard.press("Enter");
+      await expectScreen(tab.locator(".xterm-screen").first(), 15_000).toContain(`tab ${n}`);
+    }
+    const typed = () => page.evaluate(() => JSON.parse(localStorage.getItem("tron_global_history") ?? "[]").slice(-2));
+    await expect.poll(typed).toEqual(["echo tab 0", "echo tab 1"]);
+    // Once more, now that both have something of their own to write.
+    await page.locator(sel.boxText).first().fill("echo again");
+    await page.keyboard.press("Enter");
+    await expect.poll(typed).toEqual(["echo tab 1", "echo again"]);
   });
 
   test("terminal displays shell prompt", async ({ page }) => {

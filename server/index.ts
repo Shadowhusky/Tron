@@ -29,7 +29,7 @@ import { callDevices } from "./callDevices.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
 import { firstWords, openDoor } from "./door.js";
-import { settingsWith, settingsWithout, withItsKey, withKey } from "./lent.js";
+import { changeSettings, settingsWith, withItsKey, withKey } from "./lent.js";
 import { placeOf, Ports } from "./ports.js";
 import { certificateSource, keepCertificate, openFront } from "./secure.js";
 import { mayConnect } from "./origin.js";
@@ -43,6 +43,7 @@ import files from "../shared/files.cjs";
 import { awayFrom } from "../shared/folderAway.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
+import stores from "../shared/stores.cjs";
 
 setLanguage();
 
@@ -829,6 +830,13 @@ function tellAll(channel: string, data: unknown) {
   for (const ws of activeConnections.values()) if (ws.readyState === WebSocket.OPEN) ws.send(event);
 }
 
+/** The tabs of one browser share its settings. */
+function tellOtherTabs(clientId: string, channel: string) {
+  for (const [other, ws] of activeConnections) {
+    if (other !== clientId && partsOf(other)[0] === partsOf(clientId)[0] && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "event", channel }));
+  }
+}
+
 /** Tells every screen that shows the devices to look again, and the app who has just come in. */
 function tellDevices(joined?: { id: string; name: string }) {
   if (joined) console.log(`[Tron Web] ${joined.name} can use this computer now.`);
@@ -1215,7 +1223,11 @@ async function answerInvoke(
     case "config.read":
       return (await settingsWith(await settingsOf(device).read())) ?? null;
     case "config.write":
-      return settingsOf(device).write(await settingsWithout(data));
+    case "config.change": {
+      const kept = await changeSettings(settingsOf(device), (seen) => (channel === "config.write" ? data : stores.withFields(seen, data)));
+      tellOtherTabs(clientId, "config.changed");
+      return kept;
+    }
     case "storage.keychain":
       return keychainState();
     case "storage.broken":

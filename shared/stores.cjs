@@ -100,6 +100,9 @@ class KeptFile {
   }
 }
 
+/** What was changed goes in, and what others have changed meanwhile stays. Null takes one away. */
+const withFields = (value, fields) => Object.fromEntries(Object.entries({ ...value, ...fields }).filter(([, one]) => one !== null));
+
 /**
  * What a page keeps between two starts: parts by name, and in `_agent` the conversations
  * by session. The file is read once. Each part is kept as text, so a change costs what has
@@ -231,4 +234,4 @@ class SessionsFile {
   }
 }
 
-module.exports = { KeptFile, SessionsFile };
+module.exports = { KeptFile, SessionsFile, withFields };

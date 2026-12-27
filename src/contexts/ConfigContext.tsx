@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { TronConfig, HotkeyMap, AIBehavior } from "../types";
 import { DEFAULT_HOTKEYS, withDefaults } from "../constants/hotkeys";
+import { IPC } from "../constants/ipc";
 import { STORAGE_KEYS } from "../constants/storage";
 import { aiService } from "../services/ai";
 import { forgetStoredKeys, withStoredKeys } from "../services/ai/storedKeys";
@@ -27,6 +28,11 @@ export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
 
 /** How long to wait before asking a host again that did not answer. */
 const ASK_AGAIN = 3000;
+const SAVE_AFTER = 300;
+
+/** Only what was changed, for other tabs of the same browser change the same file. Null takes one away. */
+const write = async (changed: Partial<TronConfig>) =>
+  (await window.electron?.ipcRenderer?.changeConfig?.(Object.fromEntries(Object.entries(changed).map(([name, value]) => [name, value ?? null])))) === true;
 
 const DEFAULT_CONFIG: TronConfig = {
   hotkeys: { ...DEFAULT_HOTKEYS },
@@ -69,27 +75,55 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [config, setConfig] = useState<TronConfig>(DEFAULT_CONFIG);
   const [isLoaded, setIsLoaded] = useState(false);
-  const writeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const [saveFailed, setSaveFailed] = useState(false);
   const notKept = useNotKept();
-  const [reason, setReason] = useState(notKept);
-  // The computer keeps trying, and once that is over it has the settings too.
-  if (reason !== notKept) {
-    setReason(notKept);
-    if (!notKept) setSaveFailed(false);
-  }
-  const pending = useRef<Promise<unknown>>(Promise.resolve());
-  const revision = useRef(0);
-  // Nothing is written over a file that has not been read. What is changed before that goes on top of it.
-  const loaded = useRef(false);
-  const fallback = useRef(DEFAULT_CONFIG);
-  const early = useRef<Partial<TronConfig>>({});
-  /** What is not on the disk yet. A page that goes away sends it at once. */
-  const unsaved = useRef<TronConfig | null>(null);
+  const latest = useRef(DEFAULT_CONFIG);
+  /** What was changed here and is not on the disk yet. It goes on top of what the file says. */
+  const changes = useRef<Partial<TronConfig>>({});
+  /** Nothing is written to a file that has not been read. */
+  const isRead = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Reading and writing wait for each other, so what is read has everything that was written before. */
+  const turns = useRef<Promise<unknown>>(Promise.resolve());
+
+  const show = useCallback((next: TronConfig) => {
+    latest.current = next;
+    setConfig(next);
+  }, []);
+
+  const save = useCallback(() => {
+    clearTimeout(timer.current);
+    const turn = turns.current.then(async () => {
+      if (!isRead.current) return false;
+      const sent = changes.current;
+      if (!Object.keys(sent).length) return true;
+      const kept = await write(sent).catch(() => false);
+      if (kept) changes.current = Object.fromEntries(Object.entries(changes.current).filter(([name, value]) => value !== sent[name as keyof TronConfig]));
+      setSaveFailed(!kept);
+      return kept;
+    });
+    turns.current = turn;
+    return turn;
+  }, []);
+
+  const change = useCallback((what: (now: TronConfig) => Partial<TronConfig>, atOnce = false) => {
+    const changed = what(latest.current);
+    changes.current = { ...changes.current, ...changed };
+    show({ ...latest.current, ...changed });
+    if (!isRead.current) return;
+    clearTimeout(timer.current);
+    if (atOnce) void save();
+    else timer.current = setTimeout(save, SAVE_AFTER);
+  }, [save, show]);
+
+  // The computer kept trying, and once that is over it has the settings.
+  useEffect(() => {
+    if (!notKept) void save();
+  }, [notKept, save]);
+
   useEffect(() => {
     const send = () => {
-      if (unsaved.current) void window.electron?.ipcRenderer?.writeConfig?.(unsaved.current as Record<string, unknown>)?.catch(() => {});
+      if (isRead.current && Object.keys(changes.current).length) void write(changes.current).catch(() => {});
     };
     const stop = new AbortController();
     // Phones only tell of the second.
@@ -97,145 +131,71 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => stop.abort();
   }, []);
 
-  const save = useCallback((cfg: TronConfig) => {
-    const id = ++revision.current;
-    const turn = pending.current.then(async () => {
-      if (id !== revision.current) return false;
-      let ok: boolean | undefined;
-      try {
-        ok = await window.electron?.ipcRenderer?.writeConfig?.(cfg as Record<string, unknown>);
-      } catch {
-        ok = false;
-      }
-      if (ok && unsaved.current === cfg) unsaved.current = null;
-      if (id === revision.current) setSaveFailed(ok !== true);
-      return ok === true;
-    });
-    pending.current = turn;
-    return turn;
-  }, []);
-
-  const persistConfig = useCallback((cfg: TronConfig, immediate = false) => {
-    if (writeTimerRef.current) clearTimeout(writeTimerRef.current);
-    if (!loaded.current) {
-      const known = Object.entries(fallback.current);
-      early.current = Object.fromEntries(Object.entries(cfg).filter(([name, value]) => !known.some((own) => own[0] === name && own[1] === value)));
-      return;
-    }
-    unsaved.current = cfg;
-    if (immediate) void save(cfg);
-    else writeTimerRef.current = setTimeout(() => void save(cfg), 300);
-  }, [save]);
-
-  // Load config from file on mount
   useEffect(() => {
     let again: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
-      try {
-        const file = await window.electron?.ipcRenderer?.readConfig?.();
-        const changes = early.current;
-        const own: TronConfig = file
-          ? // Ensure hotkeys have all defaults filled in
-            { ...file, hotkeys: withDefaults(file.hotkeys as Partial<HotkeyMap> | undefined), ...changes }
-          : { ...migrateFromLocalStorage(), ...changes };
-        const next = withStoredKeys(own);
-        loaded.current = true;
-        if (next.ai) aiService.saveConfig(next.ai);
-        aiService.saveProviders(next.providerConfigs);
-        setConfig(next);
-        const kept = file && next === own && !Object.keys(changes).length;
-        if (kept || (await save(next))) forgetStoredKeys();
-      } catch {
-        // The host is away. Until it answers, what the page remembers has to do.
-        if (fallback.current === DEFAULT_CONFIG) {
-          fallback.current = migrateFromLocalStorage();
-          setConfig(fallback.current);
-        }
-        again = setTimeout(load, ASK_AGAIN);
-      }
-      setIsLoaded(true);
+    const read = async () => {
+      const file: TronConfig | null | undefined = await window.electron?.ipcRenderer?.readConfig?.();
+      const own: TronConfig = file ? { ...file, hotkeys: withDefaults(file.hotkeys as Partial<HotkeyMap> | undefined) } : migrateFromLocalStorage();
+      const next = withStoredKeys(own);
+      // What only this page knew. The defaults do not count.
+      const lacks = Object.entries(next).filter(([name, value]) => !file || value !== own[name as keyof TronConfig]);
+      changes.current = { ...Object.fromEntries(lacks), ...changes.current };
+      isRead.current = true;
+      const all = { ...next, ...changes.current };
+      if (all.ai) aiService.saveConfig(all.ai);
+      aiService.saveProviders(all.providerConfigs);
+      show(all);
+    };
+    let remembered = false;
+    const load = () => {
+      const turn = turns.current.then(read);
+      turns.current = turn.catch(() => {});
+      return turn
+        .then(async () => {
+          setIsLoaded(true);
+          if (await save()) forgetStoredKeys();
+        })
+        .catch(() => {
+          // The host is away. Until it answers, what the page remembers has to do.
+          if (!isRead.current && !remembered) show({ ...migrateFromLocalStorage(), ...changes.current });
+          remembered = true;
+          setIsLoaded(true);
+          again = setTimeout(load, ASK_AGAIN);
+        });
     };
     void load();
-    return () => clearTimeout(again);
-  }, [save]);
+    // Another tab of this browser has changed something.
+    const stop = window.electron?.ipcRenderer?.on?.(IPC.CONFIG_CHANGED, () => {
+      clearTimeout(again);
+      void load();
+    });
+    return () => {
+      clearTimeout(again);
+      stop?.();
+    };
+  }, [save, show]);
 
   const updateConfig = useCallback(
     (partial: Partial<TronConfig>) => {
       if (partial.providerConfigs) aiService.saveProviders(partial.providerConfigs);
-      setConfig((prev) => {
-        const next = { ...prev, ...partial };
-        // A user can immediately reload after choosing a theme or a provider.
-        persistConfig(
-          next,
-          !!partial.providerConfigs ||
-            partial.configured !== undefined ||
-            partial.theme !== undefined,
-        );
-        // Mirror critical flags to localStorage as fallback for web mode reconnects
-        if (partial.configured !== undefined) {
-          try {
-            memory.set(
-              STORAGE_KEYS.CONFIGURED,
-              String(partial.configured),
-            );
-          } catch {
-            /* private mode */
-          }
-        }
-        if (partial.tutorialCompleted !== undefined) {
-          try {
-            memory.set(
-              STORAGE_KEYS.TUTORIAL_COMPLETED,
-              String(partial.tutorialCompleted),
-            );
-          } catch {
-            /* private mode */
-          }
-        }
-        return next;
-      });
+      // A user can immediately reload after choosing a theme or a provider.
+      change(() => partial, !!partial.providerConfigs || partial.configured !== undefined || partial.theme !== undefined);
+      // What the page remembers for a host that is away.
+      if (partial.configured !== undefined) memory.set(STORAGE_KEYS.CONFIGURED, String(partial.configured));
+      if (partial.tutorialCompleted !== undefined) memory.set(STORAGE_KEYS.TUTORIAL_COMPLETED, String(partial.tutorialCompleted));
     },
-    [persistConfig],
+    [change],
   );
 
   const updateHotkey = useCallback(
-    (action: string, combo: string) => {
-      setConfig((prev) => {
-        const next = {
-          ...prev,
-          hotkeys: { ...DEFAULT_HOTKEYS, ...prev.hotkeys, [action]: combo },
-        };
-        persistConfig(next);
-        return next;
-      });
-    },
-    [persistConfig],
+    (action: string, combo: string) => change(({ hotkeys }) => ({ hotkeys: { ...DEFAULT_HOTKEYS, ...hotkeys, [action]: combo } })),
+    [change],
   );
-
-  const resetHotkeys = useCallback(() => {
-    setConfig((prev) => {
-      const next = { ...prev, hotkeys: { ...DEFAULT_HOTKEYS } };
-      persistConfig(next);
-      return next;
-    });
-  }, [persistConfig]);
+  const resetHotkeys = useCallback(() => change(() => ({ hotkeys: { ...DEFAULT_HOTKEYS } })), [change]);
 
   const updateAIBehavior = useCallback(
-    (partial: Partial<AIBehavior>) => {
-      setConfig((prev) => {
-        const next = {
-          ...prev,
-          aiBehavior: {
-            ...DEFAULT_AI_BEHAVIOR,
-            ...prev.aiBehavior,
-            ...partial,
-          },
-        };
-        persistConfig(next);
-        return next;
-      });
-    },
-    [persistConfig],
+    (partial: Partial<AIBehavior>) => change(({ aiBehavior }) => ({ aiBehavior: { ...DEFAULT_AI_BEHAVIOR, ...aiBehavior, ...partial } })),
+    [change],
   );
 
   const hotkeys = config.hotkeys || DEFAULT_HOTKEYS;
@@ -261,7 +221,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
       {saveFailed && (
         <div role="alert" className="config-error">
           {notKept || "Your settings could not be saved."}{" "}
-          <button onClick={() => persistConfig(config, true)}>Try again</button>
+          <button onClick={() => void save()}>Try again</button>
         </div>
       )}
     </ConfigContext.Provider>

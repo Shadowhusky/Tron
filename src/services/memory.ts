@@ -39,3 +39,20 @@ function remembering(name: "localStorage" | "sessionStorage") {
 export const memory = remembering("localStorage");
 /** What it remembers for this tab alone. */
 export const tabMemory = remembering("sessionStorage");
+
+/** Hears when another tab of this browser has changed it. */
+export function onElsewhere(key: string, then: (value: string | null) => void) {
+  const hear = (event: StorageEvent) => event.key === key && then(event.newValue);
+  window.addEventListener("storage", hear);
+  return () => window.removeEventListener("storage", hear);
+}
+
+/** A list that all tabs of this browser add to. */
+export function storedList(key: string): string[] {
+  try {
+    const list = JSON.parse(memory.get(key) ?? "[]");
+    return Array.isArray(list) ? list.filter((one) => typeof one === "string") : [];
+  } catch {
+    return [];
+  }
+}

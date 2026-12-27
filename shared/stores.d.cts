@@ -17,7 +17,8 @@ declare class Sessions {
   write(data: Record<string, unknown>): Promise<boolean>;
   writeSync(data: Record<string, unknown>): boolean;
 }
-declare const stores: { KeptFile: typeof Kept; SessionsFile: typeof Sessions };
+declare function withFields(value: Record<string, unknown> | undefined, fields: Record<string, unknown>): Record<string, unknown>;
+declare const stores: { KeptFile: typeof Kept; SessionsFile: typeof Sessions; withFields: typeof withFields };
 declare namespace stores {
   type KeptFile<T = unknown> = Kept<T>;
   type SessionsFile = Sessions;

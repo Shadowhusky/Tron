@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const files: typeof import("../../shared/files.cjs") = require("../../shared/files.cjs");
 const { Vault }: typeof import("../../shared/secrets.cjs") = require("../../shared/secrets.cjs");
-const { KeptFile, SessionsFile }: typeof import("../../shared/stores.cjs") = require("../../shared/stores.cjs");
+const { KeptFile, SessionsFile, withFields }: typeof import("../../shared/stores.cjs") = require("../../shared/stores.cjs");
 const shared = path.resolve(__dirname, "../../shared");
 
 let folder: string;
@@ -187,6 +187,18 @@ describe("files with keys in them", () => {
     expect(onDisk()).not.toContain("sk-one");
     expect(onDisk()).toContain('"theme": "dark"');
     expect(await new KeptFile(file, { keychain: start() }).read()).toEqual(config);
+  });
+
+  it("takes single changes, on top of what others have written since", async () => {
+    const { start } = system();
+    const [one, other] = [1, 2].map(() => new KeptFile<Record<string, unknown>>(file, { keychain: start() }));
+    await one.write(config);
+    await other.read();
+    await one.update((own) => withFields(own, { size: 1.25, theme: null }));
+    await other.update((own) => withFields(own, { hideSidebar: true }));
+    expect(await one.read()).toEqual({ ...config, theme: undefined, size: 1.25, hideSidebar: true });
+    expect(onDisk()).not.toMatch(/sk-one|theme/);
+    expect(withFields(undefined, { theme: "dark" })).toEqual({ theme: "dark" });
   });
 
   it("converts an old file once, and removes the copies a crash left", async () => {

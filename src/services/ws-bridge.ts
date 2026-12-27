@@ -595,6 +595,8 @@ export function initWebSocketBridge() {
         invoke("config.read") as Promise<Record<string, unknown> | null>,
       writeConfig: (data: Record<string, unknown>) =>
         invoke("config.write", data) as Promise<boolean>,
+      changeConfig: (fields: Record<string, unknown>) =>
+        invoke("config.change", fields) as Promise<boolean>,
       // Session persistence
       readSessions: () =>
         invoke("sessions.read") as Promise<Record<string, unknown> | null>,

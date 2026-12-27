@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "../fixtures/app";
 import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
@@ -46,6 +48,19 @@ test.describe("Settings", () => {
     ]);
     await openSettings(page, "agent");
     await expect(names).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+  });
+
+  test("when somebody removes the settings file, a new one never opens the computer to others", async ({ page }) => {
+    const home = await page.evaluate(async () => (await window.electron.ipcRenderer.getSystemPaths()).home);
+    const file = path.join(path.dirname(home), "tron.config.json");
+    // What the start writes is through once this is there.
+    await openSettings(page, "appearance");
+    await page.locator(sel.themeButton("light")).click();
+    const written = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
+    await expect.poll(written).toMatchObject({ theme: "light" });
+    fs.rmSync(file);
+    await page.locator(sel.themeButton("dark")).click();
+    await expect.poll(written).toMatchObject({ theme: "dark", webServer: { enabled: false } });
   });
 
   test("a provider that needs a key asks for one, a server asks for its address", async ({ page }) => {

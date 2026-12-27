@@ -1,5 +1,6 @@
 import { ipcMain, app } from "electron";
 import files from "../../shared/files.cjs";
+import stores from "../../shared/stores.cjs";
 import os from "os";
 import path from "path";
 import { brokenFiles, keptFile, keychainState, sessionsFile } from "../storage";
@@ -9,6 +10,9 @@ export type Data = Record<string, unknown>;
 let config: ReturnType<typeof keptFile<Data>>;
 /** With the keys in it, for this process only. */
 export const readSettings = () => config.read();
+
+/** Somebody may have removed the file. Without a word about remote access a new one would count as one from before 1.12.1, when it was on. */
+const NEW_FILE: Data = { webServer: { enabled: false } };
 
 const hearers: ((settings: Data) => void)[] = [];
 /** Tells the settings now, and after every change. */
@@ -29,6 +33,12 @@ export function registerConfigHandlers() {
   ipcMain.handle("config.write", (_event, data: Data) => {
     for (const hear of hearers) hear(data);
     return config.write(data);
+  });
+  ipcMain.handle("config.change", async (_event, fields: Data) => {
+    let now: Data | undefined;
+    const kept = await config.update((own) => (now = stores.withFields(own ?? NEW_FILE, fields)));
+    for (const hear of hearers) if (now) hear(now);
+    return kept;
   });
 
   ipcMain.handle("sessions.read", () => sessions.read());

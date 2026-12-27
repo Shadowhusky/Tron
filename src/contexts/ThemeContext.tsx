@@ -42,15 +42,14 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     return (stored as Theme) || "dark";
   });
 
-  // When file-based config arrives, sync from it (source of truth)
+  // When file-based config arrives, sync from it (source of truth). Another tab can change it later.
   useLayoutEffect(() => {
     if (!isLoaded) return;
     if (config.theme && config.theme !== theme) {
       setThemeState(config.theme as Theme);
     }
-    // Only run when config finishes loading
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoaded]);
+  }, [isLoaded, config.theme]);
 
   const setTheme = (newTheme: Theme) =>
     crossfade(() => {

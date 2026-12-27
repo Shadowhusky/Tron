@@ -35,6 +35,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "system.selectFolder",
   "config.read",
   "config.write",
+  "config.change",
   "config.getSystemPaths",
   "sessions.read",
   "sessions.write",
@@ -162,6 +163,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "ssh.profilesChanged",
   "terminal.waitingChanged",
   "devices.changed",
+  "config.changed",
   "power.wake",
   "storage.trouble",
   "updater.status",
@@ -292,6 +294,8 @@ const electronAPI = {
       ask("config.read") as Promise<Record<string, unknown> | null>,
     writeConfig: (data: Record<string, unknown>) =>
       ask("config.write", data) as Promise<boolean>,
+    changeConfig: (fields: Record<string, unknown>) =>
+      ask("config.change", fields) as Promise<boolean>,
     // Sessions (agent state)
     readSessions: () =>
       ask("sessions.read") as Promise<Record<string, unknown> | null>,

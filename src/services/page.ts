@@ -1,4 +1,4 @@
-import { memory, tabMemory } from "./memory";
+import { memory, onElsewhere, tabMemory } from "./memory";
 
 /**
  * What this browser is to the server it came from. The device has a token, which it got when it was
@@ -38,10 +38,7 @@ export function comeWith(code: string): Coming {
 }
 export const hasCome = () => tabMemory.drop(COMING);
 /** One tab that signs in does it for all of this browser. */
-export const onTokenElsewhere = (then: () => void) =>
-  window.addEventListener("storage", ({ key, newValue }) => {
-    if (key === TOKEN && newValue) then();
-  });
+export const onTokenElsewhere = (then: () => void) => onElsewhere(TOKEN, (token) => token && then());
 
 let page = tabMemory.get(THIS_TAB) ?? "";
 /** Whose layout has been read. Without an answer from the server that is a guess. */

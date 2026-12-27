@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { STORAGE_KEYS } from '../constants/storage';
-import { memory } from '../services/memory';
+import { memory, onElsewhere, storedList } from '../services/memory';
 
 interface HistoryContextType {
     history: string[];
@@ -17,29 +17,20 @@ export const useHistory = () => {
 };
 
 export const HistoryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [history, setHistory] = useState<string[]>(() => {
-        try {
-            const stored = memory.get(STORAGE_KEYS.GLOBAL_HISTORY);
-            return stored ? JSON.parse(stored) : [];
-        } catch {
-            return [];
-        }
-    });
+    const [history, setHistory] = useState(() => storedList(STORAGE_KEYS.GLOBAL_HISTORY));
+    useEffect(() => onElsewhere(STORAGE_KEYS.GLOBAL_HISTORY, () => setHistory(storedList(STORAGE_KEYS.GLOBAL_HISTORY))), []);
 
-    useEffect(() => {
-        memory.set(STORAGE_KEYS.GLOBAL_HISTORY, JSON.stringify(history));
-    }, [history]);
-
-    const addToHistory = (command: string) => {
-        if (!command.trim()) return;
-        // Avoid consecutive duplicates
-        setHistory(prev => {
-            if (prev.length > 0 && prev[prev.length - 1] === command) return prev;
-            return [...prev, command].slice(-1000); // Keep last 1000
-        });
+    const write = (next: string[]) => {
+        memory.set(STORAGE_KEYS.GLOBAL_HISTORY, JSON.stringify(next));
+        setHistory(next);
     };
 
-    const clearHistory = () => setHistory([]);
+    const addToHistory = (command: string) => {
+        const before = storedList(STORAGE_KEYS.GLOBAL_HISTORY);
+        if (command.trim() && before.at(-1) !== command) write([...before, command].slice(-1000));
+    };
+
+    const clearHistory = () => write([]);
 
     return (
         <HistoryContext.Provider value={{ history, addToHistory, clearHistory }}>

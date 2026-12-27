@@ -35,6 +35,8 @@ interface Window {
       selectFolder: (defaultPath?: string) => Promise<string | null>;
       readConfig: () => Promise<Record<string, unknown> | null>;
       writeConfig: (data: Record<string, unknown>) => Promise<boolean>;
+      /** Only what was changed. Null takes one away. */
+      changeConfig: (fields: Record<string, unknown>) => Promise<boolean>;
       readSessions: () => Promise<Record<string, unknown> | null>;
       writeSessions: (data: Record<string, unknown>) => Promise<boolean>;
       openExternal: (url: string) => Promise<void>;

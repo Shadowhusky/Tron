@@ -3,11 +3,16 @@ import * as lent from "../shared/lent.cjs";
 import { askApp, inApp } from "./desktop.js";
 
 type Settings = Record<string, unknown>;
+type Kept = { update(change: (own: Settings | undefined) => Settings): Promise<boolean> };
 const NONE: lent.Models = { providerConfigs: {} };
 const models = () => (inApp ? askApp<lent.Models>("app.models").catch(() => NONE) : Promise.resolve(NONE));
 
 export const settingsWith = async (own: Settings | null | undefined) => lent.withLent(own, await models());
-export const settingsWithout = async (written: Settings) => lent.withoutLent(written, await models());
+/** Changes them as the device sees them. */
+export async function changeSettings(file: Kept, change: (seen: Settings) => Settings) {
+  const given = await models();
+  return file.update((own) => lent.withoutLent(change(lent.withLent(own, given) ?? {}), given));
+}
 
 /** Puts the key of this computer in the place of its mark. Everything else stays as it is. */
 export async function withKey<T extends string | undefined>(text: T, address: string): Promise<T> {

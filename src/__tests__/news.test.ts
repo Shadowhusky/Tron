@@ -47,6 +47,15 @@ describe("what nobody has seen yet", () => {
     expect(kept()).toEqual([]);
   });
 
+  it("stays in the list when it is of another tab of this browser", async () => {
+    const news = await load();
+    news.addNews("a");
+    page.kept = JSON.stringify([...kept(), "theirs"]);
+    news.addNews("b");
+    news.hasSeen("a");
+    expect(kept()).toEqual(["theirs", "b"]);
+  });
+
   it("is what the app says for its sessions, and the app hears what was seen here", async () => {
     const news = await load();
     shared = [session("a", { isNew: true }), session("b")];
