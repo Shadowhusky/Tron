@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { sshSessionIds, sshSessions } from "./ssh.js";
 import { Comebacks } from "../../shared/comebacks.cjs";
+import { FarAgents } from "../../shared/farAgents.cjs";
 import { PAST, PastConversations, type PartOf, type Wanted } from "../../shared/pastConversations.cjs";
 import { GoesOn, type Waiting } from "../../shared/goesOn.cjs";
 import { Transcripts, type Have } from "../../shared/transcript.cjs";
@@ -43,6 +44,8 @@ const sessionOf = (id: string) => {
   return shell && { shell, type: (data: string) => writeToSession(id, data, true), output: outputs.get(id), prompt: folders.get(id) };
 };
 const comebacks = new Comebacks(() => path.join(os.homedir(), ".tron", "comebacks.json"), sessionOf);
+/** What agents at the other end of an SSH connection have said of themselves. */
+export const farAgents = new FarAgents(() => path.join(os.homedir(), ".tron", "far-agents.json"));
 const tronCommand = new TronCommand(sessionOf, (step, ask) => sessionPushEvents.get(ask.id)?.(`command.${step}`, ask));
 /** Only the client that has the session decides about it. */
 export function answerCommand(clientId: string, step: Step, answer: CommandAnswer) {
@@ -88,6 +91,7 @@ export function follow(sessionId: string, session: SSHSession | null) {
   const shell = session?.shellThere;
   if (shell) folders.set(sessionId, new ShellFolder(shell.pid, () => session!.getCwd(), { tells: shell.tells }));
   else folders.delete(sessionId);
+  if (!session) farAgents.ended(sessionId);
 }
 
 /** Nothing that a session has shown counts any more. */
@@ -113,7 +117,8 @@ export function openOutput(
     const complete = histories.add(sessionId, data);
     folders.get(sessionId)?.printed(complete);
     const isNews = output.says.hear(complete);
-    comebacks.hear(sessionId, complete, isNews);
+    if (sshSessionIds.has(sessionId)) farAgents.hear(sessionId, complete);
+    else comebacks.hear(sessionId, complete, isNews);
     if (isNews) {
       const ended = output.says.takeEnded();
       if (ended) news?.ended(sessionId, ended);
@@ -431,7 +436,7 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 const transcripts = new Transcripts((id) => {
   const busyAt = outputs.get(id)?.says.busyAt;
   const far = sshSessions.get(id);
-  if (far) return far.reads && { ...far.reads, busyAt };
+  if (far) return far.reads && { ...far.reads, reports: farAgents.reports(id), busyAt };
   const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
   return pid ? { pid, ptsName, reports: comebacks.reports(id), asleep: comebacks.asleep(id), busyAt } : null;
 }, getCwd);
@@ -440,7 +445,7 @@ export const lastSaidIn = (id: string, isWhole = false) => transcripts.last(id, 
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
-const openIn = () => transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0));
+const openIn = () => transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0 || farAgents.reports(id).length > 0));
 
 /** Whether somebody has begun a line there and not sent it. */
 export const isBegun = (id: string) => outputs.get(id)?.says.isBegun ?? false;

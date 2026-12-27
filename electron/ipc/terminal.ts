@@ -8,6 +8,7 @@ import { addForward, sshSessionIds, sshSessions } from "./ssh";
 import * as fileTools from "../../shared/fileTools.cjs";
 import shellIntegration from "../../shared/shellIntegration.cjs";
 import { readableHistory, stripOscSequences, stripSentinels } from "../../shared/execOutput.cjs";
+import { FarAgents } from "../../shared/farAgents.cjs";
 import { awayFrom } from "../../shared/folderAway.cjs";
 import type { Pausable } from "../../shared/outputBrake.cjs";
 import type { Resizable } from "../../shared/sessionOutput.cjs";
@@ -39,7 +40,11 @@ const historyFolder = () => path.join(app.getPath("userData"), "terminal-history
 const histories = new HistoryStore(historyFolder);
 /** What shells on other computers say of their prompt and their folder. */
 const folders = new Map<string, ShellFolder>();
-const outputs = new Outputs(histories, (id, text) => folders.get(id)?.printed(text), (id, command) => far.onCommandEnded(id, command));
+export const farAgents = new FarAgents(() => path.join(app.getPath("userData"), "far-agents.json"));
+const outputs = new Outputs(histories, (id, text) => {
+  folders.get(id)?.printed(text);
+  farAgents.hear(id, text);
+}, (id, command) => far.onCommandEnded(id, command));
 const commands = new VisibleCommands((id) => {
   const shell = sessions.get(id);
   return shell && { shell, type: (data: string) => typeInto(id, data), output: outputs.get(id), prompt: folders.get(id) };
@@ -122,7 +127,7 @@ export const host = new ShellHost(historyFolder, (ended) => {
 const transcripts = new Transcripts((id) => {
   if (host.sessions.has(id)) return host.call("shellOf", id);
   const there = sshSessions.get(id)?.reads;
-  return there && { ...there, busyAt: outputs.get(id)?.says.busyAt };
+  return there && { ...there, reports: farAgents.reports(id), busyAt: outputs.get(id)?.says.busyAt };
 }, (id) => getCwd(id));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const lastSaidIn = (id: string, isWhole = false) => transcripts.last(id, isWhole).catch(() => null);
@@ -131,17 +136,17 @@ export const saidPicture = (id: string, at: string) => (id === PAST ? past.pictu
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
 /** Whether somebody has begun a line there and not sent it. */
-export const isBegun = (id: string) => (host.sessions.has(id) ? host.call("isBegun", id) : false);
+export const isBegun = (id: string) => (host.sessions.has(id) ? host.call("isBegun", id) : (outputs.get(id)?.says.isBegun ?? false));
 
 /** Agents that have reached a limit of their plan and go on when it is over. `onWaiting` hears which ones wait. */
 export const limits = {
   onWaiting: (() => {}) as (now: Waiting) => void,
   agents: new GoesOn(() => path.join(app.getPath("userData"), "goes-on.json"), {
     said: saidIn,
-    openIn: async () => transcripts.openIn(host.running ? await host.call("agents") : []),
-    wroteAt: (id) => (host.sessions.has(id) ? host.call("wroteAt", id) : 0),
-    shows: (id) => (host.sessions.has(id) ? host.call("shows", id, 14) : ""),
-    type: (id, data) => host.tell({ type: "write", id, data }),
+    openIn: async () => transcripts.openIn([...(host.running ? await host.call("agents") : []), ...[...sshSessionIds].filter((id) => outputs.get(id)?.says.agent || farAgents.reports(id).length > 0)]),
+    wroteAt: (id) => (host.sessions.has(id) ? host.call("wroteAt", id) : (outputs.get(id)?.says.wroteAt ?? 0)),
+    shows: (id) => (host.sessions.has(id) ? host.call("shows", id, 14) : (outputs.get(id)?.picture.shows(14) ?? "")),
+    type: (id, data) => typeInto(id, data),
     tell: (now) => limits.onWaiting(now),
   }),
 };
@@ -182,7 +187,10 @@ export function follow(sessionId: string, session: SSHSession | null) {
   const shell = session?.shellThere;
   if (shell) folders.set(sessionId, new ShellFolder(shell.pid, () => session!.getCwd(), { tells: shell.tells }));
   else folders.delete(sessionId);
-  if (!session) far.ended(sessionId);
+  if (!session) {
+    far.ended(sessionId);
+    farAgents.ended(sessionId);
+  }
   far.changed();
 }
 

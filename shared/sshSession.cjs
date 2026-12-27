@@ -143,7 +143,7 @@ class SSHSession {
    * for the same listeners. Without that nobody listens any more. When it is not `isNew` either, everything comes that is
    * left of its output, also what was here before.
    */
-  async connect(config, cols, rows, { profiles = [], keepAs } = {}) {
+  async connect(config, cols, rows, { profiles = [], keepAs, token } = {}) {
     const isBack = this.isAway;
     if (!isBack) [this.cols, this.rows] = [cols, rows];
     this.#abandoned = false;
@@ -151,7 +151,7 @@ class SSHSession {
     const size = { cols: this.cols, rows: this.rows };
     const canKeep = !!keepAs && !onlyShells.has(where);
     await this.#signIn(config, profiles);
-    const kept = canKeep ? await openKept(this.#client, { id: keepAs, seen: isBack ? this.#seen : null, cwd: config.cwd, ...size }) : null;
+    const kept = canKeep ? await openKept(this.#client, { id: keepAs, seen: isBack ? this.#seen : null, cwd: config.cwd, token, ...size }) : null;
     const plain = () => openPlain(this.#client, size);
     const shell = kept ?? (await plain().catch(async (error) => {
       if (!canKeep || this.#abandoned || !(await isOver(this.#client))) throw error;

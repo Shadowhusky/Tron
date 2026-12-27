@@ -39,7 +39,7 @@ export class SSHSession {
     config: SSHConfig,
     cols: number,
     rows: number,
-    more?: { profiles?: { host: string; port: number; fingerprint?: string }[]; keepAs?: string },
+    more?: { profiles?: { host: string; port: number; fingerprint?: string }[]; keepAs?: string; token?: string },
   ): Promise<{ isNew: boolean; goesOn: boolean }>;
   abandon(): void;
   check(within: number): void;

@@ -7,7 +7,7 @@ const { readJson, Writer } = require("./files.cjs");
 const { lineOf } = require("./pastConversations.cjs");
 const { isAnswer } = require("./programSays.cjs");
 const { end, programsOn, runs } = require("./programsOn.cjs");
-const { newToken, readReport } = require("./resumeReports.cjs");
+const { newToken, readReport, REPORT } = require("./resumeReports.cjs");
 const { asWord } = require("./shellIntegration.cjs");
 const { sendLine, whenReady } = require("./shellStart.cjs");
 
@@ -24,7 +24,6 @@ const MOST_CLOSED = 20;
 const LONGEST_LINE = 1_000;
 const WINDOWS = process.platform === "win32";
 
-const REPORT = /\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 /** Whoever is root here would give the rights of root to every program that leaves a command. */
 const isRoot = process.getuid?.() === 0;
 

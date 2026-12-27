@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { forAnyShell } = require("./shellIntegration.cjs");
+const { TOKEN } = require("./resumeReports.cjs");
 const { frame, reader, startProgram } = require("./sshProgram.cjs");
 const { TERMINAL } = require("./startShell.cjs");
 
@@ -16,15 +17,16 @@ const HOURS = 24;
  * `pid` is the number of the shell there, and `tells` whether it prints Tron's marks around its commands.
  *
  * Opens the shell that goes by the name `id` there, or starts it, in the folder `cwd`. `seen` is how many bytes of its output are known here.
+ * With its `token` the programs in it can say how they come back, see farAgents.cjs.
  * Settles with null where no shell can be kept, for example without Python. Otherwise with the shell: `isNew`, and
  * `goesOn` when it continues right behind `seen`. Without that its last output comes, from the byte `from` on, for a
  * terminal of `cols` and `rows`, and before it what still holds there.
  */
-function openKept(client, { id, seen = null, cwd = null, cols, rows }, patience = PATIENCE_MS) {
+function openKept(client, { id, seen = null, cwd = null, token, cols, rows }, patience = PATIENCE_MS) {
   // It becomes the name of a file there.
   if (!/^[\w-]{1,64}$/.test(id)) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const wanted = JSON.stringify({ id, at: seen, cwd, cols, rows, hours: HOURS, env: { TERM: "xterm-256color", ...TERMINAL }, shells: forAnyShell() });
+    const wanted = JSON.stringify({ id, at: seen, cwd, cols, rows, hours: HOURS, env: { TERM: "xterm-256color", ...TERMINAL, ...(token && { [TOKEN]: token }) }, shells: forAnyShell() });
     const program = `import json\nWANTED = json.loads(${JSON.stringify(wanted)})\n${KEEPER}`;
     let channel = null;
     let shell = null;

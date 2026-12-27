@@ -93,6 +93,25 @@ test("after a break in the network they go on where they were", async () => {
   await expect(talk().locator(".thread-head h3")).toHaveCount(1);
 });
 
+test("Codex too, and after a restart of Tron the conversation is found again", async () => {
+  await type("/exit");
+  await expectScreen(screen(), 15_000).toMatch(/ \$ $/m);
+  await type("codex");
+  await expectScreen(screen(), 15_000).toContain("OpenAI Codex");
+  await type("Make the totals right");
+  await expectScreen(screen(), 15_000).toContain("I looked into this");
+  await page.locator(sel.toggleConversation).locator("visible=true").click();
+  await expect(talk().locator(".thread-head h3")).toHaveText("Make the totals right", { timeout: 15_000 });
+  await expect(talk()).toContainText("All eleven tests of the module pass on this machine.");
+
+  await quitTron(app);
+  app = await launchTron(profile);
+  page = await app.firstWindow();
+  await expectScreen(screen(), 30_000).toContain("I looked into this");
+  await page.locator(sel.toggleConversation).locator("visible=true").click();
+  await expect(talk().locator(".thread-head h3")).toHaveText("Make the totals right", { timeout: 20_000 });
+});
+
 test("on a phone it is a chat as well, through the computer, with its commands and files at hand", async ({ browser }) => {
   await type("Fix the total in the cart");
   await expectScreen(screen(), 15_000).toContain("was taken twice");

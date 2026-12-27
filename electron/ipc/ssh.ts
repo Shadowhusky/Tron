@@ -4,7 +4,7 @@ import { lendMachine, withChanges, withSecrets, type Changes } from "../../share
 import { tryToSignIn } from "../../shared/sshAuth.cjs";
 import { SSHSession } from "../../shared/sshSession.cjs";
 import { readSettings } from "./config";
-import { follow, forgetOutput, openOutput } from "./terminal";
+import { farAgents, follow, forgetOutput, openOutput } from "./terminal";
 import { keptFile } from "../storage";
 import { power } from "../power";
 import {
@@ -174,7 +174,7 @@ export function registerSSHHandlers(
 
     connecting.set(sessionId, session);
     const { isNew, goesOn } = await session
-      .connect(config, config.cols || 80, config.rows || 30, { profiles: readProfiles(), keepAs: (await outlives()) ? sessionId : undefined })
+      .connect(config, config.cols || 80, config.rows || 30, { profiles: readProfiles(), keepAs: (await outlives()) ? sessionId : undefined, token: farAgents.token(sessionId) })
       .finally(() => connecting.delete(sessionId));
 
     // Reconnecting a pane in place: retire whatever is still registered under its id

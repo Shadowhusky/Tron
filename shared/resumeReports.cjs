@@ -2,6 +2,7 @@
 // https://www.superlogical.com/rex/docs/build/program-resume
 const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 
+const REPORT = /\x1b\]7577;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
 /** A report is made when it is sent. An older one is a recording. */
 const WINDOW_S = 60;
 const MOST_WORDS = 256;
@@ -42,7 +43,7 @@ function wordsIn(argv) {
 /**
  * What the report `body` says of the program `pid`: the words that bring it back and the folder for them, or that nothing
  * does any more. Null for one that nobody with the token has written just now. `refused` is a true one that makes no sense,
- * and what was known of that program does not hold after it either.
+ * and what was known of that program does not hold after it either. Without a `now` one of any age counts.
  */
 function readReport(body, token, now = Date.now()) {
   const [, signed, mac] = /^([^]*):mac=([0-9a-f]{64})$/.exec(body) ?? [];
@@ -50,7 +51,7 @@ function readReport(body, token, now = Date.now()) {
   const pairs = signed.split(":").map((pair) => /^([a-z]+)=([A-Za-z0-9_.,+/=-]*)$/.exec(pair)?.slice(1));
   const first = (key) => pairs.find((pair) => pair?.[0] === key)?.[1];
   const time = NUMBER.test(first("time") ?? "") ? Number(first("time")) : NaN;
-  if (!(Math.abs(now / 1000 - time) <= WINDOW_S)) return null;
+  if (!(now === null ? time : Math.abs(now / 1000 - time) <= WINDOW_S)) return null;
   const pid = NUMBER.test(first("pid") ?? "") ? Number(first("pid")) : NaN;
   if (!Number.isSafeInteger(pid)) return null;
 
@@ -66,4 +67,4 @@ function readReport(body, token, now = Date.now()) {
   return words ? { pid, time, words, folder } : refused;
 }
 
-module.exports = { TOKEN, newToken, withoutToken, readReport };
+module.exports = { REPORT, TOKEN, newToken, withoutToken, readReport };

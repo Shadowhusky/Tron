@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { tryToSignIn } from "../../shared/sshAuth.cjs";
 import { SSHSession } from "../../shared/sshSession.cjs";
 import type { HistoryStore } from "../../shared/sessionHistory.cjs";
-import { EventPusher, follow, forgetOutput, openOutput } from "./terminal.js";
+import { EventPusher, farAgents, follow, forgetOutput, openOutput } from "./terminal.js";
 import {
   ForwardManager,
   missingRememberedForwards,
@@ -193,7 +193,7 @@ export async function createSSHSession(
 
   connecting.set(sessionId, session);
   const { isNew, goesOn } = await session
-    .connect(config, config.cols || 80, config.rows || 30, { profiles: readProfiles(), keepAs: outlives ? sessionId : undefined })
+    .connect(config, config.cols || 80, config.rows || 30, { profiles: readProfiles(), keepAs: outlives ? sessionId : undefined, token: farAgents.token(sessionId) })
     .finally(() => connecting.delete(sessionId));
 
   // Reconnecting a pane in place: retire whatever is still registered under its id
