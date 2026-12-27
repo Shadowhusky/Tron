@@ -40,10 +40,11 @@ export const readPast = (about: PartOf): Promise<Part | null> => window.electron
 
 export const PROGRAMS: Record<Agent, string> = { "Claude Code": "claude", Codex: "codex" };
 const AGENTS = Object.keys(PROGRAMS) as Agent[];
-/** Those that are installed. With a folder the one comes first that somebody used there last. */
+const isIn = (folder: string, project: string) => folder === project || ["/", "\\"].some((sign) => folder.startsWith(project + sign));
+/** Those that are installed. With a folder the one comes first that somebody used last in that project. */
 export async function installedAgents(folder?: string): Promise<Agent[]> {
   const [last, ...there] = await Promise.all([
-    folder ? findProjects().then((all) => all.find((one) => one.folder === folder)?.agents[0], () => undefined) : undefined,
+    folder ? findProjects().then((all) => all.find((one) => isIn(folder, one.folder))?.agents[0], () => undefined) : undefined,
     ...AGENTS.map((agent) => window.electron!.ipcRenderer.checkCommand(PROGRAMS[agent]).catch(() => false)),
   ]);
   return AGENTS.filter((_, at) => there[at]).sort((a, b) => Number(b === last) - Number(a === last));

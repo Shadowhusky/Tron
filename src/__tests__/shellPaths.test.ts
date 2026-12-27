@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { shellPath, typedPaths } from "../utils/shellPaths";
+import { shellPath, shellText, typedPaths } from "../utils/shellPaths";
 
 describe("shellPath", () => {
   it("leaves a plain path as it is", () => {
@@ -41,4 +41,10 @@ describe("typedPaths", () => {
       expect(out.split("\0").slice(0, -1), shell).toEqual(paths);
     }
   });
+});
+
+it("any text is one word, whatever the shell makes of its signs", () => {
+  const text = "It's in /Volumes/Sam's Disk/$HOME `id`\nand $(id)";
+  expect(shellText(text, false)).toBe("'It'\\''s in /Volumes/Sam'\\''s Disk/$HOME `id` and $(id)'");
+  expect(shellText(text, true)).toBe("'It''s in /Volumes/Sam''s Disk/$HOME `id` and $(id)'");
 });

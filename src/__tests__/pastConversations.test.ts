@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Past } from "../../shared/pastConversations.cjs";
-import { referenceTo, referenceToAgent } from "../services/pastConversations";
+import { installedAgents, referenceTo, referenceToAgent } from "../services/pastConversations";
 
 const load = createRequire(import.meta.url);
 const { PastConversations, lineOf }: typeof import("../../shared/pastConversations.cjs") = load("../../shared/pastConversations.cjs");
@@ -118,6 +118,17 @@ describe("past conversations", () => {
     expect(lineOf(referenceTo({ ...one, agent: "Codex" }))).toBe(`codex resume ${idOf(1)}`);
     expect([referenceToAgent("Claude Code"), referenceToAgent("Codex")].map(lineOf)).toEqual(["claude", "codex"]);
     for (const other of ["agent:", "agent:bash", "agent:claude --print", "agent:claude\n", undefined, "", idOf(1), `conversation:claude:${idOf(1)}; rm -rf ~`, "conversation:claude:x", `conversation:bash:${idOf(1)}`]) expect(lineOf(other)).toBeNull();
+  });
+
+  it("say which agent somebody used last in a project, wherever in it they are", async () => {
+    let there = ["claude", "codex"];
+    const projects = [{ folder: "/p/shop-api", at: 3, agents: ["Claude Code"] }, { folder: "/p/shop", at: 2, agents: ["Codex", "Claude Code"] }, { folder: "C:\\p\\shop", at: 1, agents: ["Codex"] }];
+    vi.stubGlobal("window", { electron: { ipcRenderer: { invoke: async () => projects, checkCommand: async (name: string) => there.includes(name) } } });
+    for (const folder of ["/p/shop", "/p/shop/src/cart", "C:\\p\\shop\\src"]) expect(await installedAgents(folder)).toEqual(["Codex", "Claude Code"]);
+    for (const folder of ["/p/shop-api", "/p/shop-web", undefined]) expect(await installedAgents(folder)).toEqual(["Claude Code", "Codex"]);
+    there = ["claude"];
+    expect(await installedAgents("/p/shop")).toEqual(["Claude Code"]);
+    vi.unstubAllGlobals();
   });
 
   it("bring their agent back in a new shell, also where agents do not come back by themselves", async () => {
