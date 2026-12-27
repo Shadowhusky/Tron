@@ -194,7 +194,8 @@ test("the branch says when all is well, and lists every check", async () => {
   await expect(list).toContainText("3 of 4");
   // The box says what the list says.
   await expect(card()).toContainText("1 of 4 checks failed");
-  await expect(list.getByRole("menuitem")).toHaveText([/^units/, /^a check whose name/, "1 passed", "Have an agent fix it"]);
+  await expect(list.getByRole("menuitem")).toHaveText([/^units/, /^a check whose name/, "1 passed", "1 skipped", "Have an agent fix it"]);
+  await expect(list.getByRole("menuitemcheckbox")).toHaveText("Fix and push until they pass");
   await expectTidy(page, "the checks of a branch");
   await look(page, "checks-list");
   await list.getByRole("menuitem", { name: /^units/ }).click();
@@ -209,10 +210,11 @@ test("the branch says when all is well, and lists every check", async () => {
 });
 
 test("what has failed can start again, here or on GitHub, and the box follows", async () => {
-  github.checks({ units: "failure", lint: "success" });
+  github.checks({ units: "failure", lint: "success", mac: "cancelled" });
   await run(PUSH);
-  await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
+  await expect(card()).toContainText("1 of 3 checks failed", { timeout: 15_000 });
   await branch().click();
+  await expect(page.getByRole("menuitem", { name: "1 cancelled" })).toBeVisible();
   await expect(page.getByTestId("repeat-checks")).toHaveText("Run failed checks again");
   const starts = await page.getByRole("menuitem").evaluateAll((all) => all.map((item) => {
     const words = document.createRange();
@@ -231,8 +233,15 @@ test("what has failed can start again, here or on GitHub, and the box follows", 
   await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
   github.checks({ units: null, lint: "success" }, { round: 2 });
   await expect(card()).toHaveCount(0, { timeout: 15_000 });
-  github.checks({ units: "success", lint: "success" }, { round: 2 });
-  await expect(branch().locator(".state-slot svg")).toBeVisible({ timeout: 15_000 });
+  // Nothing has failed, but that is no check mark yet.
+  github.checks({ units: "cancelled", lint: "success" }, { round: 2 });
+  await expect(branch().locator(".lucide-ban")).toBeVisible({ timeout: 15_000 });
+  await branch().click();
+  await expect(page.getByTestId("repeat-checks")).toHaveText("Run cancelled checks again");
+  await look(page, "checks-cancelled");
+  await page.keyboard.press("Escape");
+  github.checks({ units: "success", lint: "success" }, { round: 3 });
+  await expect(branch().locator(".lucide-check")).toBeVisible({ timeout: 15_000 });
 });
 
 test("what has failed is still there when Tron starts again", async () => {

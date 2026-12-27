@@ -147,15 +147,20 @@ it("the end of a log is what the step that failed has printed", () => {
 });
 
 it.each([
-  [17, 9, 9, [], false, "9 of 17 checks are through"],
-  [17, 9, 8, ["units"], false, "1 of 17 checks failed"],
-  [17, 17, 17, [], true, "All 17 checks passed"],
-  [1, 1, 1, [], true, "The check passed"],
-  [1, 1, 0, ["units"], true, "The check failed"],
-  [17, 17, 15, [], true, "15 of 17 checks passed, the others were skipped or cancelled"],
-  [2, 2, 0, [], true, "The checks were skipped or cancelled"],
-])("of %i checks %i are through, %i passed and %j failed", (total, done, passed, failed, isOver, says) => {
-  expect(sayChecks({ total, done, passed, failed, isOver })).toBe(says);
+  [17, 9, 9, [], 0, false, "9 of 17 checks are through"],
+  [17, 9, 8, ["units"], 0, false, "1 of 17 checks failed"],
+  [17, 17, 17, [], 0, true, "All 17 checks passed"],
+  [1, 1, 1, [], 0, true, "The check passed"],
+  [1, 1, 0, ["units"], 0, true, "The check failed"],
+  [17, 17, 15, [], 0, true, "15 of 17 checks passed, the others were skipped"],
+  [2, 2, 0, [], 0, true, "The checks were skipped"],
+  [17, 17, 15, [], 2, true, "15 of 17 checks passed, 2 were cancelled"],
+  [17, 17, 12, [], 1, true, "12 of 17 checks passed, one was cancelled"],
+  [17, 17, 14, ["units"], 2, true, "1 of 17 checks failed"],
+  [9, 9, 0, [], 9, true, "All 9 checks were cancelled"],
+  [1, 1, 0, [], 1, true, "The check was cancelled"],
+])("of %i checks %i are through, %i passed, %j failed and %i were cancelled", (total, done, passed, failed, cancelled, isOver, says) => {
+  expect(sayChecks({ total, done, passed, failed, cancelled, isOver })).toBe(says);
 });
 
 describe("the checks of a branch", () => {
@@ -211,7 +216,7 @@ describe("the checks of a branch", () => {
     // Every session in that folder looks, and it belongs to the first.
     for (const sessionId of ["a", "b"]) await checks.look({ sessionId, cwd: shop });
     await expect.poll(() => checks.list()[0]?.isOver, { timeout: 10_000 }).toBe(true);
-    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, runs: 0, passed: 1, failed: ["units"], asks: 0, isOver: true, since: expect.any(Number), says: "1 of 2 checks failed", isNews: true }]);
+    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, runs: 0, passed: 1, failed: ["units"], asks: 0, cancelled: 0, isOver: true, since: expect.any(Number), says: "1 of 2 checks failed", isNews: true }]);
     expect(told.map(([now]) => (now ? `${now.done} of ${now.total}` : "-"))).toEqual(["-", "0 of 2", "1 of 2", "2 of 2"]);
     const count = hub.asked.length;
     await new Promise((done) => setTimeout(done, 100));
@@ -390,6 +395,22 @@ describe("the checks of a branch", () => {
       await expect.poll(() => after.list()).toMatchObject([{ keeps: 3, isOver: true, isNews: false }]);
       expect(await pushAgain(after)).toMatchObject({ keeps: 3 });
     });
+  });
+
+  it("can be started again too when they were cancelled, and are no success", async () => {
+    const sha = commit("one");
+    pushed(sha);
+    const hub = github([run("units", "success", 1), run("mac", "cancelled", 2), run("docs", "skipped", 3)]);
+    const checks = checksWith(hub);
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list()).toMatchObject([{ passed: 1, cancelled: 1, failed: [], isOver: true, isNews: true, says: "1 of 3 checks passed, one was cancelled" }]);
+    const found = await checks.of({ cwd: shop });
+    expect(found).toMatchObject({ mayRepeat: true });
+    expect(found!.checks.map(({ name, state }) => `${name} ${state}`)).toEqual(["mac cancelled", "units passed", "docs skipped"]);
+    hub.answers.push([run("units", "success", 4), run("mac", "success", 5), run("docs", "skipped", 6)]);
+    expect(await checks.repeat({ sessionId: "a", cwd: shop, sha })).toBeNull();
+    expect(checks.list()).toMatchObject([{ cancelled: 0, done: 2, isOver: false, isNews: false }]);
+    await expect.poll(() => checks.list()[0].says, { timeout: 5_000 }).toBe("2 of 3 checks passed, the others were skipped");
   });
 
   it("say why GitHub does not start them again", async () => {

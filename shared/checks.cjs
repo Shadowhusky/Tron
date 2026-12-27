@@ -150,7 +150,7 @@ const pageOf = (...addresses) => addresses.find((address) => /^https?:\/\//i.tes
 const stateOf = (status, conclusion) =>
   status === "waiting" || conclusion === "action_required" ? "asks"
   : status !== "completed" ? (status === "in_progress" ? "runs" : "waits")
-  : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : "skipped";
+  : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : conclusion === "cancelled" ? "cancelled" : "skipped";
 /** `job`: its log can be read, and it belongs to this `run`. */
 function readRun({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) {
   const [, run, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(details_url ?? url ?? "") ?? [];
@@ -167,15 +167,15 @@ const readStatus = ({ context, state, created_at, updated_at, target_url }) => (
 
 const isOver = ({ state }) => state !== "runs" && state !== "waits";
 /** Nothing more comes, and nobody has to do anything about it. */
-const isSettled = (said) => !!said?.isOver && !said.failed.length && !said.asks;
-/** What has failed and can start again: on GitHub's own machines, once everything of that run is through. */
+const isSettled = (said) => !!said?.isOver && !said.failed.length && !said.asks && !said.cancelled;
+/** What did not get through and can start again: on GitHub's own machines, once everything of that run is over. */
 function repeatable(checks) {
   const goesOn = new Set(checks.filter((check) => !isOver(check) || check.state === "asks").map(({ run }) => run));
-  return checks.filter(({ state, run }) => state === "failed" && run && !goesOn.has(run));
+  return checks.filter(({ state, run }) => (state === "failed" || state === "cancelled") && run && !goesOn.has(run));
 }
 /** What GitHub itself says, without what `gh` puts around it. */
 const wordsOf = ({ message }) => message.split("\n")[0].replace(/^gh: /, "").replace(/ ?\(HTTP \d+\)$/, "");
-const ORDER = ["failed", "asks", "runs", "waits", "passed", "skipped"];
+const ORDER = ["failed", "asks", "runs", "waits", "cancelled", "passed", "skipped"];
 
 /** Everything that was checked for a commit, what has failed first. `isOver`: nothing more will come. */
 async function readChecks(ask, { host, repo, sha }) {
@@ -197,12 +197,14 @@ async function readChecks(ask, { host, repo, sha }) {
 }
 
 /** How the checks go or went, for everybody who shows it. */
-function sayChecks({ total, done, passed, failed, asks = 0, isOver }) {
+function sayChecks({ total, done, passed, failed, asks = 0, cancelled = 0, isOver }) {
   if (failed.length) return total === 1 ? "The check failed" : `${failed.length} of ${total} checks failed`;
   if (!isOver) return `${done} of ${total} checks are through`;
   if (asks) return `${passed} of ${total} checks passed, ${asks === 1 ? "one waits" : `${asks} wait`} for your yes on GitHub`;
   if (passed === total) return total === 1 ? "The check passed" : `All ${total} checks passed`;
-  return passed ? `${passed} of ${total} checks passed, the others were skipped or cancelled` : "The checks were skipped or cancelled";
+  if (cancelled === total) return total === 1 ? "The check was cancelled" : `All ${total} checks were cancelled`;
+  if (cancelled) return `${passed} of ${total} checks passed, ${cancelled === 1 ? "one was" : `${cancelled} were`} cancelled`;
+  return passed ? `${passed} of ${total} checks passed, the others were skipped` : "The checks were skipped";
 }
 
 /** What a log says about the failure: without the time before every line, and without what comes after it. */
@@ -344,7 +346,7 @@ class Checks {
   #say(mine, { checks, isOver: isDone }) {
     const { sessionId, top, branch, sha, host, repo } = mine.place;
     const inState = (wanted) => checks.filter(({ state }) => state === wanted);
-    const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length };
+    const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length, cancelled: inState("cancelled").length };
     const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: mine.since, ...numbers, says: sayChecks(numbers) };
     if (isSettled(now)) this.#keeps.delete(mine.key);
     this.#tellOf(mine, now);
@@ -434,7 +436,7 @@ class Checks {
     return place?.host && (place.sha ?? place.head) === sha ? { ...place, sha } : null;
   }
 
-  /** Starts again what has failed, like the button on GitHub, and follows it. Returns what stands against it, or null. */
+  /** Starts again what has failed or was cancelled, like the button on GitHub, and follows it. Returns what stands against it, or null. */
   async repeat({ sessionId, cwd, sha }) {
     const place = await this.#placeOf(cwd, sha);
     if (!place) return "Something newer was pushed to this branch.";

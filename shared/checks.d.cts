@@ -1,5 +1,5 @@
-/** `waits`: for a machine. `asks`: somebody has to allow it on GitHub first. */
-export type State = "waits" | "runs" | "asks" | "passed" | "failed" | "skipped";
+/** `waits`: for a machine. `asks`: somebody has to allow it on GitHub first. `cancelled`: by somebody, or because no machine was free. */
+export type State = "waits" | "runs" | "asks" | "passed" | "failed" | "cancelled" | "skipped";
 export interface Check {
   name: string;
   state: State;
@@ -25,6 +25,7 @@ export interface Followed {
   /** The names of those that have failed. */
   failed: string[];
   asks: number;
+  cancelled: number;
   /** Nothing more will come by itself. */
   isOver: boolean;
   since: number;
@@ -42,7 +43,7 @@ export interface Found {
   sha: string;
   url: string;
   checks: Check[];
-  /** Some of what has failed can be started again. */
+  /** Some of what has failed or was cancelled can be started again. */
   mayRepeat?: boolean;
   /** An agent gets by itself what fails. */
   keeps?: boolean;
@@ -88,5 +89,5 @@ export function endOf(log: string): { text: string; end: string };
 export function hostsOf(env: Record<string, string | undefined>): Promise<Set<string>>;
 export function pushedIn(cwd: string, env: Record<string, string>): Promise<Place | null>;
 export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<{ checks: Check[]; isOver: boolean }>;
-export function sayChecks(numbers: Pick<Followed, "total" | "done" | "passed" | "failed" | "isOver"> & { asks?: number }): string;
+export function sayChecks(numbers: Pick<Followed, "total" | "done" | "passed" | "failed" | "isOver"> & { asks?: number; cancelled?: number }): string;
 export function repositoryAt(address?: string): { host: string; repo: string } | null;

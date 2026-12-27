@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { install, type Agents } from "./agents";
 
-type Outcome = "success" | "failure" | "skipped" | null;
+type Outcome = "success" | "failure" | "cancelled" | "skipped" | null;
 
 const GH = String.raw`const fs = require("node:fs");
 const path = require("node:path");
@@ -17,7 +17,7 @@ if (why === "away") fail("error connecting to api.github.com");
 const began = new Date(Date.now() - 8 * 60_000).toISOString();
 const log = /actions\/jobs\/(\d+)\/logs/.exec(what);
 if (what.endsWith("/rerun-failed-jobs")) {
-  for (const name in checks) if (checks[name] === "failure") checks[name] = null;
+  for (const name in checks) if (/failure|cancelled/.test(checks[name])) checks[name] = null;
   fs.writeFileSync(at("github.json"), JSON.stringify({ checks, round: round + 1 }));
 } else if (log) {
   const line = (text) => began.replace("Z", "0000Z") + " " + text;

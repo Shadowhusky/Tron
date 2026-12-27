@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Ban, Check } from "lucide-react";
 import type { State } from "../../../shared/checks.cjs";
 
 /** Only what goes on turns. What waits, for a machine or for a yes, stands still. */
@@ -8,6 +8,7 @@ const SIGNS: Record<State, ReactNode> = {
   runs: <i className="spinner" />,
   waits: <i className="dot" data-off />,
   asks: <i className="dot" data-off />,
+  cancelled: <Ban />,
   passed: <Check />,
   skipped: <Check />,
 };

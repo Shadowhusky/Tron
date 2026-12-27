@@ -20,7 +20,8 @@ export function useChecksHere(sessionId: string): Followed | undefined {
   return useFollowed().find(({ top, branch }) => top === summary?.top && branch === summary.branch);
 }
 
-export const stateOf = ({ failed, asks, isOver, runs }: Followed): State => (failed.length ? "failed" : !isOver ? (runs ? "runs" : "waits") : asks ? "asks" : "passed");
+export const stateOf = ({ failed, asks, cancelled, isOver, runs }: Followed): State =>
+  failed.length ? "failed" : !isOver ? (runs ? "runs" : "waits") : asks ? "asks" : cancelled ? "cancelled" : "passed";
 
 /** The same when something has failed, for the session that has pushed it, or for all of them once that is closed. */
 export function useFailedHere(sessionId: string): Followed | undefined {
