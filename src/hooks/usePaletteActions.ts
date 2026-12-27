@@ -70,6 +70,7 @@ export function usePaletteActions(options: Options): PaletteAction[] {
     const actions: (PaletteAction | false | undefined)[] = [
       { id: "new", label: "New session", hint: key("newTab"), section: "Sessions and panes", run: () => void createTab() },
       !isSshOnly() && { id: "start-agent", label: "Start an agent in a project", section: "Sessions and panes", run: onStart },
+      onTerminal && local && !isSshOnly() && { id: "two", label: "Let two agents try something", section: "Sessions and panes", run: send("tron:letTwoTry", { sessionId: activeSessionId }) },
       { id: "overview", label: "See every session", hint: key("overview"), section: "Sessions and panes", run: onOverview },
       { id: "next-calling", label: "Go to the session that waits for you", hint: key("nextCalling"), section: "Sessions and panes", run: onNext },
       { id: "connect", label: "Connect a machine", section: "Sessions and panes", run: onConnect },

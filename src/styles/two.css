@@ -47,6 +47,10 @@
 .two-said { flex-shrink: 0; max-height: 34%; margin: 8px 0 10px; padding: 0 var(--inset); overflow: hidden auto; font-size: 14.5px; line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .terminal-pane:not([data-layout="beside"]) > .two-compare { grid-auto-flow: row; grid-template-rows: auto minmax(0, 1fr); gap: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg) padding-box; overflow: hidden; }
 .terminal-pane:not([data-layout="beside"]) .two-work { border: 0; border-radius: 0; }
+/* The switch above says whose it is. */
+.terminal-pane:not([data-layout="beside"]) .two-work h2 { position: absolute; opacity: 0; }
+.terminal-pane:not([data-layout="beside"]) .two-work > header { min-height: 32px; }
+@media (max-width: 599px) { .terminal-pane > .two-compare { border: 0 !important; border-radius: 0 !important; } }
 .two-which { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 10px 0; padding: 3px; border-radius: 10px; background: var(--field); }
 .two-which > button { min-height: 32px; padding: 4px 12px; overflow: hidden; border-radius: 7px; color: var(--ink-2); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .two-which > [aria-selected="true"] { background: var(--raised); box-shadow: var(--rest); color: var(--ink); }

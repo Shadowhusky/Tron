@@ -326,6 +326,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     pending: pendingCommand ? { command: pendingCommand, kind: pendingKind, place: pendingPlace } : null,
     replying, always, thinks, queue: waiting, paused, model: { provider, model }, abilities: abilities ?? null, open, made,
   }), [open, made, conversation, working, thinking, pendingCommand, pendingKind, pendingPlace, replying, always, thinks, waiting, paused, provider, model, abilities]);
+  const two = useTwo(sessionId, session);
   useSharedConversation(sessionId, session, now, {
     ask: ({ prompt, mode = "agent", images = [], attachment = null }) => {
       if (agent.isRunningNow()) queue.add({ type: "agent", content: prompt, images, mode, attachment });
@@ -347,6 +348,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     },
     add: queue.add,
     turn: ({ id, way }) => turn(sessionId, id, way),
+    two: ({ request, images = [], attachment = null }) => two.letTwoTry(request, { images, attachment }),
+    keep: ({ id, side }) => two.keep(id, side),
     queue: ({ does, id = null, content = "", ids = [] }) => {
       const { actions, items } = queue;
       if (does === "order") actions.reorder([...items].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
@@ -453,7 +456,6 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     offerMenu({ x: e.clientX, y: e.clientY });
   };
 
-  const two = useTwo(sessionId, session);
   const silent = useSlow(!online, NO_ANSWER_MS);
   const notKept = useNotKept();
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());

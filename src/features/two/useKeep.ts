@@ -7,6 +7,7 @@ import { lookAgain } from "../changes/requests";
 import type { Done } from "./tries";
 import { forgetAlong } from "./useLetTwoTry";
 
+export const sayBothStay = () => toast("Both copies stay for a week, in the menu of the branch.");
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 
 /** Brings what one of two did into this folder, and ends both. */
@@ -25,7 +26,8 @@ export function useKeep(sessionId: string) {
       forgetAlong(tried);
       lookAgain(sessionId);
       if (state === "done") tellBrought({ id, sessionId, name, files: names.length });
-      toast(state === "done" ? "Both copies stay for a week, in the menu of the branch." : `${name} has changed nothing, so nothing is new here.`);
+      if (state === "done") sayBothStay();
+      else toast(`${name} has changed nothing, so nothing is new here.`);
       return null;
     } catch (error) {
       return sayCopyError(error, "The changes could not be brought here.");

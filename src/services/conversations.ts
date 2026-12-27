@@ -23,6 +23,10 @@ export interface Acts {
   add(item: Omit<QueueItem, "id">): void;
   /** Takes back what a request changed, or does it again. */
   turn(about: { id: string; way: "undo" | "redo" }): Promise<void>;
+  /** Lets two agents try it. Gives back what was in the way. */
+  two(about: { request: string; images?: AttachedImage[]; attachment?: Attachment | null }): Promise<string | null>;
+  /** Keeps the work of one of these two, and gives back what was in the way. */
+  keep(about: { id: string; side: number }): Promise<string | null>;
   queue(about: { does: "change" | "remove" | "tellNow" | "hold" | "resume" | "clear" | "order"; id?: string | null; content?: string; ids?: string[] }): void;
 }
 

@@ -19,7 +19,9 @@ type Machine = { key: string; name: string; colour: string };
 /** Why a session of this computer has no shell, see `TerminalSession.noShell`. */
 type NoShell = Partial<Record<"why" | "text" | "folder" | "drive", string>> & { isClosed?: boolean };
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
-type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; noShell?: NoShell; isFront?: boolean; agent?: string; from?: From };
+type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; noShell?: NoShell; isFront?: boolean; agent?: string; from?: From; attempt?: Attempt };
+/** One of two agents that try the same for another session, see `Attempt` in src/types. */
+type Attempt = { id: string; of: string; side: number; agent: string; copy: string; toldAt?: number; doneAt?: number };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -175,7 +177,11 @@ const answers = {
   "app.foreground": (asked: Asked) => (opened(asked), call("foreground", asked.id)),
   "app.atPrompt": (asked: Asked) => (opened(asked), call("atPrompt", asked.id)),
   "app.clearHistory": (asked: Asked) => (opened(asked), call("clearHistory", asked.id)),
-  "app.changes": ({ id, client, asked }: Asked & { asked: Parameters<typeof answerChanges>[0] }) => (opened({ id, client }), answerChanges({ ...asked, sessionId: id }, screenOf(client))),
+  /** The work of two agents is compared without opening their sessions, so reading is for whoever knows of a session. */
+  "app.changes": ({ id, client, asked }: Asked & { asked: Parameters<typeof answerChanges>[0] }) => {
+    if (!/^(read|lines)$/.test(asked?.call)) opened({ id, client });
+    return answerChanges({ ...asked, sessionId: id }, screenOf(client));
+  },
   "app.run": (asked: Asked & { command: string }) => (opened(asked), call("run", asked.id, String(asked.command))),
   /** Without a password among them. A device can only ask to be connected, see `app.connect`. */
   "app.machines": machines.lent,
@@ -266,8 +272,9 @@ export function registerElsewhereHandlers(window: typeof page) {
     goesOn({ works: works === true, asks: asks === true });
     named = (Array.isArray(sessions) ? sessions : [])
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
-      .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, noShell, isFront, agent, from }) => ({
+      .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, noShell, isFront, agent, from, attempt }) => ({
         id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(hasNews === true && { isNew: true }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
+        ...(attempt && { attempt: { id: String(attempt.id), of: String(attempt.of), side: Number(attempt.side), agent: String(attempt.agent).slice(0, 40), copy: String(attempt.copy).slice(0, 4_000), ...(attempt.toldAt && { toldAt: Number(attempt.toldAt) }), ...(attempt.doneAt && { doneAt: Number(attempt.doneAt) }) } }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),

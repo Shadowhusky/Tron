@@ -502,6 +502,16 @@ export const Box = memo(function Box(props: BoxProps) {
     focus();
   });
   const onSteerNow = useHandler(() => send(undefined, true));
+  const offerTwo = useHandler((e: Event) => {
+    if ((e as CustomEvent<{ sessionId: string }>).detail.sessionId !== sessionId) return;
+    if (canTwo) return onChoose("two");
+    setProblem(two ? "Two agents are at something already. Keep one of them first." : "Two agents need a project with Git and at least one commit.");
+    focus();
+  });
+  useEffect(() => {
+    window.addEventListener("tron:letTwoTry", offerTwo);
+    return () => window.removeEventListener("tron:letTwoTry", offerTwo);
+  }, [offerTwo]);
 
   const takeOffer = () => {
     if (!offer) return;

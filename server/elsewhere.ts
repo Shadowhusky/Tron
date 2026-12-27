@@ -202,6 +202,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.create") return isOpen ? open(id, client, push) : far.has(id) ? closed() : undefined;
   if (channel === "app.open") return isOpen ? open(id, client, push) : closed();
   if (channel === "terminal.lastSaid" && isOpen) return lastSaidInApp(id);
+  if (channel === "changes" && isOpen) return askApp("app.changes", { id, client, asked: more });
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", { ...asked, atHome: more?.atHome === true });
@@ -225,7 +226,6 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "terminal.atPrompt") return askApp("app.atPrompt", asked);
   if (channel === "terminal.clearHistory") return askApp("app.clearHistory", asked);
   if (channel === "terminal.getCompletions") return askApp<string | null>("app.cwd", asked).then((cwd) => shellWords.complete(more?.prefix ?? "", cwd || os.homedir()));
-  if (channel === "changes") return askApp("app.changes", { ...asked, asked: more });
   if (channel === "terminal.setHistory") return askApp("app.putAbove", { ...asked, history: more?.history });
   if (channel === "terminal.execInTerminal") return askApp("app.run", { ...asked, command: more?.command });
   return undefined;

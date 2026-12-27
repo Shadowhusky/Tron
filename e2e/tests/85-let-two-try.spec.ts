@@ -4,12 +4,16 @@ import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { test, expect, launchTron, quitTron, VERSION } from "../fixtures/app";
 import { Agents } from "../helpers/agents";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
+import { keyOf } from "../helpers/keys";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { removeFolder } from "../helpers/shell";
 import { expectTidy } from "../helpers/tidy";
 
 /** The same request for two agents, each in a copy of the project. Somebody compares them, and keeps one. */
+
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
 const REQUEST = "Round the totals once at the end, not per item";
@@ -68,6 +72,12 @@ test.afterEach(async () => {
   removeFolder(profile);
 });
 
+const askSearchForTwo = async () => {
+  await page.keyboard.press(keyOf("commandPalette"));
+  await expect(page.getByTestId("command-palette-input")).toBeFocused();
+  await page.keyboard.type("two agents");
+  await page.keyboard.press("Enter");
+};
 async function letTwoTry() {
   await pane().locator(sel.keyMenu).click();
   await page.locator(sel.keyOption("two")).click();
@@ -131,4 +141,103 @@ test("two agents try the same in copies, and what one of them did comes back", a
   await page.locator(".notice").getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => inShop("src/cart.ts")).toBe(CART);
   expect(inShop("src/invoice.ts")).toBe("export const invoice = 2;\n");
+});
+
+test("a phone lets two try as well, compares them one at a time and decides", async ({ browser }) => {
+  await servingFromApp(page, async (url, ipc) => {
+    const phone = await signedInBrowser(browser, url, ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const there = phone.locator(sel.activeTab);
+    await expectScreen(there.locator(".xterm-screen"), 15_000).toMatch(/\S/);
+    await expect(there.getByTestId("pane-branch").or(there.locator(".pane-detail")).first()).toBeVisible();
+    await there.locator(sel.keyMenu).tap();
+    await phone.locator(sel.keyOption("two")).tap();
+    await there.locator(sel.boxText).fill(REQUEST);
+    await there.locator(sel.key).tap();
+    const both = there.getByTestId("two-cards").getByRole("button");
+    await expect(both).toHaveCount(2);
+    await expect(both.first()).toContainText("I look at the cart first.", { timeout: 40_000 });
+    await expectTidy(phone, "two agents at work, seen from a phone");
+    await look(phone, "two-phone-work");
+    // They are in the app, where the computer sees the same.
+    await expect(page.locator(".session-name")).toHaveText(["shop", "Claude Code", "Codex"]);
+    await expect(cards()).toHaveCount(2);
+
+    await expect(there.locator(sel.key)).toHaveText("Compare", { timeout: 40_000 });
+    await expect(both.last()).toContainText("2 files +4 −3");
+    await there.locator(sel.key).tap();
+    const works = phone.getByTestId("two-work");
+    await expect(works).toHaveCount(1);
+    await expect(works).toContainText("const subtotal = sum(cart.items);");
+    await expectTidy(phone, "the work of two agents, one at a time");
+    await look(phone, "two-phone-compare");
+    await phone.getByRole("tab", { name: "Codex" }).tap();
+    await expect(works).toContainText("money.ts");
+    await phone.waitForTimeout(600);
+    await there.getByTestId("keep-which").getByRole("button", { name: /Codex/ }).tap();
+    await expect(works).toHaveCount(0, { timeout: 15_000 });
+    await expect(both).toHaveCount(0);
+    expect(inShop("src/cart.ts")).toBe(OTHERS);
+    expect(inShop("src/money.ts")).toContain("roundMoney");
+    await expect(page.locator(".session-name")).toHaveText(["shop"]);
+  });
+});
+
+test("whoever of the two asks something is seen from there, and a file that is in the way stops nothing else", async () => {
+  agents.turns({ [REQUEST]: [{ uses: ["Bash", { command: "npm test" }], asks: true }, { ends: "Done with the totals." }] });
+  await letTwoTry();
+  await expect(cards().first()).toContainText("Needs you", { timeout: 30_000 });
+  await look(page, "two-asks");
+  await cards().first().click();
+  await expect(page.locator(".session-row[data-here] .session-name")).toHaveText("Claude Code");
+  await expectScreen(pane().locator(".xterm-screen")).toContain("Do you want to proceed?");
+  await pane().locator(".xterm-screen").click();
+  await page.keyboard.press("Enter");
+  await expectScreen(pane().locator(".xterm-screen"), 20_000).toContain("Done with the totals.");
+  await page.locator(".session-open", { hasText: "shop" }).click();
+  await expect(key()).toHaveText("Compare", { timeout: 40_000 });
+
+  // Meanwhile somebody has changed the same lines here.
+  const mine = CART.replace("round(sum(cart.items))", "ceil(sum(cart.items))");
+  fs.writeFileSync(path.join(shop, "src/cart.ts"), mine);
+  await key().click();
+  await page.waitForTimeout(600);
+  await page.keyboard.press("2");
+  await expect(pane().getByTestId("keep-which").getByRole("alert")).toHaveText("Nothing was brought here. cart.ts was changed in both places.", { timeout: 15_000 });
+  await expectTidy(page, "a file in the way of what is kept");
+  await look(page, "two-blocked");
+  expect(inShop("src/cart.ts")).toBe(mine);
+  expect(fs.existsSync(path.join(shop, "src/money.ts"))).toBe(false);
+  await expect(page.locator(".session-name")).toHaveText(["shop", "Claude Code", "Codex"]);
+});
+
+test("the search leads there too, and where it cannot work it says why", async () => {
+  await askSearchForTwo();
+  await expect(key()).toHaveText("Let two try");
+  await expect(box()).toBeFocused();
+  await expect(box()).toHaveAccessibleName("Say what both should try");
+  await box().fill("cd /");
+  await pane().locator(sel.keyMenu).click();
+  await page.locator(sel.keyOption("run")).click();
+  await box().press("Enter");
+  await expect(pane().getByTestId("pane-branch")).toHaveCount(0, { timeout: 15_000 });
+  await askSearchForTwo();
+  await expect(pane().getByText("Two agents need a project with Git and at least one commit.")).toBeVisible();
+  await expect(box()).toBeFocused();
+});
+
+test("where only one agent is installed it tries twice, and one that is closed takes nothing with it", async () => {
+  for (const name of ["codex", "codex.cmd", "codex.cjs"]) fs.rmSync(path.join(agents.bin, name), { force: true });
+  // The computer that runs the tests may have a real one.
+  for (const file of [".zshrc", ".bashrc", ".bash_profile"]) fs.writeFileSync(path.join(agents.home, file), `PATH="$HOME/bin:/usr/bin:/bin:/usr/sbin:/sbin"\n`);
+  await letTwoTry();
+  await expect(cards()).toHaveText([/^Claude Code 1/, /^Claude Code 2/]);
+  await expect(page.locator(".session-name")).toHaveText(["shop", "Claude Code 1", "Claude Code 2"], { timeout: 30_000 });
+  await expect.poll(() => agents.starts.length, { timeout: 20_000 }).toBe(2);
+  // One of them is closed, and nothing is left to compare.
+  await page.locator(".session-row", { hasText: "Claude Code 2" }).hover();
+  await page.locator(".session-row", { hasText: "Claude Code 2" }).locator(sel.sessionClose).click();
+  const sure = page.getByRole("dialog").getByRole("button", { name: "Close" });
+  await expect(sure.or(cards())).toHaveCount(1);
+  if (await sure.isVisible()) await sure.click();
+  await expect(cards()).toHaveCount(1);
 });

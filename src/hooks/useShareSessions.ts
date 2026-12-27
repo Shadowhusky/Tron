@@ -87,6 +87,7 @@ export function useShareSessions() {
           ...(news.has(id) && { isNew: true }),
           ...(agents[id] && { agent: agents[id] }),
           ...(session.from && { from: { name: session.from.name, kind: session.from.kind } }),
+          ...(session.attempt && { attempt: session.attempt }),
         }];
       }),
     });

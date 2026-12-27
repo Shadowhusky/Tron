@@ -1,5 +1,5 @@
 import { IPC } from "../constants/ipc";
-import type { AppMachine, TerminalSession } from "../types";
+import type { AppMachine, Attempt, TerminalSession } from "../types";
 import { isElectronApp } from "../utils/platform";
 import { lookAgain } from "./conversations";
 import { isFromApp } from "./mode";
@@ -29,6 +29,8 @@ export interface AppSession {
   agent?: string;
   /** The device that it was begun on, until somebody opens it at the computer. */
   from?: { name: string; kind: string };
+  /** One of two agents that try the same for another session. */
+  attempt?: Omit<Attempt, "request">;
 }
 
 const NONE: AppSession[] = [];
