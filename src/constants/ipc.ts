@@ -147,6 +147,7 @@ export const IPC = {
   CONFIG_GET_SYSTEM_PATHS: "config.getSystemPaths",
   STORAGE_KEYCHAIN: "storage.keychain",
   STORAGE_BROKEN: "storage.broken",
+  STORAGE_TROUBLE: "storage.trouble",
 
   // Sync Tabs — invoke
   SYNC_TABS_READ: "savedTabs.read",

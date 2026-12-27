@@ -1,6 +1,7 @@
-import { app, safeStorage } from "electron";
+import { app, BrowserWindow, safeStorage } from "electron";
 import { randomBytes } from "crypto";
 import path from "path";
+import files from "../shared/files.cjs";
 import secrets from "../shared/secrets.cjs";
 import stores from "../shared/stores.cjs";
 import { noteTrouble } from "./trouble";
@@ -67,6 +68,8 @@ const options = {
   },
   onError: (error: unknown) => noteTrouble("A file could not be saved", error),
 };
+
+files.onTrouble((why) => BrowserWindow.getAllWindows().forEach((win) => win.webContents.send("storage.trouble", why)));
 
 export const keptFile = <T>(file: string) => new stores.KeptFile<T>(file, options);
 export const sessionsFile = (file: string) => new stores.SessionsFile(file, options);

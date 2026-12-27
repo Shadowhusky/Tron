@@ -1,7 +1,7 @@
 // What terminals printed last, in memory and on disk.
 const fs = require("node:fs");
 const path = require("node:path");
-const { writeFile, writeFileLater } = require("./files.cjs");
+const { note, TRY_AGAIN_MS, writeFile, writeFileLater } = require("./files.cjs");
 const { Sequences } = require("./sequences.cjs");
 
 /** Characters kept of a session. They are held in pieces, and the oldest piece goes first. */
@@ -198,6 +198,7 @@ class HistoryStore {
     this.#pictures.delete(id);
     this.#inMemory.delete(id);
     this.#changed.delete(id);
+    note(this.#file(id));
   }
 
   #left(id, history) {
@@ -221,14 +222,23 @@ class HistoryStore {
     this.#changed.delete(id);
     try {
       writeFile(this.#file(id), this.#left(id, history));
+      note(this.#file(id));
     } catch (error) {
-      notSaved(error);
+      this.#notSaved(id, error);
     }
+  }
+
+  #notSaved(id, error) {
+    console.error("[Terminal] Could not save what a session printed:", error.message);
+    if (!this.#sessions.has(id)) return;
+    note(this.#file(id), error);
+    this.#changed.add(id);
   }
 
   async #saveChanged() {
     const began = Date.now();
     let bytes = 0;
+    let failed = false;
     for (const id of [...this.#changed]) {
       const history = this.#sessions.get(id);
       this.#changed.delete(id);
@@ -237,17 +247,19 @@ class HistoryStore {
       bytes += Buffer.byteLength(text);
       this.#writing = history;
       // Not wanted any more once the session is closed or saved at once.
-      await writeFileLater(this.#file(id), text, () => this.#writing === history).catch(notSaved);
+      await writeFileLater(this.#file(id), text, () => this.#writing === history).then(
+        () => note(this.#file(id)),
+        (error) => {
+          failed = true;
+          this.#notSaved(id, error);
+        },
+      );
     }
     this.#writing = null;
     this.#timer = null;
-    this.#notBefore = began + Math.max(SAVE_EVERY_MS, bytes / BYTES_PER_MS);
+    this.#notBefore = began + Math.max(failed ? TRY_AGAIN_MS : SAVE_EVERY_MS, bytes / BYTES_PER_MS);
     if (this.#changed.size) this.#saveSoon();
   }
-}
-
-function notSaved(error) {
-  console.error("[Terminal] Could not save what a session printed:", error);
 }
 
 module.exports = { SessionHistory, HistoryStore, MOST };

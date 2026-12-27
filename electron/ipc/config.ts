@@ -1,4 +1,5 @@
 import { ipcMain, app } from "electron";
+import files from "../../shared/files.cjs";
 import os from "os";
 import path from "path";
 import { brokenFiles, keptFile, keychainState, sessionsFile } from "../storage";
@@ -47,6 +48,7 @@ export function registerConfigHandlers() {
 
   ipcMain.handle("storage.keychain", keychainState);
   ipcMain.handle("storage.broken", () => brokenFiles);
+  ipcMain.handle("storage.trouble", () => files.trouble());
 
   // --- System Paths ---
   ipcMain.handle("config.getSystemPaths", async () => {

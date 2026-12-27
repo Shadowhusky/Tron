@@ -13,6 +13,7 @@ import { STORAGE_KEYS } from "../constants/storage";
 import { aiService } from "../services/ai";
 import { forgetStoredKeys, withStoredKeys } from "../services/ai/storedKeys";
 import { memory } from "../services/memory";
+import { useNotKept } from "../services/notKept";
 
 export const DEFAULT_AI_BEHAVIOR: AIBehavior = {
   ghostText: true,
@@ -71,6 +72,13 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
   const writeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [saveFailed, setSaveFailed] = useState(false);
+  const notKept = useNotKept();
+  const [reason, setReason] = useState(notKept);
+  // The computer keeps trying, and once that is over it has the settings too.
+  if (reason !== notKept) {
+    setReason(notKept);
+    if (!notKept) setSaveFailed(false);
+  }
   const pending = useRef<Promise<unknown>>(Promise.resolve());
   const revision = useRef(0);
   // Nothing is written over a file that has not been read. What is changed before that goes on top of it.
@@ -252,8 +260,8 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({
       {children}
       {saveFailed && (
         <div role="alert" className="config-error">
-          Settings could not be saved to the host.{" "}
-          <button onClick={() => persistConfig(config, true)}>Retry</button>
+          {notKept || "Your settings could not be saved."}{" "}
+          <button onClick={() => persistConfig(config, true)}>Try again</button>
         </div>
       )}
     </ConfigContext.Provider>

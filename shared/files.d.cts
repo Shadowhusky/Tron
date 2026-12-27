@@ -13,6 +13,9 @@ declare const files: {
   sweep(file: string): void;
   flushAll(): void;
   finishWriting(): void;
+  trouble(): string | null;
+  onTrouble(hear: (why: string | null) => void): void;
+  readonly TRY_AGAIN_MS: number;
   Writer: typeof Writer;
 };
 export = files;

@@ -41,6 +41,7 @@ import { aiService, isProviderUsable } from "../../services/ai";
 import { getRecentCompletedBlocks, type Block } from "../../services/blocks";
 import { actInApp } from "../../services/conversations";
 import { setFocusedSession } from "../../services/panelFocus";
+import { useNotKept } from "../../services/notKept";
 import { checkRemoteConnection } from "../../services/remote-bridge";
 import { getTerminalSelection, readViewportText } from "../../services/terminalBuffer";
 import { useTerminalLink } from "../../services/terminalLink";
@@ -448,6 +449,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
   };
 
   const silent = useSlow(!online, NO_ANSWER_MS);
+  const notKept = useNotKept();
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
   /** How often somebody has sent something to a session that waits for its folder. It would run whenever that is back, so it stays in the box. */
   const [tries, setTries] = useState(0);
@@ -484,6 +486,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     <PaneState busy action={{ label: "Try now", run: retry }}>
       {silent ? "No answer. It may be asleep." : "Reconnecting. Your text is kept."}
     </PaneState>
+  ) : notKept ? (
+    <PaneState>{notKept}</PaneState>
   ) : null;
 
   return (

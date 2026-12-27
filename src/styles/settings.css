@@ -235,7 +235,8 @@
   .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 }
 
-/* Settings that could not be saved, said wherever somebody is. */
+/* Settings that could not be saved. Elsewhere the box says what is the matter. */
+:root:not(:has(.pane.settings)) .config-error { display: none; }
 .config-error {
   position: fixed;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));

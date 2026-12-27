@@ -117,6 +117,22 @@ function sweep(file) {
   }
 }
 
+const TRY_AGAIN_MS = 5_000;
+/** What could not be written last time, with the reason that the system gave. */
+const failing = new Map();
+let hears = () => {};
+/** Why something new is not kept, like "ENOSPC", or null when all of it is. */
+const trouble = () => [...failing.values()].at(-1) ?? null;
+/** `hear` is told whenever that changes. */
+const onTrouble = (hear) => void (hears = hear);
+/** How writing a file went. Without an `error` it is fine, or not wanted any more. */
+function note(file, error) {
+  const before = trouble();
+  if (error) failing.set(file, error.code ?? "EIO");
+  else failing.delete(file);
+  if (trouble() !== before) hears(trouble());
+}
+
 const unsaved = new Set();
 let ending = false;
 
@@ -132,7 +148,7 @@ function finishWriting() {
 }
 process.on("exit", finishWriting);
 
-/** Keeps a file up to date behind the scenes. One write at a time: what changes meanwhile goes into the next. */
+/** Keeps a file up to date behind the scenes. One write at a time: what changes meanwhile goes into the next. What did not work is tried again. */
 class Writer {
   #file;
   #text;
@@ -141,6 +157,7 @@ class Writer {
   #next = null;
   #changed = false;
   #round = 0;
+  #again;
 
   constructor(file, text, onError) {
     this.#file = file;
@@ -170,11 +187,19 @@ class Writer {
     try {
       await writeFileLater(this.#file, this.#text(), () => round === this.#round);
     } catch (error) {
-      this.#onError?.(error);
-      return false;
+      return this.#failed(error);
     }
     if (!this.#changed) unsaved.delete(this);
+    note(this.#file);
     return true;
+  }
+
+  #failed(error) {
+    if (!failing.has(this.#file)) this.#onError?.(error);
+    note(this.#file, error);
+    clearTimeout(this.#again);
+    this.#again = setTimeout(() => this.waiting && void this.save(), TRY_AGAIN_MS).unref();
+    return false;
   }
 
   /** The same without waiting, for the end. */
@@ -185,10 +210,10 @@ class Writer {
     try {
       writeFile(this.#file, this.#text());
     } catch (error) {
-      this.#onError?.(error);
-      return false;
+      return this.#failed(error);
     }
     unsaved.delete(this);
+    note(this.#file);
     return true;
   }
 }
@@ -196,4 +221,4 @@ class Writer {
 /** The app is one archive, and next to it are the files that other programs start. */
 const outside = (file) => file.replace(/([\\/]app\.asar)(?=[\\/])/, "$1.unpacked");
 
-module.exports = { outside, writeFile, writeFileLater, readJson, sweep, Writer, flushAll, finishWriting };
+module.exports = { outside, writeFile, writeFileLater, readJson, sweep, Writer, flushAll, finishWriting, trouble, onTrouble, note, TRY_AGAIN_MS };

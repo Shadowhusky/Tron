@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
 const files: typeof import("../../shared/files.cjs") = require("../../shared/files.cjs");
@@ -133,6 +133,33 @@ describe("writing a file", () => {
     fs.rmdirSync(file);
     expect(writer.flush()).toBe(true);
     expect(onDisk()).toBe("text");
+  });
+
+  it("tries again by itself, and tells what is the matter for as long as it is", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const heard: unknown[] = [];
+    files.onTrouble((why) => heard.push(why));
+    try {
+      const errors: unknown[] = [];
+      fs.mkdirSync(file);
+      const writer = new files.Writer(file, () => "text", (error) => errors.push(error));
+      await writer.save();
+      await vi.advanceTimersByTimeAsync(files.TRY_AGAIN_MS);
+      await writer.save();
+      // Once in the log is enough.
+      expect(errors).toHaveLength(1);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toMatch(/^E[A-Z]+$/);
+      expect(files.trouble()).toBe(heard[0]);
+      fs.rmdirSync(file);
+      await vi.advanceTimersByTimeAsync(files.TRY_AGAIN_MS);
+      await vi.waitFor(() => expect(files.trouble()).toBeNull());
+      expect(onDisk()).toBe("text");
+      expect(heard.at(-1)).toBeNull();
+    } finally {
+      files.onTrouble(() => {});
+      vi.useRealTimers();
+    }
   });
 
   it("always leaves a whole file behind when it is killed", async () => {

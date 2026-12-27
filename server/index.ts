@@ -901,6 +901,7 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
 /** Agents that wait for the end of a limit, in the shells of the app and in those of this server. */
 let waitingInApp: Waiting = {};
 const waiting = () => ({ ...waitingInApp, ...terminal.limits.agents.waiting() });
+files.onTrouble((why) => tellAll("storage.trouble", why));
 terminal.limits.onWaiting = () => tellAll("terminal.waitingChanged", waiting());
 terminal.limits.agents.start();
 
@@ -1219,6 +1220,8 @@ async function answerInvoke(
       return keychainState();
     case "storage.broken":
       return brokenFiles;
+    case "storage.trouble":
+      return files.trouble();
     case "devices.self":
       return sshOnly ? { name: "Tron", kind: "tron" } : computer.introduction();
     case "devices.list":
