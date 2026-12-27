@@ -280,7 +280,12 @@ test("hardly anything goes over the line while an agent works", async ({ browser
       // The real one draws its last line again ten times a second.
       await run(page, runsNode(programs, 'let n = 0; setInterval(() => process.stdout.write(`\\r\\x1b[2K\\x1b[38;5;174m* Cogitating... \\x1b[39m(${Math.floor(++n / 10)}s, ${n * 7} tokens, esc to interrupt)`), 100)'));
       await expectScreen(terminal(phone), 15_000).toContain("Cogitating");
-      await phone.waitForTimeout(3_000);
+      // While nobody does anything the page fetches the rest of itself, once. On a slow computer that takes a while.
+      await expect(async () => {
+        bytes = 0;
+        await phone.waitForTimeout(2_000);
+        expect(bytes).toBeLessThan(5_600);
+      }).toPass({ timeout: 40_000 });
       bytes = 0;
       await phone.waitForTimeout(10_000);
       // Ten megabytes an hour would be 28 KB. It was 470 KB.
