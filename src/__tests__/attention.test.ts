@@ -130,3 +130,18 @@ it("knows several sessions, and forgets one that is closed", async () => {
   await pass(4);
   expect(told).toEqual(["Session a finished", "Session b needs"]);
 });
+
+it("tells how checks went: once when the first has failed, or when all are through", async () => {
+  const said: string[] = [];
+  attention = new Attention(async ({ name, what, says }) => (said.push(`${name} ${what}: ${says}`), "told"));
+  is("idle");
+  const pushed = (sha: string, done: number, failed: string[], since = Date.now()) =>
+    ({ sessionId: "a", top: "/shop", branch: "main", sha, url: "", total: 3, done, passed: done - failed.length, failed, isOver: done === 3, since, says: `${failed.length} failed, ${done} of 3` });
+  attention.checked([pushed("one", 0, [])]);
+  attention.checked([pushed("one", 1, ["units"])]);
+  attention.checked([pushed("one", 3, ["units", "mac"])]);
+  attention.checked([pushed("two", 3, [])]);
+  attention.checked([pushed("two", 3, []), pushed("old", 3, [], Date.now() - 600_000)]);
+  await pass(1);
+  expect(said).toEqual(["Session a finished: 1 failed, 1 of 3", "Session a finished: 0 failed, 3 of 3"]);
+});

@@ -916,6 +916,7 @@ const waiting = () => ({ ...waitingInApp, ...terminal.limits.agents.waiting() })
 let followedInApp: Followed[] = [];
 const followedFor = (clientId: string) => [...followedInApp, ...checks.list().filter(({ sessionId }) => terminal.getSessionOwners().get(sessionId) === clientId)];
 function tellFollowed() {
+  caller.checked([...followedInApp, ...checks.list()]);
   for (const [clientId, ws] of activeConnections) {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "event", channel: "checks.changed", data: followedFor(clientId) }));
   }

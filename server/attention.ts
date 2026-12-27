@@ -1,5 +1,7 @@
 // Notices when an agent begins to wait for somebody, and when it or a long command has finished. What is over in a
 // moment, like an answer that a rule gives, is nothing to call anybody for.
+import path from "path";
+import type { Followed } from "../shared/checks.cjs";
 import type { Ended } from "../shared/programSays.cjs";
 
 export interface Session {
@@ -13,7 +15,7 @@ export interface Session {
 export interface Event extends Pick<Session, "id" | "name" | "asks"> {
   what: "needs" | "finished";
   command?: Ended;
-  /** The last words of an agent that has finished. */
+  /** The last words of an agent that has finished, or how checks went. */
   says?: string;
 }
 /** `here`: somebody was there a moment ago, and may have seen it. */
@@ -27,6 +29,8 @@ const WORTH = 10_000;
 const LATER = 15_000;
 /** Whoever has not touched anything for so long is not there. */
 export const LEFT = 60_000;
+/** Checks that were through before anybody looked are only news right after the push. */
+const JUST = 60_000;
 
 /** Without the ends of lines, which move with the width of a terminal. */
 const letters = (text = "") => text.replace(/\s+/g, "");
@@ -44,6 +48,8 @@ interface Known {
 
 export class Attention {
   #known = new Map<string, Known>();
+  /** What was pushed, and whether there is something to say about it already. */
+  #pushed = new Map<string, boolean>();
   #tell: (event: Event) => Promise<Told>;
 
   constructor(tell: (event: Event) => Promise<Told>) {
@@ -76,6 +82,19 @@ export class Attention {
   ran(id: string, command: Ended) {
     const known = this.#known.get(id);
     if (!known?.working && !known?.needsYou) void this.#say({ id, name: command.command, what: "finished", command });
+  }
+
+  /** What is followed on GitHub. The first check that fails is worth a call, or that all is well in the end. */
+  checked(now: Followed[]) {
+    const before = this.#pushed;
+    this.#pushed = new Map();
+    for (const { sessionId: id, top, branch, sha, since, failed, isOver, says } of now) {
+      const key = `${id} ${branch} ${sha}`;
+      const hasNews = failed.length > 0 || isOver;
+      const isNew = before.has(key) ? !before.get(key) : Date.now() - since < JUST;
+      if (hasNews && isNew) void this.#say({ id, name: this.#known.get(id)?.name || path.basename(top), what: "finished", says });
+      this.#pushed.set(key, hasNews);
+    }
   }
 
   /** The agent is gone, and the prompt is back. */

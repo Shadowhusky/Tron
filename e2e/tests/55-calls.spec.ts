@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
@@ -5,12 +6,15 @@ import type { BrowserContext, BrowserContextOptions, Page } from "@playwright/te
 import { selfSigned } from "../../src/__tests__/fixtures/certificate";
 import { startPushService } from "../../src/__tests__/fixtures/pushService";
 import { expect, test } from "../fixtures/app";
+import { Agents } from "../helpers/agents";
 import { ipcOf, servingFromApp } from "../helpers/appServer";
+import { GitHub } from "../helpers/github";
 import { expectScreen } from "../helpers/screen";
 import { freePort, TestServer } from "../helpers/server";
 import { closeSettings, openSettings } from "../helpers/settings";
 import { sel } from "../helpers/selectors";
-import { runsAs, runsNode } from "../helpers/shell";
+import { onWindows, runsAs, runsNode } from "../helpers/shell";
+import { makeShop } from "../helpers/shop";
 
 /** A device whose page is closed is called when an agent needs somebody, and the call opens the session. */
 
@@ -111,6 +115,31 @@ test.describe("on a server of its own", () => {
     await context.close();
     await new Promise((resolve) => setTimeout(resolve, 4500));
     expect(phone.heard()).toHaveLength(2);
+  });
+
+  test("a phone that has pushed hears how the checks went, while Tron is closed there", async ({ browser }) => {
+    test.skip(onWindows, "GitHub's program is an .exe there, and a stand-in cannot be one");
+    const agents = new Agents(server.home);
+    const github = new GitHub(agents);
+    const shop = makeShop(agents);
+    execFileSync("git", ["remote", "add", "origin", "https://github.com/sam/shop.git"], { cwd: shop });
+    await server.stop();
+    await server.start({ ...agents.env, TRON_TEST_PACE: "0.1" });
+    const phone = service.browser("phone");
+    const context = await browser.newContext(PHONE);
+    await mayBeCalled(context, phone);
+    const page = await context.newPage();
+    await page.goto(await server.invite("?skip-setup=true"));
+    await notice(page).getByRole("button", { name: "Turn on" }).tap();
+    await expectScreen(shell(page)).toMatch(/\S/);
+    github.checks({ units: null, "app (windows-latest, 1)": null });
+    await box(page).fill("cd ~/Projects/shop && git commit -qam 'Round once' && git push -q origin main");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => github.asked.length, { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.close();
+    github.checks({ units: "success", "app (windows-latest, 1)": "failure" });
+    await expect.poll(() => phone.heard().slice(1), { timeout: 40_000 }).toMatchObject([{ title: "shop", body: expect.stringMatching(/^1 of 2 checks failed/) }]);
+    await context.close();
   });
 
   test("an iPhone is shown how Tron gets onto its home screen, and is signed in there", async ({ browser }) => {
