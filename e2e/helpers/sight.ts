@@ -30,9 +30,9 @@ export function readSight(): string[] {
   };
   const short = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 40);
 
-  /** Everything that cuts an element, or the text in it, with the box it leaves and the directions one can scroll in. Null where it fades out at an edge, for then nothing is cut. */
+  /** Everything that cuts an element, or the text in it, with the box it leaves and the directions one can scroll in. What fades out at its edge cuts nothing. */
   const cutters = (el: Element, text = false) => {
-    const found: { el: Element; box: Box; x: boolean; y: boolean }[] = [];
+    const found: { el: Element; box: Box; x: boolean; y: boolean; fades: boolean }[] = [];
     let position = text ? "static" : getComputedStyle(el).position;
     for (let at = text ? el : el.parentElement; at && at !== document.body; at = at.parentElement) {
       const style = getComputedStyle(at);
@@ -44,7 +44,6 @@ export function readSight(): string[] {
       const paints = /paint|strict|content/.test(style.contain);
       const [cutsX, cutsY] = [paints || style.overflowX !== "visible", paints || style.overflowY !== "visible"];
       if (!cutsX && !cutsY) continue;
-      if (style.maskImage !== "none") return null;
       const real = at.getBoundingClientRect();
       const more = style.overflowX === "clip" && style.overflowY === "clip" ? parseFloat(style.overflowClipMargin) || 0 : 0;
       const edge = (side: "Top" | "Right" | "Bottom" | "Left") => parseFloat(style[`border${side}Width`]) - more;
@@ -58,6 +57,7 @@ export function readSight(): string[] {
         },
         x: /auto|scroll/.test(style.overflowX) && at.scrollWidth > at.clientWidth + 1,
         y: /auto|scroll/.test(style.overflowY) && at.scrollHeight > at.clientHeight + 1,
+        fades: style.maskImage !== "none",
       });
     }
     return found;
@@ -65,14 +65,13 @@ export function readSight(): string[] {
 
   const faults: string[] = [];
   const look = (around: ReturnType<typeof cutters>, box: Box, what: string, text: string, most: number) => {
-    if (!around) return;
     let scrolls = { x: false, y: false };
-    for (const { el: by, box: room, x, y } of [...around, { el: document.documentElement, box: whole, x: false, y: false }]) {
+    for (const { el: by, box: room, x, y, fades } of [...around, { el: document.documentElement, box: whole, x: false, y: false, fades: false }]) {
       scrolls = { x: scrolls.x || x, y: scrolls.y || y };
       const missing = [room.top - box.top, box.right - room.right, box.bottom - room.bottom, room.left - box.left].flatMap((px, i) =>
         (i % 2 ? scrolls.x : scrolls.y) || px <= most ? [] : [`${Math.round(px * 10) / 10}px at the ${["top", "right", "bottom", "left"][i]}`]);
       if (!missing.length) continue;
-      faults.push(`${what} (${short(text)}) misses ${missing.join(" and ")}, cut by ${by === document.documentElement ? "the window" : nameOf(by)}`);
+      if (!fades) faults.push(`${what} (${short(text)}) misses ${missing.join(" and ")}, cut by ${by === document.documentElement ? "the window" : nameOf(by)}`);
       return;
     }
   };
