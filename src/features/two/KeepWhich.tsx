@@ -4,6 +4,7 @@ import { READING } from "../box/Decision";
 import { keepFocus } from "../box/Key";
 import { sayDone, useAmounts } from "./amounts";
 import type { Done } from "./tries";
+import { NEITHER } from "./useKeep";
 
 interface KeepWhichProps {
   sessionId: string;
@@ -50,6 +51,7 @@ export function KeepWhich({ sessionId, tries, active, onKeep, onLater }: KeepWhi
     <div className="decision two-keep" role="group" aria-label="Which one do you keep?" data-testid="keep-which">
       <header className="two-asks">
         <h3>Which one do you keep?</h3>
+        <button type="button" className="text-button" data-taken={taken === NEITHER || undefined} onPointerDown={keepFocus} onClick={() => void keep(NEITHER)}>Neither</button>
         <button type="button" className="text-button" onPointerDown={keepFocus} onClick={onLater}>Later</button>
       </header>
       {problem && <p className="decision-reason" role="alert">{problem}</p>}
@@ -59,7 +61,7 @@ export function KeepWhich({ sessionId, tries, active, onKeep, onLater }: KeepWhi
             <b>{at + 1}</b>
             <span>
               {name}
-              <small>{sayDone(amounts.get(attempt.copy) ?? {})}</small>
+              <small>{[sayDone(amounts.get(attempt.copy) ?? {}), attempt.isCut && "not finished"].filter(Boolean).join(", ")}</small>
             </span>
           </button>
         ))}

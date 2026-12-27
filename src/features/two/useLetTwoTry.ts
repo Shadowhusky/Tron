@@ -1,4 +1,3 @@
-import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useHandler } from "../../hooks/useHandler";
 import { PROGRAMS } from "../../services/pastConversations";
@@ -52,9 +51,7 @@ export function useLetTwoTry(sessionId: string) {
       for (const [side, agent] of agents.entries()) {
         const copy = copies[side];
         const folder = await sameFolder(copy, summary?.top, sessions.get(sessionId)?.cwd ?? "");
-        const made = await openFolder(sessionId, folder, names[side], "below", { id, of: sessionId, side, agent, request, copy });
-        // An agent starts when somebody looks at its session, see shared/comebacks.cjs. Nobody has to go to these.
-        ipc().send(IPC.TERMINAL_WRITE, { id: made, data: "" });
+        await openFolder(sessionId, folder, names[side], "below", { id, of: sessionId, side, agent, request, copy });
       }
       return null;
     } catch (error) {

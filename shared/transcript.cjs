@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { forClaude, forCodex } = require("./agentCommands.cjs");
-const { conversationAmong } = require("./claudeCode.cjs");
+const { conversationAmong, conversationIn } = require("./claudeCode.cjs");
 const claudeSays = require("./claudeSays.cjs");
 const codexSays = require("./codexSays.cjs");
 const { programsOn, runs } = require("./programsOn.cjs");
@@ -109,7 +109,8 @@ const wordsOf = ({ asks, adds = asks, says, fails }) => says ?? fails ?? (adds &
 const isWords = (one) => !!wordsOf(one)?.trim();
 /**
  * What was said last, from its beginning and in one line. `isAsked`: to the agent, which has not said anything since.
- * `whole`: all of it with its formatting, for whoever wants that. Null when it is too far back.
+ * `whole`: all of it with its formatting, for whoever wants that. `isOver`: with that its turn was finished. Null when
+ * it is too far back.
  */
 async function readLast(file, language, isWhole) {
   const { size } = await fs.promises.stat(file);
@@ -121,6 +122,7 @@ async function readLast(file, language, isWhole) {
     text: text.length > LAST.letters ? `${text.slice(0, LAST.letters).trimEnd()}…` : text,
     ...(isWhole && { whole: wordsOf(last).trim().slice(0, LAST.whole) }),
     ...(!last.says && !last.fails && { isAsked: true }),
+    ...((last.ends || said.slice(said.indexOf(last)).some(({ note }) => note === "over")) && { isOver: true }),
   };
 }
 
@@ -241,9 +243,18 @@ class Transcripts {
     return { key, cwd, from: have.from, ...(await readAfter(file, have.to, language)) };
   }
 
+  /** The same of an agent that comes back when somebody looks. */
+  async #asleep(id) {
+    const { line, words, folder } = (await this.#find(id))?.asleep ?? {};
+    const codex = words && (await codexSays.conversationAmong([{ words }]));
+    if (codex) return { ...codex, language: codexSays };
+    const claude = line && (await conversationIn(line, folder));
+    return claude ? { ...claude, language: claudeSays } : null;
+  }
+
   /** What was said last in a session, see `readLast`. Null where no agent is whose words can be read. */
   async last(id, isWhole = false) {
-    const now = await this.#conversation(id);
+    const now = (await this.#conversation(id)) ?? (await this.#asleep(id));
     return now && (now.file ? readLast(now.file, now.language, isWhole) : { text: "" });
   }
 

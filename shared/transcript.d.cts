@@ -1,11 +1,19 @@
 import type { AgentCommand } from "./agentCommands.cjs";
 
+/** The line or the words that bring a program back, and where. */
+export interface Asleep {
+  line?: string;
+  words?: string[];
+  folder?: string;
+}
 /** The programs of its terminal are looked through for an agent. */
 interface Shell {
   pid: number;
   ptsName?: string;
   /** What programs there have said of themselves, see resumeReports.cjs. */
   reports?: { pid: number; words: string[] }[];
+  /** An agent that comes back there when somebody looks. */
+  asleep?: Asleep | null;
   /** When something was typed there last, or a command began. */
   busyAt?: number;
 }
@@ -96,6 +104,8 @@ export interface LastWords {
   text: string;
   /** All of it as it was written, only for whoever asked for that. */
   whole?: string;
+  /** With that the turn of the agent was finished. */
+  isOver?: true;
   /** Somebody has asked for it, and the agent has not said anything since. */
   isAsked?: true;
 }

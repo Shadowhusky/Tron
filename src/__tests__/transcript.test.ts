@@ -341,13 +341,13 @@ describe("a large file", () => {
     const work = Array.from({ length: 40 }, (_, i) => [uses(`t${i}`, "Bash", { command: "npm test" }), got(`t${i}`, "x".repeat(20_000))]).flat();
     expect(await last()).toEqual({ text: "" });
     expect(await last(user("<command-name>/clear</command-name>", { rowSource: "local" }))).toEqual({ text: "" });
-    expect(await last(user("Fix the total"), text("## Done\n\nThe **discount** was in\n- `src/cart.ts`", true))).toEqual({ text: "Done The discount was in src/cart.ts" });
+    expect(await last(user("Fix the total"), text("## Done\n\nThe **discount** was in\n- `src/cart.ts`", true))).toEqual({ text: "Done The discount was in src/cart.ts", isOver: true });
     expect(await last(user("Fix the total"), text("I look at the cart first."), ...work)).toEqual({ text: "I look at the cart first." });
     expect(await last(text("Done.", true), user("And the\nrounding?"), ...work)).toEqual({ text: "And the rounding?", isAsked: true });
     expect(await last(user("Fix it"), line("assistant", { content: [{ type: "text", text: "You've hit your limit · resets 3pm" }] }, { isApiErrorMessage: true }))).toEqual({ text: "You've hit your limit · resets 3pm" });
     expect((await last(text("word ".repeat(100), true)))!.text).toMatch(/^(word ){47}word…$/);
     const whole = "## Done\n\nThe **discount** was in\n- `src/cart.ts`";
-    expect(await transcript.readLast(file("whole.jsonl", [text(whole, true)]), claudeSays, true)).toEqual({ text: "Done The discount was in src/cart.ts", whole });
+    expect(await transcript.readLast(file("whole.jsonl", [text(whole, true)]), claudeSays, true)).toEqual({ text: "Done The discount was in src/cart.ts", whole, isOver: true });
     expect(await last(text("Long ago."), ...Array.from({ length: 500 }, (_, i) => got(`t${i}`, "x".repeat(20_000))))).toBeNull();
   });
 
@@ -422,6 +422,36 @@ describe("a picture", () => {
     } finally {
       if (before === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = before;
+    }
+  });
+});
+
+describe("an agent that comes back when somebody looks", () => {
+  const ids = { claude: "11111111-2222-4333-8444-555555555555", codex: "019b0000-0000-7000-8000-000000000003" };
+  const session = (asleep?: object) => new transcript.Transcripts(() => ({ pid: process.pid, asleep }) as never).last("s", true);
+
+  it("has left where its last words stand", async () => {
+    const home = fs.mkdtempSync(path.join(folder, "asleep-"));
+    const day = new Date(0x019b00000000);
+    const days = path.join(home, "sessions", String(day.getFullYear()), String(day.getMonth() + 1).padStart(2, "0"), String(day.getDate()).padStart(2, "0"));
+    for (const at of [path.join(home, "projects", "-work-shop"), days]) fs.mkdirSync(at, { recursive: true });
+    const claude = [text("I look at the cart first."), text("Done **now**.", true)];
+    const codex = [{ type: "UserMessage", content: [{ type: "text", text: "Fix it" }] }, { type: "AgentMessage", content: [{ type: "Text", text: "Not yet." }], phase: "commentary" }];
+    fs.writeFileSync(path.join(home, "projects", "-work-shop", `${ids.claude}.jsonl`), `${claude.join("\n")}\n`);
+    fs.writeFileSync(path.join(days, `rollout-x-${ids.codex}.jsonl`), codex.map((item, i) => `${JSON.stringify({ timestamp: "2026-12-25T05:51:46.000Z", ordinal: i, type: "event_msg", payload: { type: "item_completed", turn_id: "t", item: { id: `i${i}`, ...item } } })}\n`).join(""));
+    const before = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+    Object.assign(process.env, { CLAUDE_CONFIG_DIR: home, CODEX_HOME: home });
+    try {
+      for (const folder of ["/work/shop", "/moved/since", undefined]) {
+        expect(await session({ line: `claude --model opus --resume ${ids.claude}`, folder })).toEqual({ text: "Done now.", whole: "Done **now**.", isOver: true });
+      }
+      expect(await session({ words: ["/opt/bin/codex", "resume", ids.codex] })).toEqual({ text: "Not yet.", whole: "Not yet." });
+      for (const other of [undefined, { line: "npm run dev" }, { line: "claude" }, { line: `claude --resume ${ids.codex}` }, { words: ["vim", "resume", ids.codex] }]) expect(await session(other)).toBeNull();
+    } finally {
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 });

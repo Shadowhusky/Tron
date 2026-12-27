@@ -261,3 +261,69 @@ test("one that did not hear its request gets it again, once, and one at its limi
   await expect(key()).not.toHaveText("Compare");
   expect(agents.asked()).toEqual([REQUEST]);
 });
+
+test("one that asks something before it begins gets its request once that is answered", async () => {
+  agents.asksFirst();
+  await letTwoTry();
+  await expect(cards().first()).toContainText("Needs you", { timeout: 30_000 });
+  await expect(cards().last()).toContainText("2 files +4 −3", { timeout: 60_000 });
+  await cards().first().click();
+  await expectScreen(pane().locator(".xterm-screen")).toContain("Is this a project you created or one you trust?");
+  await page.locator(".session-open", { hasText: "shop" }).click();
+  // Nobody has to press at once.
+  await page.waitForTimeout(3_000);
+  expect(agents.asked()).toEqual([]);
+  await cards().first().click();
+  await pane().locator(".xterm-screen").click();
+  await page.keyboard.press("Enter");
+  await page.locator(".session-open", { hasText: "shop" }).click();
+  await expect(key()).toHaveText("Compare", { timeout: 60_000 });
+  expect(agents.asked()).toEqual([REQUEST]);
+});
+
+test("one that never listens says so, and whoever wants neither is rid of both", async () => {
+  test.setTimeout(150_000);
+  agents.deafFor(600_000);
+  await letTwoTry();
+  await expect(cards().first()).toContainText("Not ready, have a look", { timeout: 90_000 });
+  await expect(cards().last()).toContainText("Not ready, have a look", { timeout: 30_000 });
+  await expectTidy(page, "two agents that do not listen");
+  await look(page, "two-stuck");
+  await expect(key()).not.toHaveText("Compare");
+});
+
+test("after a restart one that was cut off does not count as finished, and neither has to be kept", async () => {
+  test.setTimeout(180_000);
+  agents.turns({ [REQUEST]: [{ says: "I look at the cart first." }, { uses: ["Bash", { command: "npm test" }], got: "214 passed", takes: 600_000 }, { ends: "Done." }] });
+  await letTwoTry();
+  await expect(cards().first()).toContainText("I look at the cart first.", { timeout: 40_000 });
+  await expect(cards().last()).toContainText("2 files +4 −3", { timeout: 40_000 });
+  await quitTron(app);
+  app = await launchTron(profile, agents.env);
+  page = await app.firstWindow();
+  await expect(cards().first()).toContainText("Stopped before it had finished", { timeout: 60_000 });
+  await expect(cards().last()).toContainText("2 files +4 −3", { timeout: 30_000 });
+  await expectTidy(page, "one of two agents was cut off");
+  await look(page, "two-cut");
+  await expect(key()).toHaveText("Compare");
+  await key().click();
+  const works = page.getByTestId("two-work");
+  await expect(works.first()).toContainText("Not finished");
+  await expect(works.last()).not.toContainText("Not finished");
+  // Nobody has looked at the two yet, so neither of them runs, and what they said can be read all the same.
+  await expect(works.first().locator(".two-said")).toHaveText("I look at the cart first.");
+  await expect(works.last().locator(".two-said")).toContainText("All eleven tests of the module pass on this machine.");
+  expect(agents.starts).toHaveLength(2);
+  await expectTidy(page, "the work of one that was cut off");
+  await look(page, "two-cut-compare");
+  await page.waitForTimeout(600);
+  await pane().getByTestId("keep-which").getByRole("button", { name: "Neither" }).click();
+  await expect(cards()).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".session-name")).toHaveText(["shop"]);
+  expect(inShop("src/cart.ts")).toBe(CART);
+  // Both copies are still there for whoever changes their mind.
+  await pane().getByTestId("pane-branch").click();
+  for (const name of ["Claude Code", "Codex"]) await expect(page.getByRole("menuitem", { name: new RegExp(`^${name}: Round the totals`) })).toBeVisible();
+  const kept = JSON.parse(fs.readFileSync(path.join(profile, "changes/copies.json"), "utf8")) as { until?: number }[];
+  expect(kept.map(({ until = 0 }) => Math.round((until - Date.now()) / 86_400_000))).toEqual([7, 7]);
+});

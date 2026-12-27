@@ -90,6 +90,13 @@ class Comebacks {
     return record ? { name: record.name, line: session.waits?.asks ? this.#lineOf(session) : undefined } : null;
   }
 
+  /** What brings an agent back that nobody has looked at yet. Its conversation is in there. */
+  asleep(id) {
+    const { waits, returns } = this.#sessions.get(id) ?? {};
+    const { line, words, folder } = waits ?? returns ?? {};
+    return line || words ? { line, words, folder } : null;
+  }
+
   /** Gets only what is complete of the output, see `SessionHistory.add`. `isNews`: a program or the shell has said something. */
   hear(id, text, isNews) {
     const session = this.#sessions.get(id);

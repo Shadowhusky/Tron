@@ -15,13 +15,14 @@ function sayState({ attempt, needsYou }: Pick<Side, "attempt" | "needsYou">, lim
   if (needsYou) return "Needs you";
   if (limit) return limit.goesOn ? limit.text : limit.name;
   if (!attempt) return "Making its copy";
+  if (attempt.isCut) return "Stopped before it had finished";
   if (attempt.doneAt) return amount ? sayDone(amount) : "Done";
-  if (!attempt.toldAt) return "Starting";
+  if (!attempt.toldAt) return attempt.isStuck ? "Not ready, have a look" : "Starting";
   return said?.text && !said.isAsked ? said.text : "Working";
 }
 
 function Card({ side: { name, sessionId = "", attempt, needsYou }, amount, onShow }: { side: Side; amount?: Partial<changes.Amount>; onShow: () => void }) {
-  const { toldAt, doneAt } = attempt ?? {};
+  const { toldAt, doneAt, isCut, isStuck } = attempt ?? {};
   const works = !!toldAt && !doneAt;
   const limit = useLimits().find(({ sessions }) => sessions.includes(sessionId));
   const said = useLastSaid(sessionId, works);
@@ -33,10 +34,10 @@ function Card({ side: { name, sessionId = "", attempt, needsYou }, amount, onSho
   }, [works]);
   return (
     <button type="button" className="two-card" disabled={!attempt} title={attempt && `Go to ${name}`} onClick={onShow}>
-      <span className="state-slot" aria-hidden>{needsYou || limit ? <i className="dot" data-needs={needsYou || undefined} data-off={!needsYou || undefined} /> : doneAt ? <Check /> : <i className="spinner" />}</span>
+      <span className="state-slot" aria-hidden>{needsYou || isStuck || limit || isCut ? <i className="dot" data-needs={needsYou || isStuck || undefined} data-off={!(needsYou || isStuck) || undefined} /> : doneAt ? <Check /> : <i className="spinner" />}</span>
       <b>{name}</b>
-      <time>{toldAt ? sayTime((doneAt ?? now) - toldAt) : ""}</time>
-      <span className="two-says" data-needs={needsYou || undefined}>{sayState({ attempt, needsYou }, limit, amount, said)}</span>
+      <time>{toldAt && !isCut ? sayTime((doneAt ?? now) - toldAt) : ""}</time>
+      <span className="two-says" data-needs={needsYou || isStuck || undefined}>{sayState({ attempt, needsYou }, limit, amount, said)}</span>
     </button>
   );
 }

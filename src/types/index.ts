@@ -255,6 +255,10 @@ export interface Attempt {
   /** When it got the request, and when it was through with it. */
   toldAt?: number;
   doneAt?: number;
+  /** It does not take the request. Somebody has to look what it waits for. */
+  isStuck?: boolean;
+  /** It ended before it had finished, with Tron for example. */
+  isCut?: boolean;
 }
 
 export interface TerminalSession {

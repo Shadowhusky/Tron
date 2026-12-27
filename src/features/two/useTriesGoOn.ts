@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { IPC } from "../../constants/ipc";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useStatuses } from "../../contexts/MachineContext";
 import { useHandler } from "../../hooks/useHandler";
@@ -9,6 +10,7 @@ import { useStopped } from "../../services/limits";
 import { readWait } from "../../services/terminalBuffer";
 import { tellSession } from "../../services/tellSession";
 import type { TerminalSession } from "../../types";
+import { ask } from "../changes/ask";
 import { alongWith } from "./useLetTwoTry";
 
 const LOOK_MS = 500;
@@ -21,15 +23,19 @@ const TRIES = 3;
 const RESTS_MS = 3_000;
 /** One that was never seen at work has answered at once. */
 const NEVER_MS = 15_000;
+/** Whoever does not listen for so long waits for something itself. */
+const STUCK_MS = 30_000;
 
 /** What this window knows of an agent that tries something. */
 interface Watch {
+  since: number;
   isTelling?: boolean;
-  /** So often it was told since Tron has started. */
+  /** So often it was told since this page is there. */
   told: number;
   isChecked?: boolean;
   worked?: boolean;
   quietSince?: number;
+  isJudged?: boolean;
 }
 
 /** Tells each of two agents its request as soon as it listens, and notes when it is through. */
@@ -40,7 +46,7 @@ export function useTriesGoOn() {
   const watches = useRef(new Map<string, Watch>());
 
   const tell = async ({ id, attempt }: TerminalSession, watch: Watch) => {
-    const listens = agentThere(id) === attempt!.agent && !statuses.get(id)?.permission && /^(keys|line)$/.test(readWait(id) ?? "") && !readActivity(id).works && quietFor(id) > SETTLED_MS;
+    const listens = watch.told < TRIES && agentThere(id) === attempt!.agent && !statuses.get(id)?.permission && /^(keys|line)$/.test(readWait(id) ?? "") && !readActivity(id).works && quietFor(id) > SETTLED_MS;
     if (!listens || watch.isTelling) return;
     watch.isTelling = true;
     const isTold = await tellSession(id, { text: attempt!.request, ...alongWith(attempt!.id) });
@@ -48,14 +54,22 @@ export function useTriesGoOn() {
     if (!isTold) return;
     watch.told++;
     watch.isChecked = false;
-    noteAttempt(id, { toldAt: Date.now() });
+    watch.quietSince = undefined;
+    noteAttempt(id, { toldAt: Date.now(), isStuck: undefined });
   };
   /** What came while an agent was still starting can be lost. */
   const check = async (id: string, watch: Watch) => {
     watch.isChecked = true;
     const said = await askLastSaid(id);
     const isUnheard = said !== undefined && !said?.text && !said?.isAsked;
-    if (isUnheard && !watch.worked && watch.told < TRIES) noteAttempt(id, { toldAt: undefined });
+    if (isUnheard && !watch.worked) noteAttempt(id, { toldAt: undefined, isStuck: watch.told >= TRIES || undefined });
+  };
+  /** It got its request before this page was there, so only its conversation knows how far it came. */
+  const judge = async (id: string, watch: Watch, doneAt: number) => {
+    if (watch.isJudged) return;
+    watch.isJudged = true;
+    const said = await askLastSaid(id);
+    if (!watch.worked) noteAttempt(id, { doneAt, isCut: !said?.isOver || undefined });
   };
 
   const look = useHandler(() => {
@@ -63,27 +77,48 @@ export function useTriesGoOn() {
     for (const session of sessions.values()) {
       const { id, attempt } = session;
       if (!attempt) continue;
-      const watch = watches.current.get(id) ?? { told: 0 };
-      watches.current.set(id, watch);
       const { toldAt, doneAt } = attempt;
-      if (!toldAt) {
-        void tell(session, watch);
-        continue;
+      let watch = watches.current.get(id);
+      if (!watch) {
+        watches.current.set(id, (watch = { since: now, told: 0 }));
+        // An agent starts when somebody looks at its session, see shared/comebacks.cjs. Nobody has to go to these.
+        if (!toldAt) window.electron?.ipcRenderer.send(IPC.TERMINAL_WRITE, { id, data: "" });
       }
       const status = statuses.get(id);
+      if (!toldAt) {
+        // Somebody has told it themselves.
+        if (attempt.isStuck && status?.active && !status.permission) noteAttempt(id, { toldAt: now, isStuck: undefined });
+        void tell(session, watch);
+        if (!attempt.isStuck && now - watch.since > STUCK_MS) noteAttempt(id, { isStuck: true });
+        continue;
+      }
       // One that has reached a limit goes on later.
       if (status?.active || status?.permission || stopped.some(({ sessionId }) => sessionId === id)) {
         watch.worked = true;
         watch.quietSince = undefined;
-        if (doneAt) noteAttempt(id, { toldAt, doneAt: undefined });
+        if (doneAt) noteAttempt(id, { doneAt: undefined, isCut: undefined });
         continue;
       }
       if (doneAt) continue;
       if (watch.told && !watch.worked && !watch.isChecked && now - toldAt > HEARD_MS) void check(id, watch);
       watch.quietSince ??= now;
-      if (now - watch.quietSince > (watch.worked || isAtPrompt(id) ? RESTS_MS : NEVER_MS)) noteAttempt(id, { toldAt, doneAt: watch.quietSince });
+      const rests = now - watch.quietSince;
+      if (watch.told || watch.worked) {
+        if (rests > (watch.worked || isAtPrompt(id) ? RESTS_MS : NEVER_MS)) noteAttempt(id, { doneAt: watch.quietSince });
+      } else if (rests > (agentThere(id) ? NEVER_MS : RESTS_MS)) void judge(id, watch, toldAt);
     }
   });
+
+  // The copy of one that somebody has closed goes as well, but not at once.
+  const copies = useRef(new Map<string, string>());
+  useEffect(() => {
+    for (const [id, path] of copies.current) {
+      if (sessions.has(id)) continue;
+      copies.current.delete(id);
+      void ask([...sessions.keys()][0], "letGo", { path }).catch(() => {});
+    }
+    for (const { id, attempt } of sessions.values()) if (attempt) copies.current.set(id, attempt.copy);
+  }, [sessions]);
 
   const isAny = [...sessions.values()].some(({ attempt }) => attempt);
   useEffect(() => {

@@ -14,4 +14,5 @@ interface Conversation extends Running {
   file?: string | null;
 }
 export function conversationAmong(programs: Running[], isHurried?: boolean): Promise<Conversation | null>;
+export function conversationIn(line: string, cwd?: string): Promise<Pick<Conversation, "id" | "cwd" | "file"> | null>;
 export function lineFor(conversation: Omit<Conversation, "pid"> & { typed?: string }, kind: shellIntegration.Kind): { line: string; isPlain: boolean } | null;

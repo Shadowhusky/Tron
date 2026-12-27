@@ -21,7 +21,7 @@ type NoShell = Partial<Record<"why" | "text" | "folder" | "drive", string>> & { 
 /** `machine`: the other computer that it is on, where the app is connected over SSH. `away`: not now, and why not. */
 type Named = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: Machine; away?: string; noShell?: NoShell; isFront?: boolean; agent?: string; from?: From; attempt?: Attempt };
 /** One of two agents that try the same for another session, see `Attempt` in src/types. */
-type Attempt = { id: string; of: string; side: number; agent: string; copy: string; toldAt?: number; doneAt?: number };
+type Attempt = { id: string; of: string; side: number; agent: string; copy: string; toldAt?: number; doneAt?: number; isStuck?: boolean; isCut?: boolean };
 /** What the device is called that a session was begun on. Its `id` stays in the app. */
 type From = { name: string; kind: string };
 type Asked = { id: string; client: string };
@@ -274,7 +274,7 @@ export function registerElsewhereHandlers(window: typeof page) {
       .filter((one): one is Named => typeof one?.id === "string" && typeof one?.name === "string")
       .map(({ id, name, working, needsYou, asks, isNew: hasNews, machine, away, noShell, isFront, agent, from, attempt }) => ({
         id, name: name.slice(0, 200), working: working === true, needsYou: needsYou === true, ...(typeof asks === "string" && { asks: asks.slice(0, 600) }), ...(hasNews === true && { isNew: true }), ...(isFront === true && { isFront }), ...(typeof agent === "string" && { agent: agent.slice(0, 40) }),
-        ...(attempt && { attempt: { id: String(attempt.id), of: String(attempt.of), side: Number(attempt.side), agent: String(attempt.agent).slice(0, 40), copy: String(attempt.copy).slice(0, 4_000), ...(attempt.toldAt && { toldAt: Number(attempt.toldAt) }), ...(attempt.doneAt && { doneAt: Number(attempt.doneAt) }) } }),
+        ...(attempt && { attempt: { id: String(attempt.id), of: String(attempt.of), side: Number(attempt.side), agent: String(attempt.agent).slice(0, 40), copy: String(attempt.copy).slice(0, 4_000), ...(attempt.toldAt && { toldAt: Number(attempt.toldAt) }), ...(attempt.doneAt && { doneAt: Number(attempt.doneAt) }), ...(attempt.isStuck === true && { isStuck: true }), ...(attempt.isCut === true && { isCut: true }) } }),
         ...(from && { from: { name: String(from.name).slice(0, 100), kind: String(from.kind) } }),
         ...(machine && { machine: { key: String(machine.key), name: String(machine.name).slice(0, 200), colour: String(machine.colour) } }),
         ...(typeof away === "string" && { away: away.slice(0, 400) }),

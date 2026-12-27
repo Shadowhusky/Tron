@@ -21,9 +21,10 @@
 .two-says { grid-column: 2 / -1; overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
 .two-says[data-needs] { color: var(--ink); }
 .two-work .change-line { cursor: text; user-select: text; }
-.two-asks { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.two-asks > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
-.two-asks > .text-button { margin: -6px calc(var(--text) - 7px) -6px 0; }
+.two-asks { display: flex; align-items: center; gap: 6px; }
+.two-asks > h3 { flex: 1; font-size: 16px; font-weight: 600; line-height: 24px; }
+.two-asks > .text-button { margin: -6px 0; }
+.two-asks > .text-button:last-child { margin-right: calc(var(--text) - 7px); }
 .two-keep > .choice-list { margin-top: 13px; }
 
 /* What the two did, in the place of the sheets. */

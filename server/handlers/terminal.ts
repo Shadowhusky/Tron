@@ -430,7 +430,7 @@ export function readHistory(sessionId: string, lines: number = 100): string {
 /** What an agent in a terminal and somebody have said. */
 const transcripts = new Transcripts((id) => {
   const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
-  return pid ? { pid, ptsName, reports: comebacks.reports(id), busyAt: outputs.get(id)?.says.busyAt } : null;
+  return pid ? { pid, ptsName, reports: comebacks.reports(id), asleep: comebacks.asleep(id), busyAt: outputs.get(id)?.says.busyAt } : null;
 }, (id) => folders.get(id)?.get());
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const lastSaidIn = (id: string, isWhole = false) => transcripts.last(id, isWhole).catch(() => null);

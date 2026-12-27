@@ -206,10 +206,15 @@ function interrupt() {
 }
 note();
 sized();
-say("✻ Claude Code v2.1.354\n");
-for (const { text, said } of messages()) say("❯ " + text + (said ? "\n⏺ " + said : "") + "\n");
-title();
-box();
+const begin = () => {
+  say("✻ Claude Code v2.1.354\n");
+  for (const { text, said } of messages()) say("❯ " + text + (said ? "\n⏺ " + said : "") + "\n");
+  title();
+  box();
+};
+const first = path.join(os.homedir(), "asks-first");
+if (fs.existsSync(first)) void choose([LINE, " Accessing workspace:", "", " " + process.cwd(), "", " Is this a project you created or one you trust?"], ["Yes, I trust this folder", "No, exit"]).then((no) => (no ? process.exit(1) : (fs.rmSync(first), begin())));
+else begin();
 listen(
   (text) => {
     if (text === "/exit") return process.kill(process.pid, "SIGTERM");
@@ -414,6 +419,11 @@ export class Agents {
   /** The files that each of them writes for any request, below the folder where it runs. */
   writes(files: Partial<Record<"claude" | "codex", Record<string, string>>>) {
     fs.writeFileSync(path.join(this.home, "writes.json"), JSON.stringify(files));
+  }
+
+  /** Claude Code wants to know whether its folder can be trusted before it does anything else. */
+  asksFirst() {
+    fs.writeFileSync(path.join(this.home, "asks-first"), "");
   }
 
   /** For so long after their start they hear nothing. */

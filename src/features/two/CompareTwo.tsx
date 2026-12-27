@@ -57,7 +57,7 @@ function Work({ side: { name, sessionId, attempt } }: { side: Done["sides"][numb
   const read = useReading(sessionId, SINCE_THE_COPY, true);
   const answer = useLastAnswer(sessionId);
   const [isWhole, setWhole] = useState(false);
-  const took = sayTime(attempt.doneAt! - attempt.toldAt!);
+  const took = attempt.isCut ? "Not finished" : sayTime(attempt.doneAt! - attempt.toldAt!);
   const files = read.reading?.files.length ?? 0;
   return (
     <section className="two-work" aria-label={name} data-testid="two-work">

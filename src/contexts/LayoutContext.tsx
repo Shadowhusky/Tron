@@ -171,7 +171,7 @@ interface LayoutContextType {
   /** `attempt`: with an agent in it that tries something. */
   openFolder: (besideId: string, cwd?: string, title?: string, way?: "there" | "below" | "beside", attempt?: Attempt) => Promise<string>;
   /** How far an agent is that tries something. */
-  noteAttempt: (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt">) => void;
+  noteAttempt: (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt" | "isStuck" | "isCut">) => void;
   openForDevice: (wish: DeviceWish) => Promise<{ id: string; cwd?: string }>;
   /** Whether that works on the machine of this session without asking for a password. */
   canOpenBelow: (sessionId: string) => Promise<boolean>;
@@ -1317,7 +1317,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const clearInteractions = (sessionId: string) =>
     updateSession(sessionId, { interactions: [], contextSummary: undefined, contextSummarySourceLength: undefined });
 
-  const noteAttempt = (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt">) =>
+  const noteAttempt = (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt" | "isStuck" | "isCut">) =>
     updateSession(sessionId, ({ attempt }) => ({ attempt: attempt && { ...attempt, ...now } }));
 
   const markSessionDirty = (sessionId: string) => updateSession(sessionId, { dirty: true });

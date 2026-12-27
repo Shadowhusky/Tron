@@ -135,4 +135,15 @@ async function conversationAmong(programs, isHurried = false) {
   return moved ? firstIn(moved, programs) : null;
 }
 
-module.exports = { conversationAmong, lineFor };
+/** The conversation that a line goes on with, see `lineFor`, or null. */
+async function conversationIn(line, cwd) {
+  const id = / --resume (\S+)$/.exec(line)?.[1];
+  if (!ID.test(id)) return null;
+  for (const folder of [home(), moved]) {
+    const file = folder && (await fileOf(folder, { sessionId: id, cwd }));
+    if (file) return { id, cwd, file, home: folder };
+  }
+  return null;
+}
+
+module.exports = { conversationAmong, conversationIn, lineFor };
