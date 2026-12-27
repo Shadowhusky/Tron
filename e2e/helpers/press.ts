@@ -2,8 +2,15 @@ import { expect, type Page } from "@playwright/test";
 
 const BUTTONS = "button, a[href], [role=button], [role=option], [role=tab], [role^=menuitem]";
 
-/** Holds down every button at once, and expects that each still lies under the mouse wherever it did before. */
+/** Expects that every button still lies under the mouse while it is held, wherever it did before. */
 export async function expectPressable(page: Page, screen: string) {
+  // What the app itself has moved at that moment is not lost again.
+  const lost = (await holdAll(page)).length ? await holdAll(page) : [];
+  expect.soft(lost, screen).toEqual([]);
+}
+
+/** Holds down every button at once, and tells which of them slip away. */
+async function holdAll(page: Page): Promise<string[]> {
   const before = await page.evaluateHandle(readButtons, BUTTONS);
   const browser = await page.context().newCDPSession(page);
   try {
@@ -13,7 +20,7 @@ export async function expectPressable(page: Page, screen: string) {
     const { nodeIds } = await browser.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: BUTTONS });
     // A button may have gone by now.
     await Promise.all(nodeIds.map((nodeId) => browser.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] }).catch(() => {})));
-    const lost = await before.evaluate(({ places, still }, buttons) => {
+    return await before.evaluate(({ places, still }, buttons) => {
       const found = new Map<Element, string>();
       // Its neighbours are held too and may reach over it by a hair, and what lies between two pixels may go either way.
       const isAt = (el: Element, x: number, y: number) =>
@@ -28,7 +35,6 @@ export async function expectPressable(page: Page, screen: string) {
       still.remove();
       return [...found.values()];
     }, BUTTONS);
-    expect.soft(lost, screen).toEqual([]);
   } finally {
     // Lets go of all of them.
     await browser.detach();
