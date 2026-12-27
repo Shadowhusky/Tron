@@ -265,17 +265,21 @@ test.describe("Web Mode", () => {
       await expect(tab.locator("html")).toHaveClass(/light/);
     }
 
+    /** At the prompt, for what somebody types while something runs is no command. */
+    const runIn = async (tab: Page, command: string) => {
+      await tab.locator(sel.boxText).first().fill(command);
+      await expect(tab.locator(sel.key).first()).toHaveText("Run", { timeout: 15_000 });
+      await tab.keyboard.press("Enter");
+    };
     for (const [n, tab] of [page, other].entries()) {
       await tab.locator(sel.settingsBack).click();
-      await tab.locator(sel.boxText).first().fill(`echo tab ${n}`);
-      await tab.keyboard.press("Enter");
+      await runIn(tab, `echo tab ${n}`);
       await expectScreen(tab.locator(".xterm-screen").first(), 15_000).toContain(`tab ${n}`);
     }
     const typed = () => page.evaluate(() => JSON.parse(localStorage.getItem("tron_global_history") ?? "[]").slice(-2));
     await expect.poll(typed).toEqual(["echo tab 0", "echo tab 1"]);
     // Once more, now that both have something of their own to write.
-    await page.locator(sel.boxText).first().fill("echo again");
-    await page.keyboard.press("Enter");
+    await runIn(page, "echo again");
     await expect.poll(typed).toEqual(["echo tab 1", "echo again"]);
   });
 
