@@ -215,6 +215,8 @@
 /* The answers of an agent in the terminal. Its own field stays below them. */
 .choices { padding-bottom: 2px; }
 .choice-list { display: grid; gap: 6px; margin: 16px 0 0 calc(-1 * var(--text)); }
+.choice-about { margin-top: 6px; color: var(--ink-2); font: 400 13.5px/20px var(--font-mono); overflow-wrap: anywhere; }
+.choice-about + .choice-list { margin-top: 13px; }
 /* Beside a longer answer the short one stands in the middle, with its number on its first line. */
 .choice { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; gap: 0 11px; min-height: 46px; padding: 12px var(--text); border-radius: 11px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink-3); font-size: 15px; line-height: 22px; text-align: left; overflow-wrap: anywhere; transition: color .12s, background-color .12s; }
 .choice[data-counts] { color: var(--ink); }

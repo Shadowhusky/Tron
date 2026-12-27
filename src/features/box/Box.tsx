@@ -136,6 +136,8 @@ interface BoxProps {
   approval: Approval | null;
   /** Two agents that try the same for this session. */
   two?: ReactNode;
+  /** The one of them that wants an answer. */
+  asker?: { sessionId: string; whose: string };
   /** Which of the two is kept, in the place of everything else. */
   verdict?: ReactNode;
   /** Both are through. */
@@ -171,7 +173,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue, two, verdict, compares, canTwo } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue, two, asker, verdict, compares, canTwo } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -751,6 +753,7 @@ export const Box = memo(function Box(props: BoxProps) {
         {!approval && (verdict ?? two)}
         {approval && <Decision approval={approval} machine={approval.here ? thisComputer : machine} decision={decision} />}
         {!approval && talks && !text && !along && !short && <AgentChoices sessionId={sessionId} />}
+        {!approval && !verdict && !talks && asker && !text && !along && !short && <AgentChoices key={asker.sessionId} {...asker} />}
         {!approval && !verdict && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
         {!approval && lines.open && !chips.length && (
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={accept} />

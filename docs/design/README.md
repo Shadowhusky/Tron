@@ -306,6 +306,7 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 
 - "Let two try" stands in the menu of the key, and the key says so once. Nobody is taken away: the two sessions appear one step in below this one, and what is typed next goes where it always went.
 - Two cards in the box, side by side, say in one line what each agent does now. "Needs you", a limit and the amount of what it changed take the place of that line. A press on a card goes to its session.
+- A question of one of them stands below the cards, with its name, what it is about and its own answers, so nobody has to go there for a yes. It only does when all of what it is about can be shown, and never while somebody types.
 - When both are done the key of the empty box says Compare. What they did takes the place of the terminal and the conversation, side by side with the same head, words, files and lines. Where there is no room for two, a switch shows one at a time.
 - The box asks "Which one do you keep?". Each answer says how much it is, 1 and 2 choose it, and Later changes nothing. A file in the way is named there, and nothing is brought.
 - Keeping one is not a verdict that cannot be taken back: Undo stands in the notice, and both copies stay for a week.

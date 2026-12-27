@@ -689,6 +689,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         offered={files.over}
         approval={approval}
         two={two.tries && <TwoCards sessionId={sessionId} tries={two.tries} />}
+        asker={two.asker}
         verdict={two.compared && <KeepWhich sessionId={sessionId} tries={two.compared} active={active} onKeep={two.keep} onLater={() => two.compare(false)} />}
         compares={isDone(two.tries) && !two.compared ? (two.tries.sides.length > 1 ? "Compare" : "Review") : undefined}
         canTwo={two.canTry}

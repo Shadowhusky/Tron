@@ -27,6 +27,10 @@ The key at the end of the box tells you what Enter will do before you press it. 
 | ![A question about running a deploy command on the production machine, with a red key](docs/design/app/approval.webp) | ![Three sessions on three machines, one waiting for an answer](docs/design/app/overview.webp) |
 | Commands and file changes wait for your yes, unless you allow them for the session. Destructive ones always ask twice. | `⌘⇧O` shows what each session is doing. One that needs you is outlined. |
 
+**Let two try.** Claude Code and Codex get the same request, each in a copy of your project. You compare what they did, and keep one.
+
+<img alt="The work of Claude Code and Codex side by side, with their answers and their changed lines, and the question which one to keep" src="docs/design/app/two.webp" />
+
 | Light | Colour |
 |:---:|:---:|
 | ![The light look](docs/design/app/light.webp) | ![The colour look](docs/design/app/colour.webp) |
@@ -246,7 +250,7 @@ tron open src/app.ts:42                                   # shows you a file, or
 
 ### Let two try
 - Choose **Let two try** in the menu of the key and say what you want. Claude Code and Codex both get it, each in a copy of the project, with what you have not committed yet. Your own folder stays as it is, and you go on in it
-- Two cards in the box show what each of them does, how long it takes and whether it needs you
+- Two cards in the box show what each of them does and how long it takes. When one of them has a question, you answer it right there
 - When both are done, the key says **Compare**: their last words, files and lines stand side by side, on a phone one behind the other. You keep one, and its changes come into your folder. Undo takes them back
 - Both copies stay for a week, in the menu of the branch. With only one of the two installed, it tries twice. This needs a Git repository on this computer
 

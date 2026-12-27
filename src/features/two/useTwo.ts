@@ -36,8 +36,11 @@ export function useTwo(sessionId: string, session?: TerminalSession) {
     return problem;
   });
 
+  // Nobody has to go there for a yes. On a device its terminal is not at hand, and the card leads there.
+  const asks = isInApp ? undefined : tries?.sides.find(({ needsYou }) => needsYou);
   return {
     tries,
+    asker: asks?.sessionId ? { sessionId: asks.sessionId, whose: asks.name } : undefined,
     /** Their work is on screen, and the box asks which one is kept. */
     compared: isOpen && isDone(tries) ? tries : null,
     compare,

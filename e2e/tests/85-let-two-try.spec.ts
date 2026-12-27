@@ -157,19 +157,29 @@ test("a phone lets two try as well, compares them one at a time and decides", as
   });
 });
 
-test("whoever of the two asks something is seen from there, and a file that is in the way stops nothing else", async () => {
+test("whoever of the two asks something is answered from there, and a file that is in the way stops nothing else", async () => {
   agents.turns({ [REQUEST]: [{ uses: ["Bash", { command: "npm test" }], asks: true }, { ends: "Done with the totals." }] });
   await letTwoTry();
   await expect(cards().first()).toContainText("Needs you", { timeout: 30_000 });
+  const question = pane().getByTestId("agent-choices");
+  await expect(question).toContainText("Claude Code: Do you want to proceed?");
+  await expect(question).toContainText("npm test");
+  // What stands in the box needs no notice beside it.
+  await expect(page.locator(".notice")).toHaveCount(0);
+  await expectTidy(page, "a question of one of the two");
   await look(page, "two-asks");
+  // Whoever types something is not interrupted.
+  await box().fill("ls");
+  await expect(question).toHaveCount(0);
+  await box().fill("");
+  await question.getByRole("button", { name: /^1\s*Yes/ }).click({ delay: 700 });
+  await expect(question).toHaveCount(0);
+  await expect(page.locator(".session-row[data-here] .session-name")).toHaveText("shop");
+  await expect(key()).toHaveText("Compare", { timeout: 40_000 });
   await cards().first().click();
   await expect(page.locator(".session-row[data-here] .session-name")).toHaveText("Claude Code");
-  await expectScreen(pane().locator(".xterm-screen")).toContain("Do you want to proceed?");
-  await pane().locator(".xterm-screen").click();
-  await page.keyboard.press("Enter");
   await expectScreen(pane().locator(".xterm-screen"), 20_000).toContain("Done with the totals.");
   await page.locator(".session-open", { hasText: "shop" }).click();
-  await expect(key()).toHaveText("Compare", { timeout: 40_000 });
 
   // Meanwhile somebody has changed the same lines here.
   const mine = CART.replace("round(sum(cart.items))", "ceil(sum(cart.items))");

@@ -87,7 +87,8 @@ function useWheel(count: number) {
 
 export function AppShell() {
   const {
-    tabs, activeTabId, activeSessionId, isHydrated,
+    tabs,
+    sessions, activeTabId, activeSessionId, isHydrated,
     selectTab, revealSession, toggleMaximizePane,
     createSSHTab, resumeSSH, createRemoteTab, resumeRemote, saveTab, loadSavedTab, setConfirmHandler,
   } = useLayout();
@@ -227,10 +228,12 @@ export function AppShell() {
   );
   const wheel = useWheel(wheelItems.length);
 
-  const onScreen = useMemo(() => {
-    const tab = tabs.find((t) => t.id === activeTabId);
-    return new Set(tab ? leaves(tab.root).map((p) => p.sessionId) : []);
-  }, [tabs, activeTabId]);
+  const inFront = tabs.find((t) => t.id === activeTabId);
+  const open = inFront ? leaves(inFront.root).map((p) => p.sessionId) : [];
+  // Two agents that try something say how it goes in the box of the session that asked them.
+  const tries = [...sessions.values()].flatMap(({ id, attempt }) => (attempt && open.includes(attempt.of) ? [id] : []));
+  const seen = [...open, ...tries].join(" ");
+  const onScreen = useMemo(() => new Set(seen.split(" ").filter(Boolean)), [seen]);
   useEffect(() => {
     setActiveSessionForNotifications(onScreen);
     showsNow(onScreen);

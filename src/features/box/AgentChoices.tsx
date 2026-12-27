@@ -11,6 +11,10 @@ const DRAWN_MS = 60;
 /** Until then the agent has taken the answer and shows something else. */
 const TAKES_MS = 3_000;
 const KNOWN = ["Claude Code", "Codex"];
+/** They say nothing without what they are about. */
+const VAGUE = /^(?:Do you want to proceed|Would you like to run the following command)\?$/;
+/** Whoever does not see the terminal has to know what they say yes to, all of it. */
+const isClear = ({ question, about }: Choices) => !about.endsWith("…") && (!!about || !VAGUE.test(question));
 
 /** What the agent asks now. What has its answer already is left out, although it still stands there for a moment. */
 function useQuestion(sessionId: string) {
@@ -46,12 +50,13 @@ function useQuestion(sessionId: string) {
 
 interface QuestionProps {
   sessionId: string;
+  whose?: string;
   asked: Choices;
   onDone: () => void;
 }
 
-function Question({ sessionId, asked, onDone }: QuestionProps) {
-  const { question, answers } = asked;
+function Question({ sessionId, whose, asked, onDone }: QuestionProps) {
+  const { question, about, answers } = asked;
   /** A press counts now. The answers may have come up right under a finger. */
   const [counts, setCounts] = useState(false);
   const [taken, setTaken] = useState<number | null>(null);
@@ -68,7 +73,8 @@ function Question({ sessionId, asked, onDone }: QuestionProps) {
   };
   return (
     <div className="decision choices" role="group" aria-label={question} data-testid="agent-choices">
-      <h3>{question}</h3>
+      <h3>{whose ? `${whose}: ${question}` : question}</h3>
+      {whose && about && <p className="choice-about">{about}</p>}
       <div className="choice-list" style={{ "--beside": answers.length === 4 ? 2 : Math.min(3, answers.length) } as CSSProperties}>
         {answers.map(({ number, text, more }, at) => (
           <button key={number} type="button" className="choice" data-counts={counts || undefined} data-taken={taken === at || undefined} onPointerDown={keepFocus} onClick={() => void answer(at)}>
@@ -84,8 +90,15 @@ function Question({ sessionId, asked, onDone }: QuestionProps) {
   );
 }
 
+interface AgentChoicesProps {
+  sessionId: string;
+  /** Whose question it is, where its terminal is not in sight. */
+  whose?: string;
+}
+
 /** What Claude Code or Codex asks in the terminal, with its own answers to press. A touch screen has no keys for its menu. */
-export function AgentChoices({ sessionId }: { sessionId: string }) {
+export function AgentChoices({ sessionId, whose }: AgentChoicesProps) {
   const { asked, done } = useQuestion(sessionId);
-  return asked && <Question key={JSON.stringify([asked.question, asked.answers])} sessionId={sessionId} asked={asked} onDone={done} />;
+  if (!asked || (whose && !isClear(asked))) return null;
+  return <Question key={JSON.stringify([asked.question, asked.about, asked.answers])} sessionId={sessionId} whose={whose} asked={asked} onDone={done} />;
 }
