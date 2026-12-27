@@ -508,14 +508,8 @@ export function useAgentRunner(
           projectFiles = files?.join("\n") ?? "";
 
           if (paths) {
-            systemPathsStr = `
-System Paths:
-- Home: ${paths.home}
-- Desktop: ${paths.desktop}
-- Documents: ${paths.documents}
-- Downloads: ${paths.downloads}
-- Temp: ${paths.temp}
-`;
+            const known = Object.entries(paths as Record<string, string>).map(([name, path]) => `- ${name[0].toUpperCase()}${name.slice(1)}: ${path}`);
+            systemPathsStr = `\nSystem Paths:\n${known.join("\n")}\n`;
           }
 
           if (sysInfo) {

@@ -61,13 +61,15 @@ export function registerConfigHandlers() {
   ipcMain.handle("storage.trouble", () => files.trouble());
 
   // --- System Paths ---
-  ipcMain.handle("config.getSystemPaths", async () => {
-    return {
-      home: app.getPath("home"),
-      desktop: app.getPath("desktop"),
-      documents: app.getPath("documents"),
-      downloads: app.getPath("downloads"),
-      temp: app.getPath("temp"),
-    };
+  ipcMain.handle("config.getSystemPaths", () => {
+    const paths: Record<string, string> = {};
+    for (const name of ["home", "desktop", "documents", "downloads", "temp"] as const) {
+      try {
+        paths[name] = app.getPath(name);
+      } catch {
+        // Windows says so when the folder has gone, for example with its drive.
+      }
+    }
+    return paths;
   });
 }
