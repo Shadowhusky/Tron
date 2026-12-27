@@ -303,7 +303,9 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A press marks a line, dragging or Shift marks several. While something is marked, what is written in the box belongs to it and the key says Add. While comments wait, the key says Send. The conversation is headed by the person's own words, not by the instruction the model gets.
 - **Undo** stands under the answer that changed files. It asks nothing, because Redo brings the change back. A file somebody edited since then stays as it is and is named.
 - **A copy** is opened from the branch in the head. It is named after its session, and its head says "Copy of" the original. Bringing back takes everything or nothing. Throwing away asks only when something would be lost. What takes more than a second says so in a notice, and the result takes its place.
-- Sessions over SSH have none of this, and a head narrower than 520 px has no room for the branch.
+- On a server over SSH the same number and the same sheet are there, without Undo and without copies. When the connection is gone, both stay as they were.
+- The branch in the head is that of the folder as it was read last. An agent goes to another one without a prompt that would tell.
+- A head narrower than 520 px has no room for the branch.
 
 ## Two try the same
 

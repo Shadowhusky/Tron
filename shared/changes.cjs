@@ -1,20 +1,18 @@
 const os = require("os");
 const path = require("path");
-const { fs, plainEnv, locate, readSettings, isSafeName, isInside, lstat, GitError, MB } = require("./git.cjs");
+const { fs, plainEnv, locate, readSettings, isSafeName, isInside, lstat, GitError } = require("./git.cjs");
 const { View, TOO_LARGE } = require("./changesView.cjs");
 const { Store, isId, HOUR } = require("./changesStore.cjs");
 const { Folder } = require("./changesFolder.cjs");
 const { change } = require("./changesUndo.cjs");
 const { Copies } = require("./changesCopies.cjs");
+const { linesIn, sum, withContents } = require("./changesLines.cjs");
+const { FarChanges } = require("./farChanges.cjs");
 
 const MINUTE = 60_000;
 const KEPT_COPY_MS = 7 * 24 * HOUR;
 /** New files past this are not compared one by one. */
 const NEW_FILES = 3000;
-/** What is sent at once. The other files come when somebody opens them. */
-const LINES = 30_000;
-const SIZE = 4 * MB;
-const LINES_OF_ONE = 100_000;
 
 /** The home folder, what is above it, and whole disks. */
 function isTooWide(top, home) {
@@ -29,7 +27,6 @@ function isRunning(pid) {
   }
 }
 
-const sum = (files) => ({ files: files.length, added: files.reduce((n, file) => n + file.added, 0), removed: files.reduce((n, file) => n + file.removed, 0) });
 
 /** Without links in its folder, which whoever named the file may have come through. The file itself can be gone. */
 function realPath(file) {
@@ -57,6 +54,7 @@ class Changes {
     this.owners = new Map();
     this.looks = new Map();
     this.slow = new Map();
+    this.far = new WeakMap();
     this.copies = new Copies({ dir: copies, list: path.join(dir, "copies.json"), store: this.store, viewOf: (place) => this.viewOf(place), folderOf: (place) => this.folderOf(place) });
   }
 
@@ -239,7 +237,7 @@ class Changes {
       if (stat && stat.isFile() && stat.size <= TOO_LARGE) content = await fs.promises.readFile(folder.path(name));
     }
     if (!content) throw new GitError("gone");
-    return content.toString("utf8").split(/\r?\n/).slice(start - 1, start - 1 + Math.min(count, LINES)).map((line) => (line.length > 1000 ? `${line.slice(0, 1000)}…` : line));
+    return linesIn(content, start, count);
   }
 
   /** Before a request does anything: remembers what is in the folder. False when that is not possible here, or would take too long. */
@@ -419,6 +417,12 @@ class Changes {
     await this.copies.letGo(await this.copyNamed(named), Date.now() + KEPT_COPY_MS);
   }
 
+  farOf(disk) {
+    if (!disk) throw new GitError("gone");
+    if (!this.far.has(disk)) this.far.set(disk, new FarChanges(disk));
+    return this.far.get(disk);
+  }
+
   get isBusy() {
     return this.where.size > 0;
   }
@@ -429,11 +433,14 @@ class Changes {
     await Promise.all([...this.where].map(([id, folder]) => folder.pause(id)));
   }
 
-  /** Answers a page. `cwd` finds the folder of its session: a page never names one itself. */
-  async answer({ call, ...data }, cwd, owner) {
+  /**
+   * Answers a page. `cwd` finds the folder of its session: a page never names one itself. `disk` is that of the server
+   * the session is on, or null when nobody can look there.
+   */
+  async answer({ call, ...data }, cwd, owner, disk) {
     try {
       if (!Object.hasOwn(CALLS, call)) throw new GitError("failed");
-      return { value: await CALLS[call](this, data, cwd, owner) };
+      return { value: await CALLS[call](disk === undefined ? this : this.farOf(disk), data, cwd, owner) };
     } catch (error) {
       return { why: error instanceof GitError ? error.why : "failed" };
     }
@@ -472,34 +479,5 @@ const CALLS = {
 };
 
 const withoutContent = ({ files }) => Object.entries(files).filter(([, { before, after }]) => (before && !before.oid) || (after && !after.oid)).map(([name]) => name);
-
-/** Files with the lines of as many of them as fit. Those without `hunks` can be asked for one by one. */
-async function withContents(diff, names) {
-  const room = names ? { lines: LINES_OF_ONE, size: Infinity, one: LINES_OF_ONE } : { lines: LINES, size: SIZE, one: LINES / 3 };
-  const fits = (file, size) => {
-    const lines = file.added + file.removed;
-    if (lines > room.one || lines > room.lines || size > room.size) return false;
-    room.lines -= lines;
-    room.size -= size;
-    return true;
-  };
-  const all = await diff({ names, patch: true, limit: 2 * SIZE }).catch((error) => {
-    if (error.why === "big") return null;
-    throw error;
-  });
-  if (all) {
-    for (const file of all) if (!fits(file, file.hunks.reduce((n, { lines }) => n + lines.reduce((m, line) => m + line.length, 0), 0))) file.hunks = null;
-    return all;
-  }
-  const files = await diff({ names });
-  let length = 0;
-  const wanted = files
-    .filter((file) => !file.binary && fits(file, 0))
-    .flatMap((file) => (file.from ? [file.from, file.path] : [file.path]))
-    .filter((name) => (length += name.length) < 20_000);
-  const read = wanted.length ? await diff({ names: wanted, patch: true, limit: 2 * SIZE }).catch(() => []) : [];
-  const lines = new Map(read.map((file) => [file.path, file.hunks]));
-  return files.map((file) => ({ ...file, hunks: file.binary ? [] : (lines.get(file.path) ?? null) }));
-}
 
 module.exports = { Changes, GitError };

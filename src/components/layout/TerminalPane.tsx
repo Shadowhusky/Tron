@@ -535,7 +535,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
           }
         >
           <PageChip sessionId={sessionId} />
-          {!isOverSsh(session) && <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />}
+          <ChangeCount sessionId={sessionId} pressed={changes.shown} onPress={changes.toggle} />
           <PaneLinks sessionId={sessionId} />
           {place.away && !reads && (
             <button

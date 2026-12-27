@@ -1,28 +1,34 @@
 import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { farDisk } from "./fixtures/farAway";
 import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
-const made: ReturnType<typeof project>[] = [];
-const start = (options?: Parameters<typeof project>[0]) => {
-  const one = project(options);
-  made.push(one);
-  return one;
-};
-afterEach(() => {
-  for (const one of made.splice(0)) {
-    void one.changes.close();
-    one.clean();
-  }
-});
+const { FarChanges }: typeof import("../../shared/farChanges.cjs") = createRequire(import.meta.url)("../../shared/farChanges.cjs");
+
+const made: (() => void)[] = [];
+afterEach(() => made.splice(0).forEach((clean) => clean()));
 
 type Read = { path: string; from?: string; kind: string; added: number; removed: number; binary?: boolean; hunks: { was: number; is: number; lines: string[] }[] | null };
 const byName = (files: Read[]) => Object.fromEntries(files.map((file) => [file.path, file]));
 
 const ODD = windows ? "--odd na'me" : "--odd\tna\"me";
 
-describe("reading what changed", () => {
+describe.each(["here", "on a server"])("reading what changed %s", (where) => {
+  const isFar = where !== "here";
+  /** Both ways to look at a project have to see the same. */
+  const start = (options?: Parameters<typeof project>[0]) => {
+    const one = project(options);
+    made.push(() => (void one.changes.close(), one.clean()));
+    if (!isFar) return one;
+    const { disk, close } = farDisk(one.home);
+    made.push(close);
+    return { ...one, changes: new FarChanges(disk) };
+  };
+  if (isFar && windows) return it.skip("no server runs Windows", () => {});
+
   it("shows every kind of change with its lines", async () => {
     const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n");
     const p = start({
@@ -134,6 +140,20 @@ describe("reading what changed", () => {
     expect(await p.changes.summary(p.top)).toMatchObject({ files: 0 });
   });
 
+  it("leaves alone what git only keeps a note about, until somebody changes it", async () => {
+    const p = start();
+    // As Git LFS does it: the note is in the repository, and the real file in the folder.
+    p.git("config", "filter.big.clean", "sh -c 'cat >/dev/null; echo a note'");
+    p.write(".gitattributes", "*.psd filter=big -text\n");
+    p.write("logo.psd", "the real picture\n");
+    p.git("add", "-A");
+    p.git("commit", "-qm", "a picture");
+    expect(await p.changes.summary(p.top)).toMatchObject({ files: 0 });
+    p.write("logo.psd", "another picture, which is longer\n");
+    p.write("a.txt", "one\n");
+    expect((await p.changes.read(p.top)).files).toMatchObject([{ path: "a.txt", removed: 2 }, { path: "logo.psd", kind: "M" }]);
+  });
+
   it("gives names and numbers of a very large change, and its lines one file at a time", async () => {
     const p = start({ files: { "small.txt": "a\n" } });
     p.write("huge.txt", Array.from({ length: 40_000 }, (_, i) => `row ${i}`).join("\n"));
@@ -153,7 +173,7 @@ describe("reading what changed", () => {
     fs.writeFileSync(path.join(p.home, ".git/HEAD"), "ref: refs/heads/dots\n");
     expect(await p.changes.summary(p.home)).toMatchObject({ branch: "dots", unread: true });
     await expect(p.changes.read(p.home)).rejects.toThrow();
-    expect(await p.changes.begin("00000000-0000-4000-8000-000000000000", p.home)).toBe(false);
+    if (!isFar) expect(await p.changes.begin("00000000-0000-4000-8000-000000000000", p.home)).toBe(false);
   });
 
   it("starts nothing a repository brings along and leaves its .git exactly as it was", async () => {

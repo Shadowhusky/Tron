@@ -32,27 +32,26 @@ const QUIET = [
 const PASSED_ON = ["PATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"];
 
 /** Nothing of the person's own settings, no questions, no network, no locks. */
+const PLAIN = {
+  LC_ALL: "C",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_ATTR_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  GIT_ALLOW_PROTOCOL: "none",
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_NO_REPLACE_OBJECTS: "1",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_LITERAL_PATHSPECS: "1",
+  GIT_PAGER: "cat",
+};
+
 function plainEnv(home) {
   const env = {};
   for (const name of PASSED_ON) if (process.env[name]) env[name] = process.env[name];
-  return {
-    ...env,
-    HOME: home,
-    XDG_CONFIG_HOME: home,
-    LC_ALL: "C",
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_ATTR_NOSYSTEM: "1",
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "",
-    SSH_ASKPASS: "",
-    GIT_ALLOW_PROTOCOL: "none",
-    GIT_NO_LAZY_FETCH: "1",
-    GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_OPTIONAL_LOCKS: "0",
-    GIT_LITERAL_PATHSPECS: "1",
-    GIT_PAGER: "cat",
-  };
+  return { ...env, HOME: home, XDG_CONFIG_HOME: home, ...PLAIN };
 }
 
 /** `why`: missing, slow, big or failed. */
@@ -209,4 +208,4 @@ async function readSettings(args, env, cwd) {
   );
 }
 
-module.exports = { QUIET, fs, git, findGit, plainEnv, parts, isSafeName, isInside, locate, readSettings, readText, lstat, GitError, WINDOWS, MB };
+module.exports = { QUIET, PLAIN, fs, git, findGit, plainEnv, parts, isSafeName, isInside, locate, readSettings, readText, lstat, GitError, WINDOWS, MB };

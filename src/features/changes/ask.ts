@@ -18,6 +18,8 @@ export async function ask<K extends keyof Calls>(
   ...[data]: Parameters<Calls[K]> extends [infer D] ? [data: D] : []
 ): Promise<ReturnType<Calls[K]>> {
   const { value, why } = await window.electron.ipcRenderer.invoke(IPC.CHANGES, { sessionId, call, ...(data as object) });
+  // As with a lost connection to Tron itself, what is on screen stays.
+  if (why === "away") throw new Error("There is no connection to the server.");
   if (why) throw new ChangesError(why);
   return value;
 }

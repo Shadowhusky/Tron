@@ -14,6 +14,7 @@ const THERE_MS = 10_000;
 /** Where the program has ended by itself, nobody starts it again for so long. */
 const AGAIN_MS = 30_000;
 const inflate = promisify(zlib.inflate);
+const error = (why, text) => Object.assign(new Error(text), { why });
 
 /** The program at the end of one connection, and who waits for an answer from it. */
 class Looker {
@@ -41,7 +42,7 @@ class Looker {
     if (this.isOver) throw new Error("Nobody answers there.");
     return new Promise((resolve, reject) => {
       const n = ++this.#asked;
-      const late = setTimeout(() => this.#waiting.delete(n) && reject(new Error("It takes too long.")), ANSWERS_MS);
+      const late = setTimeout(() => this.#waiting.delete(n) && reject(error("slow", "It takes too long.")), ANSWERS_MS);
       late.unref?.();
       this.#waiting.set(n, { resolve, reject, late });
       channel.write(frame("q", { n, what, ...about }));
@@ -65,7 +66,7 @@ class Looker {
     this.isOver = true;
     for (const { reject, late } of this.#waiting.values()) {
       clearTimeout(late);
-      reject(new Error("The connection is gone."));
+      reject(error("away", "The connection is gone."));
     }
     this.#waiting.clear();
   }
@@ -86,7 +87,7 @@ class ServerDisk {
 
   async #ask(what, about) {
     const { connected, sshClient: client } = this.#session;
-    if (!connected) throw new Error("There is no connection.");
+    if (!connected) throw error("away", "There is no connection.");
     if (this.#looker?.client !== client) this.#beganAt = 0;
     if (!this.#looker || this.#looker.client !== client || this.#looker.isOver) {
       if (Date.now() - this.#beganAt < AGAIN_MS) throw new Error("Nobody answers there.");
@@ -128,6 +129,8 @@ class ServerDisk {
   }
   foldersOf = async (cwd) => (cwd ? this.#ask("folders", { cwd }) : []);
   git = async (args, { cwd }) => ({ out: await this.#ask("git", { args: [...QUIET, ...args], cwd }) });
+  compare = (how) => this.#ask("compare", how);
+  inside = (how) => this.#ask("inside", how);
   programsOn = ({ pid }) => this.#ask("programs", { pid });
   runs = (pid) => this.#ask("runs", { pid });
 }

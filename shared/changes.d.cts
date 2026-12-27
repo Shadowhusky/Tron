@@ -1,3 +1,5 @@
+import type { ServerDisk } from "./serverDisk.cjs";
+
 declare namespace changes {
   type Against = "commit" | "main" | "request" | "copy";
 
@@ -94,13 +96,14 @@ declare namespace changes {
     letGo(copy: { path: string }): void;
   }
 
-  /** Why something could not be done. */
-  type Why = "missing" | "slow" | "big" | "failed" | "gone" | "empty" | "partial";
+  /** Why something could not be done. `away`: there is no connection to the server where the folder is. */
+  type Why = "missing" | "slow" | "big" | "failed" | "gone" | "empty" | "partial" | "away";
 
   class Changes {
     constructor(places: { dir: string; copies: string });
     readonly isBusy: boolean;
-    answer(data: { call: string }, cwd: () => Promise<string | null>, owner: string): Promise<{ value?: unknown; why?: Why }>;
+    /** `disk`: of the server the session is on, or null when nobody can look there. */
+    answer(data: { call: string }, cwd: () => Promise<string | null>, owner: string, disk?: ServerDisk | null): Promise<{ value?: unknown; why?: Why }>;
     away(owner: string): Promise<void>;
     close(): Promise<void>;
   }

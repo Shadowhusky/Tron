@@ -370,4 +370,4 @@ function readPatch(text, files) {
   }
 }
 
-module.exports = { View, readDiff, parseDiff, keyOf, stampOf, TOO_LARGE };
+module.exports = { View, readDiff, parseDiff, keyOf, stampOf, LEFT_OUT, NOTHING, TOO_LARGE };
