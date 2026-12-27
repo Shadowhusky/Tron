@@ -18,6 +18,7 @@ export interface Disk {
   variableOfShell(name: string): Promise<string | undefined>;
   sizeOf(file: string): Promise<number>;
   read(file: string, from: number, to: number): Promise<Buffer>;
+  text(file: string): Promise<string>;
   list(folder: string): Promise<{ name: string; isFolder: boolean }[]>;
   exists(file: string): Promise<boolean>;
   pictureSize(file: string): PictureSize;
@@ -27,4 +28,3 @@ export interface Disk {
   runs(pid: number): boolean | Promise<boolean>;
 }
 export const HERE: Disk;
-export function textOf(disk: Disk, file: string): Promise<string>;

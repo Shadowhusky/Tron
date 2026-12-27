@@ -209,4 +209,4 @@ async function readSettings(args, env, cwd) {
   );
 }
 
-module.exports = { fs, git, findGit, plainEnv, parts, isSafeName, isInside, locate, readSettings, readText, lstat, GitError, WINDOWS, MB };
+module.exports = { QUIET, fs, git, findGit, plainEnv, parts, isSafeName, isInside, locate, readSettings, readText, lstat, GitError, WINDOWS, MB };

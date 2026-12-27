@@ -1,7 +1,7 @@
 // Claude Code notes on the disk which conversation each of its processes has. With that it can go on after a restart.
 const fs = require("node:fs");
 const path = require("node:path");
-const { HERE, textOf } = require("./disk.cjs");
+const { HERE } = require("./disk.cjs");
 const { asWord } = require("./shellIntegration.cjs");
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -95,7 +95,7 @@ function lineFor({ typed = "", started, id, cwd, isKept }, kind) {
 
 const read = async (disk, file) => {
   try {
-    return JSON.parse(await textOf(disk, file));
+    return JSON.parse(await disk.text(file));
   } catch {
     return null;
   }
@@ -113,8 +113,9 @@ async function fileOf(disk, folder, { sessionId, cwd = "" }) {
 }
 
 async function firstIn(disk, folder, programs) {
-  for (const { pid, ...program } of programs) {
-    const note = await read(disk, disk.path.join(folder, "sessions", `${pid}.json`));
+  const notes = await Promise.all(programs.map(({ pid }) => read(disk, disk.path.join(folder, "sessions", `${pid}.json`))));
+  for (const [i, { pid, ...program }] of programs.entries()) {
+    const note = notes[i];
     if (!ID.test(note?.sessionId) || (note.kind ?? "interactive") !== "interactive") continue;
     const file = await fileOf(disk, folder, note);
     return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: !!file, file, home: folder };

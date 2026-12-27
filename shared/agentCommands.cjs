@@ -1,7 +1,7 @@
 // What somebody can call in Claude Code or Codex with a slash: their own skills and commands, those of the project and of
 // plugins, and some that are always there. Both look for them in the same places every time they start, see
 // code.claude.com/docs/en/skills and learn.chatgpt.com/docs/build-skills.
-const { HERE, textOf } = require("./disk.cjs");
+const { HERE } = require("./disk.cjs");
 
 /** So much of a file has everything that it says about itself. */
 const HEAD = 8 * 1024;
@@ -54,7 +54,7 @@ const CODEX_ON_SCREEN = [
 const always = (lists) => lists.flatMap((list, i) => list.map(([name, about, hint]) => ({ name: `/${name}`, about, ...(hint && { hint }), ...(i && { onScreen: true }) })));
 const ALWAYS = { claude: always([CLAUDE, CLAUDE_ON_SCREEN]), codex: always([CODEX, CODEX_ON_SCREEN]) };
 
-const readJson = (disk, file) => textOf(disk, file).then(JSON.parse).catch(() => ({}));
+const readJson = (disk, file) => disk.text(file).then(JSON.parse).catch(() => ({}));
 const headOf = (disk, file) => disk.read(file, 0, HEAD).then((bytes) => bytes.toString("utf8"), () => null);
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
@@ -148,7 +148,7 @@ async function forCodex({ cwd, home: named }, disk = HERE) {
   const home = named ?? (disk.variable("CODEX_HOME") || path.join(person, ".codex"));
   const project = (await disk.foldersOf(cwd)).reverse();
   const places = [...project.map((at) => path.join(at, ".agents", "skills")), path.join(person, ".agents", "skills"), path.join(home, "skills"), path.join(home, "skills", ".system"), "/etc/codex/skills"];
-  const off = switchedOff(await textOf(disk, path.join(home, "config.toml")).catch(() => ""));
+  const off = switchedOff(await disk.text(path.join(home, "config.toml")).catch(() => ""));
   const skills = await all([...new Set(places)].map((at) => skillsIn(disk, at, "$")));
   const prompts = (await commandsIn(disk, path.join(home, "prompts"), "/prompts:", 0));
   return once([...skills.filter(({ name }) => !off.some((one) => one === name.slice(1) || path.basename(path.dirname(one ?? "")) === name.slice(1))), ...prompts, ...ALWAYS.codex]);

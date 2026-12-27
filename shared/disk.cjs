@@ -1,4 +1,4 @@
-// What reading along with an agent asks of the computer where it runs. HERE is this one.
+// What reading along with an agent asks of the computer where it runs. HERE is this one, serverDisk.cjs asks another one.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -25,6 +25,7 @@ const HERE = {
       await handle.close();
     }
   },
+  text: (file) => fs.promises.readFile(file, "utf8"),
   /** What is in a folder, and nothing where there is none. */
   list: async (folder) => (await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])).map((one) => ({ name: one.name, isFolder: one.isDirectory() })),
   exists: (file) => fs.promises.access(file).then(() => true, () => false),
@@ -36,7 +37,4 @@ const HERE = {
   runs,
 };
 
-/** All of a file as text. */
-const textOf = async (disk, file) => (await disk.read(file, 0, await disk.sizeOf(file))).toString("utf8");
-
-module.exports = { HERE, textOf };
+module.exports = { HERE };
