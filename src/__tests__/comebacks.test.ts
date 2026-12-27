@@ -44,14 +44,16 @@ if (/--runs|--both/.test(args[0])) require("node:child_process").spawn(process.e
 setTimeout(() => {}, 60_000);
 `;
 
-/** Notes on the disk which conversation it has, as Claude Code does. */
+/** Notes on the disk which conversation it has, as Claude Code does. The second one takes its time for that, and neither of them says a word. */
 const CLAUDE = `
 const fs = require("node:fs");
 const path = require("node:path");
 const [, own, id] = process.argv;
 const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text));
-write(path.join(path.dirname(own), "projects", "work", id + ".jsonl"), "{}");
-write(path.join(path.dirname(own), "sessions", process.pid + ".json"), JSON.stringify({ sessionId: id, cwd: process.cwd(), kind: "interactive" }));
+setTimeout(() => {
+  write(path.join(path.dirname(own), "projects", "work", id + ".jsonl"), "{}");
+  write(path.join(path.dirname(own), "sessions", process.pid + ".json"), JSON.stringify({ sessionId: id, cwd: process.cwd(), kind: "interactive" }));
+}, id.startsWith("2") ? 2500 : 0);
 setTimeout(() => {}, 60_000);
 `;
 

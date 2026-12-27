@@ -14,6 +14,8 @@ const { sendLine, whenReady } = require("./shellStart.cjs");
 /** A program has said its name before it has noted its conversation. While it works, it says something all the time, so the pause grows. */
 const SOON_MS = 1_000;
 const AGAIN_MS = 10_000;
+/** So often it is looked for a conversation while an agent says nothing. On a busy computer it can take long to start. */
+const LOOKS = 5;
 /** When the computer shuts down, programs can end just before Tron does. */
 const JUST_ENDED_MS = 2_000;
 const LAST_LOOK_MS = 2_500;
@@ -196,7 +198,11 @@ class Comebacks {
     if ((session.timer && !rests && !isAnother) || (rests && !session.returns && !this.#records.has(id))) return;
     clearTimeout(session.timer);
     if (rests || isAnother) session.looks = 0;
-    const pause = rests ? JUST_ENDED_MS : Math.max(SOON_MS, session.lookedAt + Math.min(AGAIN_MS, SOON_MS * 2 ** session.looks) - Date.now());
+    this.#lookIn(id, session, rests ? JUST_ENDED_MS : Math.max(SOON_MS, session.lookedAt + this.#pauseOf(session) - Date.now()));
+  }
+
+  #pauseOf = ({ looks }) => Math.min(AGAIN_MS, SOON_MS * 2 ** looks);
+  #lookIn(id, session, pause) {
     session.timer = setTimeout(() => {
       session.timer = null;
       void this.#look(id, session).catch(() => {});
@@ -219,6 +225,7 @@ class Comebacks {
     const found = mayComeBack ? await this.#whatRuns(session, shell, prompt, running, isLast) : null;
     if (this.#sessions.get(id) !== session) return;
     // The system could not be asked. What was found before holds until it can.
+    if (!found && mayComeBack && !isLast && !session.timer && session.looks < LOOKS) this.#lookIn(id, session, this.#pauseOf(session));
     if (found === undefined && this.#records.has(id)) return;
     if (!found) return session.returns ? undefined : this.#keep(id, this.#offerOf(running, prompt));
     if (session.returns) output.picture.goesOn();
