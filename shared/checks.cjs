@@ -21,13 +21,15 @@ const RECENT_MS = 10 * MINUTE;
 const REFUSED_TIMES = 5;
 /** Often at first. Checks that take an hour are not waited for by the second. */
 const EVERY_MS = [[5 * MINUTE, 10 * SECOND], [30 * MINUTE, 20 * SECOND], [Infinity, MINUTE]];
-/** That is half a day. Only what was asked counts, for a laptop may sleep in between and wake up without a network. */
+/** Somebody can start again on GitHub what has failed, or say yes there to what waits for it. */
+const AFTER_MS = [[60 * MINUTE, 2 * MINUTE], [Infinity, 10 * MINUTE]];
+/** Only what was asked counts, for a laptop may sleep in between and wake up without a network. */
 const MOST_TIMES = 800;
 /** Everything that is through stays for so long, for a phone that comes later. */
 const KEPT_MS = 24 * 60 * MINUTE;
+const WEEK_MS = 7 * 24 * 60 * MINUTE;
 const PAGE = 100;
 const MOST_PAGES = 3;
-const LOGS_KEPT_MS = 7 * 24 * 60 * MINUTE;
 const MOST_LOGS = 5;
 const END_LINES = 40;
 
@@ -118,13 +120,13 @@ async function programIn(env) {
 }
 
 /** Asks GitHub, and never the repository: `gh` runs in an empty place and is told where to look. */
-async function askGh(host, what, { as = "json" } = {}) {
+async function askGh(host, what, { as = "json", method = "GET" } = {}) {
   const { GH_DEBUG: _debug, DEBUG: _, GH_HOST: __, GH_REPO: ___, ...own } = await loginVariables();
   const env = { ...own, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_NO_EXTENSION_UPDATE_NOTIFIER: "1", NO_COLOR: "1", GH_PAGER: "cat" };
   const file = await programIn(env);
   if (!file) throw new ChecksError("missing");
   return new Promise((resolve, reject) =>
-    execFile(file, ["api", "--hostname", host, what], { cwd: os.homedir(), env, timeout: 30 * SECOND, maxBuffer: 64 * MB, windowsHide: true }, (error, out, said) => {
+    execFile(file, ["api", "--hostname", host, what, "--method", method], { cwd: os.homedir(), env, timeout: 30 * SECOND, maxBuffer: 64 * MB, windowsHide: true }, (error, out, said) => {
       if (error) return reject(new ChecksError(whyOf(error.code, String(said)), String(said).trim().slice(0, 300)));
       try {
         resolve(as === "json" ? JSON.parse(out) : out);
@@ -145,15 +147,11 @@ const stateOf = (status, conclusion) =>
   status === "waiting" || conclusion === "action_required" ? "asks"
   : status !== "completed" ? (status === "in_progress" ? "runs" : "waits")
   : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : "skipped";
-/** `job`: its log can be read. */
-const readRun = ({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) => ({
-  name: nameOf(name),
-  state: stateOf(status, conclusion),
-  since: timeOf(started_at),
-  till: timeOf(completed_at),
-  url: pageOf(url, details_url),
-  job: /\/actions\/runs\/\d+\/job\/(\d+)/.exec(details_url ?? url ?? "")?.[1],
-});
+/** `job`: its log can be read, and it belongs to this `run`. */
+function readRun({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) {
+  const [, run, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(details_url ?? url ?? "") ?? [];
+  return { name: nameOf(name), state: stateOf(status, conclusion), since: timeOf(started_at), till: timeOf(completed_at), url: pageOf(url, details_url), job, run };
+}
 /** Older services say it in another way. */
 const readStatus = ({ context, state, created_at, updated_at, target_url }) => ({
   name: nameOf(context),
@@ -164,6 +162,15 @@ const readStatus = ({ context, state, created_at, updated_at, target_url }) => (
 });
 
 const isOver = ({ state }) => state !== "runs" && state !== "waits";
+/** Nothing more comes, and nobody has to do anything about it. */
+const isSettled = (said) => !!said?.isOver && !said.failed.length && !said.asks;
+/** What has failed and can start again: on GitHub's own machines, once everything of that run is through. */
+function repeatable(checks) {
+  const goesOn = new Set(checks.filter((check) => !isOver(check) || check.state === "asks").map(({ run }) => run));
+  return checks.filter(({ state, run }) => state === "failed" && run && !goesOn.has(run));
+}
+/** What GitHub itself says, without what `gh` puts around it. */
+const wordsOf = ({ message }) => message.split("\n")[0].replace(/^gh: /, "").replace(/ ?\(HTTP \d+\)$/, "");
 const ORDER = ["failed", "asks", "runs", "waits", "passed", "skipped"];
 
 /** Everything that was checked for a commit, what has failed first. `isOver`: nothing more will come. */
@@ -206,7 +213,7 @@ function endOf(log) {
 
 const fileNameOf = (name) => name.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "check";
 
-/** Follows what was pushed from sessions until every check is through. `tell` hears the whole list with everything new. */
+/** Follows what was pushed from sessions until nobody has to do anything about it. `tell` hears the whole list with everything new. */
 class Checks {
   #ask;
   #tell;
@@ -229,19 +236,20 @@ class Checks {
     this.#ask = ask;
   }
 
-  /** What still ran when Tron ended goes on. */
+  /** What still ran or had failed when Tron ended goes on. */
   open() {
     return (this.#opened ??= readText(path.join(this.#folder, "following.json")).then((text) => {
-      for (const { key, place } of JSON.parse(text ?? "[]")) {
+      for (const { key, place, since, said } of JSON.parse(text ?? "[]")) {
+        if (Date.now() - since > WEEK_MS) continue;
         this.#known.set(key, place.sha);
-        void this.#follow(key, place);
+        void this.#follow(key, place, { since, said });
       }
     }).catch(() => {}));
   }
 
   #keep() {
-    const runs = [...this.#followed].flatMap(([key, { place, said }]) => (said?.isOver ? [] : [{ key, place }]));
-    this.#writing = this.#writing.then(() => writeFileLater(path.join(this.#folder, "following.json"), JSON.stringify(runs))).catch(() => {});
+    const goesOn = [...this.#followed].flatMap(([key, { place, since, said }]) => (isSettled(said) ? [] : [{ key, place, since, said }]));
+    this.#writing = this.#writing.then(() => writeFileLater(path.join(this.#folder, "following.json"), JSON.stringify(goesOn))).catch(() => {});
   }
 
   /** What is followed, for a page that has just come. */
@@ -283,48 +291,63 @@ class Checks {
     void this.#follow(key, { ...place, sessionId });
   }
 
-  async #follow(key, place) {
-    const { top, sessionId, branch, sha, host, repo } = place;
+  /**
+   * `since` and `said` are from before Tron started again, `found` is what GitHub has just said. `gone` are jobs that were
+   * started again: an answer that still has them is an old one.
+   */
+  async #follow(key, place, { since = Date.now(), said = null, found, gone = new Set() } = {}) {
     const began = Date.now();
     const passed = () => (Date.now() - began) / this.#pace;
-    const mine = { place, said: null };
+    const mine = { place, since, said };
     const isMine = () => this.#followed.get(key) === mine;
     const drop = () => isMine() && this.#drop(key);
-    let refused = 0;
     this.#followed.set(key, mine);
-    this.#keep();
-    this.#tell(this.list());
-    for (let wait = FIRST_MS, times = 0; ; wait = EVERY_MS.find(([until]) => passed() < until)[1]) {
+    if (found) this.#say(mine, found);
+    else {
+      this.#keep();
+      this.#tell(this.list());
+    }
+    const next = (often) => often.find(([until]) => passed() < until)[1];
+    for (let wait = FIRST_MS, times = 0, refused = 0; times < MOST_TIMES; times++) {
       await pause(wait * this.#pace);
       if (!isMine()) return;
-      times++;
-      let found;
+      wait = next(EVERY_MS);
       try {
         found = await this.#checksOf(place, true);
+        refused = 0;
       } catch (error) {
-        const mayPass = error.why === "away" || (error.why !== "missing" && ++refused < REFUSED_TIMES);
-        if (!mayPass || times > MOST_TIMES) return void drop();
-        continue;
+        if (error.why === "away" || (error.why !== "missing" && ++refused < REFUSED_TIMES)) continue;
+        break;
       }
-      refused = 0;
       if (!isMine()) return;
-      const { checks, isOver: isDone } = found;
-      if (!checks.length) {
-        if (passed() > NONE_AFTER_MS) return void drop();
-        continue;
-      }
-      const inState = (wanted) => checks.filter(({ state }) => state === wanted);
-      const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length };
-      const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: began, ...numbers, says: sayChecks(numbers) };
-      if (JSON.stringify(now) !== JSON.stringify(mine.said)) {
-        mine.said = now;
-        this.#tell(this.list());
-      }
-      if (isDone) {
-        this.#keep();
-        return void setTimeout(drop, KEPT_MS).unref?.();
-      }
-      if (times > MOST_TIMES) return void drop();
+      if (passed() < NONE_AFTER_MS && (!found.checks.length || found.checks.some(({ job }) => gone.has(job)))) continue;
+      if (!found.checks.length) return void drop();
+      this.#say(mine, found);
+      if (isSettled(mine.said)) break;
+      if (found.isOver) wait = next(AFTER_MS);
+    }
+    if (!mine.said?.isOver) return void drop();
+    setTimeout(drop, KEPT_MS).unref?.();
+  }
+
+  #say(mine, { checks, isOver: isDone }) {
+    const { sessionId, top, branch, sha, host, repo } = mine.place;
+    const inState = (wanted) => checks.filter(({ state }) => state === wanted);
+    const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length };
+    const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: mine.since, ...numbers, says: sayChecks(numbers) };
+    if (JSON.stringify(now) === JSON.stringify(mine.said)) return;
+    mine.said = now;
+    this.#keep();
+    this.#tell(this.list());
+  }
+
+  /** What somebody has looked up holds for the box as well. */
+  #hear({ host, repo, sha }, found) {
+    for (const [key, mine] of this.#followed) {
+      const { place, said } = mine;
+      if (!said?.isOver || !found.checks.length || place.sha !== sha || place.repo !== repo || place.host !== host) continue;
+      if (found.isOver) this.#say(mine, found);
+      else void this.#follow(key, place, { found });
     }
   }
 
@@ -347,7 +370,9 @@ class Checks {
     const { branch, sha, host, repo } = place;
     const about = { branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks` };
     try {
-      return { ...about, checks: (await this.#checksOf(place)).checks };
+      const answer = await this.#checksOf(place);
+      this.#hear(place, answer);
+      return { ...about, checks: answer.checks, mayRepeat: repeatable(answer.checks).length > 0 };
     } catch (error) {
       if (!(error instanceof ChecksError)) throw error;
       // GitHub does not know what is only here.
@@ -356,12 +381,37 @@ class Checks {
     }
   }
 
+  /** Where this commit was pushed to. Something newer may have come from somebody else since then. */
+  async #placeOf(cwd, sha) {
+    const place = [...this.#followed.values()].find(({ place }) => place.sha === sha)?.place ?? (await this.#where(cwd));
+    return place?.host && (place.sha ?? place.head) === sha ? { ...place, sha } : null;
+  }
+
+  /** Starts again what has failed, like the button on GitHub, and follows it. Returns what stands against it, or null. */
+  async repeat({ sessionId, cwd, sha }) {
+    const place = await this.#placeOf(cwd, sha);
+    if (!place) return "Something newer was pushed to this branch.";
+    try {
+      const { checks, isOver: isDone } = await this.#checksOf(place, true);
+      const again = repeatable(checks);
+      const runs = [...new Set(again.map(({ run }) => run))];
+      await Promise.all(runs.map((run) => this.#ask(place.host, `repos/${place.repo}/actions/runs/${run}/rerun-failed-jobs`, { method: "POST", as: "text" })));
+      const key = `${place.top}\n${place.branch}`;
+      this.#known.set(key, sha);
+      const found = { checks: checks.map((check) => (again.includes(check) ? { ...check, state: "waits" } : check)), isOver: isDone && !runs.length };
+      void this.#follow(key, { sessionId, ...place }, { found, gone: new Set(again.map(({ job }) => job)) });
+      return null;
+    } catch (error) {
+      if (!(error instanceof ChecksError)) throw error;
+      return error.why === "hidden" ? `GitHub says: ${wordsOf(error)}` : "GitHub does not answer.";
+    }
+  }
+
   /** What an agent has to know about what has failed: the names, the logs as files, and the end of the first. `file` holds the same. */
   async logs({ cwd, sha }) {
-    // Something newer may have come from somebody else since then.
-    const place = [...this.#followed.values()].find(({ place }) => place.sha === sha)?.place ?? (await this.#where(cwd));
-    if (!place?.host || (place.sha ?? place.head) !== sha) return null;
-    const failed = (await this.#checksOf({ ...place, sha })).checks.filter(({ state }) => state === "failed");
+    const place = await this.#placeOf(cwd, sha);
+    if (!place) return null;
+    const failed = (await this.#checksOf(place)).checks.filter(({ state }) => state === "failed");
     const folder = path.join(this.#folder, `${fileNameOf(place.repo)}-${sha.slice(0, 7)}`);
     await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
     void this.#tidy();
@@ -385,7 +435,7 @@ class Checks {
     for (const name of await fs.promises.readdir(this.#folder).catch(() => [])) {
       const at = path.join(this.#folder, name);
       const stat = await fs.promises.stat(at).catch(() => null);
-      if (stat && Date.now() - stat.mtimeMs > LOGS_KEPT_MS) await fs.promises.rm(at, { recursive: true, force: true }).catch(() => {});
+      if (stat && Date.now() - stat.mtimeMs > WEEK_MS) await fs.promises.rm(at, { recursive: true, force: true }).catch(() => {});
     }
   }
 
@@ -397,6 +447,7 @@ class Checks {
     if (act === "look") return this.look({ sessionId, cwd, isPush });
     if (act === "of") return this.of({ cwd });
     if (act === "logs") return this.logs({ cwd, sha });
+    if (act === "repeat") return this.repeat({ sessionId, cwd, sha });
     throw new Error(`Unknown question about checks: ${act}`);
   }
 

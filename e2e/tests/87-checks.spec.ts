@@ -190,8 +190,10 @@ test("the branch says when all is well, and lists every check", async () => {
   // The answer from a moment ago still counts.
   await page.waitForTimeout(5_000);
   await branch().click();
-  const list = page.getByRole("group", { name: "Checks on GitHub" });
+  const list = page.getByRole("menu").getByRole("group", { name: "Checks on GitHub" });
   await expect(list).toContainText("3 of 4");
+  // The box says what the list says.
+  await expect(card()).toContainText("1 of 4 checks failed");
   await expect(list.getByRole("menuitem")).toHaveText([/^units/, /^a check whose name/, "1 passed", "Have an agent fix it"]);
   await expectTidy(page, "the checks of a branch");
   await look(page, "checks-list");
@@ -199,11 +201,51 @@ test("the branch says when all is well, and lists every check", async () => {
   await expect.poll(() => app.evaluate(() => (globalThis as { opened?: string[] }).opened)).toEqual(["https://github.com/sam/shop/actions/runs/7/job/1"]);
 
   // Where nobody has signed in, the list says how.
-  github.checks({}, "signin");
+  github.checks({}, { why: "signin" });
   await page.waitForTimeout(5_000);
   await branch().click();
   await expect(page.getByText("gh auth login")).toBeVisible();
   await expectTidy(page, "a branch without checks");
+});
+
+test("what has failed can start again, here or on GitHub, and the box follows", async () => {
+  github.checks({ units: "failure", lint: "success" });
+  await run(PUSH);
+  await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
+  await branch().click();
+  await expect(page.getByTestId("repeat-checks")).toHaveText("Run failed checks again");
+  const starts = await page.getByRole("menuitem").evaluateAll((all) => all.map((item) => {
+    const words = document.createRange();
+    words.selectNodeContents([...item.children].find((el) => el.tagName === "SPAN" && !el.matches(".state-slot"))!);
+    return words.getBoundingClientRect().left;
+  }));
+  expect(new Set(starts).size).toBe(1);
+  await expectTidy(page, "checks that can start again");
+  await look(page, "checks-again");
+  await page.getByTestId("repeat-checks").click();
+  await expect(card()).toHaveCount(0);
+  await expect(branch().locator(".spinner")).toBeVisible({ timeout: 15_000 });
+  expect(github.asked.map(({ what, method }) => `${method} ${what}`)).toContain("POST repos/sam/shop/actions/runs/7/rerun-failed-jobs");
+
+  github.checks({ units: "failure", lint: "success" }, { round: 1 });
+  await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
+  github.checks({ units: null, lint: "success" }, { round: 2 });
+  await expect(card()).toHaveCount(0, { timeout: 15_000 });
+  github.checks({ units: "success", lint: "success" }, { round: 2 });
+  await expect(branch().locator(".state-slot svg")).toBeVisible({ timeout: 15_000 });
+});
+
+test("what has failed is still there when Tron starts again", async () => {
+  github.checks({ units: "failure" });
+  await run(PUSH);
+  await expect(card()).toContainText("The check failed", { timeout: 15_000 });
+  await quitTron(app);
+  app = await launchTron(profile, { ...agents.env, TRON_TEST_PACE: "0.03" });
+  page = await app.firstWindow();
+  await expect(card()).toContainText("The check failed", { timeout: 20_000 });
+  await expect(key()).toHaveText("Fix");
+  await card().getByRole("button", { name: "Put it away" }).click();
+  await expect(card()).toHaveCount(0);
 });
 
 test("on a phone the box says it too, and one tap hands it over", async ({ browser }) => {

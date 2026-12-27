@@ -5,6 +5,7 @@ Push, and Tron follows the checks on GitHub. When one fails, press Enter, and yo
 
 - **After a push Tron follows the checks.** It doesn't matter whether you or an agent has pushed. Beside the branch you see how they go: a turning ring, a check mark, or a red dot. Press the branch for the whole list, with what has failed first. When they are through and you are somewhere else, you hear of it, also on your phone. This works with GitHub's own program, `gh`, as the account that you have signed in there. You can turn it off in the settings, under Agent.
 - **Fix.** When a check has failed, the box says which one, and the key says Fix. Claude Code or Codex gets the names, the logs as files and the end of the first. If none is running there, the one you used last in this project starts with it. Tron's own agent can do it too.
+- **Run failed checks again.** For a test that fails only now and then, the menu of the branch starts just those again. Tron also notices when somebody does that on GitHub.
 - **Changes show while an agent works.** The number of changed lines at the top and the list of changes follow Claude Code and Codex every few seconds. Until now they were only read again when a turn was over.
 
 ## Repairs

@@ -8,8 +8,7 @@
 .menu-head { display: flex; justify-content: space-between; gap: 12px; padding: 6px 9px 5px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .copy-menu:has(.checks-list) { width: 320px; }
 .checks-list .menu-item > span:not(.state-slot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.checks-list .menu-item > .state-slot { flex: none; }
-.checks-list .menu-item > svg { width: 14px; height: 14px; }
+.checks-list .menu-item > .state-slot { flex: none; width: 15px; }
 .checks-list kbd { font-variant-numeric: tabular-nums; }
 .checks-look { display: flex; align-items: center; gap: 9px; }
 

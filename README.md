@@ -261,7 +261,8 @@ tron open src/app.ts:42                                   # shows you a file, or
 ### Checks on GitHub
 - After a `git push`, by you or by an agent, Tron follows the checks of that commit and shows beside the branch how they go. Press the branch for the whole list. You hear when they are through, also on a phone with notifications turned on
 - When one has failed, it stands in the box and the key says **Fix**. Claude Code, Codex or Tron's own agent gets the names of what failed, the logs as files, and the end of the first. With no agent there, the one you used last in this project starts with it
-- Tron asks with [`gh`](https://cli.github.com), GitHub's own program, as the account that you have signed in there, and only github.com or a host that you have signed in to. It asks after a push from this computer and when you open the list. **Settings → Agent → Follow the checks on GitHub** turns that off
+- **Run failed checks again** in the menu of the branch is for a test that fails only now and then. Tron also notices when somebody does that on GitHub. What has failed stays in the box until it passes, you hand it on or put it away, also when Tron starts again
+- Tron asks with [`gh`](https://cli.github.com), GitHub's own program, as the account that you have signed in there, and only github.com or a host that you have signed in to. It asks after a push from this computer until everything has passed, and when you open the list. **Settings → Agent → Follow the checks on GitHub** turns that off
 - Sessions over SSH have none of this
 
 ### Changes

@@ -5,7 +5,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { isBoxAway } from "../../hooks/useBoxPlace";
 import { useHandler } from "../../hooks/useHandler";
 import { isAtPrompt, subscribeBlocks } from "../../services/blocks";
-import { failureOf, putAway, useFollowed } from "../../services/checks";
+import { failureOf, putAway, repeatChecks, useFollowed } from "../../services/checks";
 import { typeLine } from "../../services/keys";
 import { installedAgents, PROGRAMS, type Agent } from "../../services/pastConversations";
 import { tellSession, type Told } from "../../services/tellSession";
@@ -55,6 +55,8 @@ export const fixLine = (agent: Agent, pushed: Pushed, { file }: Failure, onWindo
   `${PROGRAMS[agent]} ${shellText(`${sayFailure(pushed)} What failed, and where the logs are, stands in ${file}. ${WISH}`, onWindows)}`;
 
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
+export const startAgain = (sessionId: string, sha: string) =>
+  void repeatChecks(sessionId, sha).then((against) => against && toast(against), () => toast("That did not work. Try again."));
 const PROMPT_MS = 15_000;
 async function reachesPrompt(sessionId: string) {
   for (const until = Date.now() + PROMPT_MS; !isAtPrompt(sessionId) && Date.now() < until; ) await new Promise((done) => setTimeout(done, 100));

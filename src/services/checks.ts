@@ -7,6 +7,8 @@ import { onConnectionChange } from "./ws-bridge";
 const ask = <T>(asked: Asked) => window.electron!.ipcRenderer.invoke(IPC.CHECKS, asked) as Promise<T>;
 export const checksOf = (sessionId: string) => ask<Found | null>({ act: "of", sessionId });
 export const failureOf = (sessionId: string, sha: string) => ask<Failure | null>({ act: "logs", sessionId, sha });
+/** Starts again on GitHub what has failed. Says what stands against it, if anything. */
+export const repeatChecks = (sessionId: string, sha: string) => ask<string | null>({ act: "repeat", sessionId, sha });
 /** Somebody has seen how it went, or has handed it on. */
 export const putAway = ({ sessionId, top, sha }: Followed) => void ask({ act: "away", sessionId, top, sha }).catch(() => {});
 

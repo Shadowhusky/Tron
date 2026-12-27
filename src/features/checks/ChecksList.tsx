@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check as Passed, Wrench } from "lucide-react";
+import { Check as Passed, RotateCw, Wrench } from "lucide-react";
 import type { Check, Why } from "../../../shared/checks.cjs";
 import { MenuItem, MenuNote, MenuRule } from "../../components/ui/Menu";
 import { checksOf } from "../../services/checks";
 import { openUrlExternally } from "../../services/portForwards";
 import { sayTime } from "../two/amounts";
 import { ChecksSign } from "./ChecksSign";
-import { useChecksHere, useFixChecks } from "./useChecks";
+import { startAgain, useChecksHere, useFixChecks } from "./useChecks";
 
 /** So many are named. What has passed is a number. */
 const MOST = 6;
@@ -36,7 +36,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   });
   if (isLoading) return <><p className="menu-note checks-look"><i className="spinner" aria-hidden />Looking for checks</p><MenuRule /></>;
   if (isError || !data) return null;
-  const { checks, why, url, sha } = data;
+  const { checks, why, url, sha, mayRepeat } = data;
   if (why || !checks.length) return <><MenuNote>{why ? WHY[why] : "Nothing was checked for the last push of this branch."}</MenuNote><MenuRule /></>;
 
   const named = checks.filter(({ state }) => state !== "passed" && state !== "skipped").slice(0, MOST);
@@ -58,6 +58,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
       {waits > 0 && <MenuItem sign={<ChecksSign state="waits" />} onSelect={show(url)}>{`${waits} more ${waits === 1 ? "waits" : "wait"}`}</MenuItem>}
       {passed > 0 && <MenuItem icon={Passed} onSelect={show(url)}>{`${passed} passed`}</MenuItem>}
       {failures > 0 && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
+      {mayRepeat && <MenuItem icon={RotateCw} testId="repeat-checks" onSelect={() => startAgain(sessionId, sha)}>Run failed checks again</MenuItem>}
       <MenuRule />
     </div>
   );

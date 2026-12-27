@@ -6,8 +6,9 @@ export interface Check {
   since?: number;
   till?: number;
   url?: string;
-  /** Its log can be read. */
+  /** Its log can be read, and it belongs to this run. */
   job?: string;
+  run?: string;
 }
 /** What was pushed from a session, for as long as somebody may want to know how its checks went. */
 export interface Followed {
@@ -37,6 +38,8 @@ export interface Found {
   sha: string;
   url: string;
   checks: Check[];
+  /** Some of what has failed can be started again. */
+  mayRepeat?: boolean;
   why?: Why;
 }
 export interface Failure {
@@ -54,8 +57,8 @@ export interface Place {
   /** When that was done from here. */
   pushedAt?: number;
 }
-export type Asked = { act: "list" | "look" | "of" | "logs" | "away"; sessionId?: string; top?: string; sha?: string; isPush?: boolean };
-type Ask = (host: string, what: string, how?: { as?: "json" | "text" }) => Promise<unknown>;
+export type Asked = { act: "list" | "look" | "of" | "logs" | "repeat" | "away"; sessionId?: string; top?: string; sha?: string; isPush?: boolean };
+type Ask = (host: string, what: string, how?: { as?: "json" | "text"; method?: "GET" | "POST" }) => Promise<unknown>;
 
 export class ChecksError extends Error {
   constructor(why: Why, detail?: string);
@@ -68,6 +71,8 @@ export class Checks {
   look(at: { sessionId: string; cwd?: string | null; isPush?: boolean }): Promise<void>;
   of(at: { cwd?: string | null }): Promise<Found | null>;
   logs(at: { cwd?: string | null; sha: string }): Promise<Failure | null>;
+  /** Null when it was started, else what stands against it. */
+  repeat(at: { sessionId: string; cwd?: string | null; sha: string }): Promise<string | null>;
   putAway(of: { top: string; sha: string }): void;
   answer(asked: Asked, cwdOf: (sessionId?: string) => Promise<string | null | undefined> | string | null | undefined): Promise<unknown>;
   close(): void;

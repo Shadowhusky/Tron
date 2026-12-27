@@ -110,8 +110,11 @@ const run = (name: string, conclusion: string | null, job = 1) => ({
 function github(...answers: (ReturnType<typeof run>[] | Error)[]) {
   const asked: string[] = [];
   const suites = { status: "completed" };
-  const ask = async (host: string, what: string) => {
-    asked.push(`${host} ${what.replace(/[0-9a-f]{40}/, "<sha>").replace(/\?.*/, "")}`);
+  const refuses: { says?: string } = {};
+  const ask = async (host: string, what: string, { method = "" } = {}) => {
+    asked.push(`${method && `${method} `}${host} ${what.replace(/[0-9a-f]{40}/, "<sha>").replace(/\?.*/, "")}`);
+    if (method && refuses.says) throw new ChecksError("hidden", refuses.says);
+    if (method) return "";
     if (what.includes("/logs")) return LOG;
     if (what.includes("/status")) return { statuses: [] };
     if (what.includes("/check-suites")) return { check_suites: [{ app: { slug: "github-actions" }, ...suites }, { app: { slug: "another" }, status: "queued" }] };
@@ -119,7 +122,7 @@ function github(...answers: (ReturnType<typeof run>[] | Error)[]) {
     if (now instanceof Error) throw now;
     return { total_count: now.length, check_runs: now };
   };
-  return { ask, asked, suites };
+  return { ask, asked, suites, refuses, answers };
 }
 
 const LOG = [
@@ -253,6 +256,77 @@ describe("the checks of a branch", () => {
     await third.open();
     await new Promise((done) => setTimeout(done, 60));
     expect(third.list()).toEqual([]);
+  });
+
+  it("are still there after a restart when something has failed, as old as they were", async () => {
+    const sha = commit("one");
+    pushed(sha);
+    const before = checksWith(github([run("units", "failure")]));
+    await before.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => before.list()).toHaveLength(1);
+    const [card] = before.list();
+    await expect.poll(() => fs.readFileSync(path.join(folder, "following.json"), "utf8")).toContain("The check failed");
+    before.close();
+    const told: Followed[][] = [];
+    const after = checksWith(github([run("units", "failure")]), (list) => told.push(list));
+    await after.open();
+    expect(after.list()).toEqual([card]);
+    await new Promise((done) => setTimeout(done, 60));
+    expect(told).toEqual([[card]]);
+    after.putAway({ top: shop, sha });
+    await expect.poll(() => fs.readFileSync(path.join(folder, "following.json"), "utf8")).toBe("[]");
+  });
+
+  it("are looked at now and then once something has failed, for somebody can start it again on GitHub", async () => {
+    pushed(commit("one"));
+    const hub = github([run("units", "failure")], [run("units", "failure")], [run("units", null, 2)], [run("units", "success", 2)]);
+    const told: string[] = [];
+    const checks = checksWith(hub, ([now]) => now && told.push(now.says));
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list()[0]?.passed, { timeout: 5_000 }).toBe(1);
+    expect(told).toEqual(["The check failed", "0 of 1 checks are through", "The check passed"]);
+  });
+
+  it("say in the box what the list says, when somebody has opened that", async () => {
+    pushed(commit("one"));
+    const hub = github([run("units", "failure")]);
+    const checks = checksWith(hub);
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list()[0]?.failed).toEqual(["units"]);
+    hub.answers.splice(0, 1, [run("units", null, 2)]);
+    vi.setSystemTime(Date.now() + 6_000);
+    await checks.of({ cwd: shop });
+    vi.useRealTimers();
+    expect(checks.list()).toMatchObject([{ failed: [], isOver: false, runs: 1 }]);
+  });
+
+  it("start again what has failed, and only that, once the rest of it is through", async () => {
+    const sha = commit("one");
+    pushed(sha);
+    const other = (name: string, conclusion: string | null, at: number) => ({ ...run(name, conclusion, at), details_url: `https://github.com/sam/shop/actions/runs/8/job/${at}` });
+    const old = [run("units", "failure", 1), run("docs", "success", 2), other("mac", "failure", 3), other("windows", null, 4), { ...run("deploy", "failure"), details_url: "https://example.com/7" }];
+    const hub = github(old);
+    const checks = checksWith(hub);
+    expect(await checks.of({ cwd: shop })).toMatchObject({ mayRepeat: true });
+    hub.answers.push(old, [run("units", null, 5), run("docs", "success", 6), other("mac", "failure", 3), other("windows", "success", 4)], [run("units", "success", 5), run("docs", "success", 6), other("mac", "failure", 3), other("windows", "success", 4)]);
+    expect(await checks.repeat({ sessionId: "a", cwd: shop, sha })).toBeNull();
+    expect(hub.asked.filter((what) => what.startsWith("POST"))).toEqual(["POST github.com repos/sam/shop/actions/runs/7/rerun-failed-jobs"]);
+    expect(checks.list()).toMatchObject([{ sessionId: "a", sha, total: 5, done: 3, runs: 1, failed: ["deploy", "mac"], isOver: false }]);
+    await expect.poll(() => checks.list()[0].passed, { timeout: 5_000 }).toBe(3);
+    expect(checks.list()).toMatchObject([{ total: 4, failed: ["mac"], says: "1 of 4 checks failed" }]);
+  });
+
+  it("say why GitHub does not start them again", async () => {
+    const sha = commit("one");
+    pushed(sha);
+    const hub = github([run("units", "failure")]);
+    hub.refuses.says = "gh: Must have admin rights to Repository. (HTTP 403)\ngh: This API operation needs the \"repo\" scope.";
+    const checks = checksWith(hub);
+    expect(await checks.repeat({ sessionId: "a", cwd: shop, sha })).toBe("GitHub says: Must have admin rights to Repository.");
+    expect(checks.list()).toEqual([]);
+    expect(await checks.repeat({ sessionId: "a", cwd: shop, sha: "0".repeat(40) })).toMatch(/./);
+    const passed = checksWith(github([run("units", "success")]));
+    expect(await passed.of({ cwd: shop })).not.toHaveProperty("mayRepeat", true);
   });
 
   it("are over when all that is left waits for somebody's yes", async () => {
