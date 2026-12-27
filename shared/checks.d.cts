@@ -1,0 +1,68 @@
+export type State = "waits" | "runs" | "passed" | "failed" | "skipped";
+export interface Check {
+  name: string;
+  state: State;
+  since?: number;
+  till?: number;
+  url?: string;
+  /** Its log can be read. */
+  job?: string;
+}
+/** What was pushed from a session, for as long as somebody may want to know how its checks went. */
+export interface Followed {
+  sessionId: string;
+  top: string;
+  branch: string;
+  sha: string;
+  url: string;
+  total: number;
+  done: number;
+  /** The names of those that have failed. */
+  failed: string[];
+  isOver: boolean;
+  since: number;
+}
+/** `missing`: there is no `gh`. `signin`: nobody has signed in there. `hidden`: that account cannot see it. `away`: no answer. */
+export type Why = "missing" | "signin" | "hidden" | "away";
+export interface Found {
+  branch: string;
+  sha: string;
+  url: string;
+  checks: Check[];
+  why?: Why;
+}
+export interface Log {
+  name: string;
+  url?: string;
+  file?: string;
+  end?: string;
+}
+export interface Place {
+  top: string;
+  branch: string;
+  sha: string | null;
+  host?: string;
+  repo?: string;
+}
+export type Asked = { act: "list" | "look" | "of" | "logs" | "away"; sessionId?: string; top?: string; sha?: string };
+type Ask = (host: string, what: string, how?: { as?: "json" | "text" }) => Promise<unknown>;
+
+export class ChecksError extends Error {
+  constructor(why: Why, detail?: string);
+  why: Why;
+}
+export class Checks {
+  constructor(options: { folder: string; tell?: (list: Followed[]) => void; ask?: Ask; pace?: number });
+  list(): Followed[];
+  look(at: { sessionId: string; cwd?: string | null }): Promise<void>;
+  of(at: { cwd?: string | null }): Promise<Found | null>;
+  logs(at: { cwd?: string | null; sha: string }): Promise<Log[]>;
+  putAway(of: { top: string; sha: string }): void;
+  answer(asked: Asked, cwdOf: (sessionId?: string) => Promise<string | null | undefined> | string | null | undefined): Promise<unknown>;
+  close(): void;
+}
+export function endOf(log: string): { text: string; end: string };
+export function hostsOf(env: Record<string, string | undefined>): Promise<Set<string>>;
+export function pushedIn(cwd: string, env: Record<string, string>): Promise<Place | null>;
+export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<Check[]>;
+export function repositoryAt(address?: string): { host: string; repo: string } | null;
