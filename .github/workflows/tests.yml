@@ -60,6 +60,8 @@ jobs:
       SHOW_UI: ${{ matrix.os != 'macos-latest' }}
       ONLY: ${{ inputs.only }}
       TIMES: ${{ inputs.times }}
+      # Tests per part. The later ones take longer, and so all four end at about the same time.
+      PWTEST_SHARD_WEIGHTS: "169:92:143:71"
     steps:
       - uses: actions/checkout@v4
         with:
