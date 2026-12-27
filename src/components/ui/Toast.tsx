@@ -1,6 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { spring } from "../../utils/motion";
+import { topOfToast } from "./toastPlace";
+
+/** Puts it above the boxes on the screen, from its usual place. */
+function place(toast: HTMLElement) {
+  const { offsetTop, offsetLeft, offsetWidth, offsetHeight, offsetParent } = toast;
+  const app = offsetParent!.getBoundingClientRect();
+  const [left, top] = [app.left + offsetLeft, app.top + offsetTop];
+  const usual = { left, top, right: left + offsetWidth, bottom: top + offsetHeight };
+  const boxes = [...document.querySelectorAll(".box")].filter((box) => box.checkVisibility({ visibilityProperty: true })).map((box) => box.getBoundingClientRect());
+  toast.style.translate = `0 ${topOfToast(usual, boxes) - top}px`;
+}
 
 /** Shows the latest `tron:toast` message for a few seconds. One without a message takes it away. */
 export function Toast() {
@@ -23,12 +34,25 @@ export function Toast() {
     };
   }, []);
 
+  const shown = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (!toast) return;
+    let frame = 0;
+    const follow = () => {
+      if (shown.current?.offsetParent) place(shown.current);
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(frame);
+  }, [toast]);
+
   return (
     <div role="status">
       <AnimatePresence mode="popLayout">
         {toast && (
           <motion.p
             key={toast.id}
+            ref={shown}
             className="toast"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}

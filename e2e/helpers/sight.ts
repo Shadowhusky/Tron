@@ -96,6 +96,12 @@ export function readSight(): string[] {
     if (style.display === "inline" && /^(I|B|EM|SPAN|DIV)$/.test(el.tagName) && /^[1-9][\d.]*px$/.test(String(el.computedStyleMap().get("width")))) faults.push(`${nameOf(el)} has lost its shape in a line of text`);
   }
 
+  // Also where it hides no word.
+  for (const toast of document.querySelectorAll(".toast")) for (const box of document.querySelectorAll(".box")) {
+    const [one, other] = [toast.getBoundingClientRect(), box.getBoundingClientRect()];
+    if (shown(toast) && shown(box) && one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top) faults.push(`the toast (${short(toast.textContent!)}) lies on the box`);
+  }
+
   const brush = document.createElement("canvas").getContext("2d")!;
   const lines: (Box & { el: Element; text: string })[] = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

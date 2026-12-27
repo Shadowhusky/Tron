@@ -200,8 +200,9 @@
 .jump svg { width: 16px; height: 16px; stroke-width: 1.75; }
 @media (pointer: coarse) { .jump { width: 44px; height: 44px; margin-left: -22px; } }
 
+/* In the frame of the app, which ends above the keyboard of a phone. */
 .toast {
-  position: fixed;
+  position: absolute;
   right: 16px;
   bottom: calc(148px + env(safe-area-inset-bottom, 0px));
   left: 16px;
