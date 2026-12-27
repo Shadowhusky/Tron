@@ -130,6 +130,17 @@ async function comment(page: Page, line: string, text: string) {
   return sheet;
 }
 
+test("the head says on which branch an agent goes on, while there is no prompt that would tell", async ({ page }) => {
+  await goTo(page, project.top);
+  const branch = page.getByTestId("pane-branch");
+  await expect(branch).toHaveText("main");
+  // Whatever runs here goes on until somebody ends it.
+  await typeInTerminal(page, onWindows ? "git switch -qc fix/total; Read-Host" : "git switch -qc fix/total; cat");
+  await expect.poll(() => project.git("branch", "--show-current").trim(), { timeout: 15_000 }).toBe("fix/total");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(branch).toHaveText("fix/total");
+});
+
 test("changes are read in the place of the conversation, and a comment goes to the agent", async ({ page }) => {
   const asked: string[] = [];
   model = await startModel(["changes-test"], (request) => {

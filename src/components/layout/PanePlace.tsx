@@ -5,6 +5,7 @@ import { useDisplayCwd } from "../../hooks/useDisplayCwd";
 import { usePortForwards } from "../../hooks/usePortForwards";
 import { BranchMenu } from "../../features/changes/components/BranchMenu";
 import { useCopyPlace } from "../../features/changes/copies";
+import { useSummary } from "../../features/changes/look";
 import { PortForwardsChip } from "../../features/ssh/components/PortForwardsChip";
 import SSHStatusBadge from "../../features/ssh/components/SSHStatusBadge";
 import type { SSHConnectionStatus } from "../../types";
@@ -28,9 +29,18 @@ export const PanePlace = memo(function PanePlace({ sessionId }: { sessionId: str
   const session = sessions.get(sessionId);
   const shown = useDisplayCwd(session);
   const copyOf = useCopyPlace(sessionId);
-  const [branch, setBranch] = useState("");
+  const summary = useSummary(sessionId);
+  const [read, setRead] = useState(summary);
+  const [branch, setBranch] = useState(summary?.branch ?? "");
   const [picking, setPicking] = useState(false);
   const cwd = session?.cwd || "~";
+
+  // The shell tells the branch at its prompt. An agent goes to another one, or to another folder, without a prompt.
+  if (summary !== read) {
+    setRead(summary);
+    if (summary === null) setBranch("");
+    else if (summary?.branch) setBranch(summary.branch);
+  }
 
   useEffect(() => {
     const onBranch = (e: Event) => {

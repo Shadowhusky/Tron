@@ -17,7 +17,7 @@ const ICONS_UNDER = -14;
 const amountOf = ({ files, added = 0, removed = 0 }: changes.Copy) => (files ? sayAmount({ added, removed }) || sayFiles(files) : undefined);
 
 /** The branch in the head. It opens the copies of the folder, or what can be done with the copy it is in. */
-export function BranchMenu({ sessionId, branch: told }: { sessionId: string; branch: string }) {
+export function BranchMenu({ sessionId, branch }: { sessionId: string; branch: string }) {
   const summary = useSummary(sessionId);
   const copies = useCopies(sessionId);
   const [open, setOpen] = useState(false);
@@ -25,7 +25,6 @@ export function BranchMenu({ sessionId, branch: told }: { sessionId: string; bra
   const looking = useRef(false);
   const [asking, setAsking] = useState<{ text: string; go: () => void } | null>(null);
   const pushed = useChecksHere(sessionId);
-  const branch = told || summary?.branch;
   if (!branch) return null;
   const copy = summary?.copy && { top: summary.top, ...summary.copy };
   const list = (known?.top === summary?.top && known?.copies) || [];

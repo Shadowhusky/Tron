@@ -14,7 +14,8 @@ const PART = 20;
 
 /**
  * Calls `look` when the files of a session may have changed: a command or a request ended, an agent in the terminal is
- * done or prints something, or the window is back. Nothing polls. `place` is anything that changes where it looks.
+ * done or prints something, or the window or the connection is back. Nothing polls. `place` is anything that changes
+ * where it looks.
  */
 export function useLookAgain(sessionId: string, on: boolean, look: () => Promise<unknown>, place?: unknown) {
   const restsUntil = useRef(0);
@@ -28,7 +29,7 @@ export function useLookAgain(sessionId: string, on: boolean, look: () => Promise
     run();
     const stop = new AbortController();
     const isOurs = (e: Event) => (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId;
-    for (const event of ["tron:changes", "tron:externalAgent"]) window.addEventListener(event, (e) => void (isOurs(e) && run()), { signal: stop.signal });
+    for (const event of ["tron:changes", "tron:externalAgent", "tron:terminalReattached"]) window.addEventListener(event, (e) => void (isOurs(e) && run()), { signal: stop.signal });
     let later: ReturnType<typeof setTimeout> | undefined;
     window.addEventListener("tron:agentPrints", (e) => {
       if (!isOurs(e)) return;
@@ -68,12 +69,12 @@ export async function lookAtFolder(sessionId: string) {
     summaries.set(sessionId, await ask(sessionId, "summary"));
   } catch (error) {
     // Without a connection the numbers stay as they were.
-    if (error instanceof ChangesError) summaries.set(sessionId, null);
+    if (error instanceof ChangesError) summaries.delete(sessionId);
   }
   asking.delete(sessionId);
   listeners.forEach((listener) => listener());
   if (again.delete(sessionId)) void lookAtFolder(sessionId);
 }
 
-/** The branch and the numbers of the folder a session is in. */
-export const useSummary = (sessionId: string) => useSyncExternalStore(subscribe, () => summaries.get(sessionId) ?? null);
+/** The branch and the numbers of the folder a session is in. Null outside of a repository, and undefined while nobody knows. */
+export const useSummary = (sessionId: string) => useSyncExternalStore(subscribe, () => summaries.get(sessionId));
