@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { ElectronApplication, Page } from "@playwright/test";
@@ -8,6 +7,7 @@ import { servingFromApp, signedInBrowser } from "../helpers/appServer";
 import { keyOf } from "../helpers/keys";
 import { expectScreen } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
+import { CART, makeShop, OTHERS, REQUEST, THEIRS } from "../helpers/shop";
 import { removeFolder } from "../helpers/shell";
 import { expectTidy } from "../helpers/tidy";
 
@@ -16,15 +16,6 @@ import { expectTidy } from "../helpers/tidy";
 test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM } });
 
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
-const REQUEST = "Round the totals once at the end, not per item";
-const CART = `export function getTotals(cart) {
-  const subtotal = round(sum(cart.items));
-  const discount = round(subtotal * cart.discount);
-  return { subtotal, discount, total: round(subtotal - discount) };
-}
-`;
-const THEIRS = CART.replace("round(sum(cart.items))", "sum(cart.items)").replace("round(subtotal * cart.discount)", "subtotal * cart.discount");
-const OTHERS = CART.replaceAll("round(", "roundMoney(");
 
 let profile: string;
 let agents: Agents;
@@ -40,23 +31,7 @@ const key = () => pane().locator(sel.key);
 test.beforeEach(async () => {
   profile = fs.realpathSync(fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-")));
   agents = new Agents(path.join(profile, "home"));
-  shop = path.join(agents.home, "Projects", "shop");
-  fs.mkdirSync(path.join(shop, "src"), { recursive: true });
-  fs.writeFileSync(path.join(shop, "src/cart.ts"), CART);
-  fs.writeFileSync(path.join(shop, "src/invoice.ts"), "export const invoice = 1;\n");
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sam", "-c", "user.email=sam@example.com", ...args], { cwd: shop });
-  git("init", "-qb", "main");
-  git("add", "-A");
-  git("commit", "-qm", "A shop");
-  // Somebody is in the middle of something.
-  fs.writeFileSync(path.join(shop, "src/invoice.ts"), "export const invoice = 2;\n");
-  fs.writeFileSync(path.join(shop, "src/notes.md"), "Not done yet\n");
-  agents.turns({ [REQUEST]: [
-    { says: "I look at the cart first." },
-    { uses: ["Bash", { command: "npm test" }], got: "214 passed", takes: 7000 },
-    { ends: "The totals were rounded per item. They are rounded once at the end now, and the discount is applied before that. All 214 tests pass." },
-  ] });
-  agents.writes({ claude: { "src/cart.ts": THEIRS }, codex: { "src/cart.ts": OTHERS, "src/money.ts": "export const roundMoney = (n) => Math.round(n * 100) / 100;\n" } });
+  shop = makeShop(agents);
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark" }));
   app = await launchTron(profile, agents.env);
   page = await app.firstWindow();
