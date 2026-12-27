@@ -84,7 +84,9 @@ test("with its storage full, the app takes new sessions and has them again after
     app = await launchTron(profile);
     page = await app.firstWindow();
     await expect(page.locator(sel.session)).toHaveCount(2, { timeout: 15_000 });
-    await expectScreen(terminal(page), 15_000).toContain("full-42");
+    // Windows starts a shell on an empty screen, so what was there before is above it.
+    const all = () => terminal(page).evaluate((el) => window.__tronScreen!(el.closest<HTMLElement>("[data-pane-session]")!.dataset.paneSession!, 200));
+    await expect.poll(all, { timeout: 15_000 }).toContain("full-42");
     await isWhole(page);
     await quitTron(app);
   } finally {
