@@ -36,11 +36,9 @@ export interface Found {
   checks: Check[];
   why?: Why;
 }
-export interface Log {
-  name: string;
-  url?: string;
-  file?: string;
-  end?: string;
+export interface Failure {
+  about: string;
+  file: string;
 }
 export interface Place {
   top: string;
@@ -65,7 +63,7 @@ export class Checks {
   list(): Followed[];
   look(at: { sessionId: string; cwd?: string | null; isPush?: boolean }): Promise<void>;
   of(at: { cwd?: string | null }): Promise<Found | null>;
-  logs(at: { cwd?: string | null; sha: string }): Promise<Log[]>;
+  logs(at: { cwd?: string | null; sha: string }): Promise<Failure | null>;
   putAway(of: { top: string; sha: string }): void;
   answer(asked: Asked, cwdOf: (sessionId?: string) => Promise<string | null | undefined> | string | null | undefined): Promise<unknown>;
   close(): void;

@@ -106,7 +106,7 @@ test("checks that fail after a push are said where it was done, and the agent of
   await expect(branch().locator(".state-slot")).toHaveCount(0);
   await expect.poll(() => agents.asked()).toHaveLength(1);
   const [told] = agents.asked();
-  expect(told).toMatch(/^1 of 3 checks failed on GitHub for what was pushed from here \(branch main, commit [0-9a-f]{7}\)\. Please find out why, and fix it\.\n\nWhat failed\n1\. app \(windows-latest, 1\)\n {3}Its log: .*app-windows-latest-1\.log\n/);
+  expect(told).toMatch(/^1 of 3 checks failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. Please find out why, and fix it\.\n\nWhat failed\n1\. app \(windows-latest, 1\)\n {3}Its log: .*app-windows-latest-1\.log\n/);
   expect(told).toContain("expected 954 to be 955");
   expect(fs.readFileSync(/Its log: (.*)/.exec(told)![1], "utf8")).toContain("rounds once");
   // It was handed on, so nobody hears of it again.
@@ -115,15 +115,38 @@ test("checks that fail after a push are said where it was done, and the agent of
   expect(new Set(github.asked.map(({ command, host }) => `${command} ${host}`))).toEqual(new Set(["api github.com"]));
 });
 
+test("without an agent the one that was used last in the project starts with it, right there", async () => {
+  agents.keeps(shop, [["Look at the shop", "Done."]]);
+  github.checks({ units: "failure" });
+  await run(PUSH);
+  await expect(key()).toHaveText("Fix", { timeout: 15_000 });
+  await box().press("Enter");
+  await expectScreen(screen(), 20_000).toContain("Claude Code v");
+  expect(agents.starts).toHaveLength(1);
+  const [{ name, args: [request, ...more], cwd }] = agents.starts;
+  expect([name, cwd, more]).toEqual(["claude", shop, []]);
+  expect(request).toMatch(/^The check failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. What failed, and where the logs are, stands in .*what-failed\.txt\. Please find out why, and fix it\.$/);
+  expect(fs.readFileSync(/stands in (.*\.txt)/.exec(request)![1], "utf8")).toContain("expected 954 to be 955");
+  await expect(page.locator(".notice")).toHaveCount(0);
+});
+
 test("where an agent has the terminal, a notice says it, and one press hands it over", async () => {
   await run("claude");
   await expectScreen(screen(), 15_000).toMatch(/^❯ ?$/m);
+  // What it does to files shows while it goes on.
+  const count = pane().getByTestId("change-count");
+  await expect(count).toHaveText("+2 −1");
+  await screen().click();
+  await page.keyboard.type("!echo more >> src/notes.md");
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveText("+3 −1", { timeout: 15_000 });
   github.checks({ units: "failure" });
   await screen().click();
   await page.keyboard.type("!git commit -qam 'Round once' && git push -q origin main");
   await page.keyboard.press("Enter");
   const notice = page.locator(".notice", { hasText: "The check failed" });
   await expect(notice).toBeVisible({ timeout: 40_000 });
+  await expect(count).toHaveText("+2");
   await expectTidy(page, "a notice about checks that have failed");
   await look(page, "checks-notice");
   await notice.getByRole("button", { name: "Fix" }).click();
@@ -153,7 +176,7 @@ test("the branch says when all is well, and lists every check", async () => {
   await branch().click();
   const list = page.getByRole("group", { name: "Checks on GitHub" });
   await expect(list).toContainText("3 of 4");
-  await expect(list.getByRole("menuitem")).toHaveText([/^units/, /^a check whose name/, "1 passed"]);
+  await expect(list.getByRole("menuitem")).toHaveText([/^units/, /^a check whose name/, "1 passed", "Have an agent fix it"]);
   await expectTidy(page, "the checks of a branch");
   await look(page, "checks-list");
   await list.getByRole("menuitem", { name: /^units/ }).click();

@@ -22,6 +22,9 @@ export function shellPath(path: string): string | null {
   return !rest || path === "~" || PLAIN.test(rest) ? path : `${home}'${rest.replaceAll("'", `'\\''`)}'`;
 }
 
+/** Any text in one line as one word for the shell. */
+export const shellText = (text: string, onWindows: boolean) => `'${text.replace(/\s+/g, " ").replaceAll("'", onWindows ? "''" : `'\\''`)}'`;
+
 /** What a terminal gets for dropped or pasted files: their paths, and the space after a word. */
 export function typedPaths(paths: string[]): string {
   const words = paths.map(shellPath).filter((word) => word !== null);

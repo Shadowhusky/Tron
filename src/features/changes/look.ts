@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type changes from "../../../shared/changes.cjs";
 import { useHandler } from "../../hooks/useHandler";
 import { getBlocks, subscribeBlocks, type Block } from "../../services/blocks";
@@ -9,18 +9,32 @@ const lastEnded = (blocks: Block[]) => {
   return undefined;
 };
 
+/** While an agent works, looking takes no more than one part in so many of the time. */
+const PART = 20;
+
 /**
- * Calls `look` when the files of a session may have changed: a command or a request ended, an agent in the
- * terminal is done, or the window is back. Nothing polls. `place` is anything that changes where it looks.
+ * Calls `look` when the files of a session may have changed: a command or a request ended, an agent in the terminal is
+ * done or prints something, or the window is back. Nothing polls. `place` is anything that changes where it looks.
  */
-export function useLookAgain(sessionId: string, on: boolean, look: () => void, place?: unknown) {
-  const run = useHandler(look);
+export function useLookAgain(sessionId: string, on: boolean, look: () => Promise<unknown>, place?: unknown) {
+  const restsUntil = useRef(0);
+  const run = useHandler(async () => {
+    const from = Date.now();
+    await look();
+    restsUntil.current = Date.now() + PART * (Date.now() - from);
+  });
   useEffect(() => {
     if (!on) return;
     run();
     const stop = new AbortController();
-    const ours = (e: Event) => (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId && run();
-    for (const event of ["tron:changes", "tron:externalAgent"]) window.addEventListener(event, ours, { signal: stop.signal });
+    const isOurs = (e: Event) => (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId;
+    for (const event of ["tron:changes", "tron:externalAgent"]) window.addEventListener(event, (e) => void (isOurs(e) && run()), { signal: stop.signal });
+    let later: ReturnType<typeof setTimeout> | undefined;
+    window.addEventListener("tron:agentPrints", (e) => {
+      if (!isOurs(e)) return;
+      clearTimeout(later);
+      later = setTimeout(run, Math.max(0, restsUntil.current - Date.now()));
+    }, { signal: stop.signal });
     window.addEventListener("focus", () => run(), { signal: stop.signal });
     let ended = lastEnded(getBlocks(sessionId));
     const unsubscribe = subscribeBlocks((id, blocks) => {
@@ -31,6 +45,7 @@ export function useLookAgain(sessionId: string, on: boolean, look: () => void, p
     });
     return () => {
       stop.abort();
+      clearTimeout(later);
       unsubscribe();
     };
   }, [sessionId, on, run, place]);

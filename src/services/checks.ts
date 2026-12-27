@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import type { Asked, Followed, Found, Log } from "../../shared/checks.cjs";
+import type { Asked, Failure, Followed, Found } from "../../shared/checks.cjs";
 import { IPC } from "../constants/ipc";
-import { agentThere } from "./agentActivity";
 import { subscribeBlocks } from "./blocks";
 import { onConnectionChange } from "./ws-bridge";
 
 const ask = <T>(asked: Asked) => window.electron!.ipcRenderer.invoke(IPC.CHECKS, asked) as Promise<T>;
 export const checksOf = (sessionId: string) => ask<Found | null>({ act: "of", sessionId });
-export const logsOf = (sessionId: string, sha: string) => ask<Log[]>({ act: "logs", sessionId, sha });
+export const failureOf = (sessionId: string, sha: string) => ask<Failure | null>({ act: "logs", sessionId, sha });
 /** Somebody has seen how it went, or has handed it on. */
 export const putAway = ({ sessionId, top, sha }: Followed) => void ask({ act: "away", sessionId, top, sha }).catch(() => {});
 
@@ -35,7 +34,7 @@ function hear(now: Followed[], isFirst = false) {
 
 const PUSHES = /\bgit\b[^|;&\n]*\spush\b/;
 /** An agent that pushes goes on afterwards, and somebody can have it run a command without a turn of its own. */
-const EVERY_MS = 20_000;
+const EVERY_MS = 15_000;
 /** What a terminal shows of the past goes by in no time. */
 const REAL_MS = 200;
 
@@ -65,14 +64,22 @@ export function useChecksWatch(sessions: string[], works: string[]) {
       ended.set(id, last.id);
       look(id, last.exitCode === 0 && last.finishedAt - last.startedAt > REAL_MS && PUSHES.test(last.command));
     }));
-    const printed = new Set<string>();
-    stops.push(window.electron?.ipcRenderer?.on?.(IPC.TERMINAL_INCOMING_DATA, ({ id }: { id: string }) => printed.add(id)));
-    const timer = setInterval(() => {
-      for (const id of printed) if (agentThere(id)) look(id);
-      printed.clear();
-    }, EVERY_MS);
+    const next = new Map<string, number>();
+    const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+    const onPrint = (e: Event) => {
+      const { sessionId } = (e as CustomEvent<{ sessionId: string }>).detail;
+      if (waiting.has(sessionId)) return;
+      // Later and not never: it may have been the last thing that it prints.
+      waiting.set(sessionId, setTimeout(() => {
+        waiting.delete(sessionId);
+        next.set(sessionId, Date.now() + EVERY_MS);
+        look(sessionId);
+      }, Math.max(0, (next.get(sessionId) ?? 0) - Date.now())));
+    };
+    window.addEventListener("tron:agentPrints", onPrint);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("tron:agentPrints", onPrint);
+      waiting.forEach(clearTimeout);
       stops.forEach((stop) => stop?.());
     };
   }, [look]);

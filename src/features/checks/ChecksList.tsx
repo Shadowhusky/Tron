@@ -35,7 +35,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   });
   if (isLoading) return <><p className="menu-note checks-look"><i className="spinner" aria-hidden />Looking for checks</p><MenuRule /></>;
   if (isError || !data) return null;
-  const { checks, why, url, branch, sha } = data;
+  const { checks, why, url, sha } = data;
   if (why || !checks.length) return <><MenuNote>{why ? WHY[why] : "Nothing was checked for the last push of this branch."}</MenuNote><MenuRule /></>;
 
   const named = checks.filter(({ state }) => state === "failed" || state === "runs" || state === "waits").slice(0, MOST);
@@ -43,7 +43,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   const failures = more(checks, ["failed"]);
   const onFix = () => {
     if (followed?.sha === sha) return void fixFollowed(followed);
-    void fix({ branch, sha, says: checks.length === 1 ? "The check failed" : `${failures} of ${checks.length} checks failed` });
+    void fix({ sha, says: checks.length === 1 ? "The check failed" : `${failures} of ${checks.length} checks failed` });
   };
   const show = (address: string) => () => void window.electron!.ipcRenderer.openExternal(address);
   return (
@@ -55,7 +55,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
       {failed > 0 && <MenuItem sign={<ChecksSign state="failed" />} onSelect={show(url)}>{`${failed} more failed`}</MenuItem>}
       {runs > 0 && <MenuItem sign={<ChecksSign state="runs" />} onSelect={show(url)}>{`${runs} more ${runs === 1 ? "is" : "are"} running`}</MenuItem>}
       {passed > 0 && <MenuItem icon={Passed} onSelect={show(url)}>{`${passed} passed`}</MenuItem>}
-      {failures > 0 && fixer && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
+      {failures > 0 && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
       <MenuRule />
     </div>
   );

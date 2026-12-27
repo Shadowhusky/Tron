@@ -9,7 +9,7 @@ export function ChangeCount({ sessionId, pressed, onPress }: { sessionId: string
   const tab = tabs.find((t) => t.id === activeTabId);
   const seen = !!tab && leaves(tab.root).some((leaf) => leaf.sessionId === sessionId);
   const summary = useSummary(sessionId);
-  useLookAgain(sessionId, seen, () => void lookAtFolder(sessionId), sessions.get(sessionId)?.cwd);
+  useLookAgain(sessionId, seen, () => lookAtFolder(sessionId), sessions.get(sessionId)?.cwd);
 
   if (!summary?.files || summary.unread) return null;
   const amount = sayAmount(summary) || sayFiles(summary.files);

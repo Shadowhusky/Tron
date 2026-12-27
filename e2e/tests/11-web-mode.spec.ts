@@ -156,7 +156,8 @@ test.describe("Web Mode", () => {
       await expect(page.locator(sel.boxText)).toBeVisible();
       await page.locator(sel.boxText).fill(show("ruler"));
       await page.locator(sel.boxText).press("Enter");
-      await expectScreen(page.locator(".xterm-screen").first(), 15_000).toMatch(/W\|/);
+      // The terminal knows a line a moment before the page has drawn it.
+      await expect(page.locator(".xterm-rows > *", { hasText: /^W+\|/ })).toHaveCount(1, { timeout: 15_000 });
       await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe("loaded");
       return () =>
         page.locator(".xterm").first().evaluate((terminal) => {

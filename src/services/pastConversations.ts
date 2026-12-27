@@ -39,6 +39,15 @@ export function lookInside(words: string, show: (found: Past[], isAll: boolean, 
 export const readPast = (about: PartOf): Promise<Part | null> => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_PAST_SAID, about).catch(() => null) as Promise<Part | null>;
 
 export const PROGRAMS: Record<Agent, string> = { "Claude Code": "claude", Codex: "codex" };
+const AGENTS = Object.keys(PROGRAMS) as Agent[];
+/** Those that are installed. With a folder the one comes first that somebody used there last. */
+export async function installedAgents(folder?: string): Promise<Agent[]> {
+  const [last, ...there] = await Promise.all([
+    folder ? findProjects().then((all) => all.find((one) => one.folder === folder)?.agents[0], () => undefined) : undefined,
+    ...AGENTS.map((agent) => window.electron!.ipcRenderer.checkCommand(PROGRAMS[agent]).catch(() => false)),
+  ]);
+  return AGENTS.filter((_, at) => there[at]).sort((a, b) => Number(b === last) - Number(a === last));
+}
 /** What a new session is to begin with, see `lineOf` in shared/pastConversations.cjs. */
 export const referenceTo = ({ agent, id, isElsewhere }: Past) => `conversation:${PROGRAMS[agent]}:${id}${isElsewhere ? ":copy" : ""}`;
 export const referenceToAgent = (agent: Agent) => `agent:${PROGRAMS[agent]}`;

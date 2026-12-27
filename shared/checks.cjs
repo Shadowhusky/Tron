@@ -313,23 +313,29 @@ class Checks {
     }
   }
 
-  /** The logs of what has failed, as files that an agent can read, each with its end. */
+  /** What an agent has to know about what has failed: the names, the logs as files, and the end of the first. `file` holds the same. */
   async logs({ cwd, sha }) {
     // Something newer may have come from somebody else since then.
     const place = [...this.#followed.values()].find(({ place }) => place.sha === sha)?.place ?? (await this.#where(cwd));
-    if (!place?.host || (place.sha ?? place.head) !== sha) return [];
+    if (!place?.host || (place.sha ?? place.head) !== sha) return null;
     const failed = (await this.#checksOf({ ...place, sha })).checks.filter(({ state }) => state === "failed");
     const folder = path.join(this.#folder, `${fileNameOf(place.repo)}-${sha.slice(0, 7)}`);
     await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
     void this.#tidy();
-    return Promise.all(failed.map(async ({ name, url, job }, i) => {
-      const log = job && i < MOST_LOGS ? await this.#ask(place.host, `repos/${place.repo}/actions/jobs/${job}/logs`, { as: "text" }).catch(() => null) : null;
-      if (!log) return { name, url };
-      const { text, end } = endOf(log);
-      const file = path.join(folder, `${fileNameOf(name)}.log`);
+    const keep = async (name, text) => {
+      const file = path.join(folder, name);
       await fs.promises.writeFile(file, text, { mode: 0o600 });
-      return { name, url, file, end };
+      return file;
+    };
+    const logs = await Promise.all(failed.map(async ({ name, url, job }, i) => {
+      const log = job && i < MOST_LOGS ? await this.#ask(place.host, `repos/${place.repo}/actions/jobs/${job}/logs`, { as: "text" }).catch(() => null) : null;
+      if (!log) return { name, says: url ? `   ${url}` : "" };
+      const { text, end } = endOf(log);
+      return { name, says: `   Its log: ${await keep(`${fileNameOf(name)}.log`, text)}`, end };
     }));
+    const read = logs.find(({ end }) => end);
+    const about = [...logs.map(({ name, says }, i) => [`${i + 1}. ${name}`, says].filter(Boolean).join("\n")), ...(read ? [`\nThe end of the log of ${read.name}:\n\n${read.end}`] : [])].join("\n");
+    return { about, file: await keep("what-failed.txt", `${about}\n`) };
   }
 
   async #tidy() {

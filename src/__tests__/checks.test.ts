@@ -268,15 +268,16 @@ describe("the checks of a branch", () => {
     expect(stranger.asked.filter((what) => what.endsWith("check-runs"))).toHaveLength(5);
   });
 
-  it("give the logs of what has failed as files", async () => {
+  it("give an agent the names of what has failed, the logs as files, and the end of the first", async () => {
     const sha = commit("one");
     pushed(sha);
-    const checks = checksWith(github([run("app (windows-latest, 1)", "failure", 9), { ...run("deploy", "failure"), details_url: "https://example.com/7", html_url: "https://example.com/7" }, run("units", "success")]));
-    const [app, deploy, ...rest] = await checks.logs({ cwd: shop, sha });
-    expect(rest).toEqual([]);
-    expect(app).toMatchObject({ name: "app (windows-latest, 1)", file: path.join(folder, `sam-shop-${sha.slice(0, 7)}`, "app-windows-latest-1.log"), end: expect.stringContaining("expected 954 to be 955") });
-    expect(fs.readFileSync(app.file!, "utf8")).toContain("Post job cleanup.");
-    expect(deploy).toEqual({ name: "deploy", url: "https://example.com/7" });
-    expect(await checks.logs({ cwd: shop, sha: "0".repeat(40) })).toEqual([]);
+    const checks = checksWith(github([{ ...run("deploy", "failure"), details_url: "https://example.com/7", html_url: "https://example.com/7" }, run("app (windows-latest, 1)", "failure", 9), run("units", "success")]));
+    const failure = await checks.logs({ cwd: shop, sha });
+    const at = path.join(folder, `sam-shop-${sha.slice(0, 7)}`);
+    expect(failure!.about.split("\n").slice(0, 9)).toEqual(["1. app (windows-latest, 1)", `   Its log: ${path.join(at, "app-windows-latest-1.log")}`, "2. deploy", "   https://example.com/7", "", "The end of the log of app (windows-latest, 1):", "", "npm test", " FAIL  src/cart.test.ts > rounds once"]);
+    expect(fs.readFileSync(path.join(at, "app-windows-latest-1.log"), "utf8")).toContain("Post job cleanup.");
+    expect(failure!.file).toBe(path.join(at, "what-failed.txt"));
+    expect(fs.readFileSync(failure!.file, "utf8")).toBe(`${failure!.about}\n`);
+    expect(await checks.logs({ cwd: shop, sha: "0".repeat(40) })).toBeNull();
   });
 });
