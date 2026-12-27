@@ -219,7 +219,8 @@ module.exports = (wish) => {
     };
     const about = (n) => ({ n, ...describe(marks.get(n).el), url: location.href, window: [innerWidth, innerHeight], scroll: [Math.round(scrollX), Math.round(scrollY)] });
 
-    host.addEventListener("pointermove", ({ clientX: x, clientY: y }) => (mouse = { x, y }));
+    // A finger that moves scrolls the page.
+    host.addEventListener("pointermove", ({ clientX: x, clientY: y, pointerType }) => (mouse = pointerType === "touch" ? null : { x, y }));
     document.documentElement.addEventListener("pointerleave", () => (mouse = null));
     const pick = (at) => {
       const el = under(at);

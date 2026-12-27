@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import type { AttachedImage } from "../../types";
+import { isElectronApp } from "../../utils/platform";
 import { openPicture } from "../box/pictures";
 import type { Mark, Pointed } from "./pointed";
 
@@ -9,6 +10,24 @@ import type { Mark, Pointed } from "./pointed";
 const DRAWN_MS = 60;
 
 const ipc = () => window.electron!.ipcRenderer;
+
+/** A page that hears it answers at once, unless it waits for somebody to point. */
+const ANSWER_MS = 3_000;
+let asked = 0;
+/** A page that Tron has brought to this device listens to it, see server/ports.ts. In the app the main process reaches into any page. */
+const askPage = (frame: HTMLIFrameElement, wish: { does: string }) =>
+  new Promise((resolve, reject) => {
+    const id = ++asked;
+    const hear = ({ source, data }: MessageEvent) => source === frame.contentWindow && data?.tron === "pointed" && data.id === id && end(() => resolve(data.answer));
+    const end = (how: () => void) => {
+      window.removeEventListener("message", hear);
+      clearTimeout(late);
+      how();
+    };
+    window.addEventListener("message", hear);
+    const late = wish.does === "next" ? undefined : setTimeout(end, ANSWER_MS, () => reject(new Error("The page did not answer.")));
+    frame.contentWindow!.postMessage({ tron: "point", id, wish }, new URL(frame.src).origin);
+  });
 
 async function pictureOf(frame: HTMLIFrameElement): Promise<AttachedImage | undefined> {
   await new Promise((done) => setTimeout(done, DRAWN_MS));
@@ -24,15 +43,19 @@ async function pictureOf(frame: HTMLIFrameElement): Promise<AttachedImage | unde
 export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | null>, loads: number, onPointed: () => void) {
   const [isOn, setOn] = useState(false);
   const [marks, setMarks] = useState<Mark[]>([]);
+  /** The same for the page, which asks sooner than anything is drawn. */
+  const known = useRef<Mark[]>([]);
+  const change = (how: (was: Mark[]) => Mark[]) => setMarks((known.current = how(known.current)));
   const [words, setWords] = useState("");
   const last = marks.at(-1);
   /** What is typed belongs to the last one. */
   const withWords = (all: Mark[]) => all.map((mark) => (mark.about.n === last?.about.n ? { ...mark, words: words.trim() } : mark));
-  const ask = <T,>(does: string, wish: object = {}) => ipc().invoke(IPC.PAGE_POINT, { pane, does, ...wish }) as Promise<T>;
+  const ask = <T,>(does: string, wish: object = {}) => (isElectronApp() ? ipc().invoke(IPC.PAGE_POINT, { pane, does, ...wish }) : askPage(frame.current!, { does, ...wish })) as Promise<T>;
 
   const show = async (about: Pointed) => {
+    if (!isElectronApp()) return;
     const picture = await pictureOf(frame.current!).catch(() => undefined);
-    setMarks((was) => was.map((mark) => (mark.about === about ? { ...mark, picture } : mark)));
+    change((was) => was.map((mark) => (mark.about === about ? { ...mark, picture } : mark)));
   };
 
   const take = useHandler(async ({ touches, ...found }: Pointed & { touches: boolean }) => {
@@ -40,14 +63,12 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
     const instead = touches && !words.trim() ? last?.about.n : undefined;
     if (instead !== undefined) await ask("take", { n: found.n, over: instead });
     const about = { ...found, n: instead ?? found.n };
-    setMarks((was) => [...withWords(was).filter((mark) => mark.about.n !== instead), { about, words: "" }]);
+    change((was) => [...withWords(was).filter((mark) => mark.about.n !== instead), { about, words: "" }]);
     if (instead === undefined) setWords("");
     onPointed();
     await show(about);
   });
   const leave = useHandler(() => setOn(false));
-  const known = useRef<Mark[]>([]);
-  known.current = marks;
   const next = useHandler(() => ask<(Pointed & { touches: boolean }) | null>("next", { n: Math.max(0, ...known.current.map(({ about }) => about.n)) + 1, last: known.current.at(-1)?.about.n }));
 
   useEffect(() => {
@@ -56,7 +77,13 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
     const look = getComputedStyle(frame.current!);
     const colours = { colour: look.getPropertyValue("--fill"), on: look.getPropertyValue("--on-fill") };
     void (async () => {
-      await ask("start", { ...colours, marks: known.current.map(({ about: { n, selector } }) => ({ n, selector })) });
+      try {
+        await ask("start", { ...colours, marks: known.current.map(({ about: { n, selector } }) => ({ n, selector })) });
+      } catch {
+        if (isOver) return;
+        window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message: "This page lets nobody point at it." } }));
+        return leave();
+      }
       while (!isOver) {
         const found = await next();
         if (isOver) return;
@@ -82,19 +109,19 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
     wider: async (by: 1 | -1) => {
       const about = last && (await ask<Pointed | null>("wider", { n: last.about.n, by }));
       if (!about) return;
-      setMarks((was) => was.map((mark) => (mark.about.n === about.n ? { ...mark, about } : mark)));
+      change((was) => was.map((mark) => (mark.about.n === about.n ? { ...mark, about } : mark)));
       await show(about);
     },
     remove: (n: number) => {
       void ask("drop", { n });
       if (n === last?.about.n) setWords(marks.at(-2)?.words ?? "");
-      setMarks((was) => was.filter(({ about }) => about.n !== n));
+      change((was) => was.filter(({ about }) => about.n !== n));
     },
     /** All of them, with what is being said now. */
     said: () => withWords(marks),
     empty: () => {
       for (const { about } of marks) void ask("drop", { n: about.n });
-      setMarks([]);
+      change(() => []);
       setWords("");
     },
   };

@@ -32,8 +32,8 @@ const ask = (url: string, { method = "GET", headers = {}, body }: { method?: str
   });
 
 /** Comes in with a ticket, as a browser does, and keeps the cookie. */
-async function comeIn(ports: Ports, url: string, device = "phone", scheme = "http") {
-  const { port, ticket } = await ports.open(placeOf(url)!, device);
+async function comeIn(ports: Ports, url: string, device = "phone", scheme = "http", tron?: string) {
+  const { port, ticket } = await ports.open(placeOf(url)!, device, tron);
   const at = `${scheme}://127.0.0.1:${port}`;
   const first = await ask(`${at}/.tron/${ticket}?to=${encodeURIComponent("/start?a=1")}`);
   const cookie = String(first.headers["set-cookie"]).split(";")[0];
@@ -90,6 +90,33 @@ describe("a page of this computer, on another device", () => {
     expect(String((await ports.open(placeOf(`http://[::1]:${low}`)!, "phone")).port)).toBe(`4${String(low).slice(1)}`);
     const same = await listen(43_871);
     expect((await ports.open(placeOf(`http://[::1]:${same}`)!, "phone")).port).not.toBe(same);
+  });
+
+  it("brings along what lets somebody point at something, but only behind a page, and only for the Tron that asked", async () => {
+    const heard: (string | undefined)[] = [];
+    const site = await serve((req, res) => {
+      heard.push(req.headers["accept-encoding"]?.toString());
+      if (req.url === "/data") return void res.setHeader("content-type", "application/json").end("{}");
+      res.setHeader("content-type", "text/html; charset=utf-8").setHeader("content-length", 13).end("<h1>Shop</h1>");
+    });
+    const ports = new Ports("127.0.0.1");
+    const { get } = await comeIn(ports, site.url, "phone", "http", "http://studio:3888/some/page");
+    const page = { headers: { accept: "text/html", "accept-encoding": "gzip" } };
+    const { body, headers } = await get("/", page);
+    expect(body).toBe('<h1>Shop</h1><script src="/.tron/pointer.js" async></script>');
+    expect(headers["content-length"]).toBeUndefined();
+    expect((await get("/data", page)).body).toBe("{}");
+    // What a page asks for itself stays as it is.
+    expect((await get("/part", { headers: { accept: "*/*", "accept-encoding": "gzip" } })).body).toBe("<h1>Shop</h1>");
+    expect(heard).toEqual(["identity", "identity", "gzip"]);
+    const script = await get("/.tron/pointer.js");
+    expect(script.headers["content-type"]).toContain("text/javascript");
+    expect(script.body).toContain('origin !== "http://studio:3888"');
+    expect(() => new Function(script.body)).not.toThrow();
+
+    const older = await comeIn(ports, site.url, "tablet");
+    expect((await older.get("/", page)).body).toBe("<h1>Shop</h1>");
+    expect((await older.get("/.tron/pointer.js")).status).toBe(302);
   });
 
   it("goes on for a device that comes again, and ends for one that was removed", async () => {

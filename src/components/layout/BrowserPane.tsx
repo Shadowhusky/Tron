@@ -34,14 +34,16 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
   // The field may only come with the first place.
   const points = usePointing(sessionId, frame, loads, () => requestAnimationFrame(() => words.current?.focus()));
   const { url, outcome } = page;
-  const canPoint = isElectronApp() && outcome?.is === "loaded";
+  const address = (outcome && "address" in outcome && outcome.address) || url;
+  /** In a browser only the pages that Tron brings there itself let it in. */
+  const isPointable = isElectronApp() || address !== url;
+  const canPoint = isPointable && outcome?.is === "loaded";
   useHotkey("pointAt", () => activeSessionId === sessionId && canPoint && points.toggle(), [activeSessionId, sessionId, canPoint]);
   useEffect(() => {
     const point = (e: Event) => (e as CustomEvent).detail?.sessionId === sessionId && canPoint && points.toggle();
     window.addEventListener("tron:point", point);
     return () => window.removeEventListener("tron:point", point);
   });
-  const address = (outcome && "address" in outcome && outcome.address) || url;
 
   // A click inside the page only reaches this window as the loss of its focus.
   useEffect(() => {
@@ -86,7 +88,7 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
           </>
         }
       >
-        {isElectronApp() && (
+        {isPointable && (
           <button type="button" className="icon-button" aria-label="Point at something" title={`Point at something and say what should change (${formatHotkey(hotkeys.pointAt)})`} aria-pressed={points.isOn} disabled={!canPoint} onClick={points.toggle}>
             <MousePointerClick />
           </button>

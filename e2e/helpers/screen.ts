@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { sel } from "./selectors";
 
 declare global {
   interface Window {
@@ -35,4 +36,14 @@ export async function clickRow(page: Page, text: string) {
   await page.mouse.move(...at);
   await expect(screen.locator("xpath=ancestor-or-self::*[contains(@class,'xterm-cursor-pointer')]|.//*[contains(@class,'xterm-cursor-pointer')]").first()).toBeAttached();
   await page.mouse.click(...at);
+}
+
+/** The same with a finger, which has no pointer that shows the link first. The list of sessions has to be gone. */
+export async function tapRow(page: Page, text: string) {
+  await expect(page.locator(sel.tabBar)).toBeHidden();
+  const terminal = page.locator(`${sel.activeTab} .xterm-screen:visible`).first();
+  await expectScreen(terminal, 15_000).toContain(text);
+  const rows = (await screenText(terminal)).split("\n");
+  const { x, y, height } = (await terminal.boundingBox())!;
+  await page.touchscreen.tap(x + 20, y + ((rows.findIndex((row) => row.startsWith(text)) + 0.5) * height) / rows.length);
 }

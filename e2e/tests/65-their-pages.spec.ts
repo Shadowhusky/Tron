@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
 import { servingFromApp, signedInBrowser, type Ipc } from "../helpers/appServer";
-import { clickRow, expectScreen, screenText } from "../helpers/screen";
+import { clickRow, expectScreen, tapRow } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { onWindows, runsNode } from "../helpers/shell";
 import { connectTo, startMachine } from "../helpers/ssh";
@@ -50,14 +50,6 @@ async function run(page: Page, command: string, shows: string | RegExp) {
 }
 /** It shows what is in front in the app. */
 const openOn = (browser: Browser, url: string, ipc: Ipc, options: BrowserContextOptions) => signedInBrowser(browser, url.replace("127.0.0.1", STUDIO), ipc, options);
-/** A finger has no pointer that shows the link first. */
-async function tapRow(page: Page, text: string) {
-  await expect(page.locator(sel.tabBar)).toBeHidden();
-  await expectScreen(shell(page), 15_000).toContain(text);
-  const rows = (await screenText(shell(page))).split("\n");
-  const { x, y, height } = (await shell(page).boundingBox())!;
-  await page.touchscreen.tap(x + 20, y + ((rows.findIndex((row) => row.startsWith(text)) + 0.5) * height) / rows.length);
-}
 async function showsAll(page: Page | ReturnType<Page["frameLocator"]>) {
   await expect(page.getByRole("heading", { name: "Orchard" })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#tab")).toHaveText("?tab=2");

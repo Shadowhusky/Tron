@@ -1,8 +1,9 @@
 import { useState, type KeyboardEvent, type RefObject } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, Expand, X } from "lucide-react";
 import { Menu, MenuItem } from "../../components/ui/Menu";
 import { useLayout } from "../../contexts/LayoutContext";
 import { tellSession } from "../../services/tellSession";
+import { isTouchDevice } from "../../utils/platform";
 import { composePointed } from "./pointed";
 import { useHearers, type Hearer } from "./useHearers";
 import type { usePointing } from "./usePointing";
@@ -21,6 +22,7 @@ export function PointBox({ points, source, field }: PointBoxProps) {
   const [chosen, setChosen] = useState("");
   const [told, setTold] = useState<Hearer | null>(null);
   const [isTelling, setTelling] = useState(false);
+  const isTouch = isTouchDevice();
   const { marks, words } = points;
   const last = marks.at(-1);
   const to = hearers.find(({ sessionId }) => sessionId === chosen) ?? hearers.at(0);
@@ -52,7 +54,7 @@ export function PointBox({ points, source, field }: PointBoxProps) {
     return (
       <section className="point-box" aria-label="Point at something">
         <p role="status">
-          {told ? <><Check aria-hidden />{told.name} has it.</> : "Click what you mean."}
+          {told ? <><Check aria-hidden />{told.name} has it.</> : `${isTouch ? "Tap" : "Click"} what you mean.`}
           {told && <button type="button" className="text-button" onClick={() => revealSession(told.sessionId)}>Show</button>}
           <button type="button" className="text-button" onClick={points.leave}>Done</button>
         </p>
@@ -67,6 +69,11 @@ export function PointBox({ points, source, field }: PointBoxProps) {
             <span className="point-chip" title={mark.about.tag}>
               <b>{mark.about.n}</b>
               <span>{mark.about.name}</span>
+              {isTouch && mark === last && (
+                <button type="button" aria-label={`Take in what is around ${mark.about.name}`} onClick={() => void points.wider(1)}>
+                  <Expand />
+                </button>
+              )}
               <button type="button" aria-label={`Leave out ${mark.about.name}`} onClick={() => points.remove(mark.about.n)}>
                 <X />
               </button>
@@ -80,7 +87,7 @@ export function PointBox({ points, source, field }: PointBoxProps) {
           ref={field}
           rows={1}
           aria-label={`What should change at ${last.about.name}`}
-          placeholder={isSaid ? "Point at more, or send" : "What should change here? ↑ takes in more"}
+          placeholder={isSaid ? "Point at more, or send" : `What should change here?${isTouch ? "" : " ↑ takes in more"}`}
           value={words}
           onChange={(e) => points.setWords(e.target.value)}
           onKeyDown={onKeyDown}
@@ -103,7 +110,7 @@ export function PointBox({ points, source, field }: PointBoxProps) {
           </Menu>
         )}
         <button type="button" className="button" data-kind={isSaid || to?.needsYou ? "primary" : undefined} disabled={isTelling} onClick={() => void send()}>
-          {!to ? "Add a model" : to.needsYou ? `${to.name} needs you` : `Tell ${to.name}`}
+          <span>{!to ? "Add a model" : to.needsYou ? `${to.name} needs you` : `Tell ${to.name}`}</span>
         </button>
       </div>
     </section>

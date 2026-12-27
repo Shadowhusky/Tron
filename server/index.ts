@@ -664,7 +664,7 @@ const ports = new Ports(HOST);
 /** Those that came through another server, which leads to no other port of this one. */
 const behind = new WeakSet<WebSocket>();
 /** Lets a device see a page that a program shows to its own computer only: this one, or the one that the session is on. */
-async function openPort({ sessionId = "", url }: { sessionId?: string; url?: string }, clientId: string, pushEvent: terminal.EventPusher) {
+async function openPort({ sessionId = "", url, tron }: { sessionId?: string; url?: string; tron?: string }, clientId: string, pushEvent: terminal.EventPusher) {
   const place = placeOf(String(url));
   if (!place) throw new Error("That is not a page of this computer.");
   if (inContainer()) throw new Error("Tron runs in a container here, and only its own port can be reached.");
@@ -672,7 +672,7 @@ async function openPort({ sessionId = "", url }: { sessionId?: string; url?: str
   const to = { type: "local", remoteHost: place.host, remotePort: place.port };
   const brought = await (forwardInApp(sessionId, clientId, to) ?? (ssh.sshSessionIds.has(sessionId) ? ssh.addForward({ sessionId, ...to }, pushEvent) : null));
   if (brought?.error) throw new Error(brought.error);
-  return ports.open(brought ? { ...place, host: "127.0.0.1", port: brought.localPort } : place, partsOf(clientId)[0]);
+  return ports.open(brought ? { ...place, host: "127.0.0.1", port: brought.localPort } : place, partsOf(clientId)[0], tron);
 }
 
 const lines = new WeakMap<WebSocket, Socket>();

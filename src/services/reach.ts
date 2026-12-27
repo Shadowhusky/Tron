@@ -16,7 +16,7 @@ export function isOutOfReach(url: string, source?: Source): boolean {
 
 /** Where this device finds such a page, see server/ports.ts. */
 export async function reach(url: string, source?: Source): Promise<string> {
-  const { port, ticket } = (await window.electron.ipcRenderer.invoke(IPC.PORTS_OPEN, { sessionId: source?.id, url })) as { port: number; ticket: string };
+  const { port, ticket } = (await window.electron.ipcRenderer.invoke(IPC.PORTS_OPEN, { sessionId: source?.id, url, tron: window.location.origin })) as { port: number; ticket: string };
   const { pathname, search, hash } = new URL(url);
   const { protocol, hostname } = new URL(source?.remoteUrl ?? window.location.href);
   return `${protocol}//${hostname}:${port}/.tron/${ticket}?${new URLSearchParams({ to: pathname + search })}${hash}`;

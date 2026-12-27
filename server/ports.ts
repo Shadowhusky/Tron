@@ -5,7 +5,8 @@ import http, { type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttp
 import https from "https";
 import net, { type Socket } from "net";
 import type { Duplex } from "stream";
-import { pipeline } from "stream";
+import { pipeline, Transform } from "stream";
+import inPage from "../shared/inPage.cjs";
 import { openFront } from "./secure.js";
 
 /** Where a program listens, and what the page there takes for its own address. */
@@ -20,6 +21,25 @@ type Certificate = { cert: string; key: string };
 type Device = string;
 
 const TICKETS = "/.tron/";
+/** Behind each page, so that somebody who looks at it in Tron can point at something in it. */
+const POINTER = `${TICKETS}pointer.js`;
+const POINTER_TAG = `<script src="${POINTER}" async></script>`;
+/** It listens to the page of Tron that has let this device in, and to nobody else. See shared/inPage.cjs. */
+const pointer = (tron: string) => `(() => {
+  const inPage = ${inPage};
+  addEventListener("message", async ({ source, origin, data }) => {
+    if (source !== parent || origin !== ${JSON.stringify(tron)} || data?.tron !== "point") return;
+    const answer = await inPage(data.wish);
+    source.postMessage({ tron: "pointed", id: data.id, answer }, origin);
+  });
+})();`;
+const behind = (text: string) =>
+  new Transform({
+    transform: (chunk, _, done) => done(null, chunk),
+    flush: (done) => done(null, text),
+  });
+/** The address of a page itself, and of nothing that it loads. */
+const isForPage = ({ method, headers }: IncomingMessage) => method === "GET" && /^(document|iframe)$/.test(String(headers["sec-fetch-dest"] ?? (headers.accept?.includes("text/html") ? "document" : "")));
 /** Time to press the link. */
 const TICKET_MS = 10 * 60_000;
 const ANSWER_MS = 2_000;
@@ -67,8 +87,12 @@ const page = (title: string, text: string) =>
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>` +
   `<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;margin:20vh auto 0;max-width:24em;padding:0 24px}h1{font-size:20px;margin:0 0 8px}p{margin:0}</style><h1>${title}</h1><p>${text}</p>`;
 
-interface Guest {
+/** Who comes, and the address of the page of Tron that they come from. */
+interface Visitor {
   device: Device;
+  tron?: string;
+}
+interface Guest extends Visitor {
   sockets: Set<Duplex>;
 }
 
@@ -77,7 +101,7 @@ class Door {
   #place: Place;
   #cookie = "";
   #front: ReturnType<typeof openFront>;
-  #tickets = new Map<string, { device: Device; until: number }>();
+  #tickets = new Map<string, Visitor & { until: number }>();
   /** Who has shown a ticket, by the secret in their cookie, with their open connections. */
   #guests = new Map<string, Guest>();
   #unused: NodeJS.Timeout;
@@ -107,12 +131,12 @@ class Door {
     this.#front.install(certificate);
   }
 
-  ticket(device: Device) {
+  ticket(visitor: Visitor) {
     this.#unused.refresh();
     const now = Date.now();
     for (const [ticket, { until }] of this.#tickets) if (until < now) this.#tickets.delete(ticket);
     const ticket = secret();
-    this.#tickets.set(ticket, { device, until: now + TICKET_MS });
+    this.#tickets.set(ticket, { ...visitor, until: now + TICKET_MS });
     return ticket;
   }
 
@@ -138,22 +162,28 @@ class Door {
     };
     const { name } = this.#place;
     const guest = this.#guestOf(req);
+    if (req.url === POINTER && guest?.tron) return void res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" }).end(pointer(guest.tron));
     if (req.url?.startsWith(TICKETS)) {
       const asked = new URL(req.url, "http://tron");
-      const device = guest?.device ?? this.#admit(asked.pathname.slice(TICKETS.length));
-      if (device) {
+      const visitor = guest ?? this.#admit(asked.pathname.slice(TICKETS.length));
+      if (visitor) {
         const headers: OutgoingHttpHeaders = { Location: withinSite(asked.searchParams.get("to")), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
-        if (!guest) headers["Set-Cookie"] = this.#welcome(device, isSecure(req));
+        if (!guest) headers["Set-Cookie"] = this.#welcome(visitor, isSecure(req));
         return void res.writeHead(302, headers).end();
       }
     }
     if (!guest) return say(403, "Open this from Tron", `Press the link to ${name} in Tron again. This address only works for a device that comes from there.`);
 
     this.#keep(guest, req.socket);
+    const isPage = !!guest.tron && isForPage(req);
     const out = this.#ask(req, (answer) => {
-      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, this.#back(answer.headers, req));
-      pipeline(answer, res, () => {});
-    });
+      const headers = this.#back(answer.headers, req);
+      const isPointable = isPage && /^text\/html\b/.test(answer.headers["content-type"] ?? "") && !answer.headers["content-encoding"];
+      if (isPointable) delete headers["content-length"];
+      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, headers);
+      if (isPointable) pipeline(answer, behind(POINTER_TAG), res, () => {});
+      else pipeline(answer, res, () => {});
+    }, isPage);
     out.on("error", () => say(502, `Nothing answers at ${name}`, "Start the server that should run there, then load this page again."));
     res.on("close", () => out.destroy());
     req.pipe(out);
@@ -167,14 +197,14 @@ class Door {
     socket.once("close", () => sockets.delete(socket));
   }
 
-  #admit(ticket: string) {
-    const { device, until } = this.#tickets.get(ticket) ?? {};
-    return device && until! >= Date.now() ? device : undefined;
+  #admit(ticket: string): Visitor | undefined {
+    const visitor = this.#tickets.get(ticket);
+    return visitor && visitor.until >= Date.now() ? visitor : undefined;
   }
 
-  #welcome(device: Device, secure: boolean) {
+  #welcome({ device, tron }: Visitor, secure: boolean) {
     const key = secret();
-    this.#guests.set(key, { device, sockets: new Set() });
+    this.#guests.set(key, { device, tron, sockets: new Set() });
     return `${this.#cookie}=${key}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
   }
 
@@ -201,14 +231,15 @@ class Door {
     out.end();
   }
 
-  /** Asks the program as a page would that runs on its own computer. */
-  #ask(req: IncomingMessage, answered: (answer: IncomingMessage) => void) {
+  /** Asks the program as a page would that runs on its own computer. `isPlain`: the answer may not be packed, because something goes behind it. */
+  #ask(req: IncomingMessage, answered: (answer: IncomingMessage) => void, isPlain = false) {
     const { host, port, secure, name } = this.#place;
     const own = `${secure ? "https" : "http"}://${name}`;
     const headers: OutgoingHttpHeaders = { ...req.headers, host: name };
     const cookies = req.headers.cookie?.split("; ").filter((one) => !one.startsWith(`${this.#cookie}=`)).join("; ");
     if (cookies) headers.cookie = cookies;
     else delete headers.cookie;
+    if (isPlain) headers["accept-encoding"] = "identity";
     for (const header of ["origin", "referer"] as const) {
       const said = req.headers[header];
       if (said && URL.canParse(said) && new URL(said).host === req.headers.host) headers[header] = said.replace(/^https?:\/\/[^/]+/, own);
@@ -250,14 +281,14 @@ export class Ports {
     this.#host = host;
   }
 
-  /** The port on the network, and what opens it for this device. */
-  async open(place: Place, device: Device) {
+  /** The port on the network, and what opens it for this device. `tron`: where the page of Tron is that asks. */
+  async open(place: Place, device: Device, tron?: string) {
     if (!(await answers(place))) throw new Error(`Nothing answers at ${place.name}. Start the server that should run there, then try again.`);
     const key = [place.host, place.port, place.secure, place.name].join(" ");
     const door = this.#doors.get(key) ?? new Door(place, this.#host, this.#certificate, () => this.#doors.delete(key));
     this.#doors.set(key, door);
     try {
-      return { port: await door.port, ticket: door.ticket(device) };
+      return { port: await door.port, ticket: door.ticket({ device, tron: tron && URL.canParse(tron) ? new URL(tron).origin : undefined }) };
     } catch (error) {
       this.#doors.delete(key);
       throw error;

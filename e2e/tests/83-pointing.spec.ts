@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures/app";
 import { isAgentRequest, startModel } from "../helpers/model";
 import { keyOf } from "../helpers/keys";
-import { clickRow, expectScreen } from "../helpers/screen";
+import { servingFromApp, signedInBrowser } from "../helpers/appServer";
+import { clickRow, expectScreen, tapRow } from "../helpers/screen";
 import { sel } from "../helpers/selectors";
 import { useServer } from "../helpers/settings";
 import { runsAs } from "../helpers/shell";
@@ -12,6 +13,10 @@ import { typeInTerminal } from "../helpers/terminal";
 import { expectTidy } from "../helpers/tidy";
 
 /** Somebody points at places in a page and says what is wrong there. The agent gets that with all it needs to find them. */
+
+/** The name of the computer in the network, so that a phone is not on the same one. */
+const STUDIO = "studio.test";
+test.use({ launchOptions: { executablePath: process.env.TRON_TEST_CHROMIUM, args: [`--host-resolver-rules=MAP ${STUDIO} 127.0.0.1`] } });
 
 const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(400), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
 
@@ -208,4 +213,48 @@ test("without an agent in a terminal the model hears it, with the picture", asyn
   } finally {
     model.stop();
   }
+});
+
+test("on a phone a finger points at something in a page that Tron brings there", async ({ page, browser }) => {
+  await typeInTerminal(page, `echo "${url}"`);
+  await expectScreen(shell(page)).toMatch(/^http/m);
+  await page.locator(sel.boxText).fill(runsAs(test.info().outputPath(), "claude", AGENT));
+  await page.keyboard.press("Enter");
+  await expectScreen(shell(page)).toContain("ready>");
+  await servingFromApp(page, async (served, ipc) => {
+    const phone = await signedInBrowser(browser, served.replace("127.0.0.1", STUDIO), ipc, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await tapRow(phone, url);
+    await phone.getByRole("menuitem", { name: "Open in Tron" }).tap();
+    const frame = phone.frameLocator(".page-body > iframe");
+    await expect(frame.locator(".pay")).toBeVisible({ timeout: 15_000 });
+    const tap = async (selector: string) => {
+      const { x, y, width, height } = (await frame.locator(selector).boundingBox())!;
+      await phone.touchscreen.tap(x + width / 2, y + height / 2);
+    };
+    await phone.getByRole("button", { name: "Point at something" }).tap();
+    await expect(box(phone)).toContainText("Tap what you mean.");
+    await expect(frame.locator("html > div[popover]")).toBeAttached();
+    await tap(".pay");
+    await expect(chips(phone)).toHaveText(["1Pay now"]);
+    await box(phone).getByRole("button", { name: "Take in what is around Pay now" }).tap();
+    await expect(chips(phone)).toHaveText([/^1Your cart/]);
+    await tap(".pay");
+    await expect(chips(phone)).toHaveText(["1Pay now"]);
+    await field(phone).tap();
+    await phone.keyboard.type("is hard to hit");
+    await expectTidy(phone, "pointing on a phone");
+    await look(phone, "point-phone");
+
+    // Under the glass the page moves with the finger.
+    const finger = await phone.context().newCDPSession(phone);
+    await finger.send("Input.synthesizeScrollGesture", { x: 195, y: 420, yDistance: -260, gestureSourceType: "touch" });
+    await expect.poll(() => frame.locator("body").evaluate(() => scrollY)).toBeGreaterThan(100);
+    expect(await frame.locator("body").evaluate(() => (window as { paid?: boolean }).paid)).toBeUndefined();
+
+    await box(phone).getByRole("button", { name: "Tell Claude Code" }).tap();
+    await expect(box(phone)).toContainText("Claude Code has it.", { timeout: 20_000 });
+    const told = async () => (await page.evaluate(() => window.__tronScreen!(document.querySelector<HTMLElement>(".workspace-tab[data-active] [data-pane-session]")!.dataset.paneSession!, 200))).replace(/\s/g, "");
+    await expect.poll(told).toContain("“Paynow”:ishardtohit");
+    expect(await told()).toContain("Inthecode:PayButtoninCart,src/PayButton.tsx:12");
+  });
 });
