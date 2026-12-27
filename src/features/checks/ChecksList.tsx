@@ -43,7 +43,6 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   const named = checks.filter(({ state }) => NAMED.has(state)).slice(0, MOST);
   const [failed, runs, waits, cancelled, passed, skipped] = ([["failed"], ["runs"], ["waits", "asks"], ["cancelled"], ["passed"], ["skipped"]] satisfies State[][]).map((states) => more(checks, states) - more(named, states));
   const failures = more(checks, ["failed"]);
-  const isAllWell = passed + skipped === checks.length;
   const onFix = () => {
     if (followed?.sha === sha) return void fixFollowed(followed);
     void fix({ sha, says: checks.length === 1 ? "The check failed" : `${failures} of ${checks.length} checks failed` });
@@ -63,7 +62,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
       {skipped > 0 && <MenuItem icon={Minus} onSelect={show(url)}>{`${skipped} skipped`}</MenuItem>}
       {failures > 0 && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
       {mayRepeat && <MenuItem icon={RotateCw} testId="repeat-checks" onSelect={() => startAgain(sessionId, sha)}>{failures ? "Run failed checks again" : "Run cancelled checks again"}</MenuItem>}
-      {!isAllWell && (
+      {(named.length > 0 || keeps) && (
         <>
           <MenuItem icon={Repeat} isOn={!!keeps} testId="keep-fixing" onSelect={() => void keepFixing(sessionId, !keeps).then(() => refetch())}>Fix and push until they pass</MenuItem>
           <MenuNote>What fails goes to {fixer} by itself, up to three times. You hear when everything has passed, or when that did not help.</MenuNote>

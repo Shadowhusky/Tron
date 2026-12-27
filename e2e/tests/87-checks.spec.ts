@@ -238,6 +238,7 @@ test("what has failed can start again, here or on GitHub, and the box follows", 
   await expect(branch().locator(".lucide-ban")).toBeVisible({ timeout: 15_000 });
   await branch().click();
   await expect(page.getByTestId("repeat-checks")).toHaveText("Run cancelled checks again");
+  await expect(page.getByTestId("keep-fixing")).toHaveCount(0);
   await look(page, "checks-cancelled");
   await page.keyboard.press("Escape");
   github.checks({ units: "success", lint: "success" }, { round: 3 });
