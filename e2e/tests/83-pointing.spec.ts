@@ -247,7 +247,10 @@ test("on a phone a finger points at something in a page that Tron brings there",
 
     // Under the glass the page moves with the finger.
     const finger = await phone.context().newCDPSession(phone);
-    await finger.send("Input.synthesizeScrollGesture", { x: 195, y: 420, yDistance: -260, gestureSourceType: "touch" });
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 195, y }] : [] });
+    await touch("touchStart", 600);
+    for (let y = 580; y >= 320; y -= 20) await touch("touchMove", y);
+    await touch("touchEnd");
     await expect.poll(() => frame.locator("body").evaluate(() => scrollY)).toBeGreaterThan(100);
     expect(await frame.locator("body").evaluate(() => (window as { paid?: boolean }).paid)).toBeUndefined();
 

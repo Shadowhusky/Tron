@@ -36,7 +36,7 @@ export function PointBox({ points, source }: PointBoxProps) {
     if (!isSaid) return field.current?.focus();
     if (isTelling) return;
     setTelling(true);
-    const isThere = await tellSession(to.sessionId, composePointed(points.said()));
+    const isThere = await tellSession(to.sessionId, composePointed(await points.said()));
     setTelling(false);
     points.empty();
     if (isThere) setTold(to);

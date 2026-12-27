@@ -8,6 +8,8 @@ import type { Mark, Pointed } from "./pointed";
 
 /** Until the ring around what was just pointed at is drawn. */
 const DRAWN_MS = 60;
+/** Nobody waits longer than that for a picture. */
+const PICTURE_MS = 3_000;
 
 const ipc = () => window.electron!.ipcRenderer;
 
@@ -54,10 +56,15 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
   const withWords = (all: Mark[]) => all.map((mark) => (mark.about.n === last?.about.n ? { ...mark, words: words.trim() } : mark));
   const ask = <T,>(does: string, wish: object = {}) => (isElectronApp() ? ipc().invoke(IPC.PAGE_POINT, { pane, does, ...wish }) : askPage(frame.current!, { does, ...wish })) as Promise<T>;
 
-  const show = async (about: Pointed) => {
-    if (!isElectronApp()) return;
-    const picture = await pictureOf(frame.current!).catch(() => undefined);
-    change((was) => was.map((mark) => (mark.about === about ? { ...mark, picture } : mark)));
+  /** The picture that is being taken. */
+  const taking = useRef(Promise.resolve());
+  const show = (about: Pointed) => {
+    const take = async () => {
+      if (!isElectronApp()) return;
+      const picture = await pictureOf(frame.current!).catch(() => undefined);
+      change((was) => was.map((mark) => (mark.about === about ? { ...mark, picture } : mark)));
+    };
+    return (taking.current = take());
   };
 
   const take = useHandler(async ({ touches, ...found }: Pointed & { touches: boolean }) => {
@@ -120,8 +127,11 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
       if (n === last?.about.n) setWords(marks.at(-2)?.words ?? "");
       change((was) => was.filter(({ about }) => about.n !== n));
     },
-    /** All of them, with what is being said now. */
-    said: () => withWords(marks),
+    /** All of them, with what is being said now and with their pictures. */
+    said: async () => {
+      await Promise.race([taking.current, new Promise((late) => setTimeout(late, PICTURE_MS))]);
+      return withWords(known.current);
+    },
     empty: () => {
       for (const { about } of marks) void ask("drop", { n: about.n });
       change(() => []);
