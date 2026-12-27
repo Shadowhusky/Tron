@@ -166,6 +166,7 @@ class Changes {
 
   /** Branch and numbers for the head of a terminal, or null outside of a repository. */
   async summary(cwd) {
+    const asked = Date.now();
     await this.ready();
     const place = await locate(cwd).catch(() => null);
     if (!place) return null;
@@ -173,7 +174,8 @@ class Changes {
     return this.latest(top, async () => {
       const view = await this.view(place);
       const [branch, copy] = await Promise.all([view.branch(), this.copies.at(top)]);
-      if (copy?.until) await this.copies.letGo(copy);
+      // Somebody is in it again. What was asked before it was let go does not count, and can come in late.
+      if (copy?.until - KEPT_COPY_MS < asked) await this.copies.letGo(copy);
       const about = { top, branch, files: 0, added: 0, removed: 0, ...(copy && { copy: { name: copy.name, origin: copy.origin } }) };
       if (isTooWide(top, this.home) || this.isSlow(top)) return { ...about, unread: true };
       try {

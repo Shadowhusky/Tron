@@ -352,6 +352,6 @@ test("after a restart one that was cut off does not count as finished, and neith
   // Both copies are still there for whoever changes their mind.
   await pane().getByTestId("pane-branch").click();
   for (const name of ["Claude Code", "Codex"]) await expect(page.getByRole("menuitem", { name: new RegExp(`^${name}: Round the totals`) })).toBeVisible();
-  const kept = JSON.parse(fs.readFileSync(path.join(profile, "changes/copies.json"), "utf8")) as { until?: number }[];
-  expect(kept.map(({ until = 0 }) => Math.round((until - Date.now()) / 86_400_000))).toEqual([7, 7]);
+  const kept = () => JSON.parse(fs.readFileSync(path.join(profile, "changes/copies.json"), "utf8")) as { until?: number }[];
+  await expect.poll(() => kept().map(({ until = 0 }) => Math.round((until - Date.now()) / 86_400_000))).toEqual([7, 7]);
 });

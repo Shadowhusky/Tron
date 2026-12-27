@@ -309,6 +309,17 @@ describe("work in a copy", () => {
     expect((await p.changes.copiesOf(p.top)).map((copy: { name: string }) => copy.name)).toEqual(["two", "three"]);
   });
 
+  it("goes as well when somebody had looked at it just before, and the answer came later", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    // The second look waits for the first.
+    const looks = [p.changes.summary(copy.path), p.changes.summary(copy.path)];
+    await p.changes.letGo(copy.path);
+    await Promise.all(looks);
+    await p.changes.tidy(Date.now() + 8 * 24 * 3_600_000);
+    expect(fs.existsSync(copy.path)).toBe(false);
+  });
+
   it("starts nothing a repository brings along", async () => {
     const p = start({ files: { "a.txt": "one\n", "b.txt": "two\n" } });
     const ran = makeHostile(p);
