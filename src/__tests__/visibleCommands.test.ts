@@ -61,6 +61,26 @@ describe("VisibleCommands", () => {
     expect(fake.typed.at(-1)).toBe("\x03");
   });
 
+  it("types the next command only once the shell has answered Ctrl+C, for Windows throws away what comes before", async () => {
+    const fake = fakeSession();
+    const commands = new VisibleCommands(() => fake.session);
+    const first = commands.run("a", "powershell");
+    await vi.advanceTimersByTimeAsync(100);
+    fake.print("PS C:\\> ");
+    await vi.advanceTimersByTimeAsync(8_000);
+    await first;
+    fake.typed.length = 0;
+
+    const next = commands.run("a", "echo inside");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(fake.typed).toEqual(["\x03"]);
+    fake.print("^C\r\nPS C:\\> ");
+    await vi.advanceTimersByTimeAsync(700);
+    expect(fake.typed.at(-1)).toMatch(/^echo inside; /);
+    fake.print(`echo inside; …\r\ninside\r\n\r\n${fake.marker()}0\r\n`);
+    await expect(next).resolves.toMatchObject({ exitCode: 0, running: false });
+  });
+
   it("is over at once when the command ends the shell", async () => {
     const fake = fakeSession();
     const running = new VisibleCommands(() => fake.session).run("a", "exec nothing");

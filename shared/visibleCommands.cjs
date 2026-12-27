@@ -15,9 +15,23 @@ const FISH = /^-?(?:\S*\/)?fish(?:\s|$)/;
 const LONGEST_MS = 120_000;
 
 const INTERRUPT = "\x03";
+/** So long somebody gets to answer Ctrl+C. Windows throws away what is typed before that. */
+const STOPS_MS = 5_000;
 const WINDOWS = process.platform === "win32";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Settles with the next output, or after this time. */
+const nextOutput = (shell, ms) =>
+  new Promise((resolve) => {
+    const done = () => {
+      listener.dispose();
+      clearTimeout(timer);
+      resolve();
+    };
+    const listener = shell.onData(done);
+    const timer = setTimeout(done, ms);
+  });
 
 /** Several lines are one command only as a paste, and a paste cannot hold the sequence that ends it. */
 const pasted = (text) => `\x1b[200~${text.replaceAll("\x1b", "").replace(/\r?\n/g, "\r")}\x1b[201~`;
@@ -60,7 +74,9 @@ class VisibleCommands {
     const { shell, type, prompt } = session;
     await whenStarted(session.output, prompt);
     if (this.#occupied.delete(sessionId) && !prompt?.atPrompt) {
+      const answered = nextOutput(shell, STOPS_MS);
       type(INTERRUPT);
+      await answered;
       await wait(500);
     }
 
