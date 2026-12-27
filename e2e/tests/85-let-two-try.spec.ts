@@ -241,3 +241,16 @@ test("where only one agent is installed it tries twice, and one that is closed t
   if (await sure.isVisible()) await sure.click();
   await expect(cards()).toHaveCount(1);
 });
+
+test("one that did not hear its request gets it again, once, and one at its limit is not done", async () => {
+  agents.deafFor(4_000);
+  agents.turns({ [REQUEST]: [{ says: "I look at the cart first." }, { limit: { kind: "five_hour", until: Date.now() + 3_600_000 } }] });
+  await letTwoTry();
+  await expect(cards().last()).toContainText("2 files +4 −3", { timeout: 60_000 });
+  await expect(cards().first()).toContainText(/limit/i, { timeout: 30_000 });
+  await look(page, "two-limit");
+  await page.waitForTimeout(5_000);
+  await expect(cards().first()).toContainText(/limit/i);
+  await expect(key()).not.toHaveText("Compare");
+  expect(agents.asked()).toEqual([REQUEST]);
+});

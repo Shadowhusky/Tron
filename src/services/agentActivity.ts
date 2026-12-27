@@ -27,6 +27,8 @@ const printedAt = new Map<string, number>();
 const seen = new Map<string, { run: string | null; at: number; guess: Guess }>();
 
 export const notePrinted = (sessionId: string, now = Date.now()) => void printedAt.set(sessionId, now);
+/** For so long nothing has come from there. */
+export const quietFor = (sessionId: string, now = Date.now()) => now - (printedAt.get(sessionId) ?? now);
 
 export function forgetActivity(isOpen: (sessionId: string) => boolean) {
   for (const known of [printedAt, seen]) for (const id of known.keys()) if (!isOpen(id)) known.delete(id);

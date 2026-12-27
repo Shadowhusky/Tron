@@ -26,8 +26,12 @@ let choosing = null;
 /** Hands over every line that is typed, and ends with ^C. Esc stops what is done now. */
 function listen(enter, end, stop = () => {}) {
   let typed = "";
+  /** What comes while one still starts can be lost. */
+  const deaf = path.join(os.homedir(), "deaf");
+  const hearsFrom = Date.now() + (fs.existsSync(deaf) ? Number(fs.readFileSync(deaf, "utf8")) : 0);
   process.on("SIGHUP", () => end(false)).on("SIGTERM", () => end(false));
   process.stdin.setRawMode(true).on("data", (data) => {
+    if (Date.now() < hearsFrom) return;
     for (const [key] of String(data).matchAll(/\x1b\[[AB]|\x1b\[20[01]~|[^]/g)) {
       if (key === "\x03") return end(true);
       if (key.startsWith("\x1b[20")) continue;
@@ -410,6 +414,11 @@ export class Agents {
   /** The files that each of them writes for any request, below the folder where it runs. */
   writes(files: Partial<Record<"claude" | "codex", Record<string, string>>>) {
     fs.writeFileSync(path.join(this.home, "writes.json"), JSON.stringify(files));
+  }
+
+  /** For so long after their start they hear nothing. */
+  deafFor(ms: number) {
+    fs.writeFileSync(path.join(this.home, "deaf"), String(ms));
   }
 
   /** What makes the shells find them. */

@@ -1,16 +1,29 @@
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import type changes from "../../../shared/changes.cjs";
+import type { LastWords } from "../../../shared/transcript.cjs";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useLastSaid } from "../../services/lastSaid";
+import { useLimits, type Reached } from "../limits/useLimits";
 import { sayDone, sayTime, useAmounts } from "./amounts";
 import type { Side, Tries } from "./tries";
 
 const EVERY_MS = 10_000;
 
+/** In one line, how far it is. */
+function sayState({ attempt, needsYou }: Pick<Side, "attempt" | "needsYou">, limit?: Reached, amount?: Partial<changes.Amount>, said?: LastWords | null) {
+  if (needsYou) return "Needs you";
+  if (limit) return limit.goesOn ? limit.text : limit.name;
+  if (!attempt) return "Making its copy";
+  if (attempt.doneAt) return amount ? sayDone(amount) : "Done";
+  if (!attempt.toldAt) return "Starting";
+  return said?.text && !said.isAsked ? said.text : "Working";
+}
+
 function Card({ side: { name, sessionId = "", attempt, needsYou }, amount, onShow }: { side: Side; amount?: Partial<changes.Amount>; onShow: () => void }) {
   const { toldAt, doneAt } = attempt ?? {};
   const works = !!toldAt && !doneAt;
+  const limit = useLimits().find(({ sessions }) => sessions.includes(sessionId));
   const said = useLastSaid(sessionId, works);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -18,13 +31,12 @@ function Card({ side: { name, sessionId = "", attempt, needsYou }, amount, onSho
     const timer = setInterval(() => setNow(Date.now()), EVERY_MS);
     return () => clearInterval(timer);
   }, [works]);
-  const says = needsYou ? "Needs you" : doneAt ? (amount ? sayDone(amount) : "Done") : !attempt ? "Making its copy" : !toldAt ? "Starting" : said?.text && !said.isAsked ? said.text : "Working";
   return (
     <button type="button" className="two-card" disabled={!attempt} title={attempt && `Go to ${name}`} onClick={onShow}>
-      <span className="state-slot" aria-hidden>{needsYou ? <i className="dot" data-needs /> : doneAt ? <Check /> : <i className="spinner" />}</span>
+      <span className="state-slot" aria-hidden>{needsYou || limit ? <i className="dot" data-needs={needsYou || undefined} data-off={!needsYou || undefined} /> : doneAt ? <Check /> : <i className="spinner" />}</span>
       <b>{name}</b>
       <time>{toldAt ? sayTime((doneAt ?? now) - toldAt) : ""}</time>
-      <span className="two-says" data-needs={needsYou || undefined}>{says}</span>
+      <span className="two-says" data-needs={needsYou || undefined}>{sayState({ attempt, needsYou }, limit, amount, said)}</span>
     </button>
   );
 }
