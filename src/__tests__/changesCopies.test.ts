@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { everything, makeHostile, project, windows } from "./fixtures/projects";
 
+const { canClone, topOfDrive } = createRequire(import.meta.url)("../../shared/changesCopies.cjs");
 const made: ReturnType<typeof project>[] = [];
 const start = (options?: Parameters<typeof project>[0]) => {
   const one = project(options);
@@ -44,6 +46,67 @@ describe("work in a copy", () => {
     expect(await p.changes.summary(copy.path)).toMatchObject({ branch: "main-copy", files: 0, copy: { name: "shop copy", origin: p.top } });
     expect(await p.changes.copiesOf(p.top)).toMatchObject([{ path: copy.path, branch: "main-copy", name: "shop copy", files: 0 }]);
     expect((await p.changes.makeCopy(p.top, "another")).branch).toBe("main-copy-2");
+  });
+
+  it("has what was installed at once, where that takes no room, and shares none of it", async () => {
+    const p = start({ files: { "package.json": "{}\n", "web/package.json": "{}\n", "old/composer.json": "{}\n", "old/vendor/kept.php": "1\n", "Cargo.toml": "\n", ".gitignore": "node_modules\ntarget/\nout/\n" } });
+    p.write("node_modules/tool/bin.js", "#!/usr/bin/env node\n");
+    p.write("web/node_modules/other/index.js", "1\n");
+    p.write("old/vendor/new.php", "2\n");
+    p.write("target/debug/shop.d", "x\n");
+    p.write("out/built.js", "x\n");
+    fs.utimesSync(p.at("target/debug/shop.d"), 1000, 1000);
+    if (!windows) {
+      fs.chmodSync(p.at("node_modules/tool/bin.js"), 0o755);
+      fs.mkdirSync(p.at("node_modules/.bin"));
+      fs.symlinkSync("../tool/bin.js", p.at("node_modules/.bin/tool"));
+    }
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    const [there, here] = [everything(copy.path, { times: true }), everything(p.top, { times: true })];
+    const installed = Object.keys(here).filter((name) => /^(node_modules|web\/node_modules|target)\//.test(name));
+    expect(installed.length).toBeGreaterThan(5);
+    const isCloned = await canClone(p.base);
+    if (process.platform === "darwin") expect(isCloned).toBe(true);
+    if (isCloned) {
+      for (const name of installed.filter((name) => !name.endsWith("/"))) expect([name, there[name]]).toEqual([name, here[name]]);
+      fs.writeFileSync(path.join(copy.path, "node_modules/tool/bin.js"), "changed\n");
+      expect(read(p.top, "node_modules/tool/bin.js")).toBe("#!/usr/bin/env node\n");
+    } else expect(installed.filter((name) => there[name])).toEqual([]);
+    expect(there["out/built.js"]).toBeUndefined();
+    // What git has decides about its folder.
+    expect(there["old/vendor/new.php"]).toBeUndefined();
+    expect(p.git("-C", copy.path, "status", "--porcelain")).toBe("");
+    await p.changes.throwAway(copy.path);
+    expect(fs.existsSync(copy.path)).toBe(false);
+    expect(Object.keys(everything(p.top)).filter((name) => /^(node_modules|web\/node_modules|target)\//.test(name))).toEqual(installed);
+  });
+
+  it("never lets a link lead what happens in a copy back into the original", async () => {
+    if (windows) return;
+    const p = start({ files: { "package.json": "{}\n", ".gitignore": "node_modules\n" } });
+    fs.mkdirSync(path.join(p.base, "elsewhere/tool"), { recursive: true });
+    fs.symlinkSync(path.join(p.base, "elsewhere"), p.at("node_modules"));
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    const there = fs.lstatSync(path.join(copy.path, "node_modules"), { throwIfNoEntry: false });
+    expect(there?.isDirectory() ?? false).toBe(await canClone(p.base));
+  });
+
+  it("finds the top of the drive that a project is on", async () => {
+    const drives: Record<string, number> = { "/": 1, "/Volumes": 1, "/Volumes/Work": 2, "/Volumes/Work/shop": 2, "/Volumes/Work/shop/web": 2, "/home": 3, "/home/sam": 3 };
+    const on = async (folder: string) => drives[folder.replace(/^[A-Z]:/, "").replaceAll("\\", "/")];
+    for (const [folder, top] of [["/Volumes/Work/shop/web", "/Volumes/Work"], ["/home/sam", "/home"], ["/Volumes", "/"]]) expect(await topOfDrive(path.normalize(folder), on)).toBe(path.normalize(top));
+  });
+
+  it("is not forgotten while its drive is away", async () => {
+    const p = start();
+    await p.changes.makeCopy(p.top, "one");
+    const list = path.join(p.base, "data/copies.json");
+    const away = { path: path.join(p.base, "drive/.tron/copies/1/shop-copy"), origin: path.join(p.base, "drive/shop"), branch: "main-copy", name: "away", brought: {}, placed: {}, along: {} };
+    const gone = { ...away, path: path.join(p.base, "copies/1/gone"), origin: p.top, name: "gone" };
+    fs.writeFileSync(list, JSON.stringify([...JSON.parse(read(list)), away, gone]));
+    await p.changes.makeCopy(p.top, "two");
+    expect(JSON.parse(read(list)).map(({ name }: { name: string }) => name).sort()).toEqual(["away", "one", "two"]);
+    expect((await p.changes.copiesOf(p.top)).map(({ name }: { name: string }) => name)).toEqual(["one", "two"]);
   });
 
   it("brings changes back into the folder, committed or not, and again after more work", async () => {

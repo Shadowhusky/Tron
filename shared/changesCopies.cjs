@@ -1,6 +1,7 @@
 const path = require("path");
 const crypto = require("crypto");
-const { fs, git, parts, isSafeName, isInside, locate, lstat, GitError, MB } = require("./git.cjs");
+const { execFile } = require("child_process");
+const { fs, git, parts, isSafeName, isInside, locate, lstat, GitError, WINDOWS, MB } = require("./git.cjs");
 const { keyOf } = require("./changesView.cjs");
 const { readJson, writeJson } = require("./changesStore.cjs");
 const { Folder, same, each } = require("./changesFolder.cjs");
@@ -9,6 +10,11 @@ const { change } = require("./changesUndo.cjs");
 /** A copy may carry larger files than a request can take back. */
 const LIMITS = { files: 50_000, bytes: 1024 * MB, file: 200 * MB };
 const ALONG = { files: 20_000, bytes: 1024 * MB };
+
+/** What is installed beside these files. Programs look for it from their own folder, so it works in a copy as well. */
+const INSTALLED = new Map([["package.json", "node_modules"], ["composer.json", "vendor"], ["Cargo.toml", "target"]]);
+/** Nobody waits longer than that for all of it. */
+const CLONING_MS = 20_000;
 
 const isFile = (stat) => stat?.isFile() || stat?.isSymbolicLink();
 const plain = (entry) => entry && { mode: entry.mode, perm: entry.perm, size: entry.size, oid: entry.oid };
@@ -39,6 +45,51 @@ async function copyFile(from, to) {
   await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL);
 }
 
+const driveOf = async (folder) => (await fs.promises.stat(folder).catch(() => null))?.dev;
+/** The top folder of the drive that something is on. */
+async function topOfDrive(folder, on = driveOf) {
+  const drive = await on(folder);
+  let top = folder;
+  for (let up = path.dirname(top); up !== top && (await on(up)) === drive; up = path.dirname(top)) top = up;
+  return top;
+}
+
+const program = (name, args, timeout) => new Promise((resolve) => execFile(name, args, { timeout }, (error, out) => resolve(error ? null : out)));
+
+const MAC = process.platform === "darwin";
+/** Node cannot clone or fail there, it copies then. */
+const CLONES_ON_MAC = `function run([folder]) {
+  ObjC.import("Foundation");
+  const answer = Ref();
+  $.NSURL.fileURLWithPath(folder).getResourceValueForKeyError(answer, $.NSURLVolumeSupportsFileCloningKey, null);
+  return ObjC.unwrap(answer[0]);
+}`;
+/** Whether files can be cloned here, which takes no time and no room: both share it until one of them changes. */
+async function canClone(folder) {
+  if (MAC) return (await program("/usr/bin/osascript", ["-l", "JavaScript", "-e", CLONES_ON_MAC, folder], 5_000))?.trim() === "true";
+  const [from, to] = [1, 2].map(() => path.join(folder, `.probe-${crypto.randomUUID()}`));
+  try {
+    await fs.promises.writeFile(from, "x", { mode: 0o600 });
+    await fs.promises.copyFile(from, to, fs.constants.COPYFILE_FICLONE_FORCE);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await Promise.all([from, to].map((file) => fs.promises.rm(file, { force: true }).catch(() => {})));
+  }
+}
+
+/** From a folder upwards, as long as nothing is in them. */
+async function removeEmpty(folder, upTo) {
+  for (let up = folder, n = 0; n < upTo; up = path.dirname(up), n++) if (await fs.promises.rmdir(up).then(() => false, () => true)) return;
+}
+
+/** A whole folder on the same drive, or nothing of it. */
+async function clone(from, to, timeout) {
+  const how = MAC ? ["-c", "-R", "-p"] : ["-a", "--reflink=always"];
+  if ((await program("/bin/cp", [...how, "--", from, to], timeout)) === null) await fs.promises.rm(to, { recursive: true, force: true });
+}
+
 /** Copies of a project on a branch of their own, made with `git worktree` in the app's folder. */
 class Copies {
   constructor({ dir, list, store, viewOf, folderOf }) {
@@ -46,10 +97,16 @@ class Copies {
     this.turn = Promise.resolve();
   }
 
-  async all() {
+  /** Those that are there, and those whose drive is away. */
+  async read() {
     const copies = (await readJson(this.list)) ?? [];
-    const there = await Promise.all(copies.map(async (copy) => (await lstat(path.join(copy.path, ".git"))) && copy));
-    return there.filter(Boolean);
+    const isThere = await Promise.all(copies.map(async (copy) => !!(await lstat(path.join(copy.path, ".git")))));
+    const isAway = await Promise.all(copies.map(async (copy, i) => !isThere[i] && !(await lstat(copy.origin))));
+    return { there: copies.filter((_, i) => isThere[i]), away: copies.filter((_, i) => isAway[i]) };
+  }
+
+  async all() {
+    return (await this.read()).there;
   }
 
   async at(top) {
@@ -61,18 +118,31 @@ class Copies {
   }
 
   edit(change) {
-    const done = this.turn.then(async () => writeJson(this.list, change(await this.all())));
+    const done = this.turn.then(async () => {
+      const { there, away } = await this.read();
+      await writeJson(this.list, [...change(there), ...away]);
+    });
     this.turn = done.catch(() => {});
     return done;
   }
 
-  async freeName(view, branch) {
+  /** On the drive of the project, because files can only be cloned there. */
+  async dirFor(top) {
+    if ((await driveOf(top)) === (await driveOf(this.dir))) return this.dir;
+    const dir = path.join(await topOfDrive(top), ".tron", "copies");
+    const isMade = await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 }).then(() => true, () => false);
+    if (isMade && (await canClone(dir))) return dir;
+    await removeEmpty(dir, 2);
+    return this.dir;
+  }
+
+  async freeName(view, branch, dir) {
     const { out } = await view.ask(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]);
     const taken = out.toString().split("\n").filter(Boolean);
     const isFree = (name) => !taken.some((other) => other === name || other.startsWith(`${name}/`));
     for (let n = 1; ; n++) {
       const end = n > 1 ? `-copy-${n}` : "-copy";
-      const folder = path.join(this.dir, keyOf(view.place.top), path.basename(view.place.top) + end);
+      const folder = path.join(dir, keyOf(view.place.top), path.basename(view.place.top) + end);
       if (isFree(branch + end) && !(await lstat(folder))) return { branch: branch + end, folder };
     }
   }
@@ -84,13 +154,16 @@ class Copies {
     const head = await view.head();
     if (!head) throw new GitError("empty");
     if (/^true$/i.test((await view.ask(["config", "--bool", "core.sparseCheckout"], { codes: [0, 1] })).out.toString().trim())) throw new GitError("partial");
-    const { branch, folder } = await this.freeName(view, (await view.branch()) ?? head.slice(0, 7));
+    await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 });
+    const { branch, folder } = await this.freeName(view, (await view.branch()) ?? head.slice(0, 7), await this.dirFor(place.top));
     await fs.promises.mkdir(path.dirname(folder), { recursive: true, mode: 0o700 });
     try {
       await view.ask(["worktree", "add", "--no-checkout", "-b", branch, "--", folder, head], { time: 60_000 });
       const copy = { path: await fs.promises.realpath(folder), origin: place.top, branch, base: head, name, at: Date.now(), brought: {}, placed: {}, along: {} };
       await this.fill(view, copy, head);
-      copy.missing = await this.takeAlong(view, copy);
+      const tracked = new Set(await view.withIndex(async (index) => parts((await view.git(["ls-files", "-z"], { index, limit: 512 * MB })).out)));
+      copy.missing = await this.takeAlong(view, copy, tracked);
+      await this.takeInstalled(view, copy, tracked);
       if (asItIs) await this.takeUnfinished(view, copy);
       await this.edit((copies) => [...copies, copy]);
       return copy;
@@ -158,12 +231,14 @@ class Copies {
   }
 
   /** Takes files along that git does not have: every .env file, and what .worktreeinclude names. Gives what was too much. */
-  async takeAlong(view, copy) {
+  async takeAlong(view, copy, tracked) {
     const { top } = view.place;
     const missing = [];
     const names = new Set();
+    // What somebody has allowed Claude Code in this project. Elsewhere it finds that in the original by itself.
+    const allowed = ".claude/settings.local.json";
+    if (WINDOWS && !tracked.has(allowed) && isFile(await lstat(path.join(top, allowed)))) names.add(allowed);
     await view.withIndex(async (index) => {
-      const tracked = new Set(parts((await view.git(["ls-files", "-z"], { index, limit: 512 * MB })).out));
       await each(new Set(["", ...[...tracked].map((name) => name.slice(0, name.lastIndexOf("/") + 1))]), async (folder) => {
         for (const file of await fs.promises.readdir(path.join(top, folder)).catch(() => []))
           if (/^\.env(\.|$)/.test(file) && !tracked.has(folder + file) && isFile(await lstat(path.join(top, folder, file)))) names.add(folder + file);
@@ -191,6 +266,25 @@ class Copies {
     const folder = new Folder(this.viewOf(await locate(copy.path)), this.store, LIMITS);
     for (const name of names) if (/(^|\/)\.env[^/]*$/.test(name)) copy.along[name] = (await folder.entry(name, undefined, false))?.oid;
     return missing;
+  }
+
+  /** With what a package manager has installed an agent can run the tests at once. Where it cannot be cloned, it stays behind. */
+  async takeInstalled({ place: { top } }, copy, tracked) {
+    const until = Date.now() + CLONING_MS;
+    const drive = await driveOf(copy.path);
+    let isPossible;
+    for (const name of tracked) {
+      const folder = INSTALLED.get(path.posix.basename(name));
+      if (!folder || !isSafeName(name)) continue;
+      const place = path.posix.join(path.posix.dirname(name), folder);
+      const to = path.join(copy.path, place);
+      // It can be a link, and then a change in the copy would change the original.
+      const from = await fs.promises.realpath(path.join(top, place)).catch(() => null);
+      if (!from || (await lstat(to)) || !(await lstat(from)).isDirectory() || (await driveOf(from)) !== drive) continue;
+      isPossible ??= await canClone(path.dirname(copy.path));
+      if (!isPossible || Date.now() > until) return;
+      await clone(from, to, until - Date.now());
+    }
   }
 
   /** The files below a name, or null when they are more than there is room for. */
@@ -372,15 +466,19 @@ class Copies {
   }
 
   async remove(view, folder, branch) {
-    if (!isInside(await fs.promises.realpath(this.dir), await fs.promises.realpath(folder).catch(() => folder))) throw new GitError("failed");
+    const real = await fs.promises.realpath(folder).catch(() => folder);
+    const homes = [this.dir, path.join(await topOfDrive(real), ".tron", "copies")];
+    const isOurs = await Promise.all(homes.map(async (dir) => isInside(await fs.promises.realpath(dir).catch(() => dir), real)));
+    if (!isOurs.includes(true)) throw new GitError("failed");
     const place = await locate(folder).catch(() => null);
     const quietly = (args) => view.ask(args, { time: 60_000 }).catch(() => {});
     await quietly(["worktree", "remove", "--force", "--force", "--", folder]);
     await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await removeEmpty(path.dirname(folder), 3);
     // Git refuses when there are submodules in it. What it knows about this copy, and only that, goes too.
     if (place && path.dirname(place.gitDir) === path.join(view.place.common, "worktrees")) await fs.promises.rm(place.gitDir, { recursive: true, force: true });
     await quietly(["branch", "-D", "--", branch]);
   }
 }
 
-module.exports = { Copies };
+module.exports = { Copies, topOfDrive, canClone };

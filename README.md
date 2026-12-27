@@ -254,7 +254,7 @@ tron open src/app.ts:42                                   # shows you a file, or
 
 - The number at the right end of the header opens everything that changed in the folder. Mark lines, write what should change, and send all comments together, to Tron's agent or to a Claude Code or Codex running in the terminal
 - **Undo** under an answer puts back the files that request changed. A file you edited since then stays as it is and is named
-- **Work in a copy**: the branch in the header opens a second folder on a branch of its own, so an agent can work there while you go on. Bring everything back at once, or throw the copy away
+- **Work in a copy**: the branch in the header opens a second folder on a branch of its own, so an agent can work there while you go on. Bring everything back at once, or throw the copy away. Your `.env` files come along, and on a drive that can clone files, like that of any current Mac, so does what is installed (`node_modules`, `vendor`, `target`), at once and without using more room
 - Undo works in any folder. The list of changes and copies need a Git repository. Sessions over SSH have none of these
 
 ### SSH
