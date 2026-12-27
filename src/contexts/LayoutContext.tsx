@@ -9,6 +9,7 @@ import type {
   SSHConnectionConfig,
   SyncTab,
 } from "../types";
+import { subscribeBlocks } from "../services/blocks";
 import { usualSize } from "../services/terminalSize";
 import { aiService } from "../services/ai";
 import { STORAGE_KEYS } from "../constants/storage";
@@ -1798,21 +1799,27 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
 
-  // Poll CWD for the active session every 3 seconds (with in-flight guard)
-  const cwdInFlightRef = useRef(false);
+  // The shell says at its prompt where it is, also in a session that nobody looks at.
+  useEffect(() => subscribeBlocks((id, blocks) => {
+    const last = blocks.at(-1);
+    if (last && !last.open && last.cwd) updateSession(id, { cwd: last.cwd });
+  }), []);
+
+  // While something runs there is no prompt, so the session in front is asked every 3 seconds (with in-flight guard)
+  const cwdInFlightRef = useRef(new Set<string>());
 
   const refreshCwd = useCallback(async (sessionId?: string) => {
     const sid = sessionId || activeSessionId;
     if (!sid || sid === "settings" || !window.electron) return;
-    if (cwdInFlightRef.current) return;
-    cwdInFlightRef.current = true;
+    if (cwdInFlightRef.current.has(sid)) return;
+    cwdInFlightRef.current.add(sid);
     try {
       const cwd = await window.electron.ipcRenderer.getCwd(sid);
       if (cwd) updateSession(sid, { cwd });
     } catch (e) {
       console.warn("Error polling CWD:", e);
     } finally {
-      cwdInFlightRef.current = false;
+      cwdInFlightRef.current.delete(sid);
     }
   }, [activeSessionId]);
 
@@ -1822,7 +1829,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
 
     refreshCwd();
     const interval = setInterval(refreshCwd, 3000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      // What was typed last may still take it somewhere else.
+      setTimeout(refreshCwd, 1000, activeSessionId);
+    };
   }, [activeSessionId, refreshCwd]);
 
   // Styled confirm handler — App.tsx registers a modal-based one via setConfirmHandler
