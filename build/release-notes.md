@@ -1,16 +1,14 @@
-<!-- 1.21.0 -->
-Push, and Tron follows the checks on GitHub. When one fails, press Enter, and your agent gets the log. Or let it go on by itself until they pass.
+<!-- 1.22.0 -->
+Claude Code and Codex on a server read like those on your own computer, and on your phone they are a chat.
 
 ## New
 
-- **After a push Tron follows the checks.** It doesn't matter whether you or an agent has pushed. Beside the branch you see how they go: a turning ring, a check mark, or a red dot. Press the branch for the whole list, with what has failed first. When they are through and you are somewhere else, you hear of it, also on your phone. This works with GitHub's own program, `gh`, as the account that you have signed in there. You can turn it off in the settings, under Agent.
-- **Fix.** When a check has failed, the box says which one, and the key says Fix. Claude Code or Codex gets the names, the logs as files and the end of the first. If none is running there, the one you used last in this project starts with it. Tron's own agent can do it too.
-- **Fix and push until they pass.** This switch is in the menu of the branch and behind the small arrow of the key. Whatever fails goes to your agent by itself, up to three times. You hear when everything has passed, or when that did not help. Tron waits while the agent asks you something, and while you are typing to it.
-- **Run failed checks again.** For a test that fails only now and then, or a check that was cancelled because no machine was free, the menu of the branch starts just those again. Tron also notices when somebody does that on GitHub.
-- **Changes show while an agent works.** The number of changed lines at the top and the list of changes follow Claude Code and Codex every few seconds. Until now they were only read again when a turn was over.
+- **Agents on a server, as text.** Start Claude Code or Codex in a session over SSH, and what they say stands beside the terminal: step by step, with pictures, tables and code. On your phone you write to them like in a chat. `/` lists the commands and skills that they have on the server, and `@` finds the files there.
+- **And everything that belongs to it.** The list of sessions and the notifications have the last words of an agent on a server. Beside its name stands how full its context is. When the limit of your plan has stopped it, "Go on then" works there too.
+- **It keeps up over a slow line.** When the connection breaks, the words stay, and what was said meanwhile comes in once it is back. After a restart of Tron the conversation is found again.
+
+A small Python program reads the files of the agents there, through your SSH connection and for as long as you are connected. It changes nothing on the server. That needs Python 3 there, and a shell that goes on without a connection, as Tron starts them.
 
 ## Repairs
 
-- The short messages at the bottom covered the box when there was a card, a picture or a question in it. Now they stand above it, and on a phone above the keyboard.
-- When two agents had tried something and you kept neither, one of the two copies could stay for good instead of for a week.
-- On Windows a command of Tron's agent could get lost in a shell that was started inside of another one. The agent then waited for two minutes.
+- When an agent was started together with another command, like `cd shop && claude`, the box said "What you type goes to the program". Now it says which agent that is.
