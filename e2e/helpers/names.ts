@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { readGaps } from "./gaps";
+import { readGaps, whenStill } from "./gaps";
 import { readSight } from "./sight";
 
 const SRC = path.join(import.meta.dirname, "../../src");
@@ -31,6 +31,7 @@ export async function expectRoomForNames(page: Page, screen: string) {
 export async function findCramped(page: Page) {
   const texts = await page.evaluateHandle(readTexts, SHORT);
   const faults = new Set<string>();
+  let wrote = false;
   const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const look = async () => {
     const gaps = await page.evaluate(readGaps);
@@ -41,6 +42,7 @@ export async function findCramped(page: Page) {
     for (const [n, { text, place }] of (await texts.evaluate(({ found }) => found.map(({ text, place }) => ({ text, place })))).entries()) {
       if (isOwn(text) || seen.has(place)) continue;
       seen.add(place);
+      wrote = true;
       const write = (words: string) => texts.evaluate(({ found }, [n, words]) => void (found[n].node.data = words), [n, words] as const);
       for (const name of NAMES) {
         const before = new Set(await look());
@@ -62,6 +64,8 @@ export async function findCramped(page: Page) {
     await texts.evaluate(({ still }) => still.remove());
     await texts.dispose();
   }
+  // What had grown goes back with a spring too.
+  if (wrote) await whenStill(page, "what had a long name");
   return [...faults];
 }
 

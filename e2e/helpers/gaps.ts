@@ -15,8 +15,8 @@ const LINES = ".change-line, .composer-more";
 /** A step that runs counts its seconds. */
 const withoutNumbers = (found: string) => found.replace(/"text":"[^"]*"/g, (text) => text.replace(/\d+/g, "0"));
 
-/** Waits until nothing moves any more, then expects the same room on every side of everything on screen. */
-export async function expectEvenGaps(page: Page, screen: string) {
+/** Waits until nothing moves any more, and gives what is on the screen then. */
+export async function whenStill(page: Page, screen: string) {
   let last = "";
   let still = 0;
   // On a busy computer a movement can pause, so nothing may change over a few frames in a row.
@@ -27,7 +27,12 @@ export async function expectEvenGaps(page: Page, screen: string) {
     return (still = withoutNumbers(before) === withoutNumbers(last) ? still + 1 : 0);
   };
   await expect.poll(readAgain, { message: `${screen} keeps moving`, intervals: [80] }).toBeGreaterThan(2);
-  const faults = (JSON.parse(last) as Finding[]).flatMap(({ what, text, fault }) => (fault ? [`${what} (${text}): ${fault}`] : []));
+  return JSON.parse(last) as Finding[];
+}
+
+/** Expects the same room on every side of everything on screen. */
+export async function expectEvenGaps(page: Page, screen: string) {
+  const faults = (await whenStill(page, screen)).flatMap(({ what, text, fault }) => (fault ? [`${what} (${text}): ${fault}`] : []));
   expect.soft(faults, screen).toEqual([]);
 }
 
