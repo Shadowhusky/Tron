@@ -46,6 +46,7 @@ jobs:
           sudo chmod -R go-w /usr/share/zsh /usr/local/share
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: npx tsc -p e2e/tsconfig.json
       - run: npx vitest run
   app:
     strategy:

@@ -148,7 +148,7 @@ test("verify host identity before authenticating and resume a live SSH shell", a
               const stream = ok();
               stream.on("error", () => {});
               stream.write("TRON_TEST_HOST\r\n$ ");
-              stream.on("data", (data) => stream.write(data));
+              stream.on("data", (data: Buffer) => stream.write(data));
             });
           }),
         );

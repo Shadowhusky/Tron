@@ -431,6 +431,7 @@ npm run build:electron   # Build Electron main process
 npm run build:web        # Build web mode (server + client)
 npm run lint             # ESLint
 npm run test:e2e         # Playwright E2E tests
+npx tsc -p e2e/tsconfig.json  # Types of the E2E tests, no build looks at them
 ```
 
 ## Releasing

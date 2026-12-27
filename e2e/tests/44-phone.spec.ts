@@ -20,7 +20,7 @@ const shown = (page: Page, selector: string) => page.locator(`${selector}:visibl
 const boxOf = async (page: Page, selector: string) => (await shown(page, selector).boundingBox())!;
 
 /** With the strip that iOS keeps for the line at the bottom, unless a bar of the browser is there. */
-const PHONES = {
+const PHONES: Record<string, { width: number; height: number; strip?: number; keyboard: number }> = {
   "an iPhone Duo held sideways": { width: 871, height: 547, strip: 34, keyboard: 300 },
   "an iPhone Duo held upright": { width: 669, height: 790, strip: 34, keyboard: 330 },
   "a folded iPhone Duo": { width: 382, height: 580, keyboard: 290 },

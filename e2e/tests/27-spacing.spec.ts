@@ -433,7 +433,7 @@ test("signing in, and the devices", async ({ page, electronApp, browser }) => {
     );
     await page.reload();
     await expect(page.locator(sel.tabBar)).toBeVisible();
-    expect((await page.evaluate(() => window.electron.ipcRenderer.readConfig()))?.webServer?.port).toBe(port);
+    expect(await page.evaluate(() => window.electron.ipcRenderer.readConfig())).toMatchObject({ webServer: { port } });
   }).toPass();
   await openSettings(page, "remote-access");
   const on = page.getByTestId("toggle-webServer");
