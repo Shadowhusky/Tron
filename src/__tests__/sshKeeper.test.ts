@@ -84,7 +84,8 @@ describe.skipIf(windows)("a shell that outlives its connection", { timeout: 60_0
     expect(here.said).not.toContain("important");
     await here.run("stty size", /^30 100\s+\S*my work \$ $/m);
     expect(here.session.shellThere).toEqual({ pid: expect.any(Number), tells: true });
-    expect(decodeURIComponent(here.said)).toContain(`TronBlockEnd;${here.session.shellThere!.pid};3;0;${path.join(computer.home, "my work")}\x07`);
+    const [, pid, folder] = /TronBlockEnd;(\d+);3;0;([^;\x07]*)\x07/.exec(here.said)!; // eslint-disable-line no-control-regex
+    expect([+pid, decodeURIComponent(folder)]).toEqual([here.session.shellThere!.pid, path.join(computer.home, "my work")]);
     expect(await here.session.getCwd()).toBe(path.join(computer.home, "my work"));
     here.session.kill();
     await expect.poll(computer.leftThere).toEqual([]);
