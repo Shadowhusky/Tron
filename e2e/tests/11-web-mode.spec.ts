@@ -23,12 +23,12 @@ test.describe("Web Mode", () => {
     await expect(page.getByText("The connection broke off. Trying again.")).toBeVisible();
     if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/start-again.png` });
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator("#tron-again")).toHaveCount(0);
+    await expect(page.locator(".tron-again")).toHaveCount(0);
 
     // Whoever does not want to wait presses.
     missing = 4;
     await page.reload();
-    for (let i = 0; i < 3; i++) await Promise.all([page.waitForEvent("load"), page.locator("#tron-again").click()]);
+    for (let i = 0; i < 3; i++) await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Try now" }).click()]);
     await expect(page.locator(sel.tabBar)).toBeVisible();
   });
 
@@ -42,9 +42,30 @@ test.describe("Web Mode", () => {
     await expect(words).toHaveCSS("opacity", "0");
     await expect(words).toHaveCSS("opacity", "1", { timeout: 3_500 });
     await expect(page.getByText("The connection broke off.")).toBeHidden();
+    await expect(page.locator(".tron-again:visible")).toHaveCount(0);
     if (process.env.LOOK_OUT) await page.screenshot({ path: `${process.env.LOOK_OUT}/start-slow.png` });
     await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
     await expect(words).toHaveCount(0);
+  });
+
+  test("a page whose program hangs can be loaded again from where it says so", async ({ page }) => {
+    let hangs = true;
+    await page.route(/\/assets\/index-[^/]+\.js/, (route) => (hangs ? undefined : route.continue()));
+    await page.reload({ waitUntil: "commit" });
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect(again).toBeVisible({ timeout: 13_000 });
+    await expect(page.getByText("Loading Tron")).toBeVisible();
+    if (process.env.LOOK_OUT) {
+      await page.screenshot({ path: `${process.env.LOOK_OUT}/start-hangs.png` });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => document.documentElement.classList.replace("dark", "light"));
+      await page.screenshot({ path: `${process.env.LOOK_OUT}/start-hangs-phone.png` });
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
+    hangs = false;
+    await again.click();
+    await expect(page.locator(sel.tabBar)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#tron-loader")).toHaveCount(0);
   });
 
   test("the page is there before its first shell has started", async ({ browser, server }) => {

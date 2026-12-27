@@ -38,7 +38,9 @@
           setTimeout(again, Math.min(15000, 1000 * 2 ** tries));
           addEventListener("online", again);
         }, true);
-        addEventListener("click", ({ target }) => target.id === "tron-again" && again());
+        addEventListener("click", ({ target }) => target.className === "tron-again" && again());
+        // A file that hangs tells nobody, and an app on a home screen has no button of its own to load it again.
+        setTimeout(() => document.getElementById("tron-loader")?.classList.add("late"), 10000);
       }
     </script>
     <!-- Until the stylesheet is here a page is white, also in a dark room. -->
@@ -52,7 +54,7 @@
   <body>
     <div id="root"></div>
     <!-- The empty desk, in place until the app has drawn its own. -->
-    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i><p role="status">The connection broke off. Trying again.<button type="button" id="tron-again">Try now</button></p><p>Loading Tron</p></div>
+    <div id="tron-loader" aria-label="Loading Tron"><i></i><i></i><p role="status">The connection broke off. Trying again.<button type="button" class="tron-again">Try now</button></p><p>Loading Tron<button type="button" class="tron-again">Try again</button></p></div>
     <style>
       #tron-loader { --desk: #101113; --paper: #17181b; --box: #25272b; position: fixed; inset: 0; z-index: 9999; background: var(--desk); }
       .light > body > #tron-loader { --desk: #eceef1; --paper: #fff; --box: #fff; }
@@ -66,8 +68,9 @@
       @keyframes tron-slow { to { opacity: 1; } }
       .tries > body > #tron-loader > p:first-of-type { display: flex; }
       .tries > body > #tron-loader > p:last-child { display: none; }
-      #tron-again { flex-shrink: 0; padding: 12px 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
-      .light > body #tron-again { color: #121417; }
+      #tron-loader:not(.late) > p:last-child > button { visibility: hidden; }
+      .tron-again { flex-shrink: 0; padding: 12px 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+      .light > body .tron-again { color: #121417; }
       @media (min-width: 860px) and (pointer: fine), (min-width: 1000px) { #tron-loader > :is(i, p) { left: 232px; } }
       @media (max-width: 599px) {
         #tron-loader > p { right: 12px; bottom: 10px; left: 12px; height: 100px; }
