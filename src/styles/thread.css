@@ -115,6 +115,10 @@ button.step-line > * { pointer-events: none; }
 .step-label > span { flex: 0 0 auto; }
 .step-label > :is(.step-folder, .step-name) { overflow: hidden; text-overflow: ellipsis; }
 .step-label > .step-name { flex: 0 1 auto; }
+/* A name keeps its end, which says what kind of file it is. */
+.file-name { display: flex; min-width: 0; }
+.file-name > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.file-name > :nth-child(2) { flex: none; }
 /* The folder makes room before the file name does, and keeps the part next to the name. */
 .step-label > .step-folder { flex: 0 100000 auto; min-width: 2ch; direction: rtl; }
 .step-result { flex-shrink: 0; margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }

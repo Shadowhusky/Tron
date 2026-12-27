@@ -46,7 +46,7 @@ export interface NoteRow extends Base {
   gone: boolean;
 }
 export interface PlainRow extends Base {
-  kind: "end" | "binary" | "large" | "ask" | "space";
+  kind: "end" | "binary" | "large" | "ask" | "space" | "before";
 }
 export type Row = LineRow | FileRow | GapRow | NoteRow | PlainRow;
 

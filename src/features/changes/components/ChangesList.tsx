@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useHandler } from "../../../hooks/useHandler";
 import { isTouchDevice } from "../../../utils/platform";
@@ -14,6 +14,8 @@ interface ChangesListProps {
   live: boolean;
   /** What stands there instead of files. */
   message: string | null;
+  /** Stands above the files and scrolls with them. */
+  before?: ReactNode;
   /** Lines were marked, so the box takes the comment. Without it they are only read. */
   onMarked?: () => void;
   /** Puts a text in the box. */
@@ -21,6 +23,7 @@ interface ChangesListProps {
 }
 
 const NO_NOTES: Note[] = [];
+const BEFORE: Row = { kind: "before", key: "before", path: "" };
 
 /** Characters that take two columns, roughly. Only for guessing heights before a row is drawn. */
 const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/g;
@@ -28,13 +31,17 @@ const columnsOf = (text: string) => text.length + (text.match(WIDE)?.length ?? 0
 const stepsOn = (row: Row | undefined) => row?.kind === "line" || row?.kind === "gap" || row?.kind === "ask";
 
 /** The changed files with their lines, one below the other. */
-export function ChangesList({ sessionId, read, live, message, onMarked, onUse }: ChangesListProps) {
+export function ChangesList({ sessionId, read, live, message, before, onMarked, onUse }: ChangesListProps) {
   const changes = useChanges(sessionId);
   const marked = onMarked ? changes.mark : null;
   const notes = onMarked ? changes.notes : NO_NOTES;
   const [closed, setClosed] = useState(() => new Set<string>());
 
-  const rows = useMemo(() => (read.reading ? rowsOf(read.reading.files, { closed, shown: read.shown, notes }) : []), [read.reading, closed, read.shown, notes]);
+  const hasBefore = !!before;
+  const rows = useMemo(() => {
+    const files = read.reading ? rowsOf(read.reading.files, { closed, shown: read.shown, notes }) : [];
+    return hasBefore ? [BEFORE, ...files] : files;
+  }, [read.reading, closed, read.shown, notes, hasBefore]);
   const digits = useMemo(() => {
     const found = new Map<string, number>();
     for (const row of rows) if (row.kind === "file") found.set(row.path, row.digits);
@@ -43,6 +50,11 @@ export function ChangesList({ sessionId, read, live, message, onMarked, onUse }:
   const heads = useMemo(() => rows.flatMap((row, i) => (row.kind === "file" ? [i] : [])), [rows]);
   const markedKeys = useMemo(() => new Set(marked?.keys), [marked]);
   const [here, setHere] = useState<string | null>(null);
+  const hasField = (at: number) => {
+    const row = rows[at];
+    return row?.kind === "line" && (row.sign === "+" || markedKeys.has(row.key));
+  };
+  const joinsOf = (at: number) => (hasField(at) && [hasField(at - 1) && "above", hasField(at + 1) && "below"].filter(Boolean).join(" ")) || undefined;
 
   const scroller = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -54,6 +66,7 @@ export function ChangesList({ sessionId, read, live, message, onMarked, onUse }:
       if (row.kind === "gap" || row.kind === "ask") return 26;
       if (row.kind === "space") return 14;
       if (row.kind === "note") return 60;
+      if (row.kind === "before") return 120;
       if (row.kind !== "line") return room.line + 6;
       const code = room.width - 2 * room.inset + 2 - ((digits.get(row.path) ?? 2) + 1) * room.ch - 20;
       return room.line * Math.max(1, Math.ceil(columnsOf(row.text) / Math.max(16, Math.floor(code / room.ch))));
@@ -93,7 +106,7 @@ export function ChangesList({ sessionId, read, live, message, onMarked, onUse }:
       const next = {
         width: element.clientWidth,
         ch: sign?.width ? sign.width / 10 : 7.5,
-        inset: parseFloat(style.getPropertyValue("--inset")) || 22,
+        inset: (parseFloat(style.getPropertyValue("--inset")) || 22) - (element.offsetWidth - element.clientWidth) / 2,
         line: sign?.height || 20,
         head: parseFloat(style.getPropertyValue("--row-head")) || 34,
       };
@@ -283,7 +296,10 @@ export function ChangesList({ sessionId, read, live, message, onMarked, onUse }:
         0000000000
       </span>
       {message || (read.busy && !read.reading) ? (
-        <p className="changes-empty" data-late={!message || undefined}>{message ?? "Reading the changes…"}</p>
+        <>
+          {before}
+          <p className="changes-empty" data-late={!message || undefined}>{message ?? "Reading the changes…"}</p>
+        </>
       ) : (
         <div className="changes-rows" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map(({ key, index, start, size }) => {
@@ -299,9 +315,11 @@ export function ChangesList({ sessionId, read, live, message, onMarked, onUse }:
                 stuck={index === stuck.current}
                 digits={digits.get(row.path) ?? 2}
                 marked={markedKeys.has(row.key)}
+                joins={joinsOf(index)}
                 here={here === row.key}
                 measure={virtual.measureElement}
                 actions={actions}
+                before={row.kind === "before" ? before : undefined}
               />
             );
           })}

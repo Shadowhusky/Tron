@@ -15,7 +15,7 @@ import { partsOf } from "./pages.js";
 export type Shared = { id: string; name: string; working: boolean; needsYou: boolean; asks?: string; isNew?: boolean; machine?: { key: string; name: string; colour: string }; away?: string; isFront?: boolean; agent?: string; from?: { name: string; kind: string } };
 /** What pages send about a terminal: its id alone, or with more. */
 type About = string | {
-  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string; on?: boolean; atHome?: boolean;
+  id?: string; sessionId?: string; reconnectId?: string; data?: string; cols?: number; rows?: number; at?: number | string | null; above?: number; lines?: number; command?: string; n?: number; answer?: unknown; cwd?: string; of?: string; history?: string; act?: string; about?: unknown; prefix?: string; since?: number; have?: unknown; earlier?: boolean; words?: string; wanted?: string; on?: boolean; atHome?: boolean; isWhole?: boolean;
 } | null | undefined;
 interface Here {
   tellAll(channel: string, data: unknown): void;
@@ -182,7 +182,7 @@ function letGo(id: string, client: string) {
 }
 
 /** What was said last in a terminal of the app that the devices know of. */
-export const lastSaidInApp = (id: string) => askApp<LastWords | null>("app.lastSaid", id);
+export const lastSaidInApp = (id: string, isWhole = false) => askApp<LastWords | null>("app.lastSaid", { id, isWhole });
 
 /** Questions about a terminal of the app go to the app. Undefined for everything else. */
 export function askAboutApp(channel: string, data: About, client: string, push: EventPusher): Promise<unknown> | undefined {
@@ -201,7 +201,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   // A device that asks again for one that has gone gets a shell of its own instead, as after a restart.
   if (channel === "terminal.create") return isOpen ? open(id, client, push) : far.has(id) ? closed() : undefined;
   if (channel === "app.open") return isOpen ? open(id, client, push) : closed();
-  if (channel === "terminal.lastSaid" && isOpen) return lastSaidInApp(id);
+  if (channel === "terminal.lastSaid" && isOpen) return lastSaidInApp(id, more?.isWhole === true);
   if (channel === "changes" && isOpen) return askApp("app.changes", { id, client, asked: more });
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };

@@ -85,7 +85,7 @@ test("two agents try the same in copies, and what one of them did comes back", a
   await box().press("Enter");
   const works = page.getByTestId("two-work");
   await expect(works).toHaveCount(2);
-  await expect(works.first()).toContainText("All 214 tests pass.");
+  await expect(works.first().locator(".two-said")).toContainText("All 214 tests pass.");
   await expect(works.first()).toContainText("const subtotal = sum(cart.items);");
   await expect(works.last()).toContainText("money.ts");
   await expect(pane().getByTestId("keep-which")).toContainText("Which one do you keep?");
@@ -183,6 +183,38 @@ test("whoever of the two asks something is seen from there, and a file that is i
   expect(inShop("src/cart.ts")).toBe(mine);
   expect(fs.existsSync(path.join(shop, "src/money.ts"))).toBe(false);
   await expect(page.locator(".session-name")).toHaveText(["shop", "Claude Code", "Codex"]);
+});
+
+test("long names, long answers and many lines have their room in a window of any size", async () => {
+  const long = "src/features/checkout/components/OrderSummaryWithVeryLongNameAndDiscounts.test.tsx";
+  const lines = (count: number) => Array.from({ length: count }, (_, i) => `export const price${i} = (value: number, options: { currency: string; precision: number }) => format(value * ${i}, options);\n`).join("");
+  const parts = Array.from({ length: 9 }, (_, i) => `- Part ${i + 1} of the totals no longer rounds for itself`).join("\n");
+  agents.turns({ [REQUEST]: [{ ends: `The totals are rounded **once** now.\n\n${parts}\n\nOne thing to decide: an order from before today keeps its old total.` }] });
+  agents.writes({ claude: { "src/cart.ts": THEIRS, [long]: lines(60) }, codex: { "src/cart.ts": OTHERS, "src/money.ts": lines(90) } });
+  await letTwoTry();
+  await expect(key()).toHaveText("Compare", { timeout: 60_000 });
+  const works = page.getByTestId("two-work");
+  for (const [width, height, count] of [[1200, 800, 2], [800, 640, 1]]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), [width, height]);
+    await expectTidy(page, `two agents that are done, ${width} wide`);
+    await key().click();
+    await expect(works).toHaveCount(count);
+    await expect(works.first().locator(".two-said li")).toHaveCount(9);
+    await expectTidy(page, `their work, ${width} wide`);
+    await look(page, `two-long-${width}`);
+    // What is most important often stands at the end.
+    const end = works.first().getByText("One thing to decide:");
+    const all = works.first().getByRole("button", { name: "Show all of it" });
+    await expect(end).not.toBeInViewport();
+    await all.click();
+    await expect(end).toBeInViewport();
+    await expectTidy(page, `a whole answer, ${width} wide`);
+    await works.first().getByRole("button", { name: "Show less" }).click();
+    await expect(end).not.toBeInViewport();
+    await page.waitForTimeout(600);
+    await page.keyboard.press("Escape");
+    await expect(works).toHaveCount(0);
+  }
 });
 
 test("the search leads there too, and where it cannot work it says why", async () => {

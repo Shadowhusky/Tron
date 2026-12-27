@@ -1,6 +1,7 @@
-import { memo, type CSSProperties } from "react";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, Pencil, X } from "lucide-react";
 import type changes from "../../../../shared/changes.cjs";
+import { FileName } from "../../../components/ui/FileName";
 import { sayAmount } from "../madeText";
 import { labelOf, type GapRow, type Note, type Row } from "../rows";
 
@@ -20,9 +21,13 @@ interface ChangeRowProps {
   stuck: boolean;
   digits: number;
   marked: boolean;
+  /** Its field goes on in the line above, below, or both. */
+  joins?: string;
   here: boolean;
   measure: (node: Element | null) => void;
   actions: RowActions;
+  /** What stands above the files. */
+  before?: ReactNode;
 }
 
 const sayLines = (n: number) => (n === 1 ? "1 more line" : `${n} more lines`);
@@ -47,7 +52,7 @@ function PathLabel({ path }: { path: string }) {
           <bdi>{path.slice(0, at)}</bdi>
         </span>
       )}
-      <span className="step-name">{path.slice(at)}</span>
+      <span className="step-name"><FileName name={path.slice(at)} /></span>
     </span>
   );
 }
@@ -64,7 +69,7 @@ function Quote({ note }: { note: Note }) {
 }
 
 /** One row of the changes: the head of a file, a line, a gap, or a comment. */
-export const ChangeRow = memo(function ChangeRow({ row, index, top, stuck, digits, marked, here, measure, actions }: ChangeRowProps) {
+export const ChangeRow = memo(function ChangeRow({ row, index, top, stuck, digits, marked, joins, here, measure, actions, before }: ChangeRowProps) {
   const style = { ...((!stuck || top) && { transform: `translateY(${top}px)` }), "--digits": digits } as CSSProperties;
   const own = { ref: measure, "data-index": index, "data-stuck": stuck || undefined, style };
 
@@ -85,7 +90,7 @@ export const ChangeRow = memo(function ChangeRow({ row, index, top, stuck, digit
     case "line": {
       const { sign, text, words } = row;
       return (
-        <div {...own} className="change-line" data-sign={sign === " " ? undefined : sign} data-marked={marked || undefined} data-here={here || undefined} data-mark="">
+        <div {...own} className="change-line" data-sign={sign === " " ? undefined : sign} data-marked={marked || undefined} data-joins={joins} data-here={here || undefined} data-mark="">
           <i>{sign === "-" ? "" : row.is}</i>
           <b>{sign === "-" ? "−" : sign}</b>
           <span>
@@ -139,5 +144,7 @@ export const ChangeRow = memo(function ChangeRow({ row, index, top, stuck, digit
       return <div {...own} className="change-says">Too large to show here</div>;
     case "space":
       return <div {...own} className="change-space" />;
+    case "before":
+      return <div {...own} className="change-before">{before}</div>;
   }
 });

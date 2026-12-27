@@ -81,9 +81,16 @@ function AnswerTools({ text, plan }: { text: string; plan: boolean }) {
   );
 }
 
+interface AnswerTextProps {
+  text: string;
+  growing?: boolean;
+  sessionId: string;
+  isSsh?: boolean;
+  cwd?: string;
+}
+
 /** What an agent says, with its formatting, its code, and links to the pages and files that it names. */
-function Said({ text, growing = false, cwd }: { text: string; growing?: boolean; cwd?: string }) {
-  const { sessionId, isSsh } = useThread();
+export function AnswerText({ text, growing = false, sessionId, isSsh = false, cwd }: AnswerTextProps) {
   const words = useRef<HTMLDivElement>(null);
   useFileLinks(words, { text, growing, sessionId, isSsh, cwd });
   const { blocks, links } = useMemo(() => readAnswer(growing ? closeEnds(text) : text), [text, growing]);
@@ -92,6 +99,11 @@ function Said({ text, growing = false, cwd }: { text: string; growing?: boolean;
       {blocks.map((block, i) => <AnswerBlock key={i} block={block} links={links} growing={growing} />)}
     </div>
   );
+}
+
+function Said(what: Pick<AnswerTextProps, "text" | "growing" | "cwd">) {
+  const { sessionId, isSsh } = useThread();
+  return <AnswerText {...what} sessionId={sessionId} isSsh={isSsh} />;
 }
 
 /** What it says between two steps. */

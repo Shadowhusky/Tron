@@ -71,22 +71,12 @@ export async function quitTron(app: ElectronApplication): Promise<void> {
   if (app.process().exitCode !== null) return;
   const { status, expectedStatus } = base.info();
   if (status !== expectedStatus) for (const page of app.windows()) await tellWhatItShows(page);
-  const { profile, pid } = await app.evaluate(({ app, BrowserWindow }) => {
+  const profile = await app.evaluate(({ app, BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.destroy();
-    return { profile: app.getPath("userData"), pid: process.pid };
+    return app.getPath("userData");
   });
   const slow = setTimeout(() => console.log(`Tron takes long to quit. Still running:\n${programsAt(path.basename(profile))}`), 10_000);
   await app.close().finally(() => clearTimeout(slow));
-  // On Windows a shell has started it, and that is gone sooner. Whoever starts Tron again finds what it still writes.
-  for (const until = Date.now() + 10_000; isRunning(pid) && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 50));
-}
-
-function isRunning(pid: number) {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
 }
 
 export const test = base.extend<AppFixture>({

@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { FileText } from "lucide-react";
+import { FileName } from "../../../components/ui/FileName";
 import { useUnfold } from "../../../hooks/useUnfold";
 import { fadeAway } from "../../../utils/glide";
 import { openFile, openPage } from "../links";
@@ -124,8 +125,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, act, onAct }: Thr
       if (!open) prepare();
       if (thinking) return setWholeThoughts(!open);
       if (!open) {
-        const name = e.currentTarget.querySelector(".step-name");
-        setCut(!!name && name.scrollWidth > name.clientWidth);
+        setCut([...e.currentTarget.querySelectorAll(".step-name, .file-name > span")].some((part) => part.scrollWidth > part.clientWidth));
         hold();
       }
       setChoice(!open);
@@ -138,7 +138,7 @@ export const ThreadStep = memo(function ThreadStep({ row, cwd, act, onAct }: Thr
       <span key={`${row.verb} ${row.folder}${name}`} className="step-label">
         {row.verb && <span>{row.verb}&nbsp;</span>}
         {row.folder && <span className="step-folder"><bdi>{row.folder}</bdi></span>}
-        <span className="step-name">{name}</span>
+        <span className="step-name">{file ? <FileName name={name} /> : name}</span>
       </span>
       {!act && (
         <span className="step-result">

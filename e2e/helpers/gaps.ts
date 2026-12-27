@@ -189,7 +189,8 @@ export function readGaps({ all = false, ignore = "" } = {}): Finding[] {
       const seenOf = meet(line, clip(el));
       if (wide(seenOf) < 1 || high(seenOf) < line.height * 0.4) continue;
       const lost = line.width - wide(seenOf);
-      const fault = lost > 8 && wide(seenOf) < 20 ? "squeezed to nothing" : lost > 1.5 && !ends(el) ? "cut off" : undefined;
+      // A folder makes room before the name of its file does, down to the dots.
+      const fault = lost > 8 && wide(seenOf) < 20 && !el.closest(".step-folder") ? "squeezed to nothing" : lost > 1.5 && !ends(el) ? "cut off" : undefined;
       items.push({ ...meet(inkOf(line, style), clip(el)), el, kind: "text", text, fault });
     }
   }

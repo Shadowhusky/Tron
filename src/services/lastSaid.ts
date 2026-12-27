@@ -12,9 +12,9 @@ const watch = (then: () => void) => {
   return () => void watchers.delete(then);
 };
 
-/** What was said last in a session with an agent. Null where nobody can read that, undefined without an answer. */
-export const askLastSaid = async (sessionId: string): Promise<LastWords | null | undefined> =>
-  window.electron?.ipcRenderer?.invoke(IPC.TERMINAL_LAST_SAID, { sessionId }).catch(() => undefined);
+/** What was said last in a session with an agent, in one line or also `isWhole`. Null where nobody can read that, undefined without an answer. */
+export const askLastSaid = async (sessionId: string, isWhole = false): Promise<LastWords | null | undefined> =>
+  window.electron?.ipcRenderer?.invoke(IPC.TERMINAL_LAST_SAID, { sessionId, isWhole }).catch(() => undefined);
 
 async function look(sessionId: string) {
   const now = await askLastSaid(sessionId);

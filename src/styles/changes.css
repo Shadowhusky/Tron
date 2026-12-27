@@ -35,18 +35,32 @@
 .changes-scope > span { overflow: hidden; text-overflow: ellipsis; }
 .changes-scope svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-3); }
 .changes-head > .icon-button { margin-left: auto; }
-.changes-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: calc(48px + var(--grow, 0px)); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
+/* The scrollbar has its room on both sides, so left and right are the same. */
+.changes-scroll {
+  --gutter: 0px;
+  --row-inset: calc(var(--inset) - var(--gutter));
+  --row-edge: calc(10px - var(--gutter));
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: calc(48px + var(--grow, 0px));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  outline: none;
+}
+@media (pointer: fine) { .changes-scroll { --gutter: 4px; } }
 .changes-scroll::-webkit-scrollbar-thumb { background: var(--thumb); }
 .changes-rows { position: relative; width: 100%; animation: arrive .16s ease-out; }
 .changes-rows > * { position: absolute; top: 0; left: 0; width: 100%; }
 .changes-rows > [data-stuck] { position: sticky; z-index: 2; }
 .change-probe { position: absolute; visibility: hidden; font: 400 var(--size) / var(--line) var(--font-mono); white-space: pre; pointer-events: none; }
-.changes-empty { padding: 14px var(--inset); color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.changes-empty { padding: 14px var(--row-inset); color: var(--ink-2); font-size: 14px; line-height: 20px; }
 .changes-empty[data-late] { animation: arrive .2s .3s both; }
-.changes-more { padding: 6px var(--inset); color: var(--ink-3); font-size: 13px; }
+.changes-more { padding: 6px var(--row-inset); color: var(--ink-3); font-size: 13px; }
 
 .change-file { z-index: 1; background: var(--bg); }
-.change-name { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row-head); padding: 0 var(--inset); font-size: 13.5px; text-align: left; }
+.change-name { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--row-head); padding: 0 var(--row-inset); font-size: 13.5px; text-align: left; }
 .change-name > svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-3); transition: transform .16s ease-out; }
 .change-name[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 .change-name .step-folder { color: var(--ink-2); }
@@ -54,12 +68,13 @@
 .change-kind { flex-shrink: 0; color: var(--ink-3); font-size: 13px; }
 
 /* Where the code starts: numbers, sign, and the space between them. Digits come from the longest number of the file. */
-.change-line, .change-gap, .change-noted, .change-says { --code: calc(var(--inset) + 18px + (var(--digits, 2) + 1) * .6 * var(--size)); }
+.change-line, .change-gap, .change-noted, .change-says { --code: calc(var(--row-inset) + 18px + (var(--digits, 2) + 1) * .6 * var(--size)); }
 .change-line {
   display: grid;
   grid-template-columns: calc(var(--digits, 2) * 1ch) 1ch minmax(0, 1fr);
   gap: 0 10px;
-  padding: 0 var(--inset) 0 calc(var(--inset) - 2px);
+  padding: 0 calc(var(--row-inset) - var(--row-edge)) 0 calc(var(--row-inset) - var(--row-edge) - 2px);
+  border-radius: 6px;
   color: var(--ink-2);
   font: 400 var(--size) / var(--line) var(--font-mono);
   overflow-wrap: anywhere;
@@ -68,6 +83,10 @@
   cursor: default;
   user-select: none;
 }
+.changes-rows > :is(.change-line, .change-gap) { left: var(--row-edge); width: calc(100% - 2 * var(--row-edge)); }
+/* Lines on a field that follow each other are one field. */
+.change-line[data-joins~="above"] { border-top-left-radius: 0; border-top-right-radius: 0; }
+.change-line[data-joins~="below"] { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .change-line > i { color: var(--ink-3); font-style: normal; text-align: right; }
 .change-line > b { font-weight: 400; }
 .change-line[data-sign="+"] { background: var(--field); color: var(--ink); }
@@ -77,12 +96,12 @@
 .change-line mark { border-radius: 3px; background: color-mix(in srgb, var(--ink) 15%, transparent); color: inherit; }
 .change-line[data-marked] { background: color-mix(in srgb, var(--ink) 16%, var(--bg)); color: var(--ink); }
 .change-line[data-marked] > i { color: var(--ink); }
-.change-gap { display: block; height: 26px; padding-left: var(--code); color: var(--ink-3); font-size: 12.5px; text-align: left; }
-.change-says { padding: 3px var(--inset) 3px var(--code); color: var(--ink-3); font-size: 12.5px; line-height: 20px; }
+.change-gap { display: block; height: 26px; padding-left: calc(var(--code) - var(--row-edge)); border-radius: 6px; color: var(--ink-3); font-size: 12.5px; text-align: left; }
+.change-says { padding: 3px var(--row-inset) 3px var(--code); color: var(--ink-3); font-size: 12.5px; line-height: 20px; }
 .change-space { height: 14px; }
 .changes-scroll:focus-visible [data-here] { background: color-mix(in srgb, var(--ink) 9%, var(--bg)); color: var(--ink); }
 
-.change-noted { padding: 6px var(--inset) 10px calc(var(--code) - 13px); }
+.change-noted { padding: 6px var(--row-inset) 10px calc(var(--code) - 13px); }
 .change-note {
   display: flex;
   align-items: flex-start;

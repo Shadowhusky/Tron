@@ -94,11 +94,13 @@ export interface Answer extends Have {
 /** Empty where nothing has been said yet. */
 export interface LastWords {
   text: string;
+  /** All of it as it was written, only for whoever asked for that. */
+  whole?: string;
   /** Somebody has asked for it, and the agent has not said anything since. */
   isAsked?: true;
 }
 export function readBefore(file: string, end: number, language: Language): Promise<Omit<Answer, "key" | "cwd">>;
-export function readLast(file: string, language: Language): Promise<LastWords | null>;
+export function readLast(file: string, language: Language, isWhole?: boolean): Promise<LastWords | null>;
 export function readAfter(file: string, from: number, language: Language): Promise<Pick<Answer, "to" | "said">>;
 export class Transcripts {
   constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>, folderOf?: (sessionId: string) => string | null | undefined | Promise<string | null | undefined>);
@@ -106,6 +108,6 @@ export class Transcripts {
   commands(sessionId: string): Promise<AgentCommand[] | null>;
   files(sessionId: string, wanted?: string): Promise<string[]>;
   said(sessionId: string, have?: Have | null, earlier?: boolean): Promise<Answer | null>;
-  last(sessionId: string): Promise<LastWords | null>;
+  last(sessionId: string, isWhole?: boolean): Promise<LastWords | null>;
   picture(sessionId: string, at: string): Promise<SaidPicture | null>;
 }

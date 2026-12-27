@@ -242,7 +242,13 @@ tron open src/app.ts:42                                   # shows you a file, or
 - Open the page of your dev server in Tron, press the pointer in its head, and click what you mean. A ring shows what you hit, `↑` takes in more, and a second click a little beside it takes the right part instead
 - Say what should change, point at more, and send all of it at once. Claude Code or Codex gets your words, a picture with a numbered ring around each place, the selector, the size and the looks. A page of React, Vue or Svelte in development also names the component and its file, so nobody has to search for it
 - It goes to the agent that works in the project of the page, also when the server runs in another session. Without one, the model that you use in Tron gets it
-- You stay on the page and see it change. This works in the app, not in a browser
+- You stay on the page and see it change. On a phone or in another browser it works too, for the pages of a dev server that Tron opens there
+
+### Let two try
+- Choose **Let two try** in the menu of the key and say what you want. Claude Code and Codex both get it, each in a copy of the project, with what you have not committed yet. Your own folder stays as it is, and you go on in it
+- Two cards in the box show what each of them does, how long it takes and whether it needs you
+- When both are done, the key says **Compare**: their last words, files and lines stand side by side, on a phone one behind the other. You keep one, and its changes come into your folder. Undo takes them back
+- Both copies stay for a week, in the menu of the branch. With only one of the two installed, it tries twice. This needs a Git repository on this computer
 
 ### Changes
 

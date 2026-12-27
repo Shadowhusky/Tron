@@ -346,6 +346,8 @@ describe("a large file", () => {
     expect(await last(text("Done.", true), user("And the\nrounding?"), ...work)).toEqual({ text: "And the rounding?", isAsked: true });
     expect(await last(user("Fix it"), line("assistant", { content: [{ type: "text", text: "You've hit your limit · resets 3pm" }] }, { isApiErrorMessage: true }))).toEqual({ text: "You've hit your limit · resets 3pm" });
     expect((await last(text("word ".repeat(100), true)))!.text).toMatch(/^(word ){47}word…$/);
+    const whole = "## Done\n\nThe **discount** was in\n- `src/cart.ts`";
+    expect(await transcript.readLast(file("whole.jsonl", [text(whole, true)]), claudeSays, true)).toEqual({ text: "Done The discount was in src/cart.ts", whole });
     expect(await last(text("Long ago."), ...Array.from({ length: 500 }, (_, i) => got(`t${i}`, "x".repeat(20_000))))).toBeNull();
   });
 

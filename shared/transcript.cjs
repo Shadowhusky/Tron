@@ -104,17 +104,24 @@ async function readOn(file, from, language) {
 }
 
 /** So many letters fill a row in a list, and a notification. Nobody waits for more than so many bytes to be read for it. */
-const LAST = { letters: 240, bytes: 4 * 1024 * 1024 };
+const LAST = { letters: 240, whole: 40_000, bytes: 4 * 1024 * 1024 };
 const wordsOf = ({ asks, adds = asks, says, fails }) => says ?? fails ?? (adds && !adds.isPlanned ? adds.text : "");
 const isWords = (one) => !!wordsOf(one)?.trim();
-/** What was said last, from its beginning and in one line. `isAsked`: to the agent, which has not said anything since. Null when that is too far back. */
-async function readLast(file, language) {
+/**
+ * What was said last, from its beginning and in one line. `isAsked`: to the agent, which has not said anything since.
+ * `whole`: all of it with its formatting, for whoever wants that. Null when it is too far back.
+ */
+async function readLast(file, language, isWhole) {
   const { size } = await fs.promises.stat(file);
   const { from, said } = await readBefore(file, size, language, (some, read) => read >= LAST.bytes || some.some(isWords));
   const last = said.findLast(isWords);
   if (!last) return from ? null : { text: "" };
   const text = withoutMarks(wordsOf(last)).replace(/\s+/g, " ").trim();
-  return { text: text.length > LAST.letters ? `${text.slice(0, LAST.letters).trimEnd()}…` : text, ...(!last.says && !last.fails && { isAsked: true }) };
+  return {
+    text: text.length > LAST.letters ? `${text.slice(0, LAST.letters).trimEnd()}…` : text,
+    ...(isWhole && { whole: wordsOf(last).trim().slice(0, LAST.whole) }),
+    ...(!last.says && !last.fails && { isAsked: true }),
+  };
 }
 
 /** No line is longer than that, with all of its pictures. */
@@ -235,9 +242,9 @@ class Transcripts {
   }
 
   /** What was said last in a session, see `readLast`. Null where no agent is whose words can be read. */
-  async last(id) {
+  async last(id, isWhole = false) {
     const now = await this.#conversation(id);
-    return now && (now.file ? readLast(now.file, now.language) : { text: "" });
+    return now && (now.file ? readLast(now.file, now.language, isWhole) : { text: "" });
   }
 
   /** One picture of what a session has shown, or null when it is gone. */

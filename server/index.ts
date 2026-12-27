@@ -1156,7 +1156,7 @@ async function answerInvoke(
     case "terminal.said":
       return terminal.saidIn(data?.sessionId, data?.have, data?.earlier === true);
     case "terminal.lastSaid":
-      return terminal.lastSaidIn(data?.sessionId);
+      return terminal.lastSaidIn(data?.sessionId, data?.isWhole === true);
     case "terminal.saidPicture":
       return terminal.saidPicture(data?.sessionId, String(data?.at));
     case "terminal.agentWords":

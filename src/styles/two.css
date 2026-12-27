@@ -44,7 +44,11 @@
 .two-work > header > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .two-work h2 { flex-shrink: 0; max-width: 60%; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 24px; }
 .two-work > header > .change-count { flex-shrink: 0; margin-left: auto; font-size: 13.5px; }
-.two-said { flex-shrink: 0; max-height: 34%; margin: 8px 0 10px; padding: 0 var(--inset); overflow: hidden auto; font-size: 14.5px; line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.two-work .changes-scroll { margin-top: 8px; }
+.two-said { padding: 0 var(--row-inset) 12px; font-size: 14.5px; line-height: 23px; overflow-wrap: anywhere; user-select: text; }
+.two-said > div { --most: 230px; }
+.two-said > [data-short] { max-height: var(--most); overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 46px), transparent); }
+.two-said > .text-button { margin: 4px 0 -4px -7px; }
 .terminal-pane:not([data-layout="beside"]) > .two-compare { grid-auto-flow: row; grid-template-rows: auto minmax(0, 1fr); gap: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg) padding-box; overflow: hidden; }
 .terminal-pane:not([data-layout="beside"]) .two-work { border: 0; border-radius: 0; }
 /* The switch above says whose it is. */
@@ -57,4 +61,6 @@
 @media (pointer: coarse) {
   .two-which > button { min-height: 44px; font-size: 16px; }
   .two-card { min-height: 66px; font-size: 15px; }
+  .two-said { font-size: 16px; line-height: 25px; }
+  .two-said > div { --most: 250px; }
 }

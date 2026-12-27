@@ -385,6 +385,19 @@ test("changes and copies", async ({ page, electronApp }) => {
     await page.getByTestId("changes-scope").click();
     await expectTidy(page, "what is compared");
     await page.keyboard.press("Escape");
+    // Enough for a scrollbar, and a name that has no room.
+    project.write("src/features/checkout/OrderSummaryWithVeryLongNameAndDiscounts.test.tsx", "export const price = 1;\n".repeat(80));
+    for (const isOpen of ["false", "true"]) {
+      await page.getByTestId("change-count").click();
+      await expect(page.getByTestId("change-count")).toHaveAttribute("aria-pressed", isOpen);
+    }
+    await expect(page.getByTestId("changes").getByText("nts.test.tsx")).toBeVisible({ timeout: 15_000 });
+    await expectTidy(page, "many changes");
+    const lines = page.getByTestId("changes").locator(".change-line");
+    await lines.nth(2).click();
+    await lines.nth(4).click({ modifiers: ["Shift"] });
+    await expectTidy(page, "lines that are marked");
+    await page.keyboard.press("Escape");
     await page.getByTestId("pane-branch").click();
     await expectTidy(page, "the menu of the branch");
   } finally {
