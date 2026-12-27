@@ -29,6 +29,8 @@ The key at the end of the box tells you what Enter will do before you press it. 
 
 **From the push to the repair.** When checks fail on GitHub, the key says Fix, and your agent gets the logs.
 
+<img alt="The checks of a branch on GitHub, one of them failed, and the box with the key that says Fix" src="docs/design/app/checks.webp" />
+
 **Let two try.** Claude Code and Codex get the same request, each in a copy of your project. You compare what they did, and keep one.
 
 <img alt="The work of Claude Code and Codex side by side, with their answers and their changed lines, and the question which one to keep" src="docs/design/app/two.webp" />
