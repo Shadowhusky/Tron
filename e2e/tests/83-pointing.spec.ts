@@ -250,6 +250,9 @@ test("on a phone a finger points at something in a page that Tron brings there",
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 195, y }] : [] });
     await touch("touchStart", 600);
     for (let y = 580; y >= 320; y -= 20) await touch("touchMove", y);
+    // It rests before it lifts. Otherwise the page glides on, and the next tap would only stop it.
+    await phone.waitForTimeout(300);
+    await touch("touchMove", 320);
     await touch("touchEnd");
     await expect.poll(() => frame.locator("body").evaluate(() => scrollY)).toBeGreaterThan(100);
     expect(await frame.locator("body").evaluate(() => (window as { paid?: boolean }).paid)).toBeUndefined();
