@@ -17,8 +17,9 @@ let shop: string;
 let folder: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sam", "-c", "user.email=sam@example.com", "-c", "init.defaultBranch=main", ...args], { cwd: shop, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (words: string) => (git("commit", "-q", "--allow-empty", "-m", words), git("rev-parse", "HEAD"));
-/** As after a push: Git notes over there what it has sent. */
-const pushed = (sha: string, ref = "origin/main") => git("update-ref", `refs/remotes/${ref}`, sha);
+/** As after a push or a fetch: Git notes what is over there, and how it knows. */
+const pushed = (sha: string, ref = "origin/main", how = "update by push") => git("update-ref", "--create-reflog", "-m", how, `refs/remotes/${ref}`, sha);
+const RECENTLY = expect.closeTo(Date.now(), -5);
 const where = () => pushedIn(shop, plainEnv(path.join(folder, "home")));
 
 beforeEach(() => {
@@ -52,12 +53,21 @@ describe("the address of a repository", () => {
 describe("what was pushed last", () => {
   it("is what Git knows of the branch over there, and not what is only here", async () => {
     const first = commit("one");
-    expect(await where()).toEqual({ top: shop, branch: "main", sha: null });
+    expect(await where()).toEqual({ top: shop, branch: "main", sha: null, head: first, host: "github.com", repo: "sam/shop" });
     pushed(first);
     commit("two");
-    expect(await where()).toEqual({ top: shop, branch: "main", sha: first, host: "github.com", repo: "sam/shop" });
+    expect(await where()).toEqual({ top: shop, branch: "main", sha: first, host: "github.com", repo: "sam/shop", pushedAt: RECENTLY });
     git("switch", "-qc", "fix/rounding");
     expect(await where()).toMatchObject({ branch: "fix/rounding", sha: null });
+  });
+
+  it("is not from here when it came with a fetch", async () => {
+    pushed(commit("one"));
+    const theirs = commit("two");
+    pushed(theirs, "origin/main", "fetch origin: fast-forward");
+    const found = await where();
+    expect(found).toMatchObject({ sha: theirs });
+    expect(found).not.toHaveProperty("pushedAt");
   });
 
   it("is found under another name, and in the fork that somebody pushes to", async () => {
@@ -99,15 +109,17 @@ const run = (name: string, conclusion: string | null, job = 1) => ({
 /** GitHub with these checks, one answer after the other. The last one stays. */
 function github(...answers: (ReturnType<typeof run>[] | Error)[]) {
   const asked: string[] = [];
+  const suites = { status: "completed" };
   const ask = async (host: string, what: string) => {
     asked.push(`${host} ${what.replace(/[0-9a-f]{40}/, "<sha>").replace(/\?.*/, "")}`);
     if (what.includes("/logs")) return LOG;
     if (what.includes("/status")) return { statuses: [] };
+    if (what.includes("/check-suites")) return { check_suites: [{ app: { slug: "github-actions" }, ...suites }, { app: { slug: "another" }, status: "queued" }] };
     const now = answers.length > 1 ? answers.shift()! : answers[0];
     if (now instanceof Error) throw now;
     return { total_count: now.length, check_runs: now };
   };
-  return { ask, asked };
+  return { ask, asked, suites };
 }
 
 const LOG = [
@@ -142,7 +154,7 @@ describe("the checks of a branch", () => {
     expect(found!.checks.map(({ name, state }) => `${name} ${state}`)).toEqual(["windows failed", "mac runs", "units passed", "docs skipped"]);
     expect(found).toMatchObject({ branch: "main", url: expect.stringMatching(/^https:\/\/github\.com\/sam\/shop\/commit\/[0-9a-f]{40}$/) });
     expect(same).toEqual(found);
-    expect(hub.asked).toEqual(["github.com repos/sam/shop/commits/<sha>/check-runs", "github.com repos/sam/shop/commits/<sha>/status"]);
+    expect(hub.asked).toEqual(["check-runs", "status", "check-suites"].map((what) => `github.com repos/sam/shop/commits/<sha>/${what}`));
   });
 
   it("are not asked for anywhere but at GitHub, and where somebody has signed in", async () => {
@@ -165,7 +177,7 @@ describe("the checks of a branch", () => {
 
   it("are followed after a push until all of them are through, and nobody asks without one", async () => {
     const first = commit("one");
-    pushed(first);
+    pushed(first, "origin/main", "fetch origin: storing head");
     const told: Followed[][] = [];
     const hub = github([], [run("units", null), run("mac", null)], new ChecksError("away"), [run("units", "failure"), run("mac", null)], [run("units", "failure"), run("mac", "success")]);
     const checks = checksWith(hub, (list) => told.push(list));
@@ -175,9 +187,10 @@ describe("the checks of a branch", () => {
     expect(hub.asked).toEqual([]);
     const sha = commit("three");
     pushed(sha);
-    await checks.look({ sessionId: "a", cwd: shop });
+    // Every session in that folder looks.
+    await Promise.all(["a", "b"].map((sessionId) => checks.look({ sessionId, cwd: shop })));
     await expect.poll(() => checks.list()[0]?.isOver, { timeout: 10_000 }).toBe(true);
-    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}`, total: 2, done: 2, failed: ["units"], isOver: true, since: expect.any(Number) }]);
+    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}`, total: 2, done: 2, passed: 1, failed: ["units"], isOver: true, since: expect.any(Number) }]);
     expect(told.map(([now]) => (now ? `${now.done} of ${now.total}` : "-"))).toEqual(["-", "0 of 2", "1 of 2", "2 of 2"]);
     const count = hub.asked.length;
     await new Promise((done) => setTimeout(done, 100));
@@ -187,25 +200,56 @@ describe("the checks of a branch", () => {
     expect(checks.list()).toHaveLength(1);
     checks.putAway({ top: shop, sha });
     expect(checks.list()).toEqual([]);
+    // Nobody hears of it a second time.
+    await checks.look({ sessionId: "a", cwd: shop });
+    await new Promise((done) => setTimeout(done, 60));
+    expect(checks.list()).toEqual([]);
   });
 
-  it("follow the newest push only, and let go where nothing is checked", async () => {
-    pushed(commit("one"));
-    const checks = checksWith(github([]));
-    await checks.look({ sessionId: "a", cwd: shop });
-    pushed(commit("two"));
+  it("are found in a clone of a single branch, once somebody has pushed there or GitHub knows the commit", async () => {
+    const sha = commit("one");
+    const hub = github(new ChecksError("hidden"), [run("units", "success")]);
+    const checks = checksWith(hub);
+    expect(await checks.of({ cwd: shop })).toBeNull();
+    await new Promise((done) => setTimeout(done, 5_100));
+    expect(await checks.of({ cwd: shop })).toMatchObject({ sha, checks: [{ name: "units" }] });
     await checks.look({ sessionId: "a", cwd: shop });
     expect(checks.list()).toEqual([]);
-    // A branch that was pushed before anybody looked is not one that has just been pushed.
-    git("switch", "-qc", "old");
-    pushed(git("rev-parse", "HEAD"), "origin/old");
-    const quiet = github([run("units", null)]);
-    const other = checksWith(quiet);
-    await other.look({ sessionId: "a", cwd: shop });
-    git("switch", "-q", "main");
-    await other.look({ sessionId: "a", cwd: shop });
-    await new Promise((done) => setTimeout(done, 60));
-    expect(quiet.asked).toEqual([]);
+    await checks.look({ sessionId: "a", cwd: shop, isPush: true });
+    await expect.poll(() => checks.list()).toMatchObject([{ sha, isOver: true }]);
+  }, 15_000);
+
+  it("are not through while a job still waits for its turn", async () => {
+    pushed(commit("one"));
+    const hub = github([run("units", "success")]);
+    hub.suites.status = "in_progress";
+    const checks = checksWith(hub);
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list()[0]?.done).toBe(1);
+    await new Promise((done) => setTimeout(done, 80));
+    expect(checks.list()[0]).toMatchObject({ total: 1, done: 1, isOver: false });
+    hub.suites.status = "completed";
+    await expect.poll(() => checks.list()[0].isOver).toBe(true);
+  });
+
+  it("are followed for the newest push of a branch, for each branch, and let go where nothing is checked", async () => {
+    pushed(commit("one"));
+    const hub = github([run("units", null)]);
+    const checks = checksWith(hub);
+    await checks.look({ sessionId: "a", cwd: shop });
+    const sha = commit("two");
+    pushed(sha);
+    await checks.look({ sessionId: "a", cwd: shop });
+    git("switch", "-qc", "docs");
+    pushed(sha, "origin/docs");
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list().map((one) => `${one.branch} ${one.sha === sha}`)).toEqual(["main true", "docs true"]);
+    checks.close();
+
+    const none = checksWith(github([]));
+    await none.look({ sessionId: "a", cwd: shop });
+    await new Promise((done) => setTimeout(done, 400));
+    expect(none.list()).toEqual([]);
   });
 
   it("give the logs of what has failed as files", async () => {

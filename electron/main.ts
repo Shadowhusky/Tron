@@ -39,6 +39,7 @@ import { registerAgentSessionHandlers } from "./ipc/agentSessions";
 import { registerCliAgentHandlers, cleanupAllCliAgentRuns } from "./ipc/cliAgent";
 import { registerMcpHandlers, stopTools } from "./ipc/mcp";
 import { registerChangesHandlers } from "./ipc/changes";
+import { registerChecksHandlers } from "./ipc/checks";
 import { setLanguage } from "../shared/language.cjs";
 
 // Holding a key repeats it, as in every terminal, instead of offering accents. Whoever chose otherwise keeps that.
@@ -387,6 +388,7 @@ registerAgentSessionHandlers();
 registerCliAgentHandlers();
 registerMcpHandlers();
 registerChangesHandlers();
+registerChecksHandlers();
 registerUpdaterHandlers(() => mainWindow, () => { forceQuit = true; });
 
 // --- Window close response from renderer ---

@@ -14,6 +14,8 @@ const FRESH_MS = 5 * SECOND;
 /** GitHub needs a moment until the first check is there. Where none has come by then there are none. */
 const FIRST_MS = 3 * SECOND;
 const NONE_AFTER_MS = 2 * MINUTE;
+/** A push that is older than that is no news. */
+const RECENT_MS = 10 * MINUTE;
 /** Often at first. Checks that take an hour are not waited for by the second. */
 const EVERY_MS = [[5 * MINUTE, 10 * SECOND], [30 * MINUTE, 20 * SECOND], [Infinity, MINUTE]];
 const LONGEST_MS = 12 * 60 * MINUTE;
@@ -38,7 +40,10 @@ function repositoryAt(address) {
   return host?.length > 1 && !host.startsWith("-") ? { host: host.toLowerCase(), repo } : null;
 }
 
-/** The last commit of the branch in this folder that was pushed, and where to. Null when there is none. */
+/**
+ * The last commit of the branch in this folder that was pushed, and where to. `pushedAt`: from here, and not by somebody
+ * else. A clone of a single branch has no notes about the others, and only says what is checked out: `head`.
+ */
 async function pushedIn(cwd, env) {
   const place = await locate(cwd).catch(() => null);
   if (!place) return null;
@@ -49,22 +54,27 @@ async function pushedIn(cwd, env) {
   const own = `refs/heads/${branch}`;
   const refs = new Map();
   let wanted = [];
+  let head = null;
+  let remote = "";
   for (const line of lines(await ask("for-each-ref", "--format=%(refname) %(objectname) %(push) %(push:remotename) %(upstream)", own, `refs/remotes/*/${branch}`))) {
     const [name, sha, push, to, upstream] = line.split(" ");
     // Where Git cannot tell the place, the remote alone says enough.
-    if (name === own) wanted = [push, to && `refs/remotes/${to}/${branch}`, upstream].filter(Boolean);
+    if (name === own) [head, remote, wanted] = [sha, to, [push, to && `refs/remotes/${to}/${branch}`, upstream].filter(Boolean)];
     else refs.set(name, sha);
   }
   // A branch can go by another name over there.
   const others = wanted.filter((name) => name.startsWith("refs/remotes/") && !refs.has(name));
   if (others.length) for (const line of lines(await ask("for-each-ref", "--format=%(refname) %(objectname)", ...others))) refs.set(...line.split(" "));
   const ref = [...wanted, `refs/remotes/origin/${branch}`, ...refs.keys()].find((name) => refs.has(name));
-  if (!ref) return { top, branch, sha: null };
   const settings = await readSettings(["--file", path.join(common, "config"), "--no-includes", "--get-regexp", "^remote\\..*\\.(push)?url$"], env, common);
   const remotes = [...settings.keys()].map((key) => /^remote\.(.+)\.(?:push)?url$/.exec(key)[1]);
-  const remote = remotes.filter((name) => ref.startsWith(`refs/remotes/${name}/`)).sort((a, b) => b.length - a.length)[0];
+  if (ref) remote = remotes.filter((name) => ref.startsWith(`refs/remotes/${name}/`)).sort((a, b) => b.length - a.length)[0];
+  else if (!remotes.includes(remote)) remote = remotes.length === 1 ? remotes[0] : "origin";
   const at = repositoryAt(settings.get(`remote.${remote}.pushurl`) ?? settings.get(`remote.${remote}.url`));
-  return { top, branch, sha: refs.get(ref), ...at };
+  if (!ref) return { top, branch, sha: null, head, ...at };
+  // What somebody else has pushed comes with a fetch, and Git notes which of the two it was.
+  const [, seconds] = /@\{(\d+)\} update by push/.exec(await ask("log", "-g", "-1", "--date=unix", "--format=%gd %gs", ref, "--")) ?? [];
+  return { top, branch, sha: refs.get(ref), ...at, ...(seconds && { pushedAt: seconds * SECOND }) };
 }
 
 /** Whoever has several accounts gives GitHub other names in the settings of SSH. Reading them connects to nobody. */
@@ -113,7 +123,7 @@ async function askGh(host, what, { as = "json" } = {}) {
   );
 }
 
-const BAD = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+const BAD = new Set(["failure", "timed_out", "startup_failure"]);
 const timeOf = (text) => (text ? Date.parse(text) : undefined);
 /** `job`: its log can be read. */
 const readRun = ({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) => ({
@@ -136,7 +146,7 @@ const readStatus = ({ context: name, state, created_at, updated_at, target_url }
 const isOver = ({ state }) => state !== "runs" && state !== "waits";
 const ORDER = ["failed", "runs", "waits", "passed", "skipped"];
 
-/** Everything that was checked for a commit, what has failed first. */
+/** Everything that was checked for a commit, what has failed first. `isOver`: nothing more will come. */
 async function readChecks(ask, { host, repo, sha }) {
   const runs = async () => {
     const all = [];
@@ -147,8 +157,12 @@ async function readChecks(ask, { host, repo, sha }) {
     }
     return all;
   };
-  const [found, { statuses = [] }] = await Promise.all([runs(), ask(host, `repos/${repo}/commits/${sha}/status?per_page=${PAGE}`)]);
-  return [...found.map(readRun), ...statuses.map(readStatus)].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+  const about = (what) => ask(host, `repos/${repo}/commits/${sha}/${what}?per_page=${PAGE}`);
+  const [found, { statuses = [] }, { check_suites: suites = [] }] = await Promise.all([runs(), about("status"), about("check-suites")]);
+  const checks = [...found.map(readRun), ...statuses.map(readStatus)].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+  // A job that waits for others is not among the checks before its turn. Suites of other services can stay open for ever.
+  const isRunning = suites.some(({ app, status }) => app?.slug === "github-actions" && status !== "completed");
+  return { checks, isOver: !isRunning && checks.every(isOver) };
 }
 
 /** What a log says about the failure: without the time before every line, and without what comes after it. */
@@ -169,9 +183,8 @@ class Checks {
   #tell;
   #folder;
   #env;
-  /** The last commits that are known to be pushed: { folder: { branch: sha } }. */
-  #seen = new Map();
-  /** What is followed, by folder. */
+  /** The last push of every branch that was followed, also when somebody has put it away. */
+  #known = new Map();
   #followed = new Map();
   #asked = new Map();
   #pace;
@@ -192,7 +205,7 @@ class Checks {
 
   async #where(cwd) {
     const found = cwd ? await pushedIn(cwd, this.#env).catch(() => null) : null;
-    if (!found?.sha || !found.host) return found;
+    if (!found?.host) return found;
     const variables = await loginVariables();
     const hosts = await hostsOf(variables);
     if (hosts.has(found.host)) return found;
@@ -211,87 +224,90 @@ class Checks {
     return answer;
   }
 
-  /** Something has ended in this session. When it has pushed, its checks are followed from now on. */
-  async look({ sessionId, cwd }) {
-    const place = await this.#where(cwd);
-    if (!place) return;
-    const { top, branch, sha } = place;
-    const known = this.#seen.get(top);
-    if (!known) return void this.#seen.set(top, new Map([[branch, sha]]));
-    // A branch that nobody has seen here yet may have been pushed long ago.
-    const isNew = known.has(branch) && known.get(branch) !== sha;
-    known.set(branch, sha);
-    if (isNew && sha && place.host) void this.#follow({ ...place, sessionId });
+  /** Something has ended in this session, or goes on. When it has pushed, the checks are followed from now on. `isPush`: that is what it was. */
+  async look({ sessionId, cwd, isPush = false }) {
+    const found = await this.#where(cwd);
+    if (!found?.host) return;
+    const place = isPush && !found.sha ? { ...found, sha: found.head, pushedAt: Date.now() } : found;
+    if (!place.sha || !(Date.now() - place.pushedAt < RECENT_MS)) return;
+    const key = `${place.top}\n${place.branch}`;
+    if (this.#known.get(key) === place.sha) return;
+    this.#known.set(key, place.sha);
+    void this.#follow(key, { ...place, sessionId });
   }
 
-  async #follow(place) {
+  async #follow(key, place) {
     const { top, sessionId, branch, sha, host, repo } = place;
     const began = Date.now();
     const passed = () => (Date.now() - began) / this.#pace;
-    const mine = { said: null };
-    this.#followed.set(top, mine);
+    const mine = { place, said: null };
+    const isMine = () => this.#followed.get(key) === mine;
+    const drop = () => isMine() && this.#drop(key);
+    this.#followed.set(key, mine);
     this.#tell(this.list());
-    const isMine = () => this.#followed.get(top) === mine;
     for (let wait = FIRST_MS; ; wait = EVERY_MS.find(([until]) => passed() < until)[1]) {
       await pause(wait * this.#pace);
       if (!isMine()) return;
       const took = passed();
-      let checks;
+      let found;
       try {
-        checks = await this.#checksOf(place, true);
+        found = await this.#checksOf(place, true);
       } catch (error) {
-        if (error.why !== "away" || took > LONGEST_MS) return void this.#drop(top, mine);
+        if (error.why !== "away" || took > LONGEST_MS) return void drop();
         continue;
       }
       if (!isMine()) return;
+      const { checks, isOver: isDone } = found;
       if (!checks.length) {
-        if (took > NONE_AFTER_MS) return void this.#drop(top, mine);
+        if (took > NONE_AFTER_MS) return void drop();
         continue;
       }
-      const over = checks.every(isOver);
-      const failed = checks.filter(({ state }) => state === "failed").map(({ name }) => name);
-      const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}`, total: checks.length, done: checks.filter(isOver).length, failed, isOver: over, since: began };
+      const inState = (wanted) => checks.filter(({ state }) => state === wanted);
+      const now = {
+        sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}`, since: began, isOver: isDone,
+        total: checks.length, done: checks.filter(isOver).length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name),
+      };
       if (JSON.stringify(now) !== JSON.stringify(mine.said)) {
         mine.said = now;
         this.#tell(this.list());
       }
-      if (over) {
-        setTimeout(() => this.#drop(top, mine), KEPT_MS).unref?.();
-        return;
-      }
-      if (took > LONGEST_MS) return void this.#drop(top, mine);
+      if (isDone) return void setTimeout(drop, KEPT_MS).unref?.();
+      if (took > LONGEST_MS) return void drop();
     }
   }
 
-  #drop(top, only) {
-    if (only && this.#followed.get(top) !== only) return;
-    if (this.#followed.delete(top)) this.#tell(this.list());
+  #drop(key) {
+    if (this.#followed.delete(key)) this.#tell(this.list());
   }
 
   /** Somebody has seen it, or has handed it on. */
   putAway({ top, sha }) {
-    if (this.#followed.get(top)?.said?.sha === sha) this.#drop(top);
+    for (const [key, { said }] of this.#followed) if (said?.top === top && said.sha === sha) this.#drop(key);
   }
 
   /** All checks of what was pushed last from the branch in this folder. `why` says why there are none. */
   async of({ cwd }) {
-    const place = await this.#where(cwd);
+    const found = await this.#where(cwd);
+    const place = found && { ...found, sha: found.sha ?? found.head };
     if (!place?.sha || !place.host) return null;
     const { branch, sha, host, repo } = place;
     const about = { branch, sha, url: `https://${host}/${repo}/commit/${sha}` };
     try {
-      return { ...about, checks: await this.#checksOf(place) };
+      return { ...about, checks: (await this.#checksOf(place)).checks };
     } catch (error) {
       if (!(error instanceof ChecksError)) throw error;
+      // GitHub does not know what is only here.
+      if (!found.sha && error.why === "hidden") return null;
       return { ...about, checks: [], why: error.why };
     }
   }
 
   /** The logs of what has failed, as files that an agent can read, each with its end. */
   async logs({ cwd, sha }) {
-    const place = await this.#where(cwd);
-    if (!place?.host || place.sha !== sha) return [];
-    const failed = (await this.#checksOf(place)).filter(({ state }) => state === "failed");
+    // Something newer may have come from somebody else since then.
+    const place = [...this.#followed.values()].find(({ place }) => place.sha === sha)?.place ?? (await this.#where(cwd));
+    if (!place?.host || (place.sha ?? place.head) !== sha) return [];
+    const failed = (await this.#checksOf({ ...place, sha })).checks.filter(({ state }) => state === "failed");
     const folder = path.join(this.#folder, `${fileNameOf(place.repo)}-${sha.slice(0, 7)}`);
     await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
     void this.#tidy();
@@ -314,11 +330,11 @@ class Checks {
   }
 
   /** What a page asks. `cwdOf` says where a session is, and nothing for one on another computer. */
-  async answer({ act, sessionId, top, sha }, cwdOf) {
+  async answer({ act, sessionId, top, sha, isPush }, cwdOf) {
     if (act === "list") return this.list();
     if (act === "away") return this.putAway({ top, sha });
     const cwd = await cwdOf(sessionId);
-    if (act === "look") return this.look({ sessionId, cwd });
+    if (act === "look") return this.look({ sessionId, cwd, isPush });
     if (act === "of") return this.of({ cwd });
     if (act === "logs") return this.logs({ cwd, sha });
     throw new Error(`Unknown question about checks: ${act}`);

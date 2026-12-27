@@ -23,6 +23,7 @@ import * as shellWords from "../shared/shellWords.cjs";
 import * as ssh from "./handlers/ssh.js";
 import { CliAgentManager } from "./handlers/cliAgentCore.js";
 import { createChanges } from "./handlers/changes.js";
+import { createChecks } from "./handlers/checks.js";
 import { probeBrowserUrl } from "./handlers/browserProbe.js";
 import { addressesOf, inContainer, invitation } from "./addresses.js";
 import { callDevices } from "./callDevices.js";
@@ -41,6 +42,7 @@ import { power, wake } from "./power.js";
 import { appListed, askAboutApp, away as awayFromApp, bringToApp, connectInApp, createInApp, forwardInApp, isSaid, keepInApp, lastSaidInApp, letGoAll, machineOf, opened, opens, pictureInApp, serveAppSessions, tellAboutApp, withSecrets } from "./elsewhere.js";
 import files from "../shared/files.cjs";
 import { awayFrom } from "../shared/folderAway.cjs";
+import type { Followed } from "../shared/checks.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { setLanguage } from "../shared/language.cjs";
 import stores from "../shared/stores.cjs";
@@ -81,6 +83,7 @@ type Rows = Record<string, unknown>[];
 const savedTabs = keptFile<Rows>("saved-tabs.json");
 const remoteProfiles = keptFile<Rows>("remote-servers.json");
 const changes = createChanges(dataDir);
+const checks = createChecks(dataDir, () => tellFollowed());
 
 /** What its pages run. One that runs something else has been open since before an update of Tron. */
 function programOfPages() {
@@ -909,6 +912,14 @@ const deviceChannels: Record<string, (data: unknown, asking?: string) => unknown
 /** Agents that wait for the end of a limit, in the shells of the app and in those of this server. */
 let waitingInApp: Waiting = {};
 const waiting = () => ({ ...waitingInApp, ...terminal.limits.agents.waiting() });
+/** What was pushed from the sessions of the app, which every device can open, and from those of this server. */
+let followedInApp: Followed[] = [];
+const followedFor = (clientId: string) => [...followedInApp, ...checks.list().filter(({ sessionId }) => terminal.getSessionOwners().get(sessionId) === clientId)];
+function tellFollowed() {
+  for (const [clientId, ws] of activeConnections) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "event", channel: "checks.changed", data: followedFor(clientId) }));
+  }
+}
 files.onTrouble((why) => tellAll("storage.trouble", why));
 terminal.limits.onWaiting = () => tellAll("terminal.waitingChanged", waiting());
 terminal.limits.agents.start();
@@ -918,6 +929,10 @@ serveAppSessions({
   waits: (now) => {
     waitingInApp = now;
     tellAll("terminal.waitingChanged", waiting());
+  },
+  follows: (now) => {
+    followedInApp = now;
+    tellFollowed();
   },
   isOwn: (id) => terminal.sessionExists(id) || ssh.sshSessionIds.has(id),
   isHere: (clientId) => activeConnections.has(clientId) || pendingCleanups.has(clientId),
@@ -1198,6 +1213,8 @@ async function answerInvoke(
       return cliAgents.complete(data);
     case "changes":
       return changes.answer(data, clientId);
+    case "checks":
+      return data?.act === "list" ? followedFor(clientId) : checks.answer(data ?? {}, clientId);
     case "skills.discover":
       return discoverSkills(data?.cwd);
     case "rules.read": {
@@ -1407,6 +1424,7 @@ const shutdownHandler = async () => {
   cliAgents.stopAll();
   ssh.cleanupAllSSHSessions();
   await terminal.cleanupAllServerSessions();
+  checks.close();
   await changes.close();
   process.exit(0);
 };

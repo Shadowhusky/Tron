@@ -4,6 +4,7 @@ import { ipcMain, powerMonitor, type BrowserWindow } from "electron";
 import { keyFor, lentModels } from "../../shared/lent.cjs";
 import { deviceLooks, goesOn } from "../awake";
 import { answerChanges } from "./changes";
+import { answerChecks, checks, followed } from "./checks";
 import { readSettings } from "./config";
 import type { Changes } from "../../shared/lentMachines.cjs";
 import type { Wanted } from "../../shared/pastConversations.cjs";
@@ -182,6 +183,8 @@ const answers = {
     if (!/^(read|lines)$/.test(asked?.call)) opened({ id, client });
     return answerChanges({ ...asked, sessionId: id }, screenOf(client));
   },
+  "app.checks": ({ id, client, asked }: Asked & { asked: Parameters<typeof answerChecks>[0] }) => (opened({ id, client }), answerChecks({ ...asked, sessionId: id })),
+  "app.followed": () => followed(),
   "app.run": (asked: Asked & { command: string }) => (opened(asked), call("run", asked.id, String(asked.command))),
   /** Without a password among them. A device can only ask to be connected, see `app.connect`. */
   "app.machines": machines.lent,
@@ -257,6 +260,10 @@ export function registerElsewhereHandlers(window: typeof page) {
     tellServer?.("app.waitingChanged", now);
   };
   limits.onWaiting(limits.agents.waiting());
+  checks.onChange = (now) => {
+    page()?.webContents.send("checks.changed", now);
+    tellServer?.("app.followedChanged", now);
+  };
   serveFromApp(answers, serveDevices);
   ipcMain.on("app.wishDone", (_event, { n, ...done }: { n: number } & Granted) => wishes.get(n)?.(done));
   ipcMain.on("app.conversationChanged", (_event, change: { id: string }) => watched.has(change.id) && tellServer?.("app.conversationChanged", change));

@@ -124,6 +124,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "mcp.result",
   "mcp.cancel",
   "changes",
+  "checks",
 ] as const;
 
 const ALLOWED_SEND_CHANNELS = [
@@ -164,6 +165,7 @@ const ALLOWED_RECEIVE_CHANNELS = [
   "terminal.waitingChanged",
   "devices.changed",
   "config.changed",
+  "checks.changed",
   "power.wake",
   "storage.trouble",
   "updater.status",

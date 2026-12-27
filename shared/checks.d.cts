@@ -16,9 +16,12 @@ export interface Followed {
   sha: string;
   url: string;
   total: number;
+  /** So many are through: passed, failed, or left out. */
   done: number;
+  passed: number;
   /** The names of those that have failed. */
   failed: string[];
+  /** Nothing more will come. */
   isOver: boolean;
   since: number;
 }
@@ -41,10 +44,14 @@ export interface Place {
   top: string;
   branch: string;
   sha: string | null;
+  /** What is checked out, where Git has no notes about what was pushed. */
+  head?: string | null;
   host?: string;
   repo?: string;
+  /** When that was done from here. */
+  pushedAt?: number;
 }
-export type Asked = { act: "list" | "look" | "of" | "logs" | "away"; sessionId?: string; top?: string; sha?: string };
+export type Asked = { act: "list" | "look" | "of" | "logs" | "away"; sessionId?: string; top?: string; sha?: string; isPush?: boolean };
 type Ask = (host: string, what: string, how?: { as?: "json" | "text" }) => Promise<unknown>;
 
 export class ChecksError extends Error {
@@ -54,7 +61,7 @@ export class ChecksError extends Error {
 export class Checks {
   constructor(options: { folder: string; tell?: (list: Followed[]) => void; ask?: Ask; pace?: number });
   list(): Followed[];
-  look(at: { sessionId: string; cwd?: string | null }): Promise<void>;
+  look(at: { sessionId: string; cwd?: string | null; isPush?: boolean }): Promise<void>;
   of(at: { cwd?: string | null }): Promise<Found | null>;
   logs(at: { cwd?: string | null; sha: string }): Promise<Log[]>;
   putAway(of: { top: string; sha: string }): void;
@@ -64,5 +71,5 @@ export class Checks {
 export function endOf(log: string): { text: string; end: string };
 export function hostsOf(env: Record<string, string | undefined>): Promise<Set<string>>;
 export function pushedIn(cwd: string, env: Record<string, string>): Promise<Place | null>;
-export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<Check[]>;
+export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<{ checks: Check[]; isOver: boolean }>;
 export function repositoryAt(address?: string): { host: string; repo: string } | null;

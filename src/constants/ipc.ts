@@ -145,6 +145,8 @@ export const IPC = {
   CONFIG_READ: "config.read",
   CONFIG_WRITE: "config.write",
   CONFIG_CHANGED: "config.changed",
+  CHECKS: "checks",
+  CHECKS_CHANGED: "checks.changed",
   CONFIG_GET_SYSTEM_PATHS: "config.getSystemPaths",
   STORAGE_KEYCHAIN: "storage.keychain",
   STORAGE_BROKEN: "storage.broken",

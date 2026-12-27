@@ -2,6 +2,7 @@
 // of the same shell in the app, which keeps it: closing it here only lets go of it, unless it was begun here.
 import os from "os";
 import * as fileTools from "../shared/fileTools.cjs";
+import type { Followed } from "../shared/checks.cjs";
 import type { Waiting } from "../shared/goesOn.cjs";
 import { changesIn, type SavedMachine } from "../shared/lentMachines.cjs";
 import type { Ended } from "../shared/programSays.cjs";
@@ -30,6 +31,8 @@ interface Here {
   ended(id: string, command: Ended): void;
   /** Which agents in the app wait for the end of a limit. */
   waits(now: Waiting): void;
+  /** What was pushed from the app, with how its checks go. */
+  follows(now: Followed[]): void;
   /** Machines that were saved on a device before the app had one list for all of them. They are given away once. */
   handOver(give: (machines: SavedMachine[]) => Promise<unknown>): Promise<void>;
 }
@@ -87,12 +90,14 @@ export function serveAppSessions(given: Here) {
     },
     "app.machinesChanged": () => here.tellAll("ssh.profilesChanged", null),
     "app.waitingChanged": here.waits,
+    "app.followedChanged": here.follows,
     "app.commandEnded": ({ id, command }: { id: string; command: Ended }) => {
       if (visible().some((one) => one.id === id)) here.ended(id, command);
     },
   });
   askApp<Shared[] | null>("app.sessions").then(hear, () => {});
   askApp<Waiting>("app.waiting").then(here.waits, () => {});
+  askApp<Followed[]>("app.followed").then(here.follows, () => {});
 }
 
 const idOf = (data: About) => (typeof data === "string" ? data : (data?.sessionId ?? data?.reconnectId)) ?? "";
@@ -203,6 +208,7 @@ export function askAboutApp(channel: string, data: About, client: string, push: 
   if (channel === "app.open") return isOpen ? open(id, client, push) : closed();
   if (channel === "terminal.lastSaid" && isOpen) return lastSaidInApp(id, more?.isWhole === true);
   if (channel === "changes" && isOpen) return askApp("app.changes", { id, client, asked: more });
+  if (channel === "checks" && isOpen) return askApp("app.checks", { id, client, asked: more });
   if (!shows(id, client)) return far.has(id) ? closed() : undefined;
   const asked = { id, client };
   if (channel === "app.again") return askApp("app.again", { ...asked, atHome: more?.atHome === true });

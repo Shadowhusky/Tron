@@ -1,7 +1,7 @@
 import { app, ipcMain } from "electron";
-import os from "os";
 import path from "path";
 import changes from "../../shared/changes.cjs";
+import { plainFolder } from "../plainFolder";
 import { finishBeforeQuit } from "../quitting";
 import { pageOwner } from "./pageOwner";
 import { sshSessionIds } from "./ssh";
@@ -13,10 +13,7 @@ export const answerChanges = (asked: Parameters<changes.Changes["answer"]>[0] & 
   engine.answer(asked, async () => (sshSessionIds.has(asked.sessionId) ? null : getCwd(asked.sessionId)), asks);
 
 export function registerChangesHandlers() {
-  const data = app.getPath("userData");
-  // Many build tools fail in a path with a space, and on a Mac the app's folder has one.
-  const copies = path.join(data.includes(" ") ? path.join(os.homedir(), ".tron") : data, "copies");
-  engine = new changes.Changes({ dir: path.join(data, "changes"), copies });
+  engine = new changes.Changes({ dir: path.join(app.getPath("userData"), "changes"), copies: plainFolder("copies") });
   const gone = (owner: string) => void engine.away(owner);
 
   ipcMain.handle("changes", (event, asked) => answerChanges(asked, pageOwner(event.sender, gone)));
