@@ -3,9 +3,14 @@ import { useConfig } from "../../contexts/ConfigContext";
 import type { TronNotice } from "../settings/useTronNotices";
 import { MANUAL_CHECK, restartsWhen, useUpdater, waitForAgents } from "./useUpdater";
 
+export interface WhatIsNew {
+  which: "next" | "this";
+  /** The version that somebody had before. */
+  had?: string;
+}
 /** Opens the dialog with what is new, in the version that is out or in this one. */
 export const SHOW_UPDATE = "tron:showUpdate";
-export const showUpdate = (which: "next" | "this") => window.dispatchEvent(new CustomEvent(SHOW_UPDATE, { detail: which }));
+const showUpdate = (detail: WhatIsNew) => window.dispatchEvent(new CustomEvent(SHOW_UPDATE, { detail }));
 
 const line = (version: string) => version.split(".").slice(0, 2).join(".");
 
@@ -36,26 +41,27 @@ export function useUpdateNotices(): TronNotice[] {
       name: `This is Tron ${version}`,
       text: "See what is new",
       kind: "update",
-      onOpen: () => (told(), showUpdate("this")),
+      onOpen: () => (told(), showUpdate({ which: "this", had: lastVersion })),
       onDismiss: told,
     });
   }
 
   const now = `${status} ${next}`;
   const own = { id: "update", kind: "update", onDismiss: () => (waitForAgents(false), setPutOff(now)) };
+  const onOpen = () => showUpdate({ which: "next", had: version });
   if (waitsFor !== null) {
-    notices.push({ ...own, name: `Tron ${next} is ready`, text: restartsWhen(waitsFor), onOpen: () => showUpdate("next"), action: { label: "Now", run: restart } });
+    notices.push({ ...own, name: `Tron ${next} is ready`, text: restartsWhen(waitsFor), onOpen, action: { label: "Now", run: restart } });
     return notices;
   }
   if (putOff === now) return notices;
   if (status === "available") {
-    notices.push({ ...own, name: `Tron ${next} is out`, text: "See what is new", onOpen: () => showUpdate("next"), action: { label: "Download", run: download } });
+    notices.push({ ...own, name: `Tron ${next} is out`, text: "See what is new", onOpen, action: { label: "Download", run: download } });
   } else if (status === "downloading") {
     const { percent = 0, total = 0 } = progress ?? {};
     const text = !total ? "Starting" : percent < 99.5 ? `${Math.round(percent)}% of ${Math.round(total / 1024 ** 2)} MB` : "Almost ready";
     notices.push({ ...own, name: `Downloading Tron ${next}`, text, counts: true });
   } else if (status === "downloaded") {
-    notices.push({ ...own, name: `Tron ${next} is ready`, text: "Your sessions come back", onOpen: () => showUpdate("next"), action: { label: "Restart", run: restart } });
+    notices.push({ ...own, name: `Tron ${next} is ready`, text: "Your sessions come back", onOpen, action: { label: "Restart", run: restart } });
   } else if (problem && failed !== "checking") {
     notices.push({ ...own, name: problem.replace(/\.$/, ""), text: reason, kind: "failed", action: { label: "Try again", run: download } });
   }

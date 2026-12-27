@@ -316,7 +316,7 @@ Running hosts keep detached sessions for up to 24 hours. A reconnect to a mounte
 - **Agents go on where they were** — after an update, a crash or a restart of the computer, Claude Code comes back with its conversation and the options you started it with, as soon as you open its session. So does Codex. Settings → Agent turns that off
 - **Sessions wait for their drive.** Started without the drive of a session, Tron says so, keeps what it showed, and goes on there with its agent as soon as the drive is back
 - Any program can come back that tells its terminal how ([OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume)). Those that Tron does not know, and whatever else was running, stand in the box instead, one `Tab` away
-- **Updates wait for your agents** — asked to restart while one is working, Tron does it when they are done
+- **Updates wait for your agents** — asked to restart while one is working, Tron does it when they are done. What is new since the version you had is said then, and stays in Settings → Updates
 - Conversations and drafts come back too
 
 ### Providers

@@ -44,6 +44,8 @@
 .settings-body h2 { font-size: 15px; font-weight: 600; line-height: 22px; }
 .settings-group:not(:first-child) { margin-top: 32px; }
 .settings-group > h2 { margin-bottom: 6px; }
+.settings-news { max-width: 640px; font-size: 14.5px; line-height: 1.6; }
+.settings-news > h2 { font-size: 17px; line-height: 1.45; }
 .settings-scroll { -webkit-app-region: no-drag; }
 /* The window is dragged by the top of the sheet on a Mac. Content scrolls below it. */
 .app[data-lights] .settings > .settings-scroll { margin-top: 20px; }

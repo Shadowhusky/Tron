@@ -48,6 +48,7 @@ async function pretend(app: ElectronApplication, notes = NOTES) {
   };
 }
 
+const look = async (page: Page, name: string) => void (process.env.LOOK_OUT && (await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.LOOK_OUT}/${name}.png` })));
 const box = (page: Page) => page.locator(sel.boxText);
 const notice = (page: Page) => page.locator(".notice");
 const dialog = (page: Page) => page.getByTestId("update-dialog");
@@ -110,6 +111,19 @@ test("a release without notes of its own says where to read them", async ({ page
   await expectTidy(page, "a release without notes");
 });
 
+test("whoever has skipped versions reads what came in them too", async ({ page, electronApp }) => {
+  const { tell } = await pretend(electronApp);
+  const notes = "<!-- 99.9.0 -->\nThe newest.\n\n<!-- 99.8.0 -->\n# Tron 99.8\nOne in between.\n\n<!-- 1.2.0 -->\n# Tron 1.2\nLong known.\n";
+  await tell({ status: "available", updateInfo: { version: "99.9.0", releaseNotes: notes } });
+  await notice(page).getByRole("button", { name: /See what is new/ }).click();
+  await expect(dialog(page).locator(".news")).toHaveText(/^The newest\.\s+Tron 99\.8\s+One in between\.\s*$/);
+  await expectTidy(page, "what is new in two versions");
+  await page.keyboard.press("Escape");
+  // The settings have all of it.
+  await openSettings(page, "updates");
+  await expect(page.getByTestId("update-news")).toHaveText(/^What is new in Tron 99\.9\s*The newest\.\s+Tron 99\.8\s+One in between\.\s+Tron 1\.2\s+Long known\.\s*$/);
+});
+
 test("the restart waits for an agent that works, unless somebody does not", async ({ page, electronApp }) => {
   const { asked, tell, leave } = await pretend(electronApp);
   const home = await electronApp.evaluate(({ app }) => app.getPath("home"));
@@ -152,6 +166,15 @@ process.stdin.setRawMode(true).on("data", (key) => say(String(key) === "w" ? "wo
   await expect.poll(asked).toEqual(["quitAndInstall", "quitAndInstall"]);
 });
 
+test("the settings always say what came in this version and in those before it", async ({ page }) => {
+  await openSettings(page, "updates");
+  const news = page.getByTestId("update-news");
+  await expect(news.getByRole("heading", { name: /^What is new in Tron / })).toBeVisible();
+  await expect(news.getByRole("heading", { name: /^Tron \d/ })).toHaveText([...OWN_NOTES.matchAll(/^# (.+)$/gm)].map(([, name]) => name));
+  await expectTidy(page, "what is new, in the settings");
+  await look(page, "updates-news");
+});
+
 test("nobody hears of a check that failed on its own, and a check that is asked for says how it went", async ({ page, electronApp }) => {
   const { asked, tell } = await pretend(electronApp);
   await openSettings(page, "updates");
@@ -183,7 +206,9 @@ test("after an update Tron offers once to show what is new", async ({}, info) =>
     await expect(dialog(page).getByRole("heading", { name: `What is new in Tron ${version}` })).toBeVisible();
     // They came with this version, so nothing has to be loaded.
     await expect(dialog(page)).toContainText(OWN_NOTES.split("\n").find((line) => /^\w/.test(line))!.trim());
+    await expect(dialog(page).getByRole("heading", { name: /^Tron 1\.\d+$/ }).first()).toBeAttached();
     await expectTidy(page, "what is new in this version");
+    await look(page, "updates-dialog");
     expect(await asked()).toEqual([]);
     await dialog(page).getByRole("button", { name: "Close" }).click();
     await expect(dialog(page)).toHaveCount(0);

@@ -244,6 +244,8 @@ The overview shows each session as a small live sheet, grouped by machine. The s
 
 Closing asks only when something would be lost: a program that still runs in the session, named in the question ("npm run dev is still running."), or a page that is not saved. A shell at its prompt, or Claude Code waiting for input, closes at once.
 
+Nobody misses what came in a version they skipped: "What is new" goes back to the one they had, and Settings → Updates keeps the last ones to read at any time.
+
 An update never costs an agent its work. When "Restart" is pressed while one is working, the notice says "Restarts when the agent is done" and offers "Now". Then it also waits until nobody has touched the computer for half a minute.
 
 Notices stand at the foot of the sidebar, next to the sessions they are about, and cover nothing. Only without a sidebar do they lie in the corner.

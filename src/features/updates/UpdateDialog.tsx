@@ -1,13 +1,11 @@
 import { Suspense, useEffect, useState } from "react";
 import Modal, { type ModalButton } from "../../components/ui/Modal";
-import { onDemand } from "../../components/ui/onDemand";
 import { IPC } from "../../constants/ipc";
 import { useHandler } from "../../hooks/useHandler";
 import { openUrlExternally } from "../../services/portForwards";
-import { SHOW_UPDATE } from "./useUpdateNotices";
+import { Notes } from "./lazyNotes";
+import { SHOW_UPDATE, type WhatIsNew } from "./useUpdateNotices";
 import { useUpdater } from "./useUpdater";
-
-const Notes = onDemand(() => import("./Notes"));
 
 const PAGE = "https://github.com/Shadowhusky/Tron/releases";
 const WAIT = <div className="update-wait"><i className="spinner" aria-label="Loading" /></div>;
@@ -18,12 +16,12 @@ const DONE_FOR_MS = 10_000;
 /** What is new in a version, and the step that brings it here. */
 export function UpdateDialog() {
   const { version, next, notes, status, waitsFor, download, restart } = useUpdater();
-  const [which, setWhich] = useState<"next" | "this">("next");
+  const [{ which, had }, setWhat] = useState<WhatIsNew>({ which: "next" });
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const show = (e: Event) => {
-      setWhich((e as CustomEvent<"next" | "this">).detail);
+      setWhat((e as CustomEvent<WhatIsNew>).detail);
       setOpen(true);
     };
     window.addEventListener(SHOW_UPDATE, show);
@@ -55,7 +53,9 @@ export function UpdateDialog() {
             Its notes are <a href={PAGE} onClick={(e) => { e.preventDefault(); openUrlExternally(PAGE); }}>on GitHub</a>.
           </p>
         ) : (
-          <Suspense fallback={WAIT}><Notes text={isNext ? notes : undefined} /></Suspense>
+          <div className="update-notes" tabIndex={0} aria-label="What is new">
+            <Suspense fallback={WAIT}><Notes text={isNext ? notes : undefined} had={had} /></Suspense>
+          </div>
         )}
       </Modal>
       <Modal show={status === "installing"} onClose={() => {}} title={`Installing Tron ${next}`} buttons={[]}>
