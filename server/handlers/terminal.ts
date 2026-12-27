@@ -427,11 +427,14 @@ export function readHistory(sessionId: string, lines: number = 100): string {
   return readableHistory(histories.text(sessionId), lines);
 }
 
-/** What an agent in a terminal and somebody have said. */
+/** What an agent in a terminal and somebody have said, here or at the other end of an SSH connection. */
 const transcripts = new Transcripts((id) => {
+  const busyAt = outputs.get(id)?.says.busyAt;
+  const far = sshSessions.get(id);
+  if (far) return far.reads && { ...far.reads, busyAt };
   const { pid, ptsName } = (sessions.get(id) ?? {}) as { pid?: number; ptsName?: string };
-  return pid ? { pid, ptsName, reports: comebacks.reports(id), asleep: comebacks.asleep(id), busyAt: outputs.get(id)?.says.busyAt } : null;
-}, (id) => folders.get(id)?.get());
+  return pid ? { pid, ptsName, reports: comebacks.reports(id), asleep: comebacks.asleep(id), busyAt } : null;
+}, getCwd);
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const lastSaidIn = (id: string, isWhole = false) => transcripts.last(id, isWhole).catch(() => null);
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);

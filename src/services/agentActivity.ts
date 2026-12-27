@@ -73,8 +73,6 @@ export function agentThere(sessionId: string): string | null {
 const READABLE = ["Claude Code", "Codex"];
 export function agentToRead(sessionId: string) {
   const told = appSessions().find(({ id }) => id === sessionId);
-  // On another computer its words are kept there.
-  if (told?.machine) return null;
   const there = agentThere(sessionId) ?? told?.agent;
   return READABLE.find((name) => name === there) ?? null;
 }

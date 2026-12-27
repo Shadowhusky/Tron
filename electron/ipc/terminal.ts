@@ -118,8 +118,12 @@ export const host = new ShellHost(historyFolder, (ended) => {
   }
 });
 
-/** What an agent in a terminal of this computer and somebody have said. */
-const transcripts = new Transcripts((id) => (host.sessions.has(id) ? host.call("shellOf", id) : null), (id) => host.call("cwd", id));
+/** What an agent in a terminal and somebody have said, here or at the other end of an SSH connection. */
+const transcripts = new Transcripts((id) => {
+  if (host.sessions.has(id)) return host.call("shellOf", id);
+  const there = sshSessions.get(id)?.reads;
+  return there && { ...there, busyAt: outputs.get(id)?.says.busyAt };
+}, (id) => getCwd(id));
 export const saidIn = (id: string, have?: Have | null, earlier?: boolean) => transcripts.said(id, have, earlier).catch(() => null);
 export const lastSaidIn = (id: string, isWhole = false) => transcripts.last(id, isWhole).catch(() => null);
 export const saidPicture = (id: string, at: string) => (id === PAST ? past.picture(at) : transcripts.picture(id, at)).catch(() => null);

@@ -1,4 +1,5 @@
 import type { Client } from "ssh2";
+import type { Disk } from "./disk.cjs";
 
 interface Disposable {
   dispose(): void;
@@ -29,6 +30,8 @@ export class SSHSession {
   rows: number;
   readonly connected: boolean;
   readonly isAway: boolean;
+  /** For whoever reads along with an agent there. */
+  readonly reads: { pid: number; disk: Disk } | null;
   readonly shellThere: { pid: number; tells: boolean } | null;
   readonly loginShell: string | null;
   readonly sshClient: Client;

@@ -230,9 +230,10 @@ export const Box = memo(function Box(props: BoxProps) {
   /** A program has the terminal. What waits there for a command is a shell like any other. */
   const isDrawn = useIsDrawn(sessionId);
   /** The agent that runs there, as the app says, until the terminal is here to tell. */
-  const told = isDrawn ? null : agentToRead(sessionId);
+  const readable = agentToRead(sessionId);
+  const told = isDrawn ? null : readable;
   const taken = (running !== null || fullScreen || !!told) && wait !== "shell";
-  const program = told ?? programIn(running ?? "", wait) ?? "the program";
+  const program = readable ?? programIn(running ?? "", wait) ?? "the program";
   /** What is sent now goes to an agent that runs in the terminal. */
   const toAgent = taken && !working && wait !== "secret" && !choice && (!!told || opensAgent(running ?? "") || !!readAgentTitle(sessionId));
   /** On a touch screen the box is the place to write to it, and wherever its conversation covers the terminal. */

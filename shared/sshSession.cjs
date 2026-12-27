@@ -4,6 +4,7 @@ const path = require("node:path");
 const { StringDecoder } = require("node:string_decoder");
 const connections = require("./connections.cjs");
 const project = require("./project.cjs");
+const { ServerDisk } = require("./serverDisk.cjs");
 const { completeOver, existsOver } = require("./shellWords.cjs");
 const { waysIn } = require("./sshAuth.cjs");
 const { execOver } = require("./sshExec.cjs");
@@ -94,6 +95,7 @@ class SSHSession {
   #decoder = new StringDecoder("utf8");
   #outlives = false;
   #there = null;
+  #disk = null;
   /** The first output can arrive before anyone listens, and so can the end of a shell that ended while nobody was there. */
   #early = "";
   #ending = null;
@@ -111,6 +113,10 @@ class SSHSession {
   /** The number of the shell at the other end, and whether it prints Tron's marks around its commands. Null when nobody knows it. */
   get shellThere() {
     return this.#there;
+  }
+  /** The shell there for whoever reads along with an agent in it. Null without one that is kept: some computers end the connection when anything else is started on them. */
+  get reads() {
+    return this.#there ? { pid: this.#there.pid, disk: (this.#disk ??= new ServerDisk(this)) } : null;
   }
   /** Its name, once somebody has asked for the system. */
   get loginShell() {
