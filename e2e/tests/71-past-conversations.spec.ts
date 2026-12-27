@@ -130,11 +130,11 @@ test.describe("what an agent has said", () => {
   const heading = (page: Page) => past(page).locator(".thread-head h3");
   /** The request with what was found. */
   const found = (page: Page) => past(page).locator(".thread-part").filter({ hasText: "Cash is rounded" }).locator("h3");
-  /** The words that are marked, and how far from the top of the sheet the first of them stands. */
+  /** The words that are marked, and how far from the top of the sheet the first of them stands. None before the sheet is there. */
   const marked = (page: Page) =>
     page.evaluate(() => {
-      const view = document.querySelector(".past .thread-scroll")!.getBoundingClientRect();
-      const all = [...(CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get("found")!];
+      const view = document.querySelector(".past .thread-scroll")?.getBoundingClientRect() ?? new DOMRect();
+      const all = [...((CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get("found") ?? [])];
       const seen = all.map((range) => ({ text: String(range), top: range.getBoundingClientRect().top - view.top, left: range.getBoundingClientRect().left }))
         .filter(({ top }) => top > 0 && top < view.height).sort((a, b) => a.top - b.top || a.left - b.left);
       return { words: seen.map(({ text }) => text), top: seen[0]?.top, height: view.height };

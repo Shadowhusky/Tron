@@ -9,7 +9,8 @@ import { askLastSaid } from "../../services/lastSaid";
 import { useStopped } from "../../services/limits";
 import { readWait } from "../../services/terminalBuffer";
 import { tellSession } from "../../services/tellSession";
-import type { TerminalSession } from "../../types";
+import type { Attempt, TerminalSession } from "../../types";
+import { isHere } from "../../utils/machines";
 import { ask } from "../changes/ask";
 import { alongWith } from "./useLetTwoTry";
 
@@ -110,14 +111,15 @@ export function useTriesGoOn() {
   });
 
   // The copy of one that somebody has closed goes as well, but not at once.
-  const copies = useRef(new Map<string, string>());
+  const known = useRef(new Map<string, Attempt>());
   useEffect(() => {
-    for (const [id, path] of copies.current) {
+    for (const [id, { of, copy }] of known.current) {
       if (sessions.has(id)) continue;
-      copies.current.delete(id);
-      void ask([...sessions.keys()][0], "letGo", { path }).catch(() => {});
+      known.current.delete(id);
+      const asks = sessions.has(of) ? of : ([...sessions.values()].find(isHere)?.id ?? of);
+      void ask(asks, "letGo", { path: copy }).catch(() => {});
     }
-    for (const { id, attempt } of sessions.values()) if (attempt) copies.current.set(id, attempt.copy);
+    for (const { id, attempt } of sessions.values()) if (attempt) known.current.set(id, attempt);
   }, [sessions]);
 
   const isAny = [...sessions.values()].some(({ attempt }) => attempt);
