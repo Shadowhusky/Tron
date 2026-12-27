@@ -88,6 +88,7 @@ interface CompareTwoProps {
 /** The work of two agents beside each other. */
 export function CompareTwo({ tries, single, covered }: CompareTwoProps) {
   const [at, setAt] = useState(0);
+  const isEither = single && tries.sides.length > 1;
   const root = useRef<HTMLDivElement>(null);
   const grow = (px: number) => root.current?.style.setProperty("--grow", `${px}px`);
   useMotionValueEvent(covered, "change", grow);
@@ -101,14 +102,14 @@ export function CompareTwo({ tries, single, covered }: CompareTwoProps) {
       className="two-compare"
       data-testid="two-compare"
     >
-      {single && (
+      {isEither && (
         <div className="two-which" role="tablist" aria-label="Whose work">
           {tries.sides.map(({ name, attempt }, i) => (
             <button key={attempt.side} type="button" role="tab" aria-selected={i === at} onClick={() => setAt(i)}>{name}</button>
           ))}
         </div>
       )}
-      {(single ? [tries.sides[at]] : tries.sides).map((side) => <Work key={side.sessionId} side={side} />)}
+      {(isEither ? [tries.sides[at]] : tries.sides).map((side) => <Work key={side.sessionId} side={side} />)}
     </div>
   );
 }

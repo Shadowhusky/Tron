@@ -10,7 +10,7 @@ export const ACT_WORDS: Record<Act, string> = {
   two: "Let two try",
 };
 
-interface Situation {
+export interface Situation {
   act: Act;
   /** The act was picked by hand, so it holds before anything is typed. */
   fixed: boolean;
@@ -34,8 +34,8 @@ interface Situation {
   marking?: boolean;
   /** Comments on the changes wait to be sent. */
   notes?: boolean;
-  /** Two agents are through with the same request. */
-  compares?: boolean;
+  /** Two agents are through with the same request, or the one that is left. */
+  compares?: "Compare" | "Review";
 }
 
 export interface KeyState {
@@ -56,7 +56,7 @@ export function keyState({ act, fixed, filled, working, replying, searching, loo
   // A command still runs while comments wait. Anything else goes with them.
   if (notes && (!filled || act !== "run")) return working ? { word: "Queue", does: "queue", strong: false } : { word: "Send", does: "send", strong: here };
   if (working) return filled ? { word: "Queue", does: "queue", strong: false } : { word: "Stop", does: "stop", strong: false };
-  if (compares && !filled && !asked && !fixed) return { word: "Compare", does: "compare", strong: here };
+  if (compares && !filled && !asked && !fixed) return { word: compares, does: "compare", strong: here };
   const word = taken && act === "run" ? "Send" : ACT_WORDS[act];
   if (!filled) return asked && here ? { word: "Send", does: "send", strong: true } : { word: fixed ? word : "", does: "focus", strong: false };
   return { word: replying ? "Reply" : word, does: "send", strong: here };

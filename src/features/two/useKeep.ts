@@ -7,7 +7,7 @@ import { lookAgain } from "../changes/requests";
 import type { Done } from "./tries";
 import { forgetAlong } from "./useLetTwoTry";
 
-export const sayBothStay = () => toast("Both copies stay for a week, in the menu of the branch.");
+export const sayTheyStay = (copies: number) => toast(`${copies > 1 ? "Both copies stay" : "The copy stays"} for a week, in the menu of the branch.`);
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 
 export const NEITHER = -1;
@@ -23,7 +23,7 @@ export function useKeep(sessionId: string) {
     };
     if (at === NEITHER) {
       await end();
-      sayBothStay();
+      sayTheyStay(sides.length);
       return null;
     }
     const { name, sessionId: from } = sides[at];
@@ -34,7 +34,7 @@ export function useKeep(sessionId: string) {
       await end();
       lookAgain(sessionId);
       if (state === "done") tellBrought({ id, sessionId, name, files: names.length });
-      if (state === "done") sayBothStay();
+      if (state === "done") sayTheyStay(sides.length);
       else toast(`${name} has changed nothing, so nothing is new here.`);
       return null;
     } catch (error) {

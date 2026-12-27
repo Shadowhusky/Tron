@@ -232,21 +232,39 @@ test("the search leads there too, and where it cannot work it says why", async (
   await expect(box()).toBeFocused();
 });
 
-test("where only one agent is installed it tries twice, and one that is closed takes nothing with it", async () => {
+test("where only one agent is installed it tries twice, below the top of the project too, and one that is left can still be kept", async () => {
   for (const name of ["codex", "codex.cmd", "codex.cjs"]) fs.rmSync(path.join(agents.bin, name), { force: true });
   // The computer that runs the tests may have a real one.
   for (const file of [".zshrc", ".bashrc", ".bash_profile"]) fs.writeFileSync(path.join(agents.home, file), `PATH="$HOME/bin:/usr/bin:/bin:/usr/sbin:/sbin"\n`);
+  await box().fill("cd src");
+  await box().press("Enter");
+  await expectScreen(pane().locator(".xterm-screen")).toMatch(/shop[\\/]src/);
+  agents.writes({ claude: { "cart.ts": THEIRS } });
   await letTwoTry();
   await expect(cards()).toHaveText([/^Claude Code 1/, /^Claude Code 2/]);
-  await expect(page.locator(".session-name")).toHaveText(["shop", "Claude Code 1", "Claude Code 2"], { timeout: 30_000 });
-  await expect.poll(() => agents.starts.length, { timeout: 20_000 }).toBe(2);
-  // One of them is closed, and nothing is left to compare.
+  await expect(page.locator(".session-name")).toHaveText(["src", "Claude Code 1", "Claude Code 2"], { timeout: 30_000 });
+  await expect.poll(() => agents.starts.map(({ cwd }) => cwd.split(/[\\/]/).slice(-2).join("/")).sort(), { timeout: 20_000 }).toEqual(["shop-copy-2/src", "shop-copy/src"]);
   await page.locator(".session-row", { hasText: "Claude Code 2" }).hover();
   await page.locator(".session-row", { hasText: "Claude Code 2" }).locator(sel.sessionClose).click();
   const sure = page.getByRole("dialog").getByRole("button", { name: "Close" });
   await expect(sure.or(cards())).toHaveCount(1);
   if (await sure.isVisible()) await sure.click();
   await expect(cards()).toHaveCount(1);
+  await expect(key()).toHaveText("Review", { timeout: 40_000 });
+  await expectTidy(page, "one agent that is left");
+  await key().click();
+  await expect(page.getByTestId("two-work")).toHaveCount(1);
+  await expect(pane().getByTestId("keep-which")).toContainText("Do you keep it?");
+  await expectTidy(page, "the work of one that is left");
+  await look(page, "two-one-left");
+  await page.waitForTimeout(600);
+  await page.keyboard.press("1");
+  await expect(page.getByTestId("two-work")).toHaveCount(0, { timeout: 15_000 });
+  expect(inShop("src/cart.ts")).toBe(THEIRS);
+  await expect(cards()).toHaveCount(0);
+  await expect(page.locator(".session-name")).toHaveText(["src"]);
+  // What the closed ones had to say has gone with them.
+  await expect(page.locator(".notice")).toHaveText([/^Claude Code 11 file brought back/]);
 });
 
 test("one that did not hear its request gets it again, once, and one at its limit is not done", async () => {

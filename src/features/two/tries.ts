@@ -19,7 +19,7 @@ export interface Tries {
   sides: Side[];
 }
 type There = Side & Required<Pick<Side, "sessionId" | "attempt">>;
-/** Both are there and through with it. */
+/** They are through with it. One that was closed does not count any more. */
 export interface Done extends Tries {
   sides: There[];
 }
@@ -59,4 +59,4 @@ export function useTries(sessionId: string): Tries | null {
   }, [begun, isInApp, names, sessions, sessionId, shared, statuses, tabs]);
 }
 
-export const isDone = (tries: Tries | null): tries is Done => tries?.sides.length === 2 && tries.sides.every(({ attempt }) => attempt?.doneAt);
+export const isDone = (tries: Tries | null): tries is Done => !!tries?.sides.length && tries.sides.every(({ attempt }) => attempt?.doneAt);

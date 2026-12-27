@@ -48,7 +48,7 @@ export function TwoCards({ sessionId, tries }: { sessionId: string; tries: Tries
   const goTo = (id = "") => void (sessions.has(id) ? revealSession(id) : openAppSession(id));
   const amounts = useAmounts(sessionId, tries);
   return (
-    <div className="two-cards" role="group" aria-label="Two agents try the same" data-testid="two-cards">
+    <div className="two-cards" role="group" aria-label={tries.sides.length > 1 ? "Two agents try the same" : "An agent tries it"} data-testid="two-cards">
       {tries.sides.map((side, at) => (
         <Card key={at} side={side} amount={amounts.get(side.attempt?.copy ?? "")} onShow={() => goTo(side.sessionId)} />
       ))}

@@ -8,7 +8,7 @@ import { isHere } from "../../utils/machines";
 import { sayError } from "../../utils/sayError";
 import { useSummary } from "../changes/look";
 import { isDone, noteMaking, useTries } from "./tries";
-import { sayBothStay, useKeep } from "./useKeep";
+import { sayTheyStay, useKeep } from "./useKeep";
 import { useLetTwoTry } from "./useLetTwoTry";
 
 const inWords = (error: unknown) => sayError(error) || "The computer does not answer.";
@@ -29,10 +29,10 @@ export function useTwo(sessionId: string, session?: TerminalSession) {
     return actInApp(sessionId, "two", { request, images, attachment }).catch(inWords).finally(() => noteMaking(sessionId, null));
   };
   const keep = useHandler(async (id: string, side: number): Promise<string | null> => {
-    if (!isDone(tries) || tries.id !== id) return "Something has changed there. Look at both once more.";
+    if (!isDone(tries) || tries.id !== id) return "Something has changed there. Look once more.";
     if (!isInApp) return keepHere(tries, side);
     const problem = await actInApp(sessionId, "keep", { id, side }).catch(inWords);
-    if (!problem) sayBothStay();
+    if (!problem) sayTheyStay(tries.sides.length);
     return problem;
   });
 

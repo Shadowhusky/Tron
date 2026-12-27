@@ -231,6 +231,9 @@ export class AgentStore {
   forgetSession = (sessionId: string) => {
     this.closed.add(sessionId);
     if (this.states.has(sessionId)) this.resetSession(sessionId);
+    if (!this.notifications.some((n) => n.sessionId === sessionId)) return;
+    this.notifications = this.notifications.filter((n) => n.sessionId !== sessionId);
+    this.notifyNotifications();
   };
 
   /** A device can open a session of the app again that it has let go. */

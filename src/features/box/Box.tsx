@@ -41,7 +41,7 @@ import { Decision, useDecision, type Answer } from "./Decision";
 import { atEnd, onFirstLine, onLastLine, replaceText, shellEditing } from "./editing";
 import { whyRequest } from "./fix";
 import { keepFocus, Key } from "./Key";
-import { keyState, type Act, type KeyState } from "./keyState";
+import { keyState, type Act, type KeyState, type Situation } from "./keyState";
 import { ModelMenu } from "./ModelMenu";
 import { longPaste } from "./pasted";
 import { Queue, type QueueActions, type QueueItem } from "./Queue";
@@ -139,7 +139,7 @@ interface BoxProps {
   /** Which of the two is kept, in the place of everything else. */
   verdict?: ReactNode;
   /** Both are through. */
-  compares: boolean;
+  compares?: Situation["compares"];
   /** Two can try something here. */
   canTwo: boolean;
   queue: BoxQueue;
@@ -505,7 +505,7 @@ export const Box = memo(function Box(props: BoxProps) {
   const offerTwo = useHandler((e: Event) => {
     if ((e as CustomEvent<{ sessionId: string }>).detail.sessionId !== sessionId) return;
     if (canTwo) return onChoose("two");
-    setProblem(two ? "Two agents are at something already. Keep one of them first." : "Two agents need a project with Git and at least one commit.");
+    setProblem(two ? "Something is being tried here already. Decide about that first." : "Two agents need a project with Git and at least one commit.");
     focus();
   });
   useEffect(() => {
