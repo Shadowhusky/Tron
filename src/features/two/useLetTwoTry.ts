@@ -45,12 +45,14 @@ export function useLetTwoTry(sessionId: string) {
     const title = request.trim().split("\n")[0].slice(0, LONGEST_NAME);
     const copies: string[] = [];
     try {
+      // Somebody may have gone to another folder just before.
+      const cwd = (await ipc().getCwd(sessionId).catch(() => null)) ?? sessions.get(sessionId)?.cwd ?? "";
       const summary = await ask(sessionId, "summary");
       for (const name of names) copies.push((await ask(sessionId, "makeCopy", { name: `${name}: ${title}`, asItIs: true })).path);
       along.set(id, more);
       for (const [side, agent] of agents.entries()) {
         const copy = copies[side];
-        const folder = await sameFolder(copy, summary?.top, sessions.get(sessionId)?.cwd ?? "");
+        const folder = await sameFolder(copy, summary?.top, cwd);
         await openFolder(sessionId, folder, names[side], "below", { id, of: sessionId, side, agent, request, copy });
       }
       return null;
