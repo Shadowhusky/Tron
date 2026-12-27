@@ -3,6 +3,7 @@
 const { GitError, PLAIN, QUIET, isSafeName } = require("./git.cjs");
 const { linesIn, sum, withContents } = require("./changesLines.cjs");
 const { LEFT_OUT, NOTHING, TOO_LARGE, parseDiff } = require("./changesView.cjs");
+const { Latest } = require("./latest.cjs");
 
 const ABOUT = { quiet: QUIET, plain: PLAIN, leftOut: LEFT_OUT, nothing: NOTHING, tooLarge: TOO_LARGE };
 /** A project that took too long is left alone for a while. */
@@ -13,13 +14,14 @@ const WHY = ["missing", "slow", "big", "gone"];
 class FarChanges {
   #disk;
   #slow = new Map();
+  #latest = new Latest();
 
   constructor(disk) {
     this.#disk = disk;
   }
 
   async #compare(cwd, how) {
-    const answer = await this.#ask(() => this.#disk.compare({ ...ABOUT, cwd, against: "commit", ...how }));
+    const answer = await this.#latest.of(JSON.stringify([cwd, how]), () => this.#ask(() => this.#disk.compare({ ...ABOUT, cwd, against: "commit", ...how })));
     const end = answer.indexOf(10);
     const { unread, ...about } = JSON.parse(answer.toString("utf8", 0, end));
     if (unread) throw Object.assign(new GitError("gone"), { about });

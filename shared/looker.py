@@ -144,7 +144,7 @@ def text_of(file):
 def locate(folder):
     """The repository a folder is in, found by looking. Git itself would read the settings in there first."""
     at = os.path.realpath(folder)
-    while os.path.basename(at) != ".git":
+    while os.path.isdir(at) and os.path.basename(at) != ".git":
         own = os.path.join(at, ".git")
         if os.path.isfile(own):
             leads = re.match(r"gitdir: (.+?)\r?\n?$", text_of(own))

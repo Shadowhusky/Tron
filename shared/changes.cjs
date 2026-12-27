@@ -8,6 +8,7 @@ const { change } = require("./changesUndo.cjs");
 const { Copies } = require("./changesCopies.cjs");
 const { linesIn, sum, withContents } = require("./changesLines.cjs");
 const { FarChanges } = require("./farChanges.cjs");
+const { Latest } = require("./latest.cjs");
 
 const MINUTE = 60_000;
 const KEPT_COPY_MS = 7 * 24 * HOUR;
@@ -52,7 +53,7 @@ class Changes {
     this.folders = new Map();
     this.where = new Map();
     this.owners = new Map();
-    this.looks = new Map();
+    this.latest = new Latest();
     this.slow = new Map();
     this.far = new WeakMap();
     this.copies = new Copies({ dir: copies, list: path.join(dir, "copies.json"), store: this.store, viewOf: (place) => this.viewOf(place), folderOf: (place) => this.folderOf(place) });
@@ -143,16 +144,6 @@ class Changes {
     return this.folderOf(place);
   }
 
-  /** Runs one look at a time. Whoever asks while it runs gets the next one, which has seen everything. */
-  latest(key, look) {
-    const running = this.looks.get(key);
-    if (running) return (running.next ??= running.done.then(() => this.latest(key, look)));
-    const result = look();
-    const done = result.then(() => {}, () => {}).then(() => this.looks.delete(key));
-    this.looks.set(key, { done });
-    return result;
-  }
-
   /** A folder that took too long is left alone for a while. */
   isSlow(top) {
     return (this.slow.get(top) ?? 0) > Date.now();
@@ -169,7 +160,7 @@ class Changes {
     const place = await locate(cwd).catch(() => null);
     if (!place) return null;
     const { top } = place;
-    return this.latest(top, async () => {
+    return this.latest.of(top, async () => {
       const view = await this.view(place);
       const [branch, copy] = await Promise.all([view.branch(), this.copies.at(top)]);
       // Somebody is in it again. What was asked before it was let go does not count, and can come in late.

@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
+import type changes from "../../../shared/changes.cjs";
 import type { Failure, Followed, State } from "../../../shared/checks.cjs";
 import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -10,14 +11,19 @@ import { typeLine } from "../../services/keys";
 import { installedAgents, PROGRAMS, type Agent } from "../../services/pastConversations";
 import { tellSession, type Told } from "../../services/tellSession";
 import { useSummary } from "../changes/look";
+import { isHere } from "../../utils/machines";
 import { isWindowsPath } from "../../utils/platform";
 import { shellText } from "../../utils/shellPaths";
 import { useHearers, type Hearer } from "../pages/useHearers";
 
+/** Only pushes from this computer are followed, and another one can have a folder with the same path. */
+export const pushedFrom = (followed: Followed[], summary: changes.Summary | null | undefined, session: Parameters<typeof isHere>[0]) =>
+  isHere(session) ? followed.find(({ top, branch }) => top === summary?.top && branch === summary.branch) : undefined;
+
 /** What was pushed last from the branch that this session is on. */
 export function useChecksHere(sessionId: string): Followed | undefined {
-  const summary = useSummary(sessionId);
-  return useFollowed().find(({ top, branch }) => top === summary?.top && branch === summary.branch);
+  const { sessions } = useLayout();
+  return pushedFrom(useFollowed(), useSummary(sessionId), sessions.get(sessionId));
 }
 
 export const stateOf = ({ failed, asks, cancelled, isOver, runs }: Followed): State =>

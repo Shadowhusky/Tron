@@ -169,6 +169,8 @@ describe.each(["here", "on a server"])("reading what changed %s", (where) => {
     const p = start({ repository: false });
     expect(await p.changes.summary(p.top)).toBeNull();
     expect(await p.changes.summary(path.join(p.base, "missing"))).toBeNull();
+    const shop = start();
+    expect(await shop.changes.summary(shop.at("deleted"))).toBeNull();
     fs.mkdirSync(path.join(p.home, ".git"));
     fs.writeFileSync(path.join(p.home, ".git/HEAD"), "ref: refs/heads/dots\n");
     expect(await p.changes.summary(p.home)).toMatchObject({ branch: "dots", unread: true });
