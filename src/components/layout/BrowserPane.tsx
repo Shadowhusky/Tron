@@ -30,9 +30,7 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
   const page = usePage(sessionId, initialUrl === NO_PAGE ? "" : initialUrl, frame, sessions.get(sourceSessionId ?? ""));
   const colour = usePageColour(sessionId);
   const [loads, setLoads] = useState(0);
-  const words = useRef<HTMLTextAreaElement>(null);
-  // The field may only come with the first place.
-  const points = usePointing(sessionId, frame, loads, () => requestAnimationFrame(() => words.current?.focus()));
+  const points = usePointing(sessionId, frame, loads);
   const { url, outcome } = page;
   const address = (outcome && "address" in outcome && outcome.address) || url;
   /** In a browser only the pages that Tron brings there itself let it in. */
@@ -136,7 +134,7 @@ export default function BrowserPane({ sessionId, initialUrl, sourceSessionId }: 
           </div>
         )}
       </div>
-      {points.isOn && <PointBox points={points} source={sourceSessionId} field={words} />}
+      {points.isOn && <PointBox points={points} source={sourceSessionId} />}
     </section>
   );
 }

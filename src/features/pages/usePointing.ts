@@ -40,13 +40,15 @@ async function pictureOf(frame: HTMLIFrameElement): Promise<AttachedImage | unde
  * Pointing at places in the page of a pane: what they are, what somebody says about each of them, and what is being said
  * about the last one. The page draws a ring with a number around each. `loads` counts up whenever the page is another one.
  */
-export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | null>, loads: number, onPointed: () => void) {
+export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | null>, loads: number) {
   const [isOn, setOn] = useState(false);
   const [marks, setMarks] = useState<Mark[]>([]);
   /** The same for the page, which asks sooner than anything is drawn. */
   const known = useRef<Mark[]>([]);
   const change = (how: (was: Mark[]) => Mark[]) => setMarks((known.current = how(known.current)));
   const [words, setWords] = useState("");
+  /** So often something was pointed at. */
+  const [times, setTimes] = useState(0);
   const last = marks.at(-1);
   /** What is typed belongs to the last one. */
   const withWords = (all: Mark[]) => all.map((mark) => (mark.about.n === last?.about.n ? { ...mark, words: words.trim() } : mark));
@@ -65,7 +67,7 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
     const about = { ...found, n: instead ?? found.n };
     change((was) => [...withWords(was).filter((mark) => mark.about.n !== instead), { about, words: "" }]);
     if (instead === undefined) setWords("");
-    onPointed();
+    setTimes((n) => n + 1);
     await show(about);
   });
   const leave = useHandler(() => setOn(false));
@@ -103,6 +105,7 @@ export function usePointing(pane: string, frame: RefObject<HTMLIFrameElement | n
     toggle: () => setOn((on) => !on),
     leave,
     marks,
+    times,
     words,
     setWords,
     /** The part around the last one, or back to what is inside. */

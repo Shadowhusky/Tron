@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Expand, X } from "lucide-react";
 import { Menu, MenuItem } from "../../components/ui/Menu";
 import { useLayout } from "../../contexts/LayoutContext";
@@ -12,18 +12,20 @@ interface PointBoxProps {
   points: ReturnType<typeof usePointing>;
   /** Where the page was opened from. */
   source?: string;
-  field: RefObject<HTMLTextAreaElement | null>;
 }
 
 /** Under a page while somebody points at places in it. What is typed belongs to the last one, and the key sends all of them. */
-export function PointBox({ points, source, field }: PointBoxProps) {
+export function PointBox({ points, source }: PointBoxProps) {
   const { revealSession, openSettingsTab } = useLayout();
   const hearers = useHearers(source);
   const [chosen, setChosen] = useState("");
   const [told, setTold] = useState<Hearer | null>(null);
   const [isTelling, setTelling] = useState(false);
   const isTouch = isTouchDevice();
-  const { marks, words } = points;
+  const { marks, times, words } = points;
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The click went into the page, and what is typed next belongs here.
+  useEffect(() => field.current?.focus(), [times]);
   const last = marks.at(-1);
   const to = hearers.find(({ sessionId }) => sessionId === chosen) ?? hearers.at(0);
   const isSaid = marks.some((mark) => mark !== last && mark.words) || !!words.trim();
