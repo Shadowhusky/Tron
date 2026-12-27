@@ -88,12 +88,11 @@ export class Attention {
   checked(now: Followed[]) {
     const before = this.#pushed;
     this.#pushed = new Map();
-    for (const { sessionId: id, top, branch, sha, since, failed, isOver, says } of now) {
+    for (const { sessionId: id, top, branch, sha, since, isNews, says } of now) {
       const key = `${id} ${branch} ${sha}`;
-      const hasNews = failed.length > 0 || isOver;
       const isNew = before.has(key) ? !before.get(key) : Date.now() - since < JUST;
-      if (hasNews && isNew) void this.#say({ id, name: this.#known.get(id)?.name || path.basename(top), what: "finished", says });
-      this.#pushed.set(key, hasNews);
+      if (isNews && isNew) void this.#say({ id, name: this.#known.get(id)?.name || path.basename(top), what: "finished", says });
+      this.#pushed.set(key, isNews);
     }
   }
 

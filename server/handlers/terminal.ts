@@ -439,6 +439,9 @@ export const agentWords = (id: string, wanted?: string) => (wanted === undefined
 
 const openIn = () => transcripts.openIn([...sessions.keys()].filter((id) => outputs.get(id)?.says.agent || comebacks.reports(id).length > 0));
 
+/** Whether somebody has begun a line there and not sent it. */
+export const isBegun = (id: string) => outputs.get(id)?.says.isBegun ?? false;
+
 /** Agents that have reached a limit of their plan and go on when it is over. `onWaiting` hears which ones wait. */
 export const limits = {
   onWaiting: (() => {}) as (now: Waiting) => void,

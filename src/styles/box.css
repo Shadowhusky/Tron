@@ -250,7 +250,7 @@
 .session-models [role="option"][data-current] { background: var(--hover); }
 .session-models h3 { padding: 9px 9px 4px 33px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
 .session-models > footer { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--hair); }
-.menu-item[aria-checked="false"] > svg { visibility: hidden; }
+.menu-item[aria-checked="false"]:not(:has(> .switch)) > svg { visibility: hidden; }
 
 /* One row: the text, and the key beside it. */
 .box[data-short] .box-fields { display: flex; align-items: flex-end; padding-block: var(--edge); }

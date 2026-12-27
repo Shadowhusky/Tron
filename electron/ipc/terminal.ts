@@ -126,6 +126,9 @@ export const saidPicture = (id: string, at: string) => (id === PAST ? past.pictu
 /** What somebody can write to that agent: its commands, or the files where it works that are called like `wanted`. */
 export const agentWords = (id: string, wanted?: string) => (wanted === undefined ? transcripts.commands(id) : transcripts.files(id, wanted)).catch(() => null);
 
+/** Whether somebody has begun a line there and not sent it. */
+export const isBegun = (id: string) => (host.sessions.has(id) ? host.call("isBegun", id) : false);
+
 /** Agents that have reached a limit of their plan and go on when it is over. `onWaiting` hears which ones wait. */
 export const limits = {
   onWaiting: (() => {}) as (now: Waiting) => void,

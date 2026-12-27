@@ -17,6 +17,8 @@ export class ProgramSays {
   readonly busyAt: number;
   /** When it was a text, and not only a key for a menu. */
   readonly wroteAt: number;
+  /** A line stands there that somebody has begun and not sent. */
+  readonly isBegun: boolean;
   readonly last: Ended | null;
   readonly said: string | null;
   readonly agent: { working: boolean; needsYou: boolean; title: string } | null;

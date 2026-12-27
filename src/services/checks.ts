@@ -9,8 +9,12 @@ export const checksOf = (sessionId: string) => ask<Found | null>({ act: "of", se
 export const failureOf = (sessionId: string, sha: string) => ask<Failure | null>({ act: "logs", sessionId, sha });
 /** Starts again on GitHub what has failed. Says what stands against it, if anything. */
 export const repeatChecks = (sessionId: string, sha: string) => ask<string | null>({ act: "repeat", sessionId, sha });
-/** Somebody has seen how it went, or has handed it on. */
-export const putAway = ({ sessionId, top, sha }: Followed) => void ask({ act: "away", sessionId, top, sha }).catch(() => {});
+/** Whether an agent gets by itself what fails on the branch of a session, until everything has passed. */
+export const keepFixing = (sessionId: string, isOn: boolean) => ask<void>({ act: "keep", sessionId, isOn });
+/** Whether something can be typed there without becoming a part of what somebody has begun. */
+export const isFree = (sessionId: string) => ask<boolean>({ act: "isFree", sessionId });
+/** Somebody has seen how it went, or it was handed on. */
+export const putAway = ({ sessionId, top, sha }: Followed, isHanded = false) => void ask({ act: "away", sessionId, top, sha, isHanded }).catch(() => {});
 
 let followed: Followed[] = [];
 const watchers = new Set<() => void>();
@@ -21,7 +25,6 @@ const watch = (then: () => void) => {
 /** What was pushed from sessions a while ago, with how its checks go. */
 export const useFollowed = () => useSyncExternalStore(watch, () => followed);
 
-const isNews = ({ failed, isOver }: Followed) => failed.length > 0 || isOver;
 /** `isFirst`: what the page finds at its start is no news. */
 function hear(now: Followed[], isFirst = false) {
   const before = new Map(followed.map((one) => [one.sha + one.branch, one]));
@@ -30,7 +33,7 @@ function hear(now: Followed[], isFirst = false) {
   if (isFirst) return;
   for (const one of now) {
     const was = before.get(one.sha + one.branch);
-    if (isNews(one) && !(was && isNews(was))) window.dispatchEvent(new CustomEvent("tron:checks", { detail: one }));
+    if (one.isNews && !was?.isNews) window.dispatchEvent(new CustomEvent("tron:checks", { detail: one }));
   }
 }
 

@@ -318,6 +318,7 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - Its menu begins with the list. What has failed comes first, then what still runs, each with its time. What has passed is a number. A press leads to GitHub. Below that stands what can be done about a failure: an agent repairs it, or what failed runs again.
 - What has failed stands in the box as one card, with the names under it, and the key of the empty box says Fix. Whoever has something else to do types it, and the key follows. Where a program has the terminal and the box is away, a notice beside the sessions says the same, with the same word.
 - One press hands it on, and then it is gone. The sentence that the agent gets is a request like any other, in its own conversation.
+- "Fix and push until they pass" is a switch, for it goes on when nobody looks. It says what it does and where that ends. Tron never types into something that somebody has begun, opens nothing and takes nobody away: a short message says who works on it.
 - What the box says is true now, and not only when it came: when the check runs again, whoever has started it, the card goes and the branch turns.
 - Nobody hears of a success in a session on the screen. For one that is out of sight a notice says it, and a dot stays until somebody has looked.
 

@@ -168,6 +168,8 @@ interface BoxProps {
   /** Lets two agents try it, and gives back what was in the way. */
   onTwo: (request: string, along: Omit<Told, "text">) => Promise<string | null>;
   onNext: () => void;
+  /** Hands on what fails from now on, until all is well. There while something has failed. */
+  onKeepFixing?: () => void;
 }
 
 const together = (texts: Attachment[]): Attachment | null =>
@@ -843,6 +845,7 @@ export const Box = memo(function Box(props: BoxProps) {
                       onSteer={onSteerNow}
                       onStop={onStop}
                       onAway={props.onAway}
+                      onKeepFixing={next === "Fix" && state.does === "next" ? props.onKeepFixing : undefined}
                     />
                   </span>
                 </>

@@ -30,6 +30,10 @@ export interface Followed {
   since: number;
   /** All of that in a few words. */
   says: string;
+  /** So often still an agent gets by itself what has failed. */
+  keeps?: number;
+  /** Somebody should know about it. */
+  isNews: boolean;
 }
 /** `missing`: there is no `gh`. `signin`: nobody has signed in there. `hidden`: that account cannot see it. `away`: no answer. */
 export type Why = "missing" | "signin" | "hidden" | "away";
@@ -40,6 +44,8 @@ export interface Found {
   checks: Check[];
   /** Some of what has failed can be started again. */
   mayRepeat?: boolean;
+  /** An agent gets by itself what fails. */
+  keeps?: boolean;
   why?: Why;
 }
 export interface Failure {
@@ -57,7 +63,7 @@ export interface Place {
   /** When that was done from here. */
   pushedAt?: number;
 }
-export type Asked = { act: "list" | "look" | "of" | "logs" | "repeat" | "away"; sessionId?: string; top?: string; sha?: string; isPush?: boolean };
+export type Asked = { act: "list" | "look" | "of" | "logs" | "repeat" | "keep" | "isFree" | "away"; sessionId?: string; top?: string; sha?: string; isPush?: boolean; isOn?: boolean; isHanded?: boolean };
 type Ask = (host: string, what: string, how?: { as?: "json" | "text"; method?: "GET" | "POST" }) => Promise<unknown>;
 
 export class ChecksError extends Error {
@@ -65,7 +71,7 @@ export class ChecksError extends Error {
   why: Why;
 }
 export class Checks {
-  constructor(options: { folder: string; tell?: (list: Followed[]) => void; ask?: Ask; pace?: number });
+  constructor(options: { folder: string; tell?: (list: Followed[]) => void; ask?: Ask; isBegun?: (sessionId: string) => boolean | Promise<boolean>; pace?: number });
   open(): Promise<void>;
   list(): Followed[];
   look(at: { sessionId: string; cwd?: string | null; isPush?: boolean }): Promise<void>;
@@ -73,7 +79,8 @@ export class Checks {
   logs(at: { cwd?: string | null; sha: string }): Promise<Failure | null>;
   /** Null when it was started, else what stands against it. */
   repeat(at: { sessionId: string; cwd?: string | null; sha: string }): Promise<string | null>;
-  putAway(of: { top: string; sha: string }): void;
+  putAway(of: { top: string; sha: string; isHanded?: boolean }): void;
+  keep(at: { sessionId: string; cwd?: string | null; isOn?: boolean }): Promise<void>;
   answer(asked: Asked, cwdOf: (sessionId?: string) => Promise<string | null | undefined> | string | null | undefined): Promise<unknown>;
   close(): void;
 }

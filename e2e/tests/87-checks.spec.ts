@@ -248,6 +248,73 @@ test("what has failed is still there when Tron starts again", async () => {
   await expect(card()).toHaveCount(0);
 });
 
+test("what fails goes to the agent by itself until all is well, but never into something half typed", async () => {
+  await startClaude();
+  await page.locator(".session-open").first().click();
+  github.checks({ units: "failure", lint: "success" });
+  await run(PUSH);
+  await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
+  await pane().getByTestId("key-menu").click();
+  await expectTidy(page, "the menu of the key when checks have failed");
+  await look(page, "checks-keep-key");
+  await page.getByTestId("key-option-keep").click();
+  const told = /^1 of 2 checks failed on GitHub for what was pushed from here \(commit [0-9a-f]{7}\)\. Please find out why, fix it, and push the repair\./;
+  await expect.poll(() => agents.asked().at(-1), { timeout: 15_000 }).toMatch(told);
+  await expect(card()).toHaveCount(0);
+  await expect(page.getByText("1 of 2 checks failed. Claude Code works on it.")).toBeVisible();
+  const gap = await page.evaluate(() => document.querySelector(".workspace-tab[data-active] .box")!.getBoundingClientRect().top - document.querySelector(".toast")!.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThan(20);
+
+  await branch().click();
+  await expect(page.getByTestId("keep-fixing")).toHaveAttribute("aria-checked", "true");
+  await expectTidy(page, "the checks of a branch that an agent looks after");
+  await look(page, "checks-keep");
+  await page.keyboard.press("Escape");
+
+  await page.locator(".session-open").nth(1).click();
+  await screen().click();
+  await page.keyboard.type("and please also");
+  await expectScreen(screen()).toContain("and please also");
+  await page.locator(".session-open").first().click();
+  const REPAIR = "git commit -q --allow-empty -m Repair && git push -q origin main";
+  const before = agents.asked().length;
+  await run(REPAIR);
+  await expect(card()).toContainText("1 of 2 checks failed", { timeout: 15_000 });
+  await page.waitForTimeout(6_000);
+  expect(agents.asked()).toHaveLength(before);
+  await page.locator(".session-open").nth(1).click();
+  await screen().click();
+  await page.keyboard.type(" tidy up\r");
+  await expect.poll(() => agents.asked().slice(before), { timeout: 15_000 }).toEqual(["and please also tidy up", expect.stringMatching(told)]);
+
+  await page.locator(".session-open").first().click();
+  github.checks({ units: "success", lint: "success" });
+  await run(REPAIR);
+  await expect(branch().locator(".state-slot svg")).toBeVisible({ timeout: 15_000 });
+  await branch().click();
+  await expect(page.getByRole("menu").getByRole("group", { name: "Checks on GitHub" })).toContainText("2 passed");
+  await expect(page.getByTestId("keep-fixing")).toHaveCount(0);
+});
+
+test("wanted before anything has failed, it starts an agent at the free prompt", async () => {
+  github.checks({ units: null });
+  await run(PUSH);
+  await expect(branch().locator(".spinner")).toBeVisible({ timeout: 15_000 });
+  await branch().click();
+  const keep = page.getByTestId("keep-fixing");
+  await keep.click();
+  await expect(keep).toHaveAttribute("aria-checked", "true");
+  await keep.click();
+  await expect(keep).toHaveAttribute("aria-checked", "false");
+  await keep.click();
+  await expect(keep).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  expect(agents.starts.filter(({ args }) => !args.includes("--version"))).toEqual([]);
+  github.checks({ units: "failure" });
+  await expect.poll(() => agents.starts.filter(({ args }) => !args.includes("--version")).map(({ name, args }) => `${name} ${args[0]}`), { timeout: 20_000 }).toEqual([expect.stringMatching(/^claude The check failed on GitHub .* What failed, and where the logs are, stands in .*what-failed\.txt\. Please find out why, fix it, and push the repair\.$/)]);
+  await expect(card()).toHaveCount(0);
+});
+
 test("on a phone the box says it too, and one tap hands it over", async ({ browser }) => {
   await run("claude");
   await expectScreen(screen(), 15_000).toMatch(/^❯ ?$/m);

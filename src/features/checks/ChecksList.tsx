@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check as Passed, RotateCw, Wrench } from "lucide-react";
+import { Check as Passed, Repeat, RotateCw, Wrench } from "lucide-react";
 import type { Check, Why } from "../../../shared/checks.cjs";
 import { MenuItem, MenuNote, MenuRule } from "../../components/ui/Menu";
-import { checksOf } from "../../services/checks";
+import { checksOf, keepFixing } from "../../services/checks";
 import { openUrlExternally } from "../../services/portForwards";
 import { sayTime } from "../two/amounts";
 import { ChecksSign } from "./ChecksSign";
@@ -26,7 +26,7 @@ const more = (checks: Check[], states: string[]) => checks.filter(({ state }) =>
 export function ChecksList({ sessionId, open }: { sessionId: string; open: boolean }) {
   const followed = useChecksHere(sessionId);
   const { fixer, fix, fixFollowed } = useFixChecks(sessionId);
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["checks", sessionId],
     queryFn: () => checksOf(sessionId),
     enabled: open,
@@ -36,7 +36,7 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   });
   if (isLoading) return <><p className="menu-note checks-look"><i className="spinner" aria-hidden />Looking for checks</p><MenuRule /></>;
   if (isError || !data) return null;
-  const { checks, why, url, sha, mayRepeat } = data;
+  const { checks, why, url, sha, mayRepeat, keeps } = data;
   if (why || !checks.length) return <><MenuNote>{why ? WHY[why] : "Nothing was checked for the last push of this branch."}</MenuNote><MenuRule /></>;
 
   const named = checks.filter(({ state }) => state !== "passed" && state !== "skipped").slice(0, MOST);
@@ -59,6 +59,12 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
       {passed > 0 && <MenuItem icon={Passed} onSelect={show(url)}>{`${passed} passed`}</MenuItem>}
       {failures > 0 && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
       {mayRepeat && <MenuItem icon={RotateCw} testId="repeat-checks" onSelect={() => startAgain(sessionId, sha)}>Run failed checks again</MenuItem>}
+      {passed + skipped < checks.length && (
+        <>
+          <MenuItem icon={Repeat} isOn={!!keeps} testId="keep-fixing" onSelect={() => void keepFixing(sessionId, !keeps).then(() => refetch())}>Fix and push until they pass</MenuItem>
+          <MenuNote>What fails goes to {fixer} by itself, up to three times. You hear when everything has passed, or when that did not help.</MenuNote>
+        </>
+      )}
       <MenuRule />
     </div>
   );

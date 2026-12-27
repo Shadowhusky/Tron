@@ -5,7 +5,7 @@ import { useLayout } from "../../contexts/LayoutContext";
 import { isBoxAway } from "../../hooks/useBoxPlace";
 import { useHandler } from "../../hooks/useHandler";
 import { isAtPrompt, subscribeBlocks } from "../../services/blocks";
-import { failureOf, putAway, repeatChecks, useFollowed } from "../../services/checks";
+import { failureOf, isFree, putAway, repeatChecks, useFollowed } from "../../services/checks";
 import { typeLine } from "../../services/keys";
 import { installedAgents, PROGRAMS, type Agent } from "../../services/pastConversations";
 import { tellSession, type Told } from "../../services/tellSession";
@@ -32,7 +32,7 @@ export function useFailedHere(sessionId: string): Followed | undefined {
 /** What has failed where no box in sight says so. */
 export function useUnseenFailures(onScreen: Set<string>): Followed[] {
   const { config } = useConfig();
-  const failed = useFollowed().filter((one) => one.failed.length > 0);
+  const failed = useFollowed().filter((one) => one.failed.length > 0 && one.isNews);
   // The box steps aside when a program begins.
   const [, again] = useReducer((times: number) => times + 1, 0);
   const some = failed.length > 0;
@@ -40,19 +40,19 @@ export function useUnseenFailures(onScreen: Set<string>): Followed[] {
   return failed.filter(({ sessionId }) => !onScreen.has(sessionId) || isBoxAway(sessionId, config));
 }
 
-type Pushed = Pick<Followed, "says" | "sha">;
+type Pushed = Pick<Followed, "says" | "sha" | "keeps">;
 
-const WISH = "Please find out why, and fix it.";
+const wishOf = ({ keeps }: Pushed) => (keeps ? "Please find out why, fix it, and push the repair." : "Please find out why, and fix it.");
 const sayFailure = ({ says, sha }: Pushed) => `${says} on GitHub for what was pushed from here (commit ${sha.slice(0, 7)}).`;
 /** For an agent that is there. */
 export const composeFix = (pushed: Pushed, failure: Failure | null): Told => ({
-  text: `${sayFailure(pushed)} ${WISH}`,
+  text: `${sayFailure(pushed)} ${wishOf(pushed)}`,
   attachment: failure && { label: "What failed", text: failure.about },
   images: [],
 });
 /** For one that begins with it. */
 export const fixLine = (agent: Agent, pushed: Pushed, { file }: Failure, onWindows: boolean) =>
-  `${PROGRAMS[agent]} ${shellText(`${sayFailure(pushed)} What failed, and where the logs are, stands in ${file}. ${WISH}`, onWindows)}`;
+  `${PROGRAMS[agent]} ${shellText(`${sayFailure(pushed)} What failed, and where the logs are, stands in ${file}. ${wishOf(pushed)}`, onWindows)}`;
 
 const toast = (message: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 export const startAgain = (sessionId: string, sha: string) =>
@@ -71,15 +71,15 @@ export function useFixChecks(source: string) {
   const to = useHearers(source).find(({ isFar }) => !isFar);
   const [isReading, setReading] = useState(false);
 
-  /** False when nobody could. */
+  /** Returns true once somebody has it. */
   const start = async (pushed: Pushed) => {
     const { cwd, inApp } = sessions.get(source) ?? {};
     const [failure, [agent]] = await Promise.all([failureOf(source, pushed.sha), installedAgents(cwd)]);
     if (!agent) return void openSettingsTab("models");
     if (!failure) return void toast("GitHub does not answer.");
-    const isFree = isAtPrompt(source);
-    if (!isFree && inApp) return void toast("Something still runs in this session.");
-    const id = isFree ? source : await openFolder(source, cwd, undefined, "below");
+    const isIdle = isAtPrompt(source);
+    if (!isIdle && inApp) return void toast("Something still runs in this session.");
+    const id = isIdle ? source : await openFolder(source, cwd, undefined, "below");
     await reachesPrompt(id);
     typeLine(id, fixLine(agent, pushed, failure, isWindowsPath(cwd ?? "")));
     if (id !== source) toast(`${agent} works on it.`);
@@ -100,5 +100,18 @@ export function useFixChecks(source: string) {
     setReading(false);
     if (isGiven) done?.();
   });
-  return { fixer: to?.name ?? "an agent", isReading, fix, fixFollowed: (followed: Followed) => fix(followed, () => putAway(followed)) };
+  /** Nobody has pressed anything: it waits until the agent or the prompt is free, and leaves every screen as it is. False when it was not. */
+  const fixByItself = useHandler(async (followed: Followed) => {
+    const { cwd } = sessions.get(source) ?? {};
+    if (isReading || to?.needsYou || !(to || isAtPrompt(source)) || !(await isFree(to?.sessionId ?? source))) return false;
+    const [failure, [agent]] = await Promise.all([failureOf(source, followed.sha), to ? [] : installedAgents(cwd)]);
+    if (!failure || !(to || (agent && isAtPrompt(source)))) return false;
+    // When a question has just come there, it lies in the box, below that question.
+    if (to) await tellSession(to.sessionId, composeFix(followed, failure));
+    else await typeLine(source, fixLine(agent, followed, failure, isWindowsPath(cwd ?? "")));
+    putAway(followed, true);
+    toast(`${followed.says}. ${to?.name ?? agent} works on it.`);
+    return true;
+  });
+  return { fixer: to?.name ?? "an agent", isReading, fix, fixFollowed: (followed: Followed) => fix(followed, () => putAway(followed, true)), fixByItself };
 }

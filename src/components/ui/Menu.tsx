@@ -83,6 +83,8 @@ interface MenuItemProps {
   hint?: string;
   /** Makes it one of several to choose from. */
   checked?: boolean;
+  /** Turned on and off by a press, with the menu still open. */
+  isOn?: boolean;
   danger?: boolean;
   disabled?: boolean;
   testId?: string;
@@ -90,27 +92,27 @@ interface MenuItemProps {
   children: ReactNode;
 }
 
-export function MenuItem({ icon: Icon, sign, hint, checked, danger, disabled, testId, onSelect, children }: MenuItemProps) {
-  return (
-    <Popover.Close asChild>
-      <button
-        type="button"
-        role={checked === undefined ? "menuitem" : "menuitemradio"}
-        aria-checked={checked}
-        className="menu-item"
-        data-danger={danger || undefined}
-        data-testid={testId}
-        disabled={disabled}
-        onClick={onSelect}
-      >
-        {checked !== undefined && <Check aria-hidden />}
-        {sign}
-        {Icon && <Icon aria-hidden />}
-        <span>{children}</span>
-        {hint && <kbd>{hint}</kbd>}
-      </button>
-    </Popover.Close>
+export function MenuItem({ icon: Icon, sign, hint, checked, isOn, danger, disabled, testId, onSelect, children }: MenuItemProps) {
+  const item = (
+    <button
+      type="button"
+      role={isOn !== undefined ? "menuitemcheckbox" : checked === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={isOn ?? checked}
+      className="menu-item"
+      data-danger={danger || undefined}
+      data-testid={testId}
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      {checked !== undefined && <Check aria-hidden />}
+      {sign}
+      {Icon && <Icon aria-hidden />}
+      <span>{children}</span>
+      {hint && <kbd>{hint}</kbd>}
+      {isOn !== undefined && <i className="switch" aria-hidden />}
+    </button>
   );
+  return isOn === undefined ? <Popover.Close asChild>{item}</Popover.Close> : item;
 }
 
 export const MenuRule = () => <div className="menu-rule" role="separator" />;

@@ -211,7 +211,7 @@ describe("the checks of a branch", () => {
     // Every session in that folder looks, and it belongs to the first.
     for (const sessionId of ["a", "b"]) await checks.look({ sessionId, cwd: shop });
     await expect.poll(() => checks.list()[0]?.isOver, { timeout: 10_000 }).toBe(true);
-    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, runs: 0, passed: 1, failed: ["units"], asks: 0, isOver: true, since: expect.any(Number), says: "1 of 2 checks failed" }]);
+    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, runs: 0, passed: 1, failed: ["units"], asks: 0, isOver: true, since: expect.any(Number), says: "1 of 2 checks failed", isNews: true }]);
     expect(told.map(([now]) => (now ? `${now.done} of ${now.total}` : "-"))).toEqual(["-", "0 of 2", "1 of 2", "2 of 2"]);
     const count = hub.asked.length;
     await new Promise((done) => setTimeout(done, 100));
@@ -314,6 +314,82 @@ describe("the checks of a branch", () => {
     expect(checks.list()).toMatchObject([{ sessionId: "a", sha, total: 5, done: 3, runs: 1, failed: ["deploy", "mac"], isOver: false }]);
     await expect.poll(() => checks.list()[0].passed, { timeout: 5_000 }).toBe(3);
     expect(checks.list()).toMatchObject([{ total: 4, failed: ["mac"], says: "1 of 4 checks failed" }]);
+  });
+
+  describe("that somebody wants to pass", () => {
+    const FAILS = [run("units", "failure")];
+    /** A push, and what is said once its checks are over. */
+    const pushAgain = async (checks: InstanceType<typeof Checks>) => {
+      const sha = commit("again");
+      pushed(sha);
+      await checks.look({ sessionId: "a", cwd: shop });
+      await expect.poll(() => checks.list().find((one) => one.sha === sha)?.isOver, { timeout: 5_000 }).toBe(true);
+      return checks.list()[0];
+    };
+
+    it("go to an agent by themselves, three times at most", async () => {
+      const checks = checksWith(github(FAILS));
+      const first = await pushAgain(checks);
+      expect(first).toMatchObject({ isNews: true });
+      expect(first).not.toHaveProperty("keeps");
+      await checks.keep({ sessionId: "a", cwd: shop, isOn: true });
+      expect(checks.list()).toMatchObject([{ sha: first.sha, keeps: 3, isNews: false }]);
+      expect(await checks.of({ cwd: shop })).toMatchObject({ keeps: true });
+      for (const keeps of [2, 1]) {
+        checks.putAway({ top: shop, sha: checks.list()[0].sha, isHanded: true });
+        expect(checks.list()).toEqual([]);
+        expect(await pushAgain(checks)).toMatchObject({ keeps, isNews: false });
+      }
+      checks.putAway({ top: shop, sha: checks.list()[0].sha, isHanded: true });
+      const last = await pushAgain(checks);
+      expect(last).toMatchObject({ failed: ["units"], isNews: true });
+      expect(last).not.toHaveProperty("keeps");
+    });
+
+    it("are news when nobody takes them, and then still go to an agent", async () => {
+      const checks = checksWith(github(FAILS));
+      await pushAgain(checks);
+      await checks.keep({ sessionId: "a", cwd: shop, isOn: true });
+      expect(checks.list()).toMatchObject([{ keeps: 3, isNews: false }]);
+      await expect.poll(() => checks.list()[0].isNews, { timeout: 5_000 }).toBe(true);
+      expect(checks.list()).toMatchObject([{ keeps: 3 }]);
+    });
+
+    it("are left alone again once they have passed, or somebody has put them away or changed their mind", async () => {
+      const hub = github(FAILS);
+      const checks = checksWith(hub);
+      const isKept = async () => "keeps" in (await pushAgain(checks));
+      await pushAgain(checks);
+      const keep = (isOn: boolean) => checks.keep({ sessionId: "a", cwd: shop, isOn });
+      await keep(true);
+      expect(await isKept()).toBe(true);
+      await keep(false);
+      expect(checks.list()).toMatchObject([{ isNews: true }]);
+      expect(await isKept()).toBe(false);
+      await keep(true);
+      checks.putAway({ top: shop, sha: checks.list()[0].sha });
+      expect(await isKept()).toBe(false);
+      await keep(true);
+      hub.answers.splice(0, 1, [run("units", "success")]);
+      expect(await pushAgain(checks)).toMatchObject({ says: "The check passed", isNews: true });
+      expect(checks.list()[0]).not.toHaveProperty("keeps");
+      hub.answers.splice(0, 1, FAILS);
+      expect(await isKept()).toBe(false);
+    });
+
+    it("are wanted before they have run, and after a restart too", async () => {
+      const sha = commit("one");
+      pushed(sha);
+      const before = checksWith(github([run("units", null)]));
+      await before.keep({ sessionId: "a", cwd: shop, isOn: true });
+      await expect.poll(() => before.list()).toMatchObject([{ sessionId: "a", sha, keeps: 3, isOver: false, isNews: false }]);
+      await expect.poll(() => fs.readFileSync(path.join(folder, "following.json"), "utf8")).toContain('"keeps":3');
+      before.close();
+      const after = checksWith(github(FAILS));
+      await after.open();
+      await expect.poll(() => after.list()).toMatchObject([{ keeps: 3, isOver: true, isNews: false }]);
+      expect(await pushAgain(after)).toMatchObject({ keeps: 3 });
+    });
   });
 
   it("say why GitHub does not start them again", async () => {

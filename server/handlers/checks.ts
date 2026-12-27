@@ -1,10 +1,10 @@
 import path from "path";
 import { Checks, type Asked, type Followed } from "../../shared/checks.cjs";
 import { sshSessionIds } from "./ssh.js";
-import { getCwd, getSessionOwners } from "./terminal.js";
+import { getCwd, getSessionOwners, isBegun } from "./terminal.js";
 
 export function createChecks(data: string, tell: (list: Followed[]) => void) {
-  const engine = new Checks({ folder: path.join(data, "checks"), tell, pace: Number(process.env.TRON_TEST_PACE) || 1 });
+  const engine = new Checks({ folder: path.join(data, "checks"), tell, isBegun, pace: Number(process.env.TRON_TEST_PACE) || 1 });
   void engine.open();
   return {
     list: () => engine.list(),

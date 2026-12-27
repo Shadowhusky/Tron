@@ -43,6 +43,7 @@ import { TabWheel, type WheelItem } from "../ui/TabWheel";
 import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
+import { KeepsFixing } from "../../features/checks/KeepsFixing";
 import { Notices } from "./Notices";
 import { Overview } from "./Overview";
 import { Sidebar } from "./Sidebar";
@@ -345,6 +346,7 @@ export function AppShell() {
       <UpdateDialog />
       <WindowClose />
       {confirmDialog}
+      <KeepsFixing />
       <Toast />
     </div>
   );

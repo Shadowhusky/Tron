@@ -137,6 +137,8 @@ const calls = {
   },
   /** When somebody has typed a text there last. */
   wroteAt: (id: string) => outputs.get(id)?.says.wroteAt ?? 0,
+  /** Whether somebody has begun a line there and not sent it. */
+  isBegun: (id: string) => outputs.get(id)?.says.isBegun ?? false,
   /** What stands at the bottom of its screen. */
   shows: (id: string, lines: number) => outputs.get(id)?.picture.shows(lines) ?? "",
   cwd: (id: string) => folders.get(id)?.get() ?? null,

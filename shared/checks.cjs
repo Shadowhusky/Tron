@@ -28,6 +28,10 @@ const MOST_TIMES = 800;
 /** Everything that is through stays for so long, for a phone that comes later. */
 const KEPT_MS = 24 * 60 * MINUTE;
 const WEEK_MS = 7 * 24 * 60 * MINUTE;
+/** So often an agent gets by itself what has failed, where somebody wants that. */
+const ROUNDS = 3;
+/** When none has taken it by then, somebody should know. */
+const TAKEN_MS = 2 * MINUTE;
 const PAGE = 100;
 const MOST_PAGES = 3;
 const MOST_LOGS = 5;
@@ -211,24 +215,29 @@ function endOf(log) {
   return { text: all.join("\n"), end: text.slice(-END_LINES).join("\n") };
 }
 
+const keyOf = ({ top, branch }) => `${top}\n${branch}`;
 const fileNameOf = (name) => name.replace(/[^\w.-]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "check";
 
 /** Follows what was pushed from sessions until nobody has to do anything about it. `tell` hears the whole list with everything new. */
 class Checks {
   #ask;
   #tell;
+  #isBegun;
   #folder;
   #env;
   /** The last push of every branch that was followed, also when somebody has put it away. */
   #known = new Map();
   #followed = new Map();
+  /** The branches where an agent gets by itself what fails, and how often still. */
+  #keeps = new Map();
   #asked = new Map();
   #pace;
   #opened;
   #writing = Promise.resolve();
 
-  /** `pace` makes all waiting shorter, for tests. */
-  constructor({ folder, tell = () => {}, ask = askGh, pace = 1 }) {
+  /** `isBegun` says whether a line stands in a session that somebody has not sent. `pace` makes all waiting shorter, for tests. */
+  constructor({ folder, tell = () => {}, ask = askGh, isBegun = () => false, pace = 1 }) {
+    this.#isBegun = isBegun;
     this.#pace = pace;
     this.#folder = folder;
     this.#env = plainEnv(path.join(folder, "home"));
@@ -241,13 +250,14 @@ class Checks {
     return (this.#opened ??= readText(path.join(this.#folder, "following.json")).then((text) => {
       for (const { key, place, since, said } of JSON.parse(text ?? "[]")) {
         if (Date.now() - since > WEEK_MS) continue;
+        if (said?.keeps) this.#keeps.set(key, said.keeps);
         this.#known.set(key, place.sha);
         void this.#follow(key, place, { since, said });
       }
     }).catch(() => {}));
   }
 
-  #keep() {
+  #save() {
     const goesOn = [...this.#followed].flatMap(([key, { place, since, said }]) => (isSettled(said) ? [] : [{ key, place, since, said }]));
     this.#writing = this.#writing.then(() => writeFileLater(path.join(this.#folder, "following.json"), JSON.stringify(goesOn))).catch(() => {});
   }
@@ -285,7 +295,7 @@ class Checks {
     if (!found?.host) return;
     const place = isPush && !found.sha ? { ...found, sha: found.head, pushedAt: Date.now() } : found;
     if (!place.sha || !(Date.now() - place.pushedAt < RECENT_MS)) return;
-    const key = `${place.top}\n${place.branch}`;
+    const key = keyOf(place);
     if (this.#known.get(key) === place.sha) return;
     this.#known.set(key, place.sha);
     void this.#follow(key, { ...place, sessionId });
@@ -298,14 +308,15 @@ class Checks {
   async #follow(key, place, { since = Date.now(), said = null, found, gone = new Set() } = {}) {
     const began = Date.now();
     const passed = () => (Date.now() - began) / this.#pace;
-    const mine = { place, since, said };
+    const mine = { key, place, since, said };
     const isMine = () => this.#followed.get(key) === mine;
     const drop = () => isMine() && this.#drop(key);
     this.#followed.set(key, mine);
     if (found) this.#say(mine, found);
     else {
-      this.#keep();
+      this.#save();
       this.#tell(this.list());
+      if (said) this.#tellOf(mine, said);
     }
     const next = (often) => often.find(([until]) => passed() < until)[1];
     for (let wait = FIRST_MS, times = 0, refused = 0; times < MOST_TIMES; times++) {
@@ -335,9 +346,22 @@ class Checks {
     const inState = (wanted) => checks.filter(({ state }) => state === wanted);
     const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length };
     const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: mine.since, ...numbers, says: sayChecks(numbers) };
-    if (JSON.stringify(now) === JSON.stringify(mine.said)) return;
-    mine.said = now;
-    this.#keep();
+    if (isSettled(now)) this.#keeps.delete(mine.key);
+    this.#tellOf(mine, now);
+  }
+
+  /** What an agent gets by itself is only news when none takes it. */
+  #tellOf(mine, { keeps: _, isNews: __, ...now }) {
+    const keeps = this.#keeps.get(mine.key);
+    const hasFailed = now.failed.length > 0;
+    if (keeps && hasFailed && now.isOver) mine.late ??= setTimeout(() => {
+      mine.isLate = true;
+      if (this.#followed.get(mine.key) === mine) this.#tellOf(mine, mine.said);
+    }, TAKEN_MS * this.#pace).unref?.() ?? true;
+    const said = { ...now, ...(keeps && { keeps }), isNews: hasFailed ? !keeps || !!mine.isLate : now.isOver };
+    if (JSON.stringify(said) === JSON.stringify(mine.said)) return;
+    mine.said = said;
+    this.#save();
     this.#tell(this.list());
   }
 
@@ -353,13 +377,36 @@ class Checks {
 
   #drop(key) {
     if (!this.#followed.delete(key)) return;
-    this.#keep();
+    this.#save();
     this.#tell(this.list());
   }
 
-  /** Somebody has seen it, or has handed it on. */
-  putAway({ top, sha }) {
-    for (const [key, { said }] of this.#followed) if (said?.top === top && said.sha === sha) this.#drop(key);
+  /** Somebody has seen it, or it was handed on: `isHanded`. */
+  putAway({ top, sha, isHanded = false }) {
+    for (const [key, { said }] of this.#followed) {
+      if (said?.top !== top || said.sha !== sha) continue;
+      const left = isHanded ? (this.#keeps.get(key) ?? 0) - 1 : 0;
+      if (left > 0) this.#keeps.set(key, left);
+      else this.#keeps.delete(key);
+      this.#drop(key);
+    }
+  }
+
+  /** Whether an agent gets by itself what fails on this branch, until everything has passed. */
+  async keep({ sessionId, cwd, isOn }) {
+    await this.open();
+    const found = await this.#where(cwd);
+    const sha = found?.sha ?? found?.head;
+    if (!found?.host || !sha) return;
+    const key = keyOf(found);
+    if (isOn) this.#keeps.set(key, ROUNDS);
+    else this.#keeps.delete(key);
+    const mine = this.#followed.get(key);
+    if (mine?.said) this.#tellOf(mine, mine.said);
+    else if (isOn && !mine) {
+      this.#known.set(key, sha);
+      void this.#follow(key, { ...found, sha, sessionId });
+    }
   }
 
   /** All checks of what was pushed last from the branch in this folder. `why` says why there are none. */
@@ -372,7 +419,7 @@ class Checks {
     try {
       const answer = await this.#checksOf(place);
       this.#hear(place, answer);
-      return { ...about, checks: answer.checks, mayRepeat: repeatable(answer.checks).length > 0 };
+      return { ...about, checks: answer.checks, mayRepeat: repeatable(answer.checks).length > 0, keeps: this.#keeps.has(keyOf(place)) };
     } catch (error) {
       if (!(error instanceof ChecksError)) throw error;
       // GitHub does not know what is only here.
@@ -396,7 +443,7 @@ class Checks {
       const again = repeatable(checks);
       const runs = [...new Set(again.map(({ run }) => run))];
       await Promise.all(runs.map((run) => this.#ask(place.host, `repos/${place.repo}/actions/runs/${run}/rerun-failed-jobs`, { method: "POST", as: "text" })));
-      const key = `${place.top}\n${place.branch}`;
+      const key = keyOf(place);
       this.#known.set(key, sha);
       const found = { checks: checks.map((check) => (again.includes(check) ? { ...check, state: "waits" } : check)), isOver: isDone && !runs.length };
       void this.#follow(key, { sessionId, ...place }, { found, gone: new Set(again.map(({ job }) => job)) });
@@ -440,14 +487,16 @@ class Checks {
   }
 
   /** What a page asks. `cwdOf` says where a session is, and nothing for one on another computer. */
-  async answer({ act, sessionId, top, sha, isPush }, cwdOf) {
+  async answer({ act, sessionId, top, sha, isPush, isOn, isHanded }, cwdOf) {
     if (act === "list") return this.list();
-    if (act === "away") return this.putAway({ top, sha });
+    if (act === "away") return this.putAway({ top, sha, isHanded });
     const cwd = await cwdOf(sessionId);
     if (act === "look") return this.look({ sessionId, cwd, isPush });
     if (act === "of") return this.of({ cwd });
     if (act === "logs") return this.logs({ cwd, sha });
     if (act === "repeat") return this.repeat({ sessionId, cwd, sha });
+    if (act === "keep") return this.keep({ sessionId, cwd, isOn });
+    if (act === "isFree") return !!cwd && !(await this.#isBegun(sessionId));
     throw new Error(`Unknown question about checks: ${act}`);
   }
 

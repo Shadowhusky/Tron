@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ChevronDown, Square } from "lucide-react";
+import { ChevronDown, Repeat, Square } from "lucide-react";
 import { Menu, MenuItem, MenuRule } from "../../components/ui/Menu";
 import { useConfig } from "../../contexts/ConfigContext";
 import { formatHotkey } from "../../hooks/useHotkey";
@@ -38,10 +38,11 @@ interface KeyProps {
   onSteer: () => void;
   onStop: () => void;
   onAway: () => void;
+  onKeepFixing?: () => void;
 }
 
 /** Says what happens next and does it. The small key beside it changes what that is. */
-export const Key = memo(function Key({ state, choice, to, two, filled, working, onPress, onChoose, onSteer, onStop, onAway }: KeyProps) {
+export const Key = memo(function Key({ state, choice, to, two, filled, working, onPress, onChoose, onSteer, onStop, onAway, onKeepFixing }: KeyProps) {
   const { hotkeys } = useConfig();
   const hints: Partial<Record<Act, string>> = {
     run: formatHotkey(hotkeys.forceCommand),
@@ -74,6 +75,12 @@ export const Key = memo(function Key({ state, choice, to, two, filled, working, 
           </button>
         }
       >
+        {onKeepFixing && (
+          <>
+            <MenuItem icon={Repeat} testId="key-option-keep" onSelect={onKeepFixing}>Fix and push until they pass</MenuItem>
+            <MenuRule />
+          </>
+        )}
         {working ? (
           <>
             <MenuItem disabled={!filled} hint={formatHotkey("enter")} testId="key-option-queue" onSelect={onPress}>Do it when this is done</MenuItem>

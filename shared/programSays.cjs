@@ -16,6 +16,8 @@ const ANSWER = /^\x1b(?:\[[?>\d;]*[cnRtuIOy]|[\]P])/;
 const isAnswer = (data) => ANSWER.test(data);
 /** Keys for a menu are none, also when they are its numbers. */
 const isText = (data) => !/^\d$/.test(data) && /[^\x00-\x20\x7f]/.test(data.replace(/\x1b(?:\[[\d;?<]*[A-Za-z~]|O[A-Z]|[^])/g, ""));
+/** Sends a line, or takes it away. */
+const ENDS_LINE = /[\r\x03\x04\x15]$/;
 /** Ended with ⌃C, here and on Windows. */
 const STOPPED = new Set([130, -1073741510, 3221225786]);
 
@@ -35,6 +37,7 @@ class ProgramSays {
   #last = null;
   #typedAt = 0;
   #wroteAt = 0;
+  #isBegun = false;
   #isAgents = false;
   #isAgentsTurn = false;
   /** The last one with a sign, and what followed without one. */
@@ -62,6 +65,7 @@ class ProgramSays {
     if (isAnswer(data)) return;
     this.#typedAt = Date.now();
     if (isText(data)) this.#wroteAt = this.#typedAt;
+    this.#isBegun = !ENDS_LINE.test(data) && (this.#isBegun || isText(data));
     if (data.includes("\r")) this.#isAgentsTurn = false;
   }
 
@@ -94,6 +98,11 @@ class ProgramSays {
   /** When somebody has typed a text there last. */
   get wroteAt() {
     return this.#wroteAt;
+  }
+
+  /** Somebody has begun a line and has not sent it. Whatever is typed now would become a part of it. */
+  get isBegun() {
+    return this.#isBegun;
   }
 
   /** What runs, as it was typed, since when, and whether an agent has typed it. Null at the prompt. */

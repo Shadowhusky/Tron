@@ -45,6 +45,7 @@ import { useCovered, useFitNow, useLift, useOneResize, useThreadWidth } from "..
 import { useSwipe } from "../../hooks/useSwipe";
 import { aiService, isProviderUsable } from "../../services/ai";
 import { getRecentCompletedBlocks, type Block } from "../../services/blocks";
+import { keepFixing } from "../../services/checks";
 import { actInApp } from "../../services/conversations";
 import { setFocusedSession } from "../../services/panelFocus";
 import { useNotKept } from "../../services/notKept";
@@ -715,6 +716,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onNew={startOver}
         onTwo={two.letTwoTry}
         onNext={() => (two.tries ? two.compare(true) : fixer.current?.fix())}
+        onKeepFixing={failed && (() => void keepFixing(sessionId, true).catch(() => {}))}
       />
       <PaneMenu sessionId={sessionId} asked={asked} onClose={() => setAsked(null)} onSelectText={() => setSelecting(readViewportText(sessionId))} />
     </div>
