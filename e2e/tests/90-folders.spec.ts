@@ -35,7 +35,8 @@ async function open() {
 }
 
 test("one that is left right away knows where its shell has gone", async () => {
-  await typeInTerminal(page, onWindows ? `cd ${quoted(project.top)}; Read-Host` : `cd ${quoted(project.top)} && cat`);
+  // PowerShell says where it is only at its prompt.
+  await typeInTerminal(page, `cd ${quoted(project.top)}${onWindows ? "" : " && cat"}`);
   await page.getByTestId("tab-create").click();
   const rows = page.locator(".session-row");
   await expect(rows.nth(1)).toHaveAttribute("data-here");

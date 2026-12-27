@@ -59,6 +59,8 @@ test("a file that is gone is said to be gone", async ({ page }) => {
   const show = page.getByRole("menuitem", { name: /^Show in/ });
   await expect(show).toBeVisible();
   await project.clean();
+  // On Windows a file can be there for a moment after it was deleted.
+  await expect.poll(() => project.read("src/cart.ts")).toBeNull();
   await show.click();
   await expect(page.getByText("cart.ts is not there any more.")).toBeVisible();
 });

@@ -73,6 +73,8 @@ test("its changes are read line by line, and a comment goes back to it", async (
   const index = fs.statSync(path.join(shop, ".git/index")).mtimeMs;
   await type(REQUEST);
   await expect(count()).toHaveText("+5 −4", { timeout: 30_000 });
+  // The stand-in hears nothing while it works.
+  await expectScreen(screen(), 30_000).toContain("All 214 tests pass.");
   await count().click();
   await expect(files()).toHaveText(["src/cart.ts", "src/invoice.ts", "src/notes.md", "src/prices.ts"]);
   await expect(sheet().locator(".change-line", { hasText: "price30 = 31" })).toBeVisible();
