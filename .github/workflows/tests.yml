@@ -48,6 +48,31 @@ jobs:
       - run: npm run build
       - run: npx tsc -p e2e/tsconfig.json
       - run: npx vitest run
+  # The same tests as with the stand-in for a server, against the SSH server that most servers have.
+  server:
+    if: ${{ !inputs.only }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Somebody whose home folder may be emptied
+        run: |
+          sudo useradd -m -s /bin/bash sam
+          sudo usermod -d /home/sam/home sam
+          sudo touch /home/sam/.emptied-by-tests
+          echo sam:x | sudo chpasswd
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -p 2222 -o PasswordAuthentication=yes -o MaxStartups=100
+          sudo chmod a+x "$HOME"
+          sudo chown -R sam .
+      - run: sudo -u sam env "PATH=$PATH" HOME=/home/sam/home GITHUB_ACTIONS=true "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" TRON_REAL_SSH=2222 node_modules/.bin/vitest run src/__tests__/serverDisk.test.ts src/__tests__/sshKeeper.test.ts
   app:
     strategy:
       fail-fast: false

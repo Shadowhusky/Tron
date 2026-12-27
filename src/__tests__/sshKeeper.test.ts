@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { SSHSession, type Ending } from "../../shared/sshSession.cjs";
-import { startComputer } from "./fixtures/computer";
+import { realPort, startComputer } from "./fixtures/computer";
 import { windows } from "./fixtures/shells";
 
 type Computer = Awaited<ReturnType<typeof startComputer>>;
@@ -158,7 +158,7 @@ sys.stdout.write("\x1b[?1000l\x1b[Hthe end"); sys.stdout.flush(); sys.stdin.read
     await expect.poll(() => late.ends).toMatchObject([{ exitCode: 4, lost: false }]);
   });
 
-  it("is a usual one where that is not possible, or nobody wants it", async () => {
+  it.skipIf(realPort)("is a usual one where that is not possible, or nobody wants it", async () => {
     for (const options of [{}, { hangsUp: true }]) {
       computer = await startComputer({ ...options, onShell: (terminal) => void terminal.write("hello\r\n$ ") });
       for (const name of [newName(), undefined, "../../etc/passwd"]) {
