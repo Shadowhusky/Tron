@@ -56,7 +56,7 @@ export function Agent() {
       )}
       <SwitchRow
         label="Follow the checks on GitHub"
-        note="After a push Tron asks GitHub, with your own gh, how the checks go. It says when they are through, and hands the logs of what failed to your agent."
+        note="After a push Tron asks GitHub, with your own gh, how the checks go, and says when they are through. When one has failed, Fix gives your agent the logs."
         on={config.followChecks !== false}
         testId="toggle-followChecks"
         onChange={(followChecks) => updateConfig({ followChecks })}
