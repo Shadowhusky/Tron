@@ -58,11 +58,11 @@ test("a file that is gone is said to be gone", async ({ page }) => {
   await clickRow(page, "src/cart.ts");
   const show = page.getByRole("menuitem", { name: /^Show in/ });
   await expect(show).toBeVisible();
-  await project.clean();
-  // On Windows a file can be there for a moment after it was deleted.
-  await expect.poll(() => project.read("src/cart.ts")).toBeNull();
+  // Windows keeps the whole folder for as long as the shell stands in it.
+  fs.rmSync(project.at("src/cart.ts"));
   await show.click();
   await expect(page.getByText("cart.ts is not there any more.")).toBeVisible();
+  await project.clean();
 });
 
 test("an open file follows what an agent writes, and keeps the place and what was typed", async ({ page }) => {
