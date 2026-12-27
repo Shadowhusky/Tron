@@ -43,8 +43,8 @@ test.beforeEach(async () => {
   github = new GitHub(agents);
   shop = makeShop(agents);
   git("remote", "add", "origin", "https://github.com/sam/shop.git");
-  // What is there already was pushed by somebody else.
-  git("push", "-q", path.join(agents.home, "github/sam/shop.git"), "main");
+  // What is there already came from somebody else. Git notes even a push to the plain address as one from here.
+  git("--git-dir", path.join(agents.home, "github/sam/shop.git"), "fetch", "-q", shop, "main:main");
   git("fetch", "-q", "origin");
   fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({ configured: true, tutorialCompleted: true, desktopNotifications: false, webServer: { enabled: false }, lastVersion: VERSION, theme: "dark" }));
   app = await launchTron(profile, { ...agents.env, TRON_TEST_PACE: "0.03" });
