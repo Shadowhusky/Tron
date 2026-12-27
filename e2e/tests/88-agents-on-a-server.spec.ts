@@ -112,6 +112,19 @@ test("Codex too, and after a restart of Tron the conversation is found again", a
   await expect(talk().locator(".thread-head h3")).toHaveText("Make the totals right", { timeout: 20_000 });
 });
 
+test("one that has reached the limit of its plan goes on there as well", async () => {
+  test.setTimeout(120_000);
+  const until = Math.ceil(Date.now() / 1000 + 30) * 1000;
+  agents.turns({ "Build it": [{ says: "I begin with the cart." }, { limit: { kind: "five_hour", until } }], continue: [{ ends: "It is built." }] });
+  await type("Build it");
+  await expectScreen(screen()).toContain("hit your 5-hour limit");
+  const card = page.locator(".notice[data-kind=limit]");
+  await card.getByRole("button", { name: "Go on then" }).click({ timeout: 20_000 });
+  await expect(card).toHaveCount(0);
+  await expectScreen(screen(), 90_000).toMatch(/continue[^]*It is built\./);
+  expect(agents.asked()).toEqual(["Build it", "continue"]);
+});
+
 test("on a phone it is a chat as well, through the computer, with its commands and files at hand", async ({ browser }) => {
   await type("Fix the total in the cart");
   await expectScreen(screen(), 15_000).toContain("was taken twice");
