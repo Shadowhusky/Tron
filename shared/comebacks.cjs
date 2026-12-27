@@ -260,7 +260,7 @@ class Comebacks {
   }
 
   async #comesBackWith(session, shell, prompt, running, front, isLast) {
-    const conversation = await conversationAmong(front, isLast);
+    const conversation = await conversationAmong(front, { isHurried: isLast });
     if (conversation) {
       const isInside = conversation.parent !== shell.pid;
       const goesOn = lineFor({ ...conversation, typed: running?.command, ...(isInside && { started: undefined }) }, session.kind);

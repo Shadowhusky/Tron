@@ -1,4 +1,5 @@
 import type { AgentCommand } from "./agentCommands.cjs";
+import type { Disk } from "./disk.cjs";
 
 /** The line or the words that bring a program back, and where. */
 export interface Asleep {
@@ -16,11 +17,13 @@ interface Shell {
   asleep?: Asleep | null;
   /** When something was typed there last, or a command began. */
   busyAt?: number;
+  /** Of the computer where it runs, when that is another one. */
+  disk?: Disk;
 }
 /** How an agent writes down what was said. */
 export interface Language {
   isOfUse(beginning: string): boolean;
-  readLine(line: string): Said[];
+  readLine(line: string, disk?: Disk): Said[];
   picturesIn(line: string): (SaidPicture | { path: string } | null)[];
 }
 export interface SaidPicture {
@@ -109,9 +112,15 @@ export interface LastWords {
   /** Somebody has asked for it, and the agent has not said anything since. */
   isAsked?: true;
 }
-export function readBefore(file: string, end: number, language: Language): Promise<Omit<Answer, "key" | "cwd">>;
-export function readLast(file: string, language: Language, isWhole?: boolean): Promise<LastWords | null>;
-export function readAfter(file: string, from: number, language: Language): Promise<Pick<Answer, "to" | "said">>;
+/** Where a conversation is kept. */
+interface Where {
+  file: string;
+  language: Language;
+  disk?: Disk;
+}
+export function readBefore(where: Where, end: number): Promise<Omit<Answer, "key" | "cwd">>;
+export function readLast(where: Where, isWhole?: boolean): Promise<LastWords | null>;
+export function readAfter(where: Where, from: number): Promise<Pick<Answer, "to" | "said">>;
 export class Transcripts {
   constructor(find: (sessionId: string) => Shell | null | undefined | Promise<Shell | null | undefined>, folderOf?: (sessionId: string) => string | null | undefined | Promise<string | null | undefined>);
   openIn(sessionIds: string[]): Promise<Map<string, string>>;

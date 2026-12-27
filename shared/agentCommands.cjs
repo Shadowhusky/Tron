@@ -1,10 +1,7 @@
 // What somebody can call in Claude Code or Codex with a slash: their own skills and commands, those of the project and of
 // plugins, and some that are always there. Both look for them in the same places every time they start, see
 // code.claude.com/docs/en/skills and learn.chatgpt.com/docs/build-skills.
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { foldersOf } = require("./project.cjs");
+const { HERE, textOf } = require("./disk.cjs");
 
 /** So much of a file has everything that it says about itself. */
 const HEAD = 8 * 1024;
@@ -57,19 +54,8 @@ const CODEX_ON_SCREEN = [
 const always = (lists) => lists.flatMap((list, i) => list.map(([name, about, hint]) => ({ name: `/${name}`, about, ...(hint && { hint }), ...(i && { onScreen: true }) })));
 const ALWAYS = { claude: always([CLAUDE, CLAUDE_ON_SCREEN]), codex: always([CODEX, CODEX_ON_SCREEN]) };
 
-const list = (folder) => fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
-const readJson = (file) => fs.promises.readFile(file, "utf8").then(JSON.parse).catch(() => ({}));
-async function headOf(file) {
-  const handle = await fs.promises.open(file).catch(() => null);
-  try {
-    const { buffer, bytesRead } = (await handle?.read(Buffer.alloc(HEAD), 0, HEAD, 0)) ?? {};
-    return buffer ? buffer.toString("utf8", 0, bytesRead) : null;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close();
-  }
-}
+const readJson = (disk, file) => textOf(disk, file).then(JSON.parse).catch(() => ({}));
+const headOf = (disk, file) => disk.read(file, 0, HEAD).then((bytes) => bytes.toString("utf8"), () => null);
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 /** Plain, in quotes, or in lines of its own below `>` or `|`. */
@@ -97,8 +83,8 @@ const canBeTyped = (name) => /^[^\s<>\p{C}]+$/u.test(name);
 const isNo = (value) => /^(?:false|no|off|0)$/i.test(value ?? "");
 const cut = (text) => (text.length > LONGEST ? `${text.slice(0, LONGEST)}…` : text);
 /** One file, as somebody can call it. Null where it is not meant for that. */
-async function commandIn(file, nameFor) {
-  const text = await headOf(file);
+async function commandIn(disk, file, nameFor) {
+  const text = await headOf(disk, file);
   if (text === null) return null;
   const about = aboutIn(text);
   const name = nameFor(about);
@@ -108,24 +94,25 @@ async function commandIn(file, nameFor) {
 const all = async (commands) => (await Promise.all(commands)).flat().filter(Boolean);
 
 /** Each folder there has a SKILL.md. It is called by the name in it, or by that of its folder. */
-const skillsIn = async (folder, sign) =>
-  all((await list(folder)).map((one) => commandIn(path.join(folder, one.name, "SKILL.md"), ({ name }) => sign + (name || one.name))));
+const skillsIn = async (disk, folder, sign) =>
+  all((await disk.list(folder)).map((one) => commandIn(disk, disk.path.join(folder, one.name, "SKILL.md"), ({ name }) => sign + (name || one.name))));
 /** Each text there is one. What is in a folder has its name in front. */
-const commandsIn = async (folder, sign, depth = 3) =>
-  all((await list(folder)).map((one) => {
-    const at = path.join(folder, one.name);
-    if (one.isDirectory()) return depth ? commandsIn(at, `${sign}${one.name}:`, depth - 1) : [];
-    return one.name.endsWith(".md") ? commandIn(at, () => sign + one.name.slice(0, -3)) : null;
+const commandsIn = async (disk, folder, sign, depth = 3) =>
+  all((await disk.list(folder)).map((one) => {
+    const at = disk.path.join(folder, one.name);
+    if (one.isFolder) return depth ? commandsIn(disk, at, `${sign}${one.name}:`, depth - 1) : [];
+    return one.name.endsWith(".md") ? commandIn(disk, at, () => sign + one.name.slice(0, -3)) : null;
   }));
 
 const several = (paths) => (typeof paths === "string" ? [paths] : Array.isArray(paths) ? paths : []);
 /** A plugin says in its manifest what it is called, and can name other places for what it brings. */
-async function pluginIn(folder, id) {
-  const { name = id.split("@")[0], commands, skills } = await readJson(path.join(folder, ".claude-plugin", "plugin.json"));
+async function pluginIn(disk, folder, id) {
+  const { path } = disk;
+  const { name = id.split("@")[0], commands, skills } = await readJson(disk, path.join(folder, ".claude-plugin", "plugin.json"));
   const inside = (paths) => paths.map((one) => path.join(folder, one));
-  const files = (places) => all(places.map((at) => (at.endsWith(".md") ? commandIn(at, () => `/${name}:${path.basename(at, ".md")}`) : commandsIn(at, `/${name}:`))));
+  const files = (places) => all(places.map((at) => (at.endsWith(".md") ? commandIn(disk, at, () => `/${name}:${path.basename(at, ".md")}`) : commandsIn(disk, at, `/${name}:`))));
   return all([
-    ...inside(["skills", ...several(skills)]).map((at) => skillsIn(at, `/${name}:`)),
+    ...inside(["skills", ...several(skills)]).map((at) => skillsIn(disk, at, `/${name}:`)),
     files(inside(commands ? several(commands) : ["commands"])),
   ]);
 }
@@ -133,19 +120,21 @@ async function pluginIn(folder, id) {
 /** The first one of a name holds, as it does in Claude Code. */
 const once = (commands) => [...new Map([...commands].reverse().map((one) => [one.name, one])).values()].reverse().slice(0, MOST);
 
-async function forClaude({ cwd, home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude") }) {
-  const project = (await foldersOf(cwd)).map((folder) => path.join(folder, ".claude")).reverse();
+async function forClaude({ cwd, home: named }, disk = HERE) {
+  const { path } = disk;
+  const home = named ?? (disk.variable("CLAUDE_CONFIG_DIR") || path.join(await disk.home(), ".claude"));
+  const project = (await disk.foldersOf(cwd)).map((folder) => path.join(folder, ".claude")).reverse();
   const places = [home, ...project.filter((folder) => folder !== home)];
-  const settings = await Promise.all([path.join(home, "settings.json"), ...[...project].reverse().flatMap((at) => [path.join(at, "settings.json"), path.join(at, "settings.local.json")])].map(readJson));
+  const settings = await Promise.all([path.join(home, "settings.json"), ...[...project].reverse().flatMap((at) => [path.join(at, "settings.json"), path.join(at, "settings.local.json")])].map((file) => readJson(disk, file)));
   const merged = (field) => Object.assign({}, ...settings.map((one) => one?.[field]));
   const [isOn, overrides] = [merged("enabledPlugins"), merged("skillOverrides")];
-  const { plugins = {} } = await readJson(path.join(home, "plugins", "installed_plugins.json"));
+  const { plugins = {} } = await readJson(disk, path.join(home, "plugins", "installed_plugins.json"));
   const installed = Object.entries(plugins).flatMap(([id, places]) => (isOn[id] === true ? [places].flat().slice(-1).map(({ installPath }) => [installPath, id]) : []));
   const own = await all([
-    ...places.map((at) => skillsIn(path.join(at, "skills"), "/")),
-    ...places.map((at) => commandsIn(path.join(at, "commands"), "/")),
+    ...places.map((at) => skillsIn(disk, path.join(at, "skills"), "/")),
+    ...places.map((at) => commandsIn(disk, path.join(at, "commands"), "/")),
   ]);
-  const brought = await all(installed.map(([folder, id]) => (folder ? pluginIn(folder, id) : [])));
+  const brought = await all(installed.map(([folder, id]) => (folder ? pluginIn(disk, folder, id) : [])));
   return once([...own.filter(({ name }) => overrides[name.slice(1)] !== "off"), ...ALWAYS.claude, ...brought]);
 }
 
@@ -153,12 +142,15 @@ async function forClaude({ cwd, home = process.env.CLAUDE_CONFIG_DIR || path.joi
 const switchedOff = (settings) =>
   [...settings.matchAll(/^\[\[skills\.config\]\]([^[]*)/gm)].flatMap(([, one]) => (/^\s*enabled\s*=\s*false/m.test(one) ? [/^\s*(?:name|path)\s*=\s*["'](.+?)["']/m.exec(one)?.[1]] : []));
 
-async function forCodex({ cwd, home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex") }) {
-  const project = (await foldersOf(cwd)).reverse();
-  const places = [...project.map((at) => path.join(at, ".agents", "skills")), path.join(os.homedir(), ".agents", "skills"), path.join(home, "skills"), path.join(home, "skills", ".system"), "/etc/codex/skills"];
-  const off = switchedOff(await fs.promises.readFile(path.join(home, "config.toml"), "utf8").catch(() => ""));
-  const skills = await all([...new Set(places)].map((at) => skillsIn(at, "$")));
-  const prompts = (await commandsIn(path.join(home, "prompts"), "/prompts:", 0));
+async function forCodex({ cwd, home: named }, disk = HERE) {
+  const { path } = disk;
+  const person = await disk.home();
+  const home = named ?? (disk.variable("CODEX_HOME") || path.join(person, ".codex"));
+  const project = (await disk.foldersOf(cwd)).reverse();
+  const places = [...project.map((at) => path.join(at, ".agents", "skills")), path.join(person, ".agents", "skills"), path.join(home, "skills"), path.join(home, "skills", ".system"), "/etc/codex/skills"];
+  const off = switchedOff(await textOf(disk, path.join(home, "config.toml")).catch(() => ""));
+  const skills = await all([...new Set(places)].map((at) => skillsIn(disk, at, "$")));
+  const prompts = (await commandsIn(disk, path.join(home, "prompts"), "/prompts:", 0));
   return once([...skills.filter(({ name }) => !off.some((one) => one === name.slice(1) || path.basename(path.dirname(one ?? "")) === name.slice(1))), ...prompts, ...ALWAYS.codex]);
 }
 

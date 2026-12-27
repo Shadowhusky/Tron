@@ -1,12 +1,10 @@
 // What an agent in a terminal and somebody have said to each other, from the file that the agent keeps of it. Such a file
 // can have gigabytes. So it is read from its end, and only what people read goes on from here.
-const fs = require("node:fs");
-const path = require("node:path");
 const { forClaude, forCodex } = require("./agentCommands.cjs");
 const { conversationAmong, conversationIn } = require("./claudeCode.cjs");
 const claudeSays = require("./claudeSays.cjs");
 const codexSays = require("./codexSays.cjs");
-const { programsOn, runs } = require("./programsOn.cjs");
+const { HERE } = require("./disk.cjs");
 const { ProjectFiles } = require("./projectFiles.cjs");
 const { fromFile } = require("./saidPictures.cjs");
 const { withoutMarks } = require("./saidShort.cjs");
@@ -23,13 +21,13 @@ const NEW_LINE = 10;
 const BEGINNING = 160;
 const hasPictures = ({ asks, adds = asks, got = [] }) => adds?.pictures.length > 0 || got.some(({ pictures }) => pictures);
 /** What each line in these bytes says, in the language of an agent, and its place. The bytes begin at `start` in its file. */
-function linesIn(bytes, { isOfUse, readLine }, start) {
+function linesIn(bytes, { language: { isOfUse, readLine }, disk = HERE }, start) {
   const lines = [];
   for (let from = 0, to; (to = bytes.indexOf(NEW_LINE, from)) >= 0; from = to + 1) {
     if (!isOfUse(bytes.toString("latin1", from, Math.min(to, from + BEGINNING)))) continue;
     try {
       const place = start + from;
-      lines.push({ place, said: readLine(bytes.toString("utf8", from, to)).map((one) => (hasPictures(one) ? { ...one, place } : one)) });
+      lines.push({ place, said: readLine(bytes.toString("utf8", from, to), disk).map((one) => (hasPictures(one) ? { ...one, place } : one)) });
     } catch {
       // Half a line, or a new version writes something in another way. Everything else can still be read.
     }
@@ -41,59 +39,52 @@ function lastNumbers(said) {
   const last = said.findLastIndex(({ holds }) => holds);
   return said.filter(({ holds }, at) => !holds || at === last);
 }
-const saidIn = (bytes, language, start) => lastNumbers(linesIn(bytes, language, start).flatMap(({ said }) => said));
+const saidIn = (bytes, where, start) => lastNumbers(linesIn(bytes, where, start).flatMap(({ said }) => said));
 
-async function readBetween(file, from, to) {
-  const handle = await fs.promises.open(file, "r");
-  try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(Math.max(0, to - from)), 0, Math.max(0, to - from), from);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
+const sizeOf = ({ file, disk = HERE }) => disk.sizeOf(file);
+const readBetween = ({ file, disk = HERE }, from, to) => disk.read(file, from, to);
 
 const fillsScreens = (said) => said.length >= LINES || said.filter(({ asks }) => asks).length >= REQUESTS;
 /**
- * The last requests before `end` with everything that followed them, and where that begins. It reads pieces that grow
- * until there are enough. A single line can have megabytes, when a picture stands in it.
+ * Where a conversation is kept is `{ file, language, disk }`. The last requests before `end` with everything that followed
+ * them, and where that begins. It reads pieces that grow until there are enough. A single line can have megabytes, when a
+ * picture stands in it.
  */
-async function readBefore(file, end, language, isEnough = fillsScreens) {
+async function readBefore(where, end, isEnough = fillsScreens) {
   let bytes = Buffer.alloc(0);
   let from = end;
   let found = { from: end, to: end, said: [] };
   for (let piece = PIECE; from > 0 && end - from < MOST; piece *= 2) {
     const next = Math.max(0, from - piece);
-    bytes = Buffer.concat([await readBetween(file, next, from), bytes]);
+    bytes = Buffer.concat([await readBetween(where, next, from), bytes]);
     from = next;
     const start = from ? bytes.indexOf(NEW_LINE) + 1 : 0;
     const stop = bytes.lastIndexOf(NEW_LINE) + 1;
     // Nothing whole yet, but the next look goes on before it.
     if ((from && !start) || stop <= start) found = { from, to: end, said: [] };
-    else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), language, from + start) };
+    else found = { from: from + start, to: from + stop, said: saidIn(bytes.subarray(start, stop), where, from + start) };
     if (isEnough(found.said, end - from)) break;
   }
   return found;
 }
 
 /** What was added since, as far as its lines are whole. */
-async function readAfter(file, from, language) {
-  const { size } = await fs.promises.stat(file);
-  const bytes = await readBetween(file, from, Math.min(size, from + MOST));
+async function readAfter(where, from) {
+  const bytes = await readBetween(where, from, Math.min(await sizeOf(where), from + MOST));
   const stop = bytes.lastIndexOf(NEW_LINE) + 1;
   // A line that is longer than that is passed over, and its rest says nothing.
   if (!stop && bytes.length === MOST) return { to: from + MOST, said: [] };
-  return { to: from + stop, said: saidIn(bytes.subarray(0, stop), language, from) };
+  return { to: from + stop, said: saidIn(bytes.subarray(0, stop), where, from) };
 }
 
 /** The next requests from there on with everything that follows them, where the one after them begins, and whether that is the end. */
-async function readOn(file, from, language) {
-  const { size } = await fs.promises.stat(file);
+async function readOn(where, from) {
+  const size = await sizeOf(where);
   let bytes = Buffer.alloc(0);
   for (let piece = PIECE; ; piece *= 2) {
     const have = from + bytes.length;
-    bytes = Buffer.concat([bytes, await readBetween(file, have, Math.min(size, have + piece))]);
-    const lines = linesIn(bytes, language, from);
+    bytes = Buffer.concat([bytes, await readBetween(where, have, Math.min(size, have + piece))]);
+    const lines = linesIn(bytes, where, from);
     const next = lines.filter(({ said }) => said.some(({ asks }) => asks))[REQUESTS];
     if (next) return { to: next.place, said: lines.filter(({ place }) => place < next.place).flatMap(({ said }) => said) };
     const said = lines.flatMap((line) => line.said);
@@ -112,9 +103,8 @@ const isWords = (one) => !!wordsOf(one)?.trim();
  * `whole`: all of it with its formatting, for whoever wants that. `isOver`: with that its turn was finished. Null when
  * it is too far back.
  */
-async function readLast(file, language, isWhole) {
-  const { size } = await fs.promises.stat(file);
-  const { from, said } = await readBefore(file, size, language, (some, read) => read >= LAST.bytes || some.some(isWords));
+async function readLast(where, isWhole) {
+  const { from, said } = await readBefore(where, await sizeOf(where), (some, read) => read >= LAST.bytes || some.some(isWords));
   const last = said.findLast(isWords);
   if (!last) return from ? null : { text: "" };
   const text = withoutMarks(wordsOf(last)).replace(/\s+/g, " ").trim();
@@ -128,10 +118,10 @@ async function readLast(file, language, isWhole) {
 
 /** No line is longer than that, with all of its pictures. */
 const LONGEST_LINE = 64 * 1024 * 1024;
-async function lineAt(file, from) {
+async function lineAt(where, from) {
   const pieces = [];
   for (let at = from, piece = PIECE; at - from < LONGEST_LINE; at += piece, piece *= 2) {
-    const bytes = await readBetween(file, at, at + piece);
+    const bytes = await readBetween(where, at, at + piece);
     const end = bytes.indexOf(NEW_LINE);
     pieces.push(end < 0 ? bytes : bytes.subarray(0, end));
     if (end >= 0 || bytes.length < piece) break;
@@ -146,21 +136,22 @@ function partsOf(address) {
   return key ? { key, place: Number(place), n: Number(n) } : null;
 }
 /** The picture itself, `{ mediaType, base64 }`, or null when it is gone. */
-async function pictureIn({ file, cwd = "", language }, { place, n }) {
-  const picture = language.picturesIn((await lineAt(file, place)).toString("utf8"))[n];
-  return picture?.path ? fromFile(path.resolve(cwd, picture.path)) : (picture ?? null);
+async function pictureIn(where, { place, n }) {
+  const { cwd = "", language, disk = HERE } = where;
+  const picture = language.picturesIn((await lineAt(where, place)).toString("utf8"))[n];
+  return picture?.path ? fromFile(disk, disk.path.resolve(cwd, picture.path)) : (picture ?? null);
 }
 
 /**
  * What was said in a conversation that need not be open: the last requests up to the line at `place`, or up to the end.
  * With `have` comes what stands behind that, or before it when `earlier`. `isEnd` says that nothing stands behind it.
  */
-async function readPart({ key, file, cwd, language }, { place, have, earlier }) {
-  const { size } = await fs.promises.stat(file);
-  if (have && earlier) return { key, cwd, to: have.to, ...pick(await readBefore(file, have.from, language)) };
-  if (have) return { key, cwd, from: have.from, ...(await readOn(file, have.to, language)) };
-  const end = place === undefined ? size : Math.min(size, place + (await lineAt(file, place)).length + 1);
-  return { key, cwd, ...(await readBefore(file, end, language)), ...(end === size && { isEnd: true }) };
+async function readPart({ key, cwd, ...where }, { place, have, earlier }) {
+  if (have && earlier) return { key, cwd, to: have.to, ...pick(await readBefore(where, have.from)) };
+  if (have) return { key, cwd, from: have.from, ...(await readOn(where, have.to)) };
+  const size = await sizeOf(where);
+  const end = place === undefined ? size : Math.min(size, place + (await lineAt(where, place)).length + 1);
+  return { key, cwd, ...(await readBefore(where, end)), ...(end === size && { isEnd: true }) };
 }
 
 /**
@@ -170,7 +161,10 @@ async function readPart({ key, file, cwd, language }, { place, have, earlier }) 
 const NOTHING_MS = { least: 300, most: 8_000 };
 const holdsNothing = (at, busyAt) => Date.now() - at < Math.min(NOTHING_MS.most, Math.max(NOTHING_MS.least, (at - busyAt) / 2));
 
-/** What the agents in terminals and somebody say to each other. `find(id)` gives the shell of a session and `folderOf(id)` where it is, or promises of them. */
+/**
+ * What the agents in terminals and somebody say to each other. `find(id)` gives the shell of a session, with the `disk` of
+ * its computer when that is another one, and `folderOf(id)` where it is, or promises of them.
+ */
 class Transcripts {
   #find;
   #folderOf;
@@ -187,19 +181,20 @@ class Transcripts {
 
   /** Which conversation the agent in a terminal has now, and where it is kept. It says or notes that itself, and can begin another at any time. */
   async #conversation(id) {
-    const { pid, ptsName, reports = [], busyAt = 0 } = (await this.#find(id)) ?? {};
+    const { pid, ptsName, reports = [], busyAt = 0, disk = HERE } = (await this.#find(id)) ?? {};
     if (!pid) return null;
-    const codex = await codexSays.conversationAmong(reports.filter((report) => runs(report.pid)));
-    if (codex) return { ...codex, language: codexSays };
+    const running = await Promise.all(reports.map((report) => disk.runs(report.pid)));
+    const codex = await codexSays.conversationAmong(reports.filter((_, i) => running[i]), disk);
+    if (codex) return { ...codex, language: codexSays, disk };
     const { shell, agent, at } = this.#known.get(id) ?? {};
     if (shell === pid && !agent && holdsNothing(at, busyAt)) return null;
-    let found = shell === pid && agent && runs(agent.pid) ? await conversationAmong([agent]) : null;
+    let found = shell === pid && agent && (await disk.runs(agent.pid)) ? await conversationAmong([agent], { disk }) : null;
     if (!found) {
-      const programs = ((await programsOn({ pid, ptsName })) ?? []).filter((program) => program.pid !== pid);
-      found = await conversationAmong(programs);
+      const programs = ((await disk.programsOn({ pid, ptsName })) ?? []).filter((program) => program.pid !== pid);
+      found = await conversationAmong(programs, { disk });
       this.#known.set(id, { shell: pid, agent: found && programs.find((program) => program.pid === found.pid), at: Date.now() });
     }
-    return found && { id: found.id, file: found.file, cwd: found.cwd, home: found.home, language: claudeSays };
+    return found && { id: found.id, file: found.file, cwd: found.cwd, home: found.home, language: claudeSays, disk };
   }
 
   /** The agent in a terminal and where it works. Codex does not note that, but it was started from its shell. */
@@ -211,12 +206,13 @@ class Transcripts {
   /** What the agent in a terminal can be told by its name, see agentCommands.cjs. Null where none runs that is known. */
   async commands(id) {
     const now = await this.#agent(id);
-    return now && (now.language === codexSays ? forCodex : forClaude)(now);
+    return now && (now.language === codexSays ? forCodex : forClaude)(now, now.disk);
   }
 
   /** The files with these letters in their name where it works, or else where the shell is, as paths from there. */
   async files(id, wanted) {
-    return this.#files.find((await this.#agent(id))?.cwd ?? (await this.#folderOf(id)), wanted);
+    const now = await this.#agent(id);
+    return this.#files.find(now?.cwd ?? (await this.#folderOf(id)), wanted, { disk: now?.disk ?? (await this.#find(id))?.disk });
   }
 
   /** Which of these sessions has which conversation open now: the session by the id of the conversation. */
@@ -232,15 +228,16 @@ class Transcripts {
   async said(id, have, earlier = false) {
     const now = await this.#conversation(id);
     if (!now) return null;
-    const { id: key, file, cwd, language } = now;
+    const { id: key, file, cwd, language, disk } = now;
+    const where = { file, cwd, language, disk };
     // Nothing has been said yet.
     if (!file) return { key, cwd, from: 0, to: 0, said: [], ...(have?.key !== key && { isNew: true }) };
-    this.#shown.set(id, (this.#shown.get(id) ?? new Map()).set(key, { file, cwd, language }));
-    const { size } = await fs.promises.stat(file);
+    this.#shown.set(id, (this.#shown.get(id) ?? new Map()).set(key, where));
+    const size = await disk.sizeOf(file);
     const isKnown = have?.key === key && Number.isInteger(have.from) && Number.isInteger(have.to) && 0 <= have.from && have.from <= have.to && have.to <= size;
-    if (!isKnown) return { key, cwd, isNew: true, ...(await readBefore(file, size, language)) };
-    if (earlier) return { key, cwd, to: have.to, ...pick(await readBefore(file, have.from, language)) };
-    return { key, cwd, from: have.from, ...(await readAfter(file, have.to, language)) };
+    if (!isKnown) return { key, cwd, isNew: true, ...(await readBefore(where, size)) };
+    if (earlier) return { key, cwd, to: have.to, ...pick(await readBefore(where, have.from)) };
+    return { key, cwd, from: have.from, ...(await readAfter(where, have.to)) };
   }
 
   /** The same of an agent that comes back when somebody looks. */
@@ -255,7 +252,7 @@ class Transcripts {
   /** What was said last in a session, see `readLast`. Null where no agent is whose words can be read. */
   async last(id, isWhole = false) {
     const now = (await this.#conversation(id)) ?? (await this.#asleep(id));
-    return now && (now.file ? readLast(now.file, now.language, isWhole) : { text: "" });
+    return now && (now.file ? readLast(now, isWhole) : { text: "" });
   }
 
   /** One picture of what a session has shown, or null when it is gone. */

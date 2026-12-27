@@ -71,10 +71,10 @@ function pathOf(at = "") {
 }
 
 /** One that was only named. Nothing else than a picture is read from there. */
-async function fromFile(file) {
-  const { size } = await fs.promises.stat(file);
+async function fromFile(disk, file) {
+  const size = await disk.sizeOf(file);
   if (size > LARGEST) return null;
-  const bytes = await fs.promises.readFile(file);
+  const bytes = await disk.read(file, 0, size);
   const kind = kindOf(bytes);
   return kind ? { mediaType: kind.type, base64: bytes.toString("base64") } : null;
 }

@@ -1,9 +1,6 @@
 // What a line in a rollout of Codex says to somebody who reads along. Codex writes each thing once it is complete.
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { loginVariables } = require("./loginShell.cjs");
-const { fromAddress, pathOf, sizeAt, sizeIn } = require("./saidPictures.cjs");
+const { HERE } = require("./disk.cjs");
+const { fromAddress, pathOf, sizeIn } = require("./saidPictures.cjs");
 const { LONGEST, cut, short, textIn } = require("./saidShort.cjs");
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -22,10 +19,10 @@ const isPicture = ({ type }) => /image$/.test(type);
 const pictureOf = ({ image_url: address, path, data, mimeType }) =>
   data ? { mediaType: mimeType, base64: data } : path ? { path: pathOf(path) } : fromAddress(address);
 const picturesOf = (content) => (content ?? []).filter(isPicture).map(pictureOf);
-const sizesOf = (pictures) => pictures.map((picture) => (picture?.path ? sizeAt(picture.path) : sizeIn(picture?.base64)));
-function wordsIn(content = []) {
+const sizesOf = (pictures, disk) => pictures.map((picture) => (picture?.path ? disk.pictureSize(picture.path) : sizeIn(picture?.base64)));
+function wordsIn(content = [], disk) {
   const text = content.flatMap(({ type, text }) => (type === "text" && text && !BY_ITSELF.test(text) ? [text] : [])).join("\n").replace(TAGS, "").trim();
-  return { text: cut(text, LONGEST.text), pictures: sizesOf(picturesOf(content)) };
+  return { text: cut(text, LONGEST.text), pictures: sizesOf(picturesOf(content), disk) };
 }
 
 /** A shell gets the command as its last word. */
@@ -63,10 +60,10 @@ const DID = {
   Extension: ({ kind = "tool", savedPath }) => [{ aim: [kind, savedPath ? { path: savedPath } : {}], text: "" }],
 };
 
-function completed({ item, started_at_ms: began, completed_at_ms: ended }) {
+function completed({ item, started_at_ms: began, completed_at_ms: ended }, disk) {
   const { type, id, content, phase, summary_text: thoughts } = item;
   if (type === "UserMessage") {
-    const words = wordsIn(content);
+    const words = wordsIn(content, disk);
     return words.text || words.pictures.length ? [{ asks: words }] : [];
   }
   if (type === "AgentMessage") {
@@ -77,7 +74,7 @@ function completed({ item, started_at_ms: began, completed_at_ms: ended }) {
   if (type === "ContextCompaction") return [{ note: "shortened" }];
   return (DID[type]?.(item) ?? []).flatMap(({ aim: [name, input], text, pictures = [], failed, refused }, i) => [
     { uses: { id: `${id}.${i}`, name, input: short(input) }, ...(began && { at: began }) },
-    { got: [{ id: `${id}.${i}`, text: cut(text, LONGEST.result), ...(pictures.length && { pictures: sizesOf(pictures) }), ...(refused ? { refused: true } : failed && { failed: true }) }], ...(ended && { at: ended }) },
+    { got: [{ id: `${id}.${i}`, text: cut(text, LONGEST.result), ...(pictures.length && { pictures: sizesOf(pictures, disk) }), ...(refused ? { refused: true } : failed && { failed: true }) }], ...(ended && { at: ended }) },
   ]);
 }
 
@@ -102,15 +99,15 @@ const EVENTS = {
   turn_aborted: () => [{ note: "stopped" }],
   thread_rolled_back: ({ num_turns: back }) => [{ back }],
   // Before 0.160 it wrote these instead of items.
-  user_message: ({ message = "", images, local_images: local }) =>
-    BY_ITSELF.test(message) ? [] : [{ asks: { text: cut(message.trim(), LONGEST.text), pictures: sizesOf(namedIn(images, local)) } }],
+  user_message: ({ message = "", images, local_images: local }, disk) =>
+    BY_ITSELF.test(message) ? [] : [{ asks: { text: cut(message.trim(), LONGEST.text), pictures: sizesOf(namedIn(images, local), disk) } }],
   agent_message: ({ message }) => (message?.trim() ? [{ says: cut(message, LONGEST.text) }] : []),
 };
 
-function readLine(line) {
+function readLine(line, disk = HERE) {
   if (!OF_USE.test(line)) return [];
   const { timestamp, ordinal, payload } = JSON.parse(line);
-  const said = EVENTS[payload?.type]?.(payload) ?? [];
+  const said = EVENTS[payload?.type]?.(payload, disk) ?? [];
   const at = Date.parse(timestamp) || 0;
   const { turn_id: turn } = payload;
   return said.map((one, i) => ({ id: `${ordinal ?? timestamp}.${i}`, after: null, at, ...(turn && { turn }), ...one }));
@@ -125,34 +122,36 @@ function picturesIn(line) {
 
 const two = (number) => String(number).padStart(2, "0");
 /** Its folder is named for the day on which the conversation began, and its id begins with that moment. */
-async function fileOf(folder, id) {
+async function fileOf({ path, list }, folder, id) {
   const began = parseInt(id.replace("-", "").slice(0, 12), 16);
   for (const days of [0, -1, 1]) {
     const day = new Date(began + days * DAY_MS);
     const at = path.join(folder, "sessions", String(day.getFullYear()), two(day.getMonth() + 1), two(day.getDate()));
-    const name = (await fs.promises.readdir(at).catch(() => [])).find((name) => name.endsWith(`-${id}.jsonl`));
-    if (name) return path.join(at, name);
+    const found = (await list(at)).find(({ name }) => name.endsWith(`-${id}.jsonl`));
+    if (found) return path.join(at, found.name);
   }
   return null;
 }
 
 const isCodex = (word = "") => /^codex(?:\.(?:exe|cmd|[cm]?js))?$/i.test(word.split(/[\\/]/).pop());
-/** Where the conversations are that were found. */
-const files = new Map();
+/** Where the conversations are that were found, by disk. */
+const files = new WeakMap();
 
 /** The conversation of the last of these programs that has said how it comes back with one, or null. */
-async function conversationAmong(reports) {
+async function conversationAmong(reports, disk = HERE) {
   const { words: [, , id] = [] } = reports.filter(({ words: [program, does, id = ""] }) => isCodex(program) && does === "resume" && ID.test(id)).at(-1) ?? {};
   if (!id) return null;
-  let home = process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-  let file = files.get(id) ?? (await fileOf(home, id));
+  let home = disk.variable("CODEX_HOME") || disk.path.join(await disk.home(), ".codex");
+  if (!files.has(disk)) files.set(disk, new Map());
+  const known = files.get(disk);
+  let file = known.get(id) ?? (await fileOf(disk, home, id));
   if (!file) {
     // Somebody may have given it another folder in the files of their shell.
-    const { CODEX_HOME: moved } = await loginVariables();
-    file = moved ? await fileOf(moved, id) : null;
+    const moved = await disk.variableOfShell("CODEX_HOME");
+    file = moved ? await fileOf(disk, moved, id) : null;
     if (file) home = moved;
   }
-  if (file) files.set(id, file);
+  if (file) known.set(id, file);
   return { id, file, home };
 }
 

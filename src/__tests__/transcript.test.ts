@@ -13,8 +13,8 @@ const transcript: typeof import("../../shared/transcript.cjs") = load("../../sha
 const claudeSays: Language = load("../../shared/claudeSays.cjs");
 const codexSays: Language & { conversationAmong(reports: { pid: number; words: string[] }[]): Promise<{ id: string; file: string | null; home: string } | null> } = load("../../shared/codexSays.cjs");
 const { readLine } = claudeSays;
-const readBefore = (file: string, end: number) => transcript.readBefore(file, end, claudeSays);
-const readAfter = (file: string, from: number) => transcript.readAfter(file, from, claudeSays);
+const readBefore = (file: string, end: number) => transcript.readBefore({ file, language: claudeSays }, end);
+const readAfter = (file: string, from: number) => transcript.readAfter({ file, language: claudeSays }, from);
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tron-transcript-"));
 afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
@@ -52,7 +52,7 @@ describe("what stands in the file of Claude Code", () => {
       got("t2", [{ type: "text", text: "2 failed" }], { is_error: true }),
       text("It was off by one.", true),
     ];
-    expect(shown(new TheirThread(lines.flatMap(readLine)).steps)).toEqual([
+    expect(shown(new TheirThread(lines.flatMap((one) => readLine(one))).steps)).toEqual([
       "separator: Fix the total in the cart", "message: I look at the cart first.", "executed: Read file: /srv/cart.ts", "failed: npm test", "done: It was off by one.",
     ]);
   });
@@ -71,7 +71,7 @@ describe("what stands in the file of Claude Code", () => {
       JSON.stringify({ type: "last-prompt", lastPrompt: "<task-notification>done</task-notification>" }),
       JSON.stringify({ type: "custom-title", customTitle: "x" }),
     ];
-    expect(quiet.flatMap(readLine)).toEqual([]);
+    expect(quiet.flatMap((one) => readLine(one))).toEqual([]);
     expect(readLine(user("<command-message>deploy</command-message><command-name>/deploy</command-name><command-args>the site</command-args>"))[0].asks?.text).toBe("/deploy the site");
     expect(readLine(user("<task-notification>done</task-notification>"))[0].note).toBe("wakes");
     expect(readLine(user([{ type: "text", text: "[Request interrupted by user]" }]))[0].note).toBe("stopped");
@@ -89,7 +89,7 @@ describe("what stands in the file of Claude Code", () => {
       user("<bash-stdout>cart.ts</bash-stdout><bash-stderr></bash-stderr>"),
       line("assistant", { model: "<synthetic>", content: [{ type: "text", text: "You've hit your session limit" }], stop_reason: "stop_sequence" }, { isApiErrorMessage: true }),
     ];
-    const { steps } = new TheirThread(lines.flatMap(readLine));
+    const { steps } = new TheirThread(lines.flatMap((one) => readLine(one)));
     expect(steps.map(({ step, output }) => `${step}: ${output}`)).toEqual([
       "separator: 2 pictures", "failed: rm -rf build\n---\nUser denied", "steered: Not the build folder",
       "executed: git status\n---\nnothing to commit", "executed: ls\n---\ncart.ts", "error: You've hit your session limit",
@@ -114,14 +114,14 @@ describe("what stands in the file of Claude Code", () => {
 
   it("goes on by itself when something has ended, and the last answer is the one that counts", () => {
     const lines = [user("Watch the build"), text("It runs.", true), user("<task-notification>ended</task-notification>"), uses("t1", "Bash", { command: "npm test" }), got("t1", "ok"), text("It has passed.", true)];
-    const [{ items }, ...others] = readThread(new TheirThread(lines.flatMap(readLine)).steps, { running: false, pending: null });
+    const [{ items }, ...others] = readThread(new TheirThread(lines.flatMap((one) => readLine(one))).steps, { running: false, pending: null });
     expect(others).toEqual([]);
     expect(items.map(({ kind }) => kind)).toEqual(["answer", "note", "step", "answer"]);
     expect(inShort(items)).toMatchObject([{ kind: "answer", text: "It has passed." }]);
   });
 
   it("quotes what went wrong, for Tron's own advice is about its own models", () => {
-    const failed = (words: string) => readThread(new TheirThread([user("Go on"), line("assistant", { content: [{ type: "text", text: words }] }, { isApiErrorMessage: true })].flatMap(readLine)).steps, { running: false, pending: null })[0].items;
+    const failed = (words: string) => readThread(new TheirThread([user("Go on"), line("assistant", { content: [{ type: "text", text: words }] }, { isApiErrorMessage: true })].flatMap((one) => readLine(one))).steps, { running: false, pending: null })[0].items;
     expect(failed("OAuth token has expired (401) · Please run /login")).toMatchObject([{ kind: "ending", text: "OAuth token has expired (401) · Please run /login", detail: "" }]);
     expect(failed(`API Error: 500 ${"x".repeat(300)}`)).toMatchObject([{ text: `API Error: 500 ${"x".repeat(185)}…`, detail: `API Error: 500 ${"x".repeat(300)}` }]);
   });
@@ -137,7 +137,7 @@ describe("what stands in the file of Claude Code", () => {
       { isApiErrorMessage: true, error: "rate_limit", apiErrorStatus: 429, quotaLimits: { status, rateLimitType: "five_hour", resetsAt: 1_800_000_900 } });
     expect(readLine(limit("rejected"))).toMatchObject([{ fails: "You've hit your 5-hour limit · resets 3pm", limit: { kind: "five_hour", until: 1_800_000_900_000 } }]);
     expect(readLine(limit("allowed_warning"))[0]).not.toHaveProperty("limit");
-    const thread = new TheirThread([user("Go"), answer].flatMap(readLine));
+    const thread = new TheirThread([user("Go"), answer].flatMap((one) => readLine(one)));
     expect(thread.holds).toEqual({ used: 41_003, model: "claude-opus-5-5" });
     thread.add(readLine(line("system", null, { subtype: "compact_boundary", compactMetadata: { trigger: "auto", preTokens: 41_003, postTokens: 6_000 } })));
     expect(thread.holds?.used).toBe(6_000);
@@ -160,7 +160,7 @@ describe("what stands in the file of Claude Code", () => {
 
 describe("what was sent from here", () => {
   const LATE = "asks: Not picked up yet";
-  const over = () => [user("Fix the total"), text("It was off by one.", true)].flatMap(readLine);
+  const over = () => [user("Fix the total"), text("It was off by one.", true)].flatMap((one) => readLine(one));
   const added = (prompt: string) => line("attachment", null, { attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt } });
   const last = (thread: TheirThread, n = 2) => shown(thread.steps).slice(-n);
   beforeEach(() => void vi.useFakeTimers());
@@ -178,13 +178,13 @@ describe("what was sent from here", () => {
     expect(key()).toBe(before);
     // Also when earlier requests come in above it, which may have the same words.
     thread.sends("Fix the total");
-    thread.addEarlier([user("Fix the total"), text("Done.", true)].flatMap(readLine));
+    thread.addEarlier([user("Fix the total"), text("Done.", true)].flatMap((one) => readLine(one)));
     expect(thread.isSending).toBe(true);
     expect(key()).toBe(before);
   });
 
   it("waits while the agent works, and begins a turn when it has not been read before the end", () => {
-    const thread = new TheirThread([user("Fix the total"), uses("t1", "Bash", { command: "npm test" })].flatMap(readLine));
+    const thread = new TheirThread([user("Fix the total"), uses("t1", "Bash", { command: "npm test" })].flatMap((one) => readLine(one)));
     thread.sends("Only the cart");
     thread.sends("And then the tax");
     expect(last(thread)).toEqual(["steered: Only the cart", "steered: And then the tax"]);
@@ -193,7 +193,7 @@ describe("what was sent from here", () => {
     expect(last(thread, 3).map((one) => one.split(":")[0])).toEqual(["executing", "steered", "steered"]);
     expect(thread.steps.filter(({ payload }) => payload?.isWaiting)).toHaveLength(1);
     vi.advanceTimersByTime(60_000);
-    thread.add([got("t1", "14 passed"), text("Done.", true)].flatMap(readLine));
+    thread.add([got("t1", "14 passed"), text("Done.", true)].flatMap((one) => readLine(one)));
     expect(last(thread)).toEqual(["separator: And then the tax", "silent: Sending"]);
     thread.add(readLine(user("And then the tax")));
     expect(last(thread)).toEqual(["done: Done.", "separator: And then the tax"]);
@@ -234,32 +234,32 @@ describe("a request that goes on for longer than anybody has read", () => {
     new Map(read(thread, added).flatMap(({ key, prompt, items }) => [[`request ${prompt}`, key], ...items.map((item) => [saying(item), item.key])] as [string, string][]));
 
   it("says what was asked last, as far as Claude Code notes it, and never sends that again", () => {
-    const thread = new TheirThread([...step(1), was("[Image #1] Make the tests pa…"), ...step(2), was("Make the tests pa…")].flatMap(readLine));
+    const thread = new TheirThread([...step(1), was("[Image #1] Make the tests pa…"), ...step(2), was("Make the tests pa…")].flatMap((one) => readLine(one)));
     expect(read(thread)).toMatchObject([{ prompt: "Make the tests pa…", isCut: true, steps: 2 }]);
     // What comes now has its own request.
-    thread.add([was("And now this"), user("And now this"), text("Done.", true), was("And now this")].flatMap(readLine));
+    thread.add([was("And now this"), user("And now this"), text("Done.", true), was("And now this")].flatMap((one) => readLine(one)));
     expect(read(thread).map(({ prompt, isCut }) => [prompt, isCut])).toEqual([["Make the tests pa…", true], ["And now this", false]]);
     // The note is about the request that has been read, and nothing is known of the one before.
-    const later = new TheirThread([...step(1), user("And now this"), was("And now this")].flatMap(readLine));
+    const later = new TheirThread([...step(1), user("And now this"), was("And now this")].flatMap((one) => readLine(one)));
     expect(read(later).map(({ prompt }) => prompt)).toEqual(["", "And now this"]);
     // A command that somebody ran themselves needs none.
-    expect(read(new TheirThread([user("<bash-input>ls</bash-input><bash-stdout>cart.ts</bash-stdout><bash-stderr></bash-stderr>"), was("x")].flatMap(readLine)))).toMatchObject([{ prompt: "", isCut: false }]);
+    expect(read(new TheirThread([user("<bash-input>ls</bash-input><bash-stdout>cart.ts</bash-stdout><bash-stderr></bash-stderr>"), was("x")].flatMap((one) => readLine(one))))).toMatchObject([{ prompt: "", isCut: false }]);
   });
 
   it("keeps its name and those of its rows when the rest of it comes in above", () => {
     const beginning = [user("Before that"), text("Yes.", true), user("Make the tests pass, all of them"), todo("One"), ...step(1), claude({ type: "thinking", thinking: "Hm." })];
     const middle = [text("Now the others."), todo("One", "Two"), ...step(2), uses("s3", "Bash", { command: "step 3" })];
     const end = [got("s3", "late"), was("Make the tests pa…"), ...step(4), todo("One", "Two", "Three"), ...step(5), text("All of them pass.", true), user("Thank you"), text("Gladly.", true)];
-    const thread = new TheirThread(end.flatMap(readLine));
+    const thread = new TheirThread(end.flatMap((one) => readLine(one)));
     const first = names(thread);
     expect([...first.keys()]).toEqual(["request Make the tests pa…", "step 4", "the plan", "step 5", "All of them pass.", "request Thank you", "Gladly."]);
 
-    thread.addEarlier(middle.flatMap(readLine));
+    thread.addEarlier(middle.flatMap((one) => readLine(one)));
     const second = names(thread);
     expect(second.get("step 4")).toBe(first.get("step 4"));
     expect([...second.keys()].slice(0, 6)).toEqual(["request Make the tests pa…", "Now the others.", "the plan", "step 2", "step 3", "step 4"]);
 
-    thread.addEarlier(beginning.flatMap(readLine));
+    thread.addEarlier(beginning.flatMap((one) => readLine(one)));
     const all = names(thread, 1);
     expect(read(thread).map(({ prompt, isCut }) => [prompt, isCut])).toEqual([["Before that", false], ["Make the tests pass, all of them", false], ["Thank you", false]]);
     for (const known of [first, second]) for (const [what, name] of known) if (!what.startsWith("request")) expect([what, all.get(what)]).toEqual([what, name]);
@@ -337,7 +337,7 @@ describe("a large file", () => {
   });
 
   it("tells what was said last without being read any further", async () => {
-    const last = (...lines: string[]) => transcript.readLast(file("last.jsonl", lines), claudeSays);
+    const last = (...lines: string[]) => transcript.readLast({ file: file("last.jsonl", lines), language: claudeSays });
     const work = Array.from({ length: 40 }, (_, i) => [uses(`t${i}`, "Bash", { command: "npm test" }), got(`t${i}`, "x".repeat(20_000))]).flat();
     expect(await last()).toEqual({ text: "" });
     expect(await last(user("<command-name>/clear</command-name>", { rowSource: "local" }))).toEqual({ text: "" });
@@ -347,7 +347,7 @@ describe("a large file", () => {
     expect(await last(user("Fix it"), line("assistant", { content: [{ type: "text", text: "You've hit your limit · resets 3pm" }] }, { isApiErrorMessage: true }))).toEqual({ text: "You've hit your limit · resets 3pm" });
     expect((await last(text("word ".repeat(100), true)))!.text).toMatch(/^(word ){47}word…$/);
     const whole = "## Done\n\nThe **discount** was in\n- `src/cart.ts`";
-    expect(await transcript.readLast(file("whole.jsonl", [text(whole, true)]), claudeSays, true)).toEqual({ text: "Done The discount was in src/cart.ts", whole, isOver: true });
+    expect(await transcript.readLast({ file: file("whole.jsonl", [text(whole, true)]), language: claudeSays }, true)).toEqual({ text: "Done The discount was in src/cart.ts", whole, isOver: true });
     expect(await last(text("Long ago."), ...Array.from({ length: 500 }, (_, i) => got(`t${i}`, "x".repeat(20_000))))).toBeNull();
   });
 
@@ -463,7 +463,7 @@ describe("what stands in the file of Codex", () => {
   const asks = (text: string, turn?: string) => item({ type: "UserMessage", content: [{ type: "text", text }] }, turn);
   const says = (text: string, phase = "commentary") => item({ type: "AgentMessage", content: [{ type: "Text", text }], phase });
   const runs = (script: string, more = {}) => item({ type: "CommandExecution", command: ["/bin/zsh", "-lc", script], parsed_cmd: [{ type: "unknown", cmd: script }], status: "completed", aggregated_output: "", exit_code: 0, ...more });
-  const thread = (...lines: string[]) => new TheirThread(lines.flatMap(codexSays.readLine));
+  const thread = (...lines: string[]) => new TheirThread(lines.flatMap((one) => codexSays.readLine(one)));
 
   it("becomes the same kind of conversation", () => {
     const { steps } = thread(
@@ -513,7 +513,7 @@ describe("what stands in the file of Codex", () => {
 
     const { limitIn } = load("../../shared/goesOn.cjs") as { limitIn(said: object[]): object | null };
     const over = (info: unknown) => event({ type: "task_complete", turn_id: "turn-1", last_agent_message: null, error: { message: "You've hit your usage limit.", codex_error_info: info } });
-    const said = (...lines: string[]) => lines.flatMap(codexSays.readLine);
+    const said = (...lines: string[]) => lines.flatMap((one) => codexSays.readLine(one));
     expect(limitIn(said(asks("Go"), counted(100), over("usage_limit_exceeded")))).toEqual({ kind: "five_hour", until: 1_800_000_900_000, isPlain: true });
     expect(limitIn(said(asks("Go"), counted(34, { secondary: { used_percent: 100, window_minutes: 10_080, resets_at: 1_800_400_000 } }), over("usage_limit_exceeded")))).toEqual({ kind: "seven_day", until: 1_800_400_000_000, isPlain: true });
     // Nobody knows when that is over, and another error is no limit.

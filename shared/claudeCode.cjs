@@ -1,8 +1,7 @@
 // Claude Code notes on the disk which conversation each of its processes has. With that it can go on after a restart.
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
-const { loginVariables } = require("./loginShell.cjs");
+const { HERE, textOf } = require("./disk.cjs");
 const { asWord } = require("./shellIntegration.cjs");
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -94,53 +93,52 @@ function lineFor({ typed = "", started, id, cwd, isKept }, kind) {
   return { line: [...found.words, ...(copy ? ["--worktree", copy] : []), ...(isKept ? ["--resume", id] : [])].join(" "), isPlain: at >= 0 };
 }
 
-const read = async (file) => {
+const read = async (disk, file) => {
   try {
-    return JSON.parse(await fs.promises.readFile(file, "utf8"));
+    return JSON.parse(await textOf(disk, file));
   } catch {
     return null;
   }
 };
-const namesIn = (folder) => fs.promises.readdir(folder).catch(() => []);
-const exists = (file) => fs.promises.access(file).then(() => true, () => false);
-const home = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+const homeOn = async (disk) => disk.variable("CLAUDE_CONFIG_DIR") || disk.path.join(await disk.home(), ".claude");
 
 /** Where a conversation is kept. Before its first request that is nowhere, and there is nothing to go on with. */
-async function fileOf(folder, { sessionId, cwd = "" }) {
+async function fileOf(disk, folder, { sessionId, cwd = "" }) {
+  const projects = disk.path.join(folder, "projects");
   const at = async (project) => {
-    const file = path.join(folder, "projects", project, `${sessionId}.jsonl`);
-    return (await exists(file)) ? file : null;
+    const file = disk.path.join(projects, project, `${sessionId}.jsonl`);
+    return (await disk.exists(file)) ? file : null;
   };
-  return (await at(cwd.replace(/[^a-zA-Z0-9]/g, "-"))) ?? (await Promise.all((await namesIn(path.join(folder, "projects"))).map(at))).find(Boolean) ?? null;
+  return (await at(cwd.replace(/[^a-zA-Z0-9]/g, "-"))) ?? (await Promise.all((await disk.list(projects)).map(({ name }) => at(name)))).find(Boolean) ?? null;
 }
 
-async function firstIn(folder, programs) {
+async function firstIn(disk, folder, programs) {
   for (const { pid, ...program } of programs) {
-    const note = await read(path.join(folder, "sessions", `${pid}.json`));
+    const note = await read(disk, disk.path.join(folder, "sessions", `${pid}.json`));
     if (!ID.test(note?.sessionId) || (note.kind ?? "interactive") !== "interactive") continue;
-    const file = await fileOf(folder, note);
+    const file = await fileOf(disk, folder, note);
     return { pid, ...program, id: note.sessionId, cwd: note.cwd, isKept: !!file, file, home: folder };
   }
   return null;
 }
 
-/** Somebody may have given it another folder in the files of their shell. Reading those takes a while. */
-let moved;
+/** By disk. Somebody may have given it another folder in the files of their shell, and reading those takes a while. */
+const moved = new WeakMap();
 
 /** The conversation of the first of these programs that has one, or null. */
-async function conversationAmong(programs, isHurried = false) {
-  const found = await firstIn(home(), programs);
+async function conversationAmong(programs, { isHurried = false, disk = HERE } = {}) {
+  const found = await firstIn(disk, await homeOn(disk), programs);
   if (found || !programs.some(({ started }) => /claude/i.test(started ?? ""))) return found;
-  if (!isHurried) moved ??= (await loginVariables()).CLAUDE_CONFIG_DIR ?? "";
-  return moved ? firstIn(moved, programs) : null;
+  if (!isHurried && !moved.has(disk)) moved.set(disk, (await disk.variableOfShell("CLAUDE_CONFIG_DIR")) ?? "");
+  return moved.get(disk) ? firstIn(disk, moved.get(disk), programs) : null;
 }
 
 /** The conversation that a line goes on with, see `lineFor`, or null. */
-async function conversationIn(line, cwd) {
+async function conversationIn(line, cwd, disk = HERE) {
   const id = / --resume (\S+)$/.exec(line)?.[1];
   if (!ID.test(id)) return null;
-  for (const folder of [home(), moved]) {
-    const file = folder && (await fileOf(folder, { sessionId: id, cwd }));
+  for (const folder of [await homeOn(disk), moved.get(disk)]) {
+    const file = folder && (await fileOf(disk, folder, { sessionId: id, cwd }));
     if (file) return { id, cwd, file, home: folder };
   }
   return null;

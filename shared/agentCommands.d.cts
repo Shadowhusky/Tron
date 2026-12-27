@@ -1,3 +1,5 @@
+import type { Disk } from "./disk.cjs";
+
 /** Something that an agent in a terminal can be told by its name. */
 export interface AgentCommand {
   /** With its sign: `/ship`, or `$release` for a skill of Codex. */
@@ -13,5 +15,5 @@ interface Place {
   cwd?: string;
   home?: string;
 }
-export function forClaude(place: Place): Promise<AgentCommand[]>;
-export function forCodex(place: Place): Promise<AgentCommand[]>;
+export function forClaude(place: Place, disk?: Disk): Promise<AgentCommand[]>;
+export function forCodex(place: Place, disk?: Disk): Promise<AgentCommand[]>;
