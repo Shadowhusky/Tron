@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { IPC } from "../constants/ipc";
 import type { LineColour, Tab } from "../types";
 import { appSessions, watchAppSessions } from "../services/appSessions";
+import { useChecksWatch } from "../services/checks";
 import { useLimitWatch } from "../services/limits";
 import { getHostName } from "../services/mode";
 import { getRemoteHostName } from "../services/remote-bridge";
@@ -10,6 +11,7 @@ import { readAgentName, useAgentNames } from "../services/programSays";
 import {
   assignColours,
   groupTabs,
+  isHere,
   LOCAL_MACHINE,
   machineKey,
   nameSessions,
@@ -89,6 +91,9 @@ const StatusProvider: React.FC<{ groups: MachineGroup[]; children: React.ReactNo
   const open = useMemo(() => [...sessions.keys()], [sessions]);
   const works = useMemo(() => statuses.flatMap(({ sessionId, active, permission }) => (active && !permission ? [sessionId] : [])), [statuses]);
   useLimitWatch(open, works);
+  const { config } = useConfig();
+  const pushes = useMemo(() => (config.followChecks === false ? [] : [...sessions.values()].filter((one) => isHere(one) && !one.inApp).map(({ id }) => id)), [sessions, config.followChecks]);
+  useChecksWatch(pushes, works);
   useAgentNames();
   const inApp = useSyncExternalStore(watchAppSessions, appSessions);
   const latest = nameSessions(groups, sessions, readAgentName, (id) => inApp.find((one) => one.id === id)?.name);

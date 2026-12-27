@@ -78,6 +78,8 @@ export function Menu({ label, open, onOpenChange, point, trigger, side = "bottom
 
 interface MenuItemProps {
   icon?: LucideIcon;
+  /** Stands in the place of the icon. */
+  sign?: ReactNode;
   hint?: string;
   /** Makes it one of several to choose from. */
   checked?: boolean;
@@ -88,7 +90,7 @@ interface MenuItemProps {
   children: ReactNode;
 }
 
-export function MenuItem({ icon: Icon, hint, checked, danger, disabled, testId, onSelect, children }: MenuItemProps) {
+export function MenuItem({ icon: Icon, sign, hint, checked, danger, disabled, testId, onSelect, children }: MenuItemProps) {
   return (
     <Popover.Close asChild>
       <button
@@ -102,6 +104,7 @@ export function MenuItem({ icon: Icon, hint, checked, danger, disabled, testId, 
         onClick={onSelect}
       >
         {checked !== undefined && <Check aria-hidden />}
+        {sign}
         {Icon && <Icon aria-hidden />}
         <span>{children}</span>
         {hint && <kbd>{hint}</kbd>}

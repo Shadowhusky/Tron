@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { STORAGE_KEYS } from "../constants/storage";
 import { useConfig } from "../contexts/ConfigContext";
 import { hasOwnPlace, programIn } from "../features/terminal/waiting";
-import { runningSince, useRunningCommand } from "../services/blocks";
+import { runningCommand, runningSince, useRunningCommand } from "../services/blocks";
 import { memory, tabMemory } from "../services/memory";
+import type { TronConfig } from "../types";
 import { isTouchDevice } from "../utils/platform";
 import { formatHotkey } from "./useHotkey";
 import { useHandler } from "./useHandler";
@@ -20,6 +21,11 @@ function sayWhy(program: string, keys: string) {
   memory.set(SAID, String(times + 1));
   toast(`The box makes room for ${program}. ${keys || "The button at the top right"} brings it back.`);
 }
+/** A phone lacks keys that such a program needs, and the box has them. */
+const isLent = (command: string | null | undefined, stays?: boolean) => !stays && !isTouchDevice() && !!command && hasOwnPlace(command);
+/** Whether the box of this session is not there by itself. */
+export const isBoxAway = (sessionId: string, { hidePanelInput, boxStays }: TronConfig) => !!hidePanelInput || isLent(runningCommand(sessionId), boxStays);
+
 const toast = (message?: string) => window.dispatchEvent(new CustomEvent("tron:toast", { detail: { message } }));
 
 /**
@@ -29,8 +35,7 @@ const toast = (message?: string) => window.dispatchEvent(new CustomEvent("tron:t
 export function useBoxPlace(sessionId: string, { active, speaks }: { active: boolean; speaks: boolean }) {
   const { config, hotkeys, updateConfig } = useConfig();
   const command = useRunningCommand(sessionId);
-  // A phone lacks keys that such a program needs, and the box has them.
-  const lent = !config.boxStays && !isTouchDevice() && !!command && hasOwnPlace(command);
+  const lent = isLent(command, config.boxStays);
   const away = !!config.hidePanelInput || lent;
   const [called, setCalled] = useState(false);
   if (called && !away) setCalled(false);

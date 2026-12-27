@@ -1,0 +1,24 @@
+/* What GitHub says about the last push. */
+.dot[data-failed] { width: 6px; height: 6px; background: var(--danger); }
+.pane-branch { display: flex; align-items: center; gap: 7px; }
+.pane-branch > bdi { overflow: hidden; text-overflow: ellipsis; }
+.pane-branch svg, .checks-list .state-slot svg, .checks-card .state-slot svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.pane-branch .spinner, .checks-list .spinner, .checks-look .spinner { width: 11px; height: 11px; border-width: 1.5px; }
+
+.menu-head { display: flex; justify-content: space-between; gap: 12px; padding: 6px 9px 5px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.copy-menu:has(.checks-list) { width: 320px; }
+.checks-list .menu-item > span:not(.state-slot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checks-list .menu-item > .state-slot { flex: none; }
+.checks-list .menu-item > svg { width: 14px; height: 14px; }
+.checks-list kbd { font-variant-numeric: tabular-nums; }
+.checks-look { display: flex; align-items: center; gap: 9px; }
+
+.checks-card { position: relative; }
+.checks-card > .two-card { padding-right: 52px; }
+.checks-card > :is(.button, .icon-button) { position: absolute; top: calc(var(--edge) + 30px); translate: 0 -50%; }
+.checks-card > .icon-button { right: calc(var(--edge) + 10px); }
+.checks-card > .button { display: none; right: calc(var(--edge) + 52px); background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.checks-card > .button:active { background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.box:has(.terminal-keys) .checks-card > .button { display: inline-flex; }
+.box:has(.terminal-keys) .checks-card > .two-card { padding-right: 130px; }
+@media (pointer: coarse) { .checks-card > :is(.button, .icon-button) { top: calc(var(--edge) + 33px); } }

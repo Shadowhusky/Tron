@@ -16,6 +16,8 @@ const FIRST_MS = 3 * SECOND;
 const NONE_AFTER_MS = 2 * MINUTE;
 /** A push that is older than that is no news. */
 const RECENT_MS = 10 * MINUTE;
+/** On a busy computer the keychain can answer too late, and then `gh` says that nobody has signed in. */
+const REFUSED_TIMES = 5;
 /** Often at first. Checks that take an hour are not waited for by the second. */
 const EVERY_MS = [[5 * MINUTE, 10 * SECOND], [30 * MINUTE, 20 * SECOND], [Infinity, MINUTE]];
 const LONGEST_MS = 12 * 60 * MINUTE;
@@ -165,6 +167,14 @@ async function readChecks(ask, { host, repo, sha }) {
   return { checks, isOver: !isRunning && checks.every(isOver) };
 }
 
+/** How the checks go or went, for everybody who shows it. */
+function sayChecks({ total, done, passed, failed, isOver }) {
+  if (failed.length) return total === 1 ? "The check failed" : `${failed.length} of ${total} checks failed`;
+  if (!isOver) return `${done} of ${total} checks are through`;
+  if (passed === total) return total === 1 ? "The check passed" : `All ${total} checks passed`;
+  return passed ? `${passed} of ${total} checks passed, the others were skipped` : "The checks were skipped";
+}
+
 /** What a log says about the failure: without the time before every line, and without what comes after it. */
 function endOf(log) {
   const all = log.replace(/^\ufeff/, "").split(/\r?\n/).map((line) => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/, "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""));
@@ -243,6 +253,7 @@ class Checks {
     const mine = { place, said: null };
     const isMine = () => this.#followed.get(key) === mine;
     const drop = () => isMine() && this.#drop(key);
+    let refused = 0;
     this.#followed.set(key, mine);
     this.#tell(this.list());
     for (let wait = FIRST_MS; ; wait = EVERY_MS.find(([until]) => passed() < until)[1]) {
@@ -253,9 +264,11 @@ class Checks {
       try {
         found = await this.#checksOf(place, true);
       } catch (error) {
-        if (error.why !== "away" || took > LONGEST_MS) return void drop();
+        const mayPass = error.why === "away" || (error.why === "signin" && ++refused < REFUSED_TIMES);
+        if (!mayPass || took > LONGEST_MS) return void drop();
         continue;
       }
+      refused = 0;
       if (!isMine()) return;
       const { checks, isOver: isDone } = found;
       if (!checks.length) {
@@ -263,10 +276,8 @@ class Checks {
         continue;
       }
       const inState = (wanted) => checks.filter(({ state }) => state === wanted);
-      const now = {
-        sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}`, since: began, isOver: isDone,
-        total: checks.length, done: checks.filter(isOver).length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name),
-      };
+      const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name) };
+      const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: began, ...numbers, says: sayChecks(numbers) };
       if (JSON.stringify(now) !== JSON.stringify(mine.said)) {
         mine.said = now;
         this.#tell(this.list());
@@ -291,7 +302,7 @@ class Checks {
     const place = found && { ...found, sha: found.sha ?? found.head };
     if (!place?.sha || !place.host) return null;
     const { branch, sha, host, repo } = place;
-    const about = { branch, sha, url: `https://${host}/${repo}/commit/${sha}` };
+    const about = { branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks` };
     try {
       return { ...about, checks: (await this.#checksOf(place)).checks };
     } catch (error) {
@@ -345,4 +356,4 @@ class Checks {
   }
 }
 
-module.exports = { Checks, ChecksError, endOf, hostsOf, pushedIn, readChecks, repositoryAt };
+module.exports = { Checks, ChecksError, endOf, hostsOf, pushedIn, readChecks, repositoryAt, sayChecks };

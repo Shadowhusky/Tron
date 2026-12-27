@@ -11,7 +11,7 @@ import { useNotifications } from "../useNotifications";
 const MOST_STEPS = 300;
 
 export function Agent() {
-  const { aiBehavior, updateAIBehavior } = useConfig();
+  const { config, aiBehavior, updateAIBehavior, updateConfig } = useConfig();
   const { ai, limit } = useModelConfig();
   const notifications = useNotifications();
   const { state } = useCalls();
@@ -54,6 +54,13 @@ export function Agent() {
           onChange={(staysAwake) => updateAIBehavior({ staysAwake })}
         />
       )}
+      <SwitchRow
+        label="Follow the checks on GitHub"
+        note="After a push Tron asks GitHub, with your own gh, how the checks go. It says when they are through, and hands the logs of what failed to your agent."
+        on={config.followChecks !== false}
+        testId="toggle-followChecks"
+        onChange={(followChecks) => updateConfig({ followChecks })}
+      />
       <AgentSkillRow />
       <SwitchRow
         label="Name sessions after their task"

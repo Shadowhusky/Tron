@@ -27,6 +27,8 @@ import Terminal from "../../features/terminal/components/Terminal";
 import { KeepWhich } from "../../features/two/KeepWhich";
 import { isDone } from "../../features/two/tries";
 import { TwoCards } from "../../features/two/TwoCards";
+import { ChecksCard, type Fixer } from "../../features/checks/ChecksCard";
+import { useFailedHere } from "../../features/checks/useChecks";
 import { useTwo } from "../../features/two/useTwo";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
 import { useBoxPlace } from "../../hooks/useBoxPlace";
@@ -327,6 +329,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     replying, always, thinks, queue: waiting, paused, model: { provider, model }, abilities: abilities ?? null, open, made,
   }), [open, made, conversation, working, thinking, pendingCommand, pendingKind, pendingPlace, replying, always, thinks, waiting, paused, provider, model, abilities]);
   const two = useTwo(sessionId, session);
+  const failed = useFailedHere(sessionId);
+  const fixer = useRef<Fixer>(null);
   useSharedConversation(sessionId, session, now, {
     ask: ({ prompt, mode = "agent", images = [], attachment = null }) => {
       if (agent.isRunningNow()) queue.add({ type: "agent", content: prompt, images, mode, attachment });
@@ -691,7 +695,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         two={two.tries && <TwoCards sessionId={sessionId} tries={two.tries} />}
         asker={two.asker}
         verdict={two.compared && <KeepWhich sessionId={sessionId} tries={two.compared} active={active} onKeep={two.keep} onLater={() => two.compare(false)} />}
-        compares={isDone(two.tries) && !two.compared ? (two.tries.sides.length > 1 ? "Compare" : "Review") : undefined}
+        checks={failed && <ChecksCard ref={fixer} sessionId={sessionId} followed={failed} />}
+        next={isDone(two.tries) && !two.compared ? (two.tries.sides.length > 1 ? "Compare" : "Review") : failed && !two.tries ? "Fix" : undefined}
         canTwo={two.canTry}
         queue={queue}
         onDraft={onDraft}
@@ -709,7 +714,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onTold={reads ? theirs?.onTold : undefined}
         onNew={startOver}
         onTwo={two.letTwoTry}
-        onCompare={() => two.compare(true)}
+        onNext={() => (two.tries ? two.compare(true) : fixer.current?.fix())}
       />
       <PaneMenu sessionId={sessionId} asked={asked} onClose={() => setAsked(null)} onSelectText={() => setSelecting(readViewportText(sessionId))} />
     </div>

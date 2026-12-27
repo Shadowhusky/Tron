@@ -3,6 +3,9 @@ import { FolderGit2, Trash2, Undo2 } from "lucide-react";
 import type changes from "../../../../shared/changes.cjs";
 import { Menu, MenuItem, MenuNote, MenuRule } from "../../../components/ui/Menu";
 import Modal from "../../../components/ui/Modal";
+import { ChecksList } from "../../checks/ChecksList";
+import { ChecksSign } from "../../checks/ChecksSign";
+import { stateOf, useChecksHere } from "../../checks/useChecks";
 import { ask } from "../ask";
 import { useCopies } from "../copies";
 import { useSummary } from "../look";
@@ -21,6 +24,7 @@ export function BranchMenu({ sessionId, branch: told }: { sessionId: string; bra
   const [known, setKnown] = useState<{ top: string; copies: changes.Copy[] } | null>(null);
   const looking = useRef(false);
   const [asking, setAsking] = useState<{ text: string; go: () => void } | null>(null);
+  const pushed = useChecksHere(sessionId);
   const branch = told || summary?.branch;
   if (!branch) return null;
   const copy = summary?.copy && { top: summary.top, ...summary.copy };
@@ -45,7 +49,7 @@ export function BranchMenu({ sessionId, branch: told }: { sessionId: string; bra
   return (
     <>
       <Menu
-        label={copy ? "This copy" : "Copies"}
+        label={`Branch ${branch}`}
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
@@ -53,12 +57,14 @@ export function BranchMenu({ sessionId, branch: told }: { sessionId: string; bra
         }}
         alignOffset={ICONS_UNDER}
         trigger={
-          <button type="button" className="pane-branch" data-testid="pane-branch" title={`Branch ${branch}`} onPointerEnter={look}>
-            {branch}
+          <button type="button" className="pane-branch" data-testid="pane-branch" title={pushed ? `Branch ${branch}\n${pushed.says}` : `Branch ${branch}`} onPointerEnter={look}>
+            <bdi>{branch}</bdi>
+            {pushed && <ChecksSign state={stateOf(pushed)} />}
           </button>
         }
       >
         <div className="copy-menu">
+          <ChecksList sessionId={sessionId} open={open} />
           {copy ? (
             <>
               <MenuItem icon={Undo2} testId="bring-back" onSelect={() => void copies.bringBack(copy.origin)}>Bring the changes back</MenuItem>

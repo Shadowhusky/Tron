@@ -156,6 +156,8 @@ export interface TronConfig {
   keepRemoteShells?: boolean;
   /** The version that was open last, to say once what a newer one brought. */
   lastVersion?: string;
+  /** After a push Tron asks GitHub how the checks go, with the person's own `gh` (default on). */
+  followChecks?: boolean;
   /** OS notifications while the window is unfocused (default on). */
   desktopNotifications?: boolean;
   /** Line colour per machine, keyed by `machineKey`. */

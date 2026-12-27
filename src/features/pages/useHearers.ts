@@ -13,6 +13,8 @@ export interface Hearer {
   where: string;
   /** It asks something itself, and would take what comes now for the answer. */
   needsYou: boolean;
+  /** An agent that works on something else. */
+  isFar?: boolean;
 }
 
 const isBeside = (a = "", b = "") => !!a && !!b && (a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
@@ -38,6 +40,6 @@ export function useHearers(source?: string): Hearer[] {
     ...agents.filter(({ sessionId }) => sessionId === home),
     ...agents.filter((one) => one.sessionId !== home && near(one)),
     ...(home && models.length && !agents.some(({ sessionId }) => sessionId === home) ? [hearer(home, label)] : []),
-    ...agents.filter((one) => !near(one)),
+    ...agents.filter((one) => !near(one)).map((one) => ({ ...one, isFar: true })),
   ];
 }

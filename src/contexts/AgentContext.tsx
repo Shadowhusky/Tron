@@ -20,6 +20,7 @@ import { savedSessions } from "../services/savedSessions";
 import { createSaver } from "../utils/saver";
 import { readRequest } from "../features/agent/threadModel";
 import type { BlockedKind } from "../features/terminal/programStatus";
+import type { Followed } from "../../shared/checks.cjs";
 
 /** What a program in a terminal waits for. Without more to go by it is a permission. */
 const WAITS: Record<BlockedKind, string> = { permission: "needs your approval", question: "has a question", auth: "needs you to sign in" };
@@ -120,6 +121,14 @@ export class AgentStore {
         else void askLastSaid(d.sessionId).then((said) => {
           if (!this.isSeen(d.sessionId)) this.pushNotification(d.sessionId, "done", (!said?.isAsked && said?.text) || `${d.label} finished`, d.label);
         });
+      });
+      window.addEventListener("tron:checks", (e: Event) => {
+        const { sessionId, says, failed } = (e as CustomEvent<Followed>).detail;
+        if (this.isSeen(sessionId)) return;
+        if (!failed.length) return this.pushNotification(sessionId, "done", says);
+        // What can be done about it stands in a notice that stays.
+        addNews(sessionId);
+        notifyDesktop("Tron", says, sessionId);
       });
       window.addEventListener("tron:programCalls", (e: Event) => {
         const { sessionId, message } = (e as CustomEvent).detail as { sessionId: string; message: string };

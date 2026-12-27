@@ -141,7 +141,9 @@ interface BoxProps {
   /** Which of the two is kept, in the place of everything else. */
   verdict?: ReactNode;
   /** Both are through. */
-  compares?: Situation["compares"];
+  /** Checks that have failed, for as long as nothing else is there to decide. */
+  checks?: ReactNode;
+  next?: Situation["next"];
   /** Two can try something here. */
   canTwo: boolean;
   queue: BoxQueue;
@@ -165,7 +167,7 @@ interface BoxProps {
   onNew: () => void;
   /** Lets two agents try it, and gives back what was in the way. */
   onTwo: (request: string, along: Omit<Told, "text">) => Promise<string | null>;
-  onCompare: () => void;
+  onNext: () => void;
 }
 
 const together = (texts: Attachment[]): Attachment | null =>
@@ -173,7 +175,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue, two, asker, verdict, compares, canTwo } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue, two, asker, verdict, checks, next, canTwo } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -479,7 +481,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (isBare) return field.current?.focus();
     if (working && !filled && !notes.waiting) return onStop();
     if (busy && !filled) return pressKeys(sessionId, ESC);
-    if (state.does === "compare") return props.onCompare();
+    if (state.does === "next") return props.onNext();
     send();
   };
   const search = () => {
@@ -626,7 +628,7 @@ export const Box = memo(function Box(props: BoxProps) {
       done();
       if (e.repeat) return;
       if (e.altKey && filled) return send(undefined, true);
-      if (filled || searching || notes.waiting || asked || state.does === "compare") press();
+      if (filled || searching || notes.waiting || asked || state.does === "next") press();
       else if (!working) wantText();
       return;
     }
@@ -714,7 +716,7 @@ export const Box = memo(function Box(props: BoxProps) {
     : isBare ? { word: "", does: "focus", strong: false }
     : isBegun ? { word: "Use", does: "pick", strong: false }
     : busy && !filled ? { word: "Stop", does: "stop", strong: false }
-    : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0, compares });
+    : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0, next });
   const keys = touch && !reads && (terminalFocused || (!filled && (fullScreen || (talks && !short))));
   /** The agent there has commands to choose from, and one can begin. */
   const calls = toAgent && !text.trim() ? agentToRead(sessionId) : null;
@@ -750,7 +752,7 @@ export const Box = memo(function Box(props: BoxProps) {
     >
       <div ref={inner} className="box-inner">
         {trouble}
-        {!approval && (verdict ?? two)}
+        {!approval && (verdict ?? two ?? checks)}
         {approval && <Decision approval={approval} machine={approval.here ? thisComputer : machine} decision={decision} />}
         {!approval && talks && !text && !along && !short && <AgentChoices sessionId={sessionId} />}
         {!approval && !verdict && !talks && asker && !text && !along && !short && <AgentChoices key={asker.sessionId} {...asker} />}

@@ -1,59 +1,14 @@
-import { createContext, useContext, type ReactNode } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
 import { useAgentContext } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { dropCopyNotice, undoBringing, useCopyNotices } from "../../features/changes/copies";
+import { ChecksNotice } from "../../features/checks/ChecksNotice";
+import { useUnseenFailures } from "../../features/checks/useChecks";
 import { useTronNotices } from "../../features/settings/useTronNotices";
-import type { LineColour } from "../../types";
 import { panesOf, type Closed } from "../../utils/closedTabs";
-import { spring } from "../../utils/motion";
-
-interface NoticeProps {
-  name: string;
-  text: string;
-  colour?: LineColour;
-  kind: string;
-  onOpen?: () => void;
-  onDismiss: () => void;
-  counts?: boolean;
-  children?: ReactNode;
-}
-
-/** In the sidebar they push what is above them up. In the corner they come in from the edge. */
-const WAYS = {
-  sidebar: { className: "reveal", initial: { height: 0, opacity: 0 }, animate: { height: "auto", opacity: 1 }, exit: { height: 0, opacity: 0 } },
-  corner: { layout: "position", initial: { opacity: 0, x: 28 }, animate: { opacity: 1, x: 0 }, exit: { opacity: 0, x: 28 } },
-} as const;
-const Place = createContext<keyof typeof WAYS>("corner");
-
-function Notice({ name, text, colour, kind, onOpen, onDismiss, counts, children }: NoticeProps) {
-  const Body = onOpen ? "button" : "div";
-  return (
-    <motion.div {...WAYS[useContext(Place)]} transition={spring}>
-      <div
-        className="notice"
-        data-line={colour}
-        data-kind={kind}
-        // A press here leaves the keys where somebody is typing.
-        onMouseDown={(e) => e.preventDefault()}
-      >
-        <Body {...(onOpen && { type: "button", onClick: onOpen })}>
-          <i className="dot" aria-hidden />
-          <span>
-            <b>{name}</b>
-            <small aria-live={counts ? "off" : undefined}>{text}</small>
-          </span>
-        </Body>
-        {children}
-        <button type="button" className="icon-button" aria-label="Dismiss" onClick={onDismiss}>
-          <X />
-        </button>
-      </div>
-    </motion.div>
-  );
-}
+import { Notice } from "./Notice";
+import { Place, type WAYS } from "./noticePlace";
 
 interface NoticesProps {
   /** Sessions on screen need no notice. */
@@ -70,6 +25,7 @@ export function Notices({ hidden, place }: NoticesProps) {
   const names = useSessionNames();
   const own = useTronNotices();
   const copies = useCopyNotices();
+  const failures = useUnseenFailures(hidden);
   const nameOf = (item: Closed) => (item.tabs.length > 1 ? `${item.tabs.length} sessions` : names.get(panesOf(item)[0].sessionId) || "Session");
 
   return (
@@ -95,6 +51,7 @@ export function Notices({ hidden, place }: NoticesProps) {
                 />
               );
             })}
+          {failures.map((one) => <ChecksNotice key={one.sha + one.branch} followed={one} name={names.get(one.sessionId)} />)}
           {own.map(({ id, action, ...notice }) => (
             <Notice key={id} {...notice}>
               {action && <button type="button" className="button" data-kind="ghost" onClick={action.run}>{action.label}</button>}

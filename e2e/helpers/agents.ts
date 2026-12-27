@@ -26,6 +26,8 @@ let choosing = null;
 /** Hands over every line that is typed, and ends with ^C. Esc stops what is done now. */
 function listen(enter, end, stop = () => {}) {
   let typed = "";
+  /** Several lines at once are one request, and only their number is shown. */
+  let pasted = null;
   /** What comes while one still starts can be lost. */
   const deaf = path.join(os.homedir(), "deaf");
   const hearsFrom = Date.now() + (fs.existsSync(deaf) ? Number(fs.readFileSync(deaf, "utf8")) : 0);
@@ -34,7 +36,21 @@ function listen(enter, end, stop = () => {}) {
     if (Date.now() < hearsFrom) return;
     for (const [key] of String(data).matchAll(/\x1b\[[AB]|\x1b\[20[01]~|[^]/g)) {
       if (key === "\x03") return end(true);
-      if (key.startsWith("\x1b[20")) continue;
+      if (key === "\x1b[200~") {
+        pasted = "";
+        continue;
+      }
+      if (key === "\x1b[201~") {
+        const more = (pasted ?? "").split("\r").length - 1;
+        typed += (pasted ?? "").replaceAll("\r", "\n");
+        say(more ? "[Pasted text #1 +" + more + " lines]" : (pasted ?? ""));
+        pasted = null;
+        continue;
+      }
+      if (pasted !== null) {
+        pasted += key;
+        continue;
+      }
       if (key === "\x1b") {
         stop();
         continue;
@@ -327,7 +343,7 @@ listen(() => {}, () => process.exit(0));
 `;
 
 /** Puts a program with this name and code into a folder that belongs on the PATH. */
-function install(bin: string, name: string, code: string) {
+export function install(bin: string, name: string, code: string) {
   fs.mkdirSync(bin, { recursive: true });
   const file = path.join(bin, `${name}.cjs`);
   fs.writeFileSync(file, code);

@@ -7,7 +7,7 @@ import path from "node:path";
 import type { Followed } from "../../shared/checks.cjs";
 
 const require = createRequire(import.meta.url);
-const { Checks, ChecksError, endOf, hostsOf, pushedIn, repositoryAt }: typeof import("../../shared/checks.cjs") = require("../../shared/checks.cjs");
+const { Checks, ChecksError, endOf, hostsOf, pushedIn, repositoryAt, sayChecks }: typeof import("../../shared/checks.cjs") = require("../../shared/checks.cjs");
 const { plainEnv }: { plainEnv: (home: string) => Record<string, string> } = require("../../shared/git.cjs");
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "tron-checks-")));
@@ -143,6 +143,18 @@ it("the end of a log is what the step that failed has printed", () => {
   expect(endOf("only\nthis").end).toBe("only\nthis");
 });
 
+it.each([
+  [17, 9, 9, [], false, "9 of 17 checks are through"],
+  [17, 9, 8, ["units"], false, "1 of 17 checks failed"],
+  [17, 17, 17, [], true, "All 17 checks passed"],
+  [1, 1, 1, [], true, "The check passed"],
+  [1, 1, 0, ["units"], true, "The check failed"],
+  [17, 17, 15, [], true, "15 of 17 checks passed, the others were skipped"],
+  [2, 2, 0, [], true, "The checks were skipped"],
+])("of %i checks %i are through, %i passed and %j failed", (total, done, passed, failed, isOver, says) => {
+  expect(sayChecks({ total, done, passed, failed, isOver })).toBe(says);
+});
+
 describe("the checks of a branch", () => {
   const checksWith = (at: ReturnType<typeof github>, tell?: (list: Followed[]) => void) => new Checks({ folder, tell, ask: at.ask as never, pace: 0.002 });
 
@@ -152,7 +164,7 @@ describe("the checks of a branch", () => {
     const checks = checksWith(hub);
     const [found, same] = await Promise.all([checks.of({ cwd: shop }), checks.of({ cwd: shop })]);
     expect(found!.checks.map(({ name, state }) => `${name} ${state}`)).toEqual(["windows failed", "mac runs", "units passed", "docs skipped"]);
-    expect(found).toMatchObject({ branch: "main", url: expect.stringMatching(/^https:\/\/github\.com\/sam\/shop\/commit\/[0-9a-f]{40}$/) });
+    expect(found).toMatchObject({ branch: "main", url: expect.stringMatching(/^https:\/\/github\.com\/sam\/shop\/commit\/[0-9a-f]{40}\/checks$/) });
     expect(same).toEqual(found);
     expect(hub.asked).toEqual(["check-runs", "status", "check-suites"].map((what) => `github.com repos/sam/shop/commits/<sha>/${what}`));
   });
@@ -179,7 +191,7 @@ describe("the checks of a branch", () => {
     const first = commit("one");
     pushed(first, "origin/main", "fetch origin: storing head");
     const told: Followed[][] = [];
-    const hub = github([], [run("units", null), run("mac", null)], new ChecksError("away"), [run("units", "failure"), run("mac", null)], [run("units", "failure"), run("mac", "success")]);
+    const hub = github([], new ChecksError("signin"), [run("units", null), run("mac", null)], new ChecksError("away"), [run("units", "failure"), run("mac", null)], [run("units", "failure"), run("mac", "success")]);
     const checks = checksWith(hub, (list) => told.push(list));
     await checks.look({ sessionId: "a", cwd: shop });
     commit("two");
@@ -187,10 +199,10 @@ describe("the checks of a branch", () => {
     expect(hub.asked).toEqual([]);
     const sha = commit("three");
     pushed(sha);
-    // Every session in that folder looks.
-    await Promise.all(["a", "b"].map((sessionId) => checks.look({ sessionId, cwd: shop })));
+    // Every session in that folder looks, and it belongs to the first.
+    for (const sessionId of ["a", "b"]) await checks.look({ sessionId, cwd: shop });
     await expect.poll(() => checks.list()[0]?.isOver, { timeout: 10_000 }).toBe(true);
-    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}`, total: 2, done: 2, passed: 1, failed: ["units"], isOver: true, since: expect.any(Number) }]);
+    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, passed: 1, failed: ["units"], isOver: true, since: expect.any(Number), says: "1 of 2 checks failed" }]);
     expect(told.map(([now]) => (now ? `${now.done} of ${now.total}` : "-"))).toEqual(["-", "0 of 2", "1 of 2", "2 of 2"]);
     const count = hub.asked.length;
     await new Promise((done) => setTimeout(done, 100));
@@ -250,6 +262,10 @@ describe("the checks of a branch", () => {
     await none.look({ sessionId: "a", cwd: shop });
     await new Promise((done) => setTimeout(done, 400));
     expect(none.list()).toEqual([]);
+    const stranger = github(new ChecksError("signin"));
+    await checksWith(stranger).look({ sessionId: "a", cwd: shop });
+    await new Promise((done) => setTimeout(done, 400));
+    expect(stranger.asked.filter((what) => what.endsWith("check-runs"))).toHaveLength(5);
   });
 
   it("give the logs of what has failed as files", async () => {

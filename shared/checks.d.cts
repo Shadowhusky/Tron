@@ -24,6 +24,8 @@ export interface Followed {
   /** Nothing more will come. */
   isOver: boolean;
   since: number;
+  /** All of that in a few words. */
+  says: string;
 }
 /** `missing`: there is no `gh`. `signin`: nobody has signed in there. `hidden`: that account cannot see it. `away`: no answer. */
 export type Why = "missing" | "signin" | "hidden" | "away";
@@ -72,4 +74,5 @@ export function endOf(log: string): { text: string; end: string };
 export function hostsOf(env: Record<string, string | undefined>): Promise<Set<string>>;
 export function pushedIn(cwd: string, env: Record<string, string>): Promise<Place | null>;
 export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<{ checks: Check[]; isOver: boolean }>;
+export function sayChecks(numbers: Pick<Followed, "total" | "done" | "passed" | "failed" | "isOver">): string;
 export function repositoryAt(address?: string): { host: string; repo: string } | null;
