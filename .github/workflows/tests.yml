@@ -72,7 +72,7 @@ jobs:
           sudo /usr/sbin/sshd -p 2222 -o PasswordAuthentication=yes -o MaxStartups=100
           sudo chmod a+x "$HOME"
           sudo chown -R sam .
-      - run: sudo -u sam env "PATH=$PATH" HOME=/home/sam/home GITHUB_ACTIONS=true "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" TRON_REAL_SSH=2222 node_modules/.bin/vitest run src/__tests__/serverDisk.test.ts src/__tests__/sshKeeper.test.ts
+      - run: sudo -u sam env "PATH=$PATH" HOME=/home/sam/home GITHUB_ACTIONS=true "RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT" TRON_REAL_SSH=2222 node_modules/.bin/vitest run --no-file-parallelism src/__tests__/serverDisk.test.ts src/__tests__/sshKeeper.test.ts
   app:
     strategy:
       fail-fast: false
