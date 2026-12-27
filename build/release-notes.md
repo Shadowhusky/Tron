@@ -18,6 +18,7 @@ Let Claude Code and Codex try the same and keep the better one, point at what yo
 - A phone that lost its connection while it was loading could lose sessions it had open, begin a new one on your computer, or show a shell that never started. Now it waits for the connection, says so, and goes on where it was.
 - One font that did not arrive was enough, and Tron stayed at "Loading Tron" in a browser. Now it starts without it and fetches it a little later. When loading hangs, there is a button to try again.
 - A browser that keeps nothing for a page, or has no room left for it, shows Tron all the same. It said "Tron ran into a problem", and reloading did not help.
+- Two tabs of one browser share their settings now. What you changed in one was undone by the next change in the other, a new key for a model too.
 - A terminal fills its room again after the window has moved to another display. Until you changed its size, there could be an empty strip beside it, or columns were cut off.
 - When you write Chinese, Japanese or Korean, Enter takes the word, wherever you write. In the search it ran the first hit, and a session was renamed to what was half written.
 - A shell that cannot start says why, with "Try again". It was an empty terminal that took what you typed and did nothing.
