@@ -7,6 +7,7 @@ import { PROVIDER_NAMES } from "../../../services/ai/providerNames";
 import type { AIProvider } from "../../../types";
 import { bringIntoView } from "../../../utils/bringIntoView";
 import { isTouchDevice } from "../../../utils/platform";
+import { whenDrawn } from "../../../utils/whenDrawn";
 import { hereName, kindOf, startingModel } from "../providers";
 import type { ModelConfig } from "../useModelConfig";
 import { useStanding } from "../useStanding";
@@ -66,15 +67,15 @@ export function ProviderRow({ id, models, looking, open, current, onToggle, onUs
   const name = PROVIDER_NAMES[id];
   const used = models.inUse === id;
 
-  const focusSoon = (selector: string) =>
-    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
+  const soon = (selector: string, act: (it: HTMLElement) => void) => whenDrawn(() => row.current?.querySelector<HTMLElement>(selector), act);
+  const focusSoon = (selector: string) => soon(selector, (it) => it.focus({ preventScroll: true }));
 
   const use = () => {
     const model = startingModel(draft, provider.models);
     if (!model) {
       if (!open) onToggle();
       // Its list is where to choose one, or to type its name.
-      requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(".model-select")?.click());
+      soon(".model-select", (it) => it.click());
       return;
     }
     models.save(id, { model }, true);

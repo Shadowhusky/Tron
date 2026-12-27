@@ -3,6 +3,7 @@ import { Pencil, X } from "lucide-react";
 import type { LineColour, SyncTab } from "../../types";
 import { leaves } from "../../utils/machines";
 import { ago } from "../../utils/ago";
+import { whenDrawn } from "../../utils/whenDrawn";
 
 interface SavedTabRowProps {
   saved: SyncTab;
@@ -28,8 +29,7 @@ export function SavedTabRow({ saved, machine, now, here, opening, removed, onOpe
   const row = useRef<HTMLLIElement>(null);
   const when = ago(saved.savedAt, now);
 
-  const focusLater = (selector: string) =>
-    requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(selector)?.focus());
+  const focusLater = (selector: string) => whenDrawn(() => row.current?.querySelector<HTMLElement>(selector), (it) => it.focus());
 
   const finish = (keep: boolean, refocus: boolean) => {
     const name = draft?.trim();

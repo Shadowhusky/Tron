@@ -6,6 +6,7 @@ import { isFromApp, isGatewayMode, isSshOnly } from "../../services/mode";
 import { getRemoteHostName } from "../../services/remote-bridge";
 import { assignColours, isProduction } from "../../utils/machines";
 import { isTouchDevice } from "../../utils/platform";
+import { whenDrawn } from "../../utils/whenDrawn";
 import type { Ways } from "./attempt";
 import { draftOf, tronOrigin, type Draft } from "./draft";
 import { explain, missingFor } from "./explain";
@@ -105,7 +106,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
   const draftFor = (m: Listed) => draftOf(m, account, runsTron(m));
   const rowOf = (key: string) =>
     [...page.current!.querySelectorAll<HTMLElement>("[data-key]")].find((el) => el.dataset.key === key);
-  const focusRow = (key: string) => rowOf(key)?.querySelector<HTMLElement>(".connect-pick")?.focus();
+  const focusRow = (key: string) => whenDrawn(() => rowOf(key)?.querySelector<HTMLElement>(".connect-pick"), (it) => it.focus());
 
   const pick = (m: Listed) => {
     if (active?.key === m.key) {
@@ -123,7 +124,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     if (!draft) return;
     keepColour(draft, colours[m.key]);
     setText("");
-    setTimeout(() => focusRow(keyOf(draft)), 60);
+    focusRow(keyOf(draft));
   };
 
   const remove = async () => {
@@ -167,7 +168,7 @@ export function ConnectPage({ machine, onSsh, onRemote, onClose }: ConnectPagePr
     const { key } = active;
     connect.cancel();
     if (!active.attempt || active.attempt.step === "passed" || active.attempt.step === "failed") connect.stop();
-    requestAnimationFrame(() => focusRow(key));
+    focusRow(key);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
