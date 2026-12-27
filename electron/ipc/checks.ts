@@ -12,5 +12,6 @@ export const answerChecks = (asked: Asked) => engine.answer(asked, (id) => (!id 
 
 export function registerChecksHandlers() {
   engine = new Checks({ folder: plainFolder("checks"), tell: (list) => checks.onChange(list), pace: Number(process.env.TRON_TEST_PACE) || 1 });
+  void engine.open();
   ipcMain.handle("checks", (_event, asked: Asked) => answerChecks(asked));
 }

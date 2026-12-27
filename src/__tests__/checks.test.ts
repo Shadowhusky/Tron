@@ -231,6 +231,24 @@ describe("the checks of a branch", () => {
     await expect.poll(() => checks.list()).toMatchObject([{ sha, isOver: true }]);
   }, 15_000);
 
+  it("are followed on after a restart, for as long as they were not through", async () => {
+    const sha = commit("one");
+    pushed(sha);
+    const before = checksWith(github([run("units", null)]));
+    await before.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => before.list()).toHaveLength(1);
+    before.close();
+    const after = checksWith(github([run("units", "success")]));
+    await after.open();
+    await expect.poll(() => after.list()).toMatchObject([{ sessionId: "a", sha, isOver: true, says: "The check passed" }]);
+    await expect.poll(() => fs.readFileSync(path.join(folder, "following.json"), "utf8")).toBe("[]");
+    after.close();
+    const third = checksWith(github([run("units", "success")]));
+    await third.open();
+    await new Promise((done) => setTimeout(done, 60));
+    expect(third.list()).toEqual([]);
+  });
+
   it("are not through while a job still waits for its turn", async () => {
     pushed(commit("one"));
     const hub = github([run("units", "success")]);

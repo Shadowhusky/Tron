@@ -3,6 +3,7 @@
 const { execFile } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
+const { writeFileLater } = require("./files.cjs");
 const { loginVariables } = require("./loginShell.cjs");
 const { fs, git, locate, plainEnv, readSettings, readText, WINDOWS, MB } = require("./git.cjs");
 
@@ -20,7 +21,8 @@ const RECENT_MS = 10 * MINUTE;
 const REFUSED_TIMES = 5;
 /** Often at first. Checks that take an hour are not waited for by the second. */
 const EVERY_MS = [[5 * MINUTE, 10 * SECOND], [30 * MINUTE, 20 * SECOND], [Infinity, MINUTE]];
-const LONGEST_MS = 12 * 60 * MINUTE;
+/** That is half a day. Only what was asked counts, for a laptop may sleep in between and wake up without a network. */
+const MOST_TIMES = 800;
 /** Everything that is through stays for so long, for a phone that comes later. */
 const KEPT_MS = 24 * 60 * MINUTE;
 const PAGE = 100;
@@ -98,7 +100,8 @@ class ChecksError extends Error {
   }
 }
 
-const whyOf = (code, said) => (code === 4 || /gh auth login|HTTP 401/.test(said) ? "signin" : /HTTP (403|404|422)/.test(said) ? "hidden" : "away");
+const whyOf = (code, said) =>
+  code === 4 || /gh auth login|HTTP 401/.test(said) ? "signin" : /HTTP (403|404|422)/.test(said) && !/rate limit/i.test(said) ? "hidden" : "away";
 
 async function programIn(env) {
   const names = WINDOWS ? ["gh.exe"] : ["gh"];
@@ -198,6 +201,8 @@ class Checks {
   #followed = new Map();
   #asked = new Map();
   #pace;
+  #opened;
+  #writing = Promise.resolve();
 
   /** `pace` makes all waiting shorter, for tests. */
   constructor({ folder, tell = () => {}, ask = askGh, pace = 1 }) {
@@ -206,6 +211,21 @@ class Checks {
     this.#env = plainEnv(path.join(folder, "home"));
     this.#tell = tell;
     this.#ask = ask;
+  }
+
+  /** What still ran when Tron ended goes on. */
+  open() {
+    return (this.#opened ??= readText(path.join(this.#folder, "following.json")).then((text) => {
+      for (const { key, place } of JSON.parse(text ?? "[]")) {
+        this.#known.set(key, place.sha);
+        void this.#follow(key, place);
+      }
+    }).catch(() => {}));
+  }
+
+  #keep() {
+    const runs = [...this.#followed].flatMap(([key, { place, said }]) => (said?.isOver ? [] : [{ key, place }]));
+    this.#writing = this.#writing.then(() => writeFileLater(path.join(this.#folder, "following.json"), JSON.stringify(runs))).catch(() => {});
   }
 
   /** What is followed, for a page that has just come. */
@@ -236,6 +256,7 @@ class Checks {
 
   /** Something has ended in this session, or goes on. When it has pushed, the checks are followed from now on. `isPush`: that is what it was. */
   async look({ sessionId, cwd, isPush = false }) {
+    await this.open();
     const found = await this.#where(cwd);
     if (!found?.host) return;
     const place = isPush && !found.sha ? { ...found, sha: found.head, pushedAt: Date.now() } : found;
@@ -255,24 +276,25 @@ class Checks {
     const drop = () => isMine() && this.#drop(key);
     let refused = 0;
     this.#followed.set(key, mine);
+    this.#keep();
     this.#tell(this.list());
-    for (let wait = FIRST_MS; ; wait = EVERY_MS.find(([until]) => passed() < until)[1]) {
+    for (let wait = FIRST_MS, times = 0; ; wait = EVERY_MS.find(([until]) => passed() < until)[1]) {
       await pause(wait * this.#pace);
       if (!isMine()) return;
-      const took = passed();
+      times++;
       let found;
       try {
         found = await this.#checksOf(place, true);
       } catch (error) {
         const mayPass = error.why === "away" || (error.why === "signin" && ++refused < REFUSED_TIMES);
-        if (!mayPass || took > LONGEST_MS) return void drop();
+        if (!mayPass || times > MOST_TIMES) return void drop();
         continue;
       }
       refused = 0;
       if (!isMine()) return;
       const { checks, isOver: isDone } = found;
       if (!checks.length) {
-        if (took > NONE_AFTER_MS) return void drop();
+        if (passed() > NONE_AFTER_MS) return void drop();
         continue;
       }
       const inState = (wanted) => checks.filter(({ state }) => state === wanted);
@@ -282,13 +304,18 @@ class Checks {
         mine.said = now;
         this.#tell(this.list());
       }
-      if (isDone) return void setTimeout(drop, KEPT_MS).unref?.();
-      if (took > LONGEST_MS) return void drop();
+      if (isDone) {
+        this.#keep();
+        return void setTimeout(drop, KEPT_MS).unref?.();
+      }
+      if (times > MOST_TIMES) return void drop();
     }
   }
 
   #drop(key) {
-    if (this.#followed.delete(key)) this.#tell(this.list());
+    if (!this.#followed.delete(key)) return;
+    this.#keep();
+    this.#tell(this.list());
   }
 
   /** Somebody has seen it, or has handed it on. */

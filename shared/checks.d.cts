@@ -60,6 +60,7 @@ export class ChecksError extends Error {
 }
 export class Checks {
   constructor(options: { folder: string; tell?: (list: Followed[]) => void; ask?: Ask; pace?: number });
+  open(): Promise<void>;
   list(): Followed[];
   look(at: { sessionId: string; cwd?: string | null; isPush?: boolean }): Promise<void>;
   of(at: { cwd?: string | null }): Promise<Found | null>;

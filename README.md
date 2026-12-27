@@ -27,6 +27,8 @@ The key at the end of the box tells you what Enter will do before you press it. 
 | ![A question about running a deploy command on the production machine, with a red key](docs/design/app/approval.webp) | ![Three sessions on three machines, one waiting for an answer](docs/design/app/overview.webp) |
 | Commands and file changes wait for your yes, unless you allow them for the session. Destructive ones always ask twice. | `⌘⇧O` shows what each session is doing. One that needs you is outlined. |
 
+**From the push to the repair.** When checks fail on GitHub, the key says Fix, and your agent gets the logs.
+
 **Let two try.** Claude Code and Codex get the same request, each in a copy of your project. You compare what they did, and keep one.
 
 <img alt="The work of Claude Code and Codex side by side, with their answers and their changed lines, and the question which one to keep" src="docs/design/app/two.webp" />
@@ -253,6 +255,12 @@ tron open src/app.ts:42                                   # shows you a file, or
 - Two cards in the box show what each of them does and how long it takes. When one of them has a question, you answer it right there
 - When both are done, the key says **Compare**: their last words, files and lines stand side by side, on a phone one behind the other. You keep one, and its changes come into your folder. Undo takes them back
 - Both copies stay for a week, in the menu of the branch. With only one of the two installed, it tries twice. This needs a Git repository on this computer
+
+### Checks on GitHub
+- After a `git push`, by you or by an agent, Tron follows the checks of that commit and shows beside the branch how they go. Press the branch for the whole list. You hear when they are through, also on a phone with notifications turned on
+- When one has failed, it stands in the box and the key says **Fix**. Claude Code, Codex or Tron's own agent gets the names of what failed, the logs as files, and the end of the first. With no agent there, the one you used last in this project starts with it
+- Tron asks with [`gh`](https://cli.github.com), GitHub's own program, as the account that you have signed in there, and only github.com or a host that you have signed in to. It asks after a push from this computer and when you open the list. **Settings → Agent → Follow the checks on GitHub** turns that off
+- Sessions over SSH have none of this
 
 ### Changes
 

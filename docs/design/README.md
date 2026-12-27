@@ -18,6 +18,7 @@ Prototypes are in [`prototypes/`](prototypes). Built screens are compared with t
 | `overview` | Every session at once |
 | `1.13/` | Changes and comments, Undo under an answer, copies, signing in from another device, tools, offers in the box. Its own [README](prototypes/1.13/README.md) says how each one behaves |
 | `1.20/` | `point`: pointing at places in a page. `states`: its box, from nothing to sent. `two-box`, `two-compare`, `two-phone`: two agents try the same |
+| `1.21/` | `failed`, `menu`, `phone`: how the checks of a push go, and what has failed |
 | `1.14/` | `thinking`: what a model thinks. `pictures`: pictures in the box, and a model that cannot see them. `away`: a program that has the pane to itself |
 
 ## Rules
@@ -310,6 +311,14 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - When both are done the key of the empty box says Compare. What they did takes the place of the terminal and the conversation, side by side with the same head, words, files and lines. Where there is no room for two, a switch shows one at a time.
 - The box asks "Which one do you keep?". Each answer says how much it is, 1 and 2 choose it, and Later changes nothing. A file in the way is named there, and nothing is brought.
 - Keeping one is not a verdict that cannot be taken back: Undo stands in the notice, and both copies stay for a week.
+
+## Checks after a push
+
+- The branch in the head is the one name with its state at the right, because there it moves nothing: a spinner while checks run, a check mark when all have passed, a red dot when one has failed.
+- Its menu begins with the list. What has failed comes first, then what still runs, each with its time. What has passed is a number. A press leads to GitHub.
+- What has failed stands in the box as one card, with the names under it, and the key of the empty box says Fix. Whoever has something else to do types it, and the key follows. Where a program has the terminal and the box is away, a notice beside the sessions says the same, with the same word.
+- One press hands it on, and then it is gone. The sentence that the agent gets is a request like any other, in its own conversation.
+- Nobody hears of a success in a session on the screen. For one that is out of sight a notice says it, and a dot stays until somebody has looked.
 
 ## What the agent uses and waits for
 
