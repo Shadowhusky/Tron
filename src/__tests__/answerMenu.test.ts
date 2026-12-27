@@ -4,7 +4,7 @@ import { answerMenu, readChoices } from "../features/terminal/answerMenu";
 /** A terminal with a menu that moves its mark a moment after a key. */
 const menu = vi.hoisted(() => ({ rows: ["Yes", "Yes, always", "No"], mark: 0, title: "Do you want to proceed?", keys: [] as string[], loses: 0, stuck: false, drawn: Infinity }));
 vi.mock("../services/terminalBuffer", () => ({
-  readScreenBuffer: () => (menu.title ? [menu.title, ...menu.rows.map((text, i) => `${i === menu.mark ? "❯" : " "} ${i + 1}. ${text}`)].slice(0, menu.drawn).join("\n") : "Working"),
+  readLastLines: () => ({ text: menu.title ? [menu.title, ...menu.rows.map((text, i) => `${i === menu.mark ? "❯" : " "} ${i + 1}. ${text}`)].slice(0, menu.drawn).join("\n") : "Working", above: 0 }),
 }));
 vi.mock("../services/keys", () => ({
   pressKeys: (_: string, key: string) => {

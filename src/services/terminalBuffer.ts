@@ -11,7 +11,8 @@ import { useSyncExternalStore } from "react";
 import type { Run } from "../features/terminal/miniScreen";
 import type { Wait } from "../features/terminal/waiting";
 
-export type ScreenBufferReader = (lines: number) => string;
+/** `above` of the lines have left the screen. */
+export type ScreenBufferReader = (lines: number) => { text: string; above: number };
 
 const readers = new Map<string, ScreenBufferReader>();
 
@@ -30,10 +31,11 @@ export function readScreenBuffer(
   sessionId: string,
   lines: number,
 ): string | null {
-  const reader = readers.get(sessionId);
-  if (!reader) return null;
-  return reader(lines);
+  return readLastLines(sessionId, lines)?.text ?? null;
 }
+
+/** The same, for whoever has to know what is still on the screen. */
+export const readLastLines = (sessionId: string, lines: number) => readers.get(sessionId)?.(lines) ?? null;
 
 // --- Everything a terminal still has, for looking something up ---
 

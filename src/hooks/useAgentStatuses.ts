@@ -4,12 +4,12 @@ import { AgentContext } from "../contexts/AgentContext";
 import { useLayout } from "../contexts/LayoutContext";
 import { describeApproval } from "../features/box/approval";
 import { askIn, isAsked } from "../features/command/asks";
-import { choicesIn } from "../features/terminal/choices";
+import { readChoices } from "../features/terminal/answerMenu";
 import { programIn } from "../features/terminal/waiting";
 import { agentThere, forgetActivity, notePrinted, readActivity } from "../services/agentActivity";
 import { isAtPrompt, runningCommand } from "../services/blocks";
 import { readAgentTitle, readProgramStatus } from "../services/programSays";
-import { readScreenBuffer, readWait } from "../services/terminalBuffer";
+import { readWait } from "../services/terminalBuffer";
 import { sameWords } from "../utils/sameWords";
 import { resolveAgentLabel, stepAgentWatch, stepSignalWatch, type AgentWatch, type SignalWatch } from "../utils/agentStatusDisplay";
 import { useHandler } from "./useHandler";
@@ -32,11 +32,10 @@ const same = (a: AgentStatus[], b: AgentStatus[]) =>
   a.length === b.length &&
   a.every((one, i) => one.sessionId === b[i].sessionId && one.active === b[i].active && one.permission === b[i].permission && one.elapsedSeconds === b[i].elapsedSeconds && one.asks === b[i].asks);
 
-const ROWS = 40;
 const inWords = (question?: { title: string; code?: string }) => question && [question.title, question.code].filter(Boolean).join("\n");
 /** Of an agent in the terminal. */
 function askedThere(id: string) {
-  const menu = choicesIn(readScreenBuffer(id, ROWS) ?? "");
+  const menu = readChoices(id);
   return menu ? inWords({ title: menu.question, code: menu.about }) : undefined;
 }
 

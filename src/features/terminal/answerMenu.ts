@@ -1,5 +1,5 @@
 import { pressKeys } from "../../services/keys";
-import { readScreenBuffer } from "../../services/terminalBuffer";
+import { readLastLines } from "../../services/terminalBuffer";
 import { choicesIn, type Choices } from "./choices";
 
 const ROWS = 40;
@@ -9,7 +9,10 @@ const MOVES_MS = 1_200;
 const TRIES = 4;
 const [UP, DOWN] = ["\x1b[A", "\x1b[B"];
 
-export const readChoices = (sessionId: string) => choicesIn(readScreenBuffer(sessionId, ROWS) ?? "");
+export function readChoices(sessionId: string) {
+  const rows = readLastLines(sessionId, ROWS);
+  return rows && choicesIn(rows.text, rows.above);
+}
 
 /** The same question with the same answers, wherever its mark is. */
 export const isSame = (a: Choices | null, b: Choices | null) => JSON.stringify({ ...a, marked: 0 }) === JSON.stringify({ ...b, marked: 0 });

@@ -30,7 +30,7 @@ export function readSight(): string[] {
   };
   const short = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 40);
 
-  /** Everything that cuts an element, or the text in it, with the box it leaves and the directions one can scroll in. */
+  /** Everything that cuts an element, or the text in it, with the box it leaves and the directions one can scroll in. Null where it fades out at an edge, for then nothing is cut. */
   const cutters = (el: Element, text = false) => {
     const found: { el: Element; box: Box; x: boolean; y: boolean }[] = [];
     let position = text ? "static" : getComputedStyle(el).position;
@@ -44,6 +44,7 @@ export function readSight(): string[] {
       const paints = /paint|strict|content/.test(style.contain);
       const [cutsX, cutsY] = [paints || style.overflowX !== "visible", paints || style.overflowY !== "visible"];
       if (!cutsX && !cutsY) continue;
+      if (style.maskImage !== "none") return null;
       const real = at.getBoundingClientRect();
       const more = style.overflowX === "clip" && style.overflowY === "clip" ? parseFloat(style.overflowClipMargin) || 0 : 0;
       const edge = (side: "Top" | "Right" | "Bottom" | "Left") => parseFloat(style[`border${side}Width`]) - more;
@@ -64,6 +65,7 @@ export function readSight(): string[] {
 
   const faults: string[] = [];
   const look = (around: ReturnType<typeof cutters>, box: Box, what: string, text: string, most: number) => {
+    if (!around) return;
     let scrolls = { x: false, y: false };
     for (const { el: by, box: room, x, y } of [...around, { el: document.documentElement, box: whole, x: false, y: false }]) {
       scrolls = { x: scrolls.x || x, y: scrolls.y || y };

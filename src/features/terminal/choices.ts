@@ -26,18 +26,21 @@ const RULE = /^\s*(?:[─━═╌]{3,}|[╭╰┌└][─━])/;
 
 const without = (text: string) => text.replace(KEY_HINT, "");
 
-/** Null when there is none, or when it is not clear. The menu that waits for keys has one mark, and a list in a text has none. */
-export function choicesIn(screen: string): Choices | null {
+/**
+ * Null when there is none, or when it is not clear. The menu that waits for keys has one mark, and a list in a text has
+ * none. So many of the rows are `gone` from the screen: on Windows a question still stands up there after its answer.
+ */
+export function choicesIn(screen: string, gone = 0): Choices | null {
   const rows = screen.split(/\r?\n/).map((row) => row.replace(FRAME, " ").trimEnd());
   while (rows.length && !rows.at(-1)) rows.pop();
-  rows.splice(0, rows.length - ROWS);
+  const left = rows.splice(0, rows.length - ROWS).length;
   const numbered = rows.flatMap((row, at) => {
     const [, before, mark, number, text] = ANSWER.exec(row) ?? [];
     return text ? [{ at, indent: before.length, mark, number, text }] : [];
   });
   const menu = numbered.slice(numbered.map(({ number }) => number).lastIndexOf("1"));
   const isOne = menu.length > 1 && menu.every(({ number, text }, i) => number === String(i + 1) && !BOXES.test(text)) && menu.filter(({ mark }) => mark).length === 1;
-  if (!isOne) return null;
+  if (!isOne || menu.find(({ mark }) => mark)!.at < gone - left) return null;
 
   let others = 0;
   const answers = menu.map(({ at, indent, number, text }, i) => {

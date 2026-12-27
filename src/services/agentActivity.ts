@@ -5,7 +5,7 @@ import { detectAgentBrand } from "../utils/externalAgentStatus";
 import { appSessions } from "./appSessions";
 import { isAtPrompt, runningBlock, runningCommand, shellTells } from "./blocks";
 import { readAgentTitle, readProgramStatus, readTitleActivity } from "./programSays";
-import { readScreenBuffer } from "./terminalBuffer";
+import { readLastLines, readScreenBuffer } from "./terminalBuffer";
 
 /** What the agent in a terminal does: as it says itself, and otherwise as its title and its screen tell. */
 export interface Activity {
@@ -52,7 +52,8 @@ export function readActivity(sessionId: string, now = Date.now()): Activity {
   const before = last?.run === run ? last : undefined;
   // Nothing can have changed, so there is no need to read the screen.
   if (before && !before.guess.works && printed < before.at - DRAWN_MS) return before.guess;
-  const guess = guessAgent({ command, title: readTitleActivity(sessionId), rows: readScreenBuffer(sessionId, ROWS) ?? "", now }, before?.guess);
+  const { text: rows = "", above } = readLastLines(sessionId, ROWS) ?? {};
+  const guess = guessAgent({ command, title: readTitleActivity(sessionId), rows, above, now }, before?.guess);
   seen.set(sessionId, { run, at: now, guess });
   return guess;
 }

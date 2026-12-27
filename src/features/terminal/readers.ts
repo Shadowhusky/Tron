@@ -17,15 +17,16 @@ import { smartUnwrapSelection } from "../../utils/textUnwrap";
 import { readRows } from "./miniScreen";
 import { wholeLines } from "./wholeLines";
 
-/** The last `count` lines with text. Empty rows below the prompt of a tall new terminal do not count. */
+/** The last `count` lines with text, and how many of them are above the screen. Empty rows below the prompt of a tall new terminal do not count. */
 function lastLines(term: Terminal, count: number) {
   const buffer = term.buffer.active;
   let end = buffer.length;
   while (end > buffer.baseY + buffer.cursorY + 1 && !buffer.getLine(end - 1)?.translateToString(true).trim()) end--;
+  const from = Math.max(0, end - count);
   const lines: string[] = [];
-  for (let i = Math.max(0, end - count); i < end; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  for (let i = from; i < end; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
-  return lines.join("\n");
+  return { text: lines.join("\n"), above: Math.max(0, buffer.baseY - from) };
 }
 
 function rowsOnScreen(term: Terminal) {

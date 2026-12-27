@@ -24,6 +24,19 @@ describe("the choices that an agent offers", () => {
     });
   });
 
+  it("are only there while they are on the screen", () => {
+    const rows = ["────────", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel", "⏺ Done.", "────────", "❯", "────────"];
+    const read = (above?: number) => choicesIn(lines(...rows), above);
+    expect(read()).toMatchObject({ question: "Do you want to proceed?", marked: 0 });
+    // The question itself may have left a screen with few rows.
+    expect(read(2)).toMatchObject({ question: "Do you want to proceed?" });
+    for (const above of [3, 6, 9]) expect(read(above)).toBeNull();
+    // Only the last rows are read at all, and those above still count.
+    const before = Array.from({ length: 50 }, (_, i) => `line ${i}`);
+    expect(choicesIn(lines(...before, ...rows), 52)).toMatchObject({ question: "Do you want to proceed?" });
+    expect(choicesIn(lines(...before, ...rows), 53)).toBeNull();
+  });
+
   it("are read from its boxes before 2.1", () => {
     expect(choicesIn(lines("╭─ Edit file ─────────────────╮", "│ src/cart.ts                 │", "│                             │", "│ Do you want to make this    │", "│ edit to cart.ts?            │", "│ ❯ 1. Yes                    │", "│   2. No                     │", "╰─────────────────────────────╯")))
       .toEqual({ question: "Do you want to make this edit to cart.ts?", about: "src/cart.ts", answers: YES_NO, marked: 0 });
