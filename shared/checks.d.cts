@@ -1,4 +1,5 @@
-export type State = "waits" | "runs" | "passed" | "failed" | "skipped";
+/** `waits`: for a machine. `asks`: somebody has to allow it on GitHub first. */
+export type State = "waits" | "runs" | "asks" | "passed" | "failed" | "skipped";
 export interface Check {
   name: string;
   state: State;
@@ -18,10 +19,12 @@ export interface Followed {
   total: number;
   /** So many are through: passed, failed, or left out. */
   done: number;
+  runs: number;
   passed: number;
   /** The names of those that have failed. */
   failed: string[];
-  /** Nothing more will come. */
+  asks: number;
+  /** Nothing more will come by itself. */
   isOver: boolean;
   since: number;
   /** All of that in a few words. */
@@ -73,5 +76,5 @@ export function endOf(log: string): { text: string; end: string };
 export function hostsOf(env: Record<string, string | undefined>): Promise<Set<string>>;
 export function pushedIn(cwd: string, env: Record<string, string>): Promise<Place | null>;
 export function readChecks(ask: Ask, of: { host: string; repo: string; sha: string }): Promise<{ checks: Check[]; isOver: boolean }>;
-export function sayChecks(numbers: Pick<Followed, "total" | "done" | "passed" | "failed" | "isOver">): string;
+export function sayChecks(numbers: Pick<Followed, "total" | "done" | "passed" | "failed" | "isOver"> & { asks?: number }): string;
 export function repositoryAt(address?: string): { host: string; repo: string } | null;

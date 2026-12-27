@@ -18,7 +18,7 @@ const WHY: Record<Why, string> = {
   away: "GitHub does not answer.",
 };
 
-const tookOf = ({ since, till }: Check) => (since ? sayTime((till ?? Date.now()) - since) : "") || undefined;
+const hintOf = ({ state, since, till }: Check) => (state === "asks" ? "Needs a yes" : state === "waits" ? "Waits" : since ? sayTime((till ?? Date.now()) - since) : "") || undefined;
 const more = (checks: Check[], states: string[]) => checks.filter(({ state }) => states.includes(state)).length;
 
 /** The checks of the branch, what has failed first. Nothing where the project is not on GitHub. */
@@ -38,8 +38,8 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
   const { checks, why, url, sha } = data;
   if (why || !checks.length) return <><MenuNote>{why ? WHY[why] : "Nothing was checked for the last push of this branch."}</MenuNote><MenuRule /></>;
 
-  const named = checks.filter(({ state }) => state === "failed" || state === "runs" || state === "waits").slice(0, MOST);
-  const [failed, runs, passed, skipped] = [["failed"], ["runs", "waits"], ["passed"], ["skipped"]].map((states) => more(checks, states) - more(named, states));
+  const named = checks.filter(({ state }) => state !== "passed" && state !== "skipped").slice(0, MOST);
+  const [failed, runs, waits, passed, skipped] = [["failed"], ["runs"], ["waits", "asks"], ["passed"], ["skipped"]].map((states) => more(checks, states) - more(named, states));
   const failures = more(checks, ["failed"]);
   const onFix = () => {
     if (followed?.sha === sha) return void fixFollowed(followed);
@@ -50,10 +50,11 @@ export function ChecksList({ sessionId, open }: { sessionId: string; open: boole
     <div role="group" aria-label="Checks on GitHub" className="checks-list">
       <p className="menu-head"><span>Checks on GitHub</span><span>{`${passed + skipped + failures} of ${checks.length}`}</span></p>
       {named.map((check) => (
-        <MenuItem key={check.name + check.url} sign={<ChecksSign state={check.state} />} hint={tookOf(check)} onSelect={show(check.url ?? url)}>{check.name}</MenuItem>
+        <MenuItem key={check.name + check.url} sign={<ChecksSign state={check.state} />} hint={hintOf(check)} onSelect={show(check.url ?? url)}>{check.name}</MenuItem>
       ))}
       {failed > 0 && <MenuItem sign={<ChecksSign state="failed" />} onSelect={show(url)}>{`${failed} more failed`}</MenuItem>}
       {runs > 0 && <MenuItem sign={<ChecksSign state="runs" />} onSelect={show(url)}>{`${runs} more ${runs === 1 ? "is" : "are"} running`}</MenuItem>}
+      {waits > 0 && <MenuItem sign={<ChecksSign state="waits" />} onSelect={show(url)}>{`${waits} more ${waits === 1 ? "waits" : "wait"}`}</MenuItem>}
       {passed > 0 && <MenuItem icon={Passed} onSelect={show(url)}>{`${passed} passed`}</MenuItem>}
       {failures > 0 && <MenuItem icon={Wrench} testId="fix-checks" onSelect={onFix}>{`Have ${fixer} fix it`}</MenuItem>}
       <MenuRule />

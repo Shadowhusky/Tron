@@ -136,7 +136,7 @@ it("tells how checks went: once when the first has failed, or when all are throu
   attention = new Attention(async ({ name, what, says }) => (said.push(`${name} ${what}: ${says}`), "told"));
   is("idle");
   const pushed = (sha: string, done: number, failed: string[], since = Date.now()) =>
-    ({ sessionId: "a", top: "/shop", branch: "main", sha, url: "", total: 3, done, passed: done - failed.length, failed, isOver: done === 3, since, says: `${failed.length} failed, ${done} of 3` });
+    ({ sessionId: "a", top: "/shop", branch: "main", sha, url: "", total: 3, done, runs: 3 - done, passed: done - failed.length, failed, asks: 0, isOver: done === 3, since, says: `${failed.length} failed, ${done} of 3` });
   attention.checked([pushed("one", 0, [])]);
   attention.checked([pushed("one", 1, ["units"])]);
   attention.checked([pushed("one", 3, ["units", "mac"])]);

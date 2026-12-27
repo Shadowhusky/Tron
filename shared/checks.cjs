@@ -130,10 +130,15 @@ async function askGh(host, what, { as = "json" } = {}) {
 
 const BAD = new Set(["failure", "timed_out", "startup_failure"]);
 const timeOf = (text) => (text ? Date.parse(text) : undefined);
+/** `waits`: for a machine. `asks`: somebody has to allow it on GitHub first. */
+const stateOf = (status, conclusion) =>
+  status === "waiting" || conclusion === "action_required" ? "asks"
+  : status !== "completed" ? (status === "in_progress" ? "runs" : "waits")
+  : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : "skipped";
 /** `job`: its log can be read. */
 const readRun = ({ name, status, conclusion, started_at, completed_at, html_url: url, details_url }) => ({
   name,
-  state: status !== "completed" ? (status === "in_progress" ? "runs" : "waits") : BAD.has(conclusion) ? "failed" : conclusion === "success" ? "passed" : "skipped",
+  state: stateOf(status, conclusion),
   since: timeOf(started_at),
   till: timeOf(completed_at),
   url: url ?? details_url ?? undefined,
@@ -149,7 +154,7 @@ const readStatus = ({ context: name, state, created_at, updated_at, target_url }
 });
 
 const isOver = ({ state }) => state !== "runs" && state !== "waits";
-const ORDER = ["failed", "runs", "waits", "passed", "skipped"];
+const ORDER = ["failed", "asks", "runs", "waits", "passed", "skipped"];
 
 /** Everything that was checked for a commit, what has failed first. `isOver`: nothing more will come. */
 async function readChecks(ask, { host, repo, sha }) {
@@ -166,14 +171,15 @@ async function readChecks(ask, { host, repo, sha }) {
   const [found, { statuses = [] }, { check_suites: suites = [] }] = await Promise.all([runs(), about("status"), about("check-suites")]);
   const checks = [...found.map(readRun), ...statuses.map(readStatus)].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
   // A job that waits for others is not among the checks before its turn. Suites of other services can stay open for ever.
-  const isRunning = suites.some(({ app, status }) => app?.slug === "github-actions" && status !== "completed");
+  const isRunning = suites.some(({ app, status }) => app?.slug === "github-actions" && status !== "completed" && status !== "waiting");
   return { checks, isOver: !isRunning && checks.every(isOver) };
 }
 
 /** How the checks go or went, for everybody who shows it. */
-function sayChecks({ total, done, passed, failed, isOver }) {
+function sayChecks({ total, done, passed, failed, asks = 0, isOver }) {
   if (failed.length) return total === 1 ? "The check failed" : `${failed.length} of ${total} checks failed`;
   if (!isOver) return `${done} of ${total} checks are through`;
+  if (asks) return `${passed} of ${total} checks passed, ${asks === 1 ? "one waits" : `${asks} wait`} for your yes on GitHub`;
   if (passed === total) return total === 1 ? "The check passed" : `All ${total} checks passed`;
   return passed ? `${passed} of ${total} checks passed, the others were skipped` : "The checks were skipped";
 }
@@ -298,7 +304,7 @@ class Checks {
         continue;
       }
       const inState = (wanted) => checks.filter(({ state }) => state === wanted);
-      const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name) };
+      const numbers = { isOver: isDone, total: checks.length, done: checks.filter(isOver).length, runs: inState("runs").length, passed: inState("passed").length, failed: inState("failed").map(({ name }) => name), asks: inState("asks").length };
       const now = { sessionId, top, branch, sha, url: `https://${host}/${repo}/commit/${sha}/checks`, since: began, ...numbers, says: sayChecks(numbers) };
       if (JSON.stringify(now) !== JSON.stringify(mine.said)) {
         mine.said = now;

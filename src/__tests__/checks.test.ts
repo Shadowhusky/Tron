@@ -202,7 +202,7 @@ describe("the checks of a branch", () => {
     // Every session in that folder looks, and it belongs to the first.
     for (const sessionId of ["a", "b"]) await checks.look({ sessionId, cwd: shop });
     await expect.poll(() => checks.list()[0]?.isOver, { timeout: 10_000 }).toBe(true);
-    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, passed: 1, failed: ["units"], isOver: true, since: expect.any(Number), says: "1 of 2 checks failed" }]);
+    expect(checks.list()).toEqual([{ sessionId: "a", top: shop, branch: "main", sha, url: `https://github.com/sam/shop/commit/${sha}/checks`, total: 2, done: 2, runs: 0, passed: 1, failed: ["units"], asks: 0, isOver: true, since: expect.any(Number), says: "1 of 2 checks failed" }]);
     expect(told.map(([now]) => (now ? `${now.done} of ${now.total}` : "-"))).toEqual(["-", "0 of 2", "1 of 2", "2 of 2"]);
     const count = hub.asked.length;
     await new Promise((done) => setTimeout(done, 100));
@@ -247,6 +247,16 @@ describe("the checks of a branch", () => {
     await third.open();
     await new Promise((done) => setTimeout(done, 60));
     expect(third.list()).toEqual([]);
+  });
+
+  it("are over when all that is left waits for somebody's yes", async () => {
+    pushed(commit("one"));
+    const hub = github([run("units", "success"), { ...run("deploy", null), status: "waiting" }]);
+    hub.suites.status = "waiting";
+    const checks = checksWith(hub);
+    await checks.look({ sessionId: "a", cwd: shop });
+    await expect.poll(() => checks.list()).toMatchObject([{ isOver: true, says: "1 of 2 checks passed, one waits for your yes on GitHub" }]);
+    expect((await checks.of({ cwd: shop }))!.checks.map(({ name, state }) => `${name} ${state}`)).toEqual(["deploy asks", "units passed"]);
   });
 
   it("are not through while a job still waits for its turn", async () => {
