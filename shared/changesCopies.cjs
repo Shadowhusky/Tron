@@ -11,6 +11,7 @@ const LIMITS = { files: 50_000, bytes: 1024 * MB, file: 200 * MB };
 const ALONG = { files: 20_000, bytes: 1024 * MB };
 
 const isFile = (stat) => stat?.isFile() || stat?.isSymbolicLink();
+const plain = (entry) => entry && { mode: entry.mode, perm: entry.perm, size: entry.size, oid: entry.oid };
 
 const CR = 13;
 const LF = 10;
@@ -76,7 +77,8 @@ class Copies {
     }
   }
 
-  async make(place, name) {
+  /** `asItIs`: also with what is not committed yet. */
+  async make(place, name, asItIs = false) {
     const view = this.viewOf(place);
     await view.prepare();
     const head = await view.head();
@@ -89,6 +91,7 @@ class Copies {
       const copy = { path: await fs.promises.realpath(folder), origin: place.top, branch, base: head, name, at: Date.now(), brought: {}, placed: {}, along: {} };
       await this.fill(view, copy, head);
       copy.missing = await this.takeAlong(view, copy);
+      if (asItIs) await this.takeUnfinished(view, copy);
       await this.edit((copies) => [...copies, copy]);
       return copy;
     } catch (error) {
@@ -119,6 +122,39 @@ class Copies {
       await copyFile(from, to);
       copy.placed[name] = (await folder.entry(name, undefined, false))?.stamp;
     });
+  }
+
+  /**
+   * What is not committed yet goes along as it stands. Both sides begin with it, as if it had been brought here before, so
+   * only what comes on top is the work of the copy.
+   */
+  async takeUnfinished(view, copy) {
+    const { top } = view.place;
+    const here = new Folder(view, this.store, LIMITS);
+    await each((await this.differs(view, copy.base)).keys(), async (name) => {
+      const entry = await here.entry(name);
+      if (entry && !entry.oid) return void copy.missing.push(name);
+      const to = path.join(copy.path, name);
+      await fs.promises.rm(to, { force: true });
+      if (entry?.mode === "120000") {
+        await fs.promises.mkdir(path.dirname(to), { recursive: true });
+        await fs.promises.symlink(await fs.promises.readlink(path.join(top, name)), to);
+      } else if (entry) await copyFile(path.join(top, name), to);
+      copy.brought[name] = { id: "", entry: plain(entry) };
+    });
+  }
+
+  /** What came on top of the unfinished work that a copy began with. Git only knows what was committed. */
+  async onTop(copy, view) {
+    const began = Object.entries(copy.brought).filter(([, { id }]) => !id);
+    const folder = new Folder(view, this.store, LIMITS);
+    const files = [];
+    await each(began, async ([name, { entry }]) => {
+      const now = await folder.entry(name);
+      if (!same(now, entry)) files.push({ name, before: entry, after: now });
+    });
+    const trees = await Promise.all(["before", "after"].map((side) => this.store.writeTree(files.flatMap((file) => (file[side]?.oid ? [[file.name, file[side]]] : [])))));
+    return { names: new Set(began.map(([name]) => name)), diff: async (options) => (files.length ? this.store.diff(...trees, options) : []) };
   }
 
   /** Takes files along that git does not have: every .env file, and what .worktreeinclude names. Gives what was too much. */
@@ -196,7 +232,9 @@ class Copies {
   async size(copy) {
     const place = await locate(copy.path);
     if (!place) return null;
-    const files = [...(await this.differs(this.viewOf(place), copy.base)).values()];
+    const view = this.viewOf(place);
+    const [all, onTop] = await Promise.all([this.differs(view, copy.base), this.onTop(copy, view)]);
+    const files = [...[...all.values()].filter((file) => !onTop.names.has(file.path)), ...(await onTop.diff())];
     return { files: files.length, added: files.reduce((n, file) => n + file.added, 0), removed: files.reduce((n, file) => n + file.removed, 0) };
   }
 
@@ -237,7 +275,6 @@ class Copies {
       const unkept = steps.find((step) => step.from && !step.from.oid);
       if (unkept) return { state: "blocked", names: [{ name: unkept.name, why: "large" }] };
       if (here.open.size) await here.advance();
-      const plain = (entry) => entry && { mode: entry.mode, perm: entry.perm, size: entry.size, oid: entry.oid };
       const record = { id, at: Date.now(), top: here.top, state: "bringing", files: Object.fromEntries(steps.map((step) => [step.name, { before: plain(step.from), after: plain(step.to) }])), left: [] };
       await this.store.saveRequest(record);
       const { left } = await change(reader, this.store, steps, { whole: true });
@@ -323,6 +360,15 @@ class Copies {
     const origin = await locate(copy.origin);
     await this.remove(this.viewOf(origin ?? { top: copy.origin }), copy.path, copy.branch);
     await this.edit((copies) => copies.filter((other) => other.path !== copy.path));
+  }
+
+  /** It goes by itself then, unless somebody is in it again before that. */
+  letGo(copy, until) {
+    return this.edit((copies) => copies.map((other) => (other.path === copy.path ? { ...other, until } : other)));
+  }
+
+  async tidy(now = Date.now()) {
+    for (const copy of await this.all()) if (copy.until < now) await this.throwAway(copy).catch(() => {});
   }
 
   async remove(view, folder, branch) {

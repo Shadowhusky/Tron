@@ -24,6 +24,7 @@ import { usePaneFocus } from "../../hooks/usePaneFocus";
 import { useSidebarDocks } from "../../hooks/useSidebarDocks";
 import { useWindowColour } from "../../hooks/useWindowColour";
 import { useTronCommand } from "../../features/command/useTronCommand";
+import { useTriesGoOn } from "../../features/two/useTriesGoOn";
 import { useShareSessions } from "../../hooks/useShareSessions";
 import { setAsker } from "../../services/ask";
 import { showsNow } from "../../services/news";
@@ -163,6 +164,7 @@ export function AppShell() {
 
   useSize();
   useTronCommand();
+  useTriesGoOn();
   const settings = useSettingsTab();
   useHotkey("openSettings", settings.toggle, [settings.toggle]);
   useHotkey("toggleSidebar", toggleSidebar, [toggleSidebar]);

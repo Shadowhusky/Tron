@@ -21,6 +21,7 @@ const FIXED: Record<Act, string> = {
   ask: "Ask anything, nothing will be changed",
   plan: "Say what to plan",
   suggest: "Say what the command should do",
+  two: "Say what both should try",
 };
 
 /** Tab puts the words in the box, puts a command there to run, or asks the model for one. */

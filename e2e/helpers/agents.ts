@@ -10,6 +10,15 @@ const { createHash, randomUUID } = require("node:crypto");
 const args = process.argv.slice(2);
 fs.appendFileSync(path.join(os.homedir(), "starts.log"), JSON.stringify({ name: path.parse(__filename).name, args, cwd: process.cwd() }) + "\n");
 const say = (text) => process.stdout.write(text.replaceAll("\n", "\r\n"));
+/** The files that a test wants from this agent for any request, in the folder where it runs. */
+function writeFiles() {
+  const list = path.join(os.homedir(), "writes.json");
+  const files = fs.existsSync(list) ? (JSON.parse(fs.readFileSync(list, "utf8"))[path.parse(__filename).name] ?? {}) : {};
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.resolve(name)), { recursive: true });
+    fs.writeFileSync(path.resolve(name), text);
+  }
+}
 const LINE = "────────────────────────────────";
 const box = () => say("\n" + LINE + "\n❯ \n" + LINE + "\n  ? for shortcuts\x1b[2A\r❯ ");
 /** Gets the next keys instead of the line, for a question with answers to choose from. */
@@ -216,6 +225,7 @@ listen(
       say("\x1b[2J\x1b[HA new conversation");
     } else {
       asked(text);
+      writeFiles();
       const steps = fs.existsSync(script) && JSON.parse(fs.readFileSync(script, "utf8"))[text];
       if (steps) return void work(steps);
       const said = answer(text);
@@ -283,6 +293,7 @@ listen(
   (text) => {
     if (text === "/quit") return report("clear=1"), process.exit(0);
     const turn = randomUUID();
+    writeFiles();
     keep({ type: "UserMessage", content: [{ type: "text", text }] }, turn);
     keep({ type: "CommandExecution", command: ["/bin/zsh", "-lc", "ls"], parsed_cmd: [{ type: "unknown", cmd: "ls" }], status: "completed", aggregated_output: "src", exit_code: 0 }, turn);
     keep({ type: "AgentMessage", content: [{ type: "Text", text: answer(text) }], phase: "final_answer" }, turn);
@@ -394,6 +405,11 @@ export class Agents {
   /** What Claude Code does for a request that says exactly this. */
   turns(steps: Record<string, Turn[]>) {
     fs.writeFileSync(path.join(this.home, "turns.json"), JSON.stringify(steps));
+  }
+
+  /** The files that each of them writes for any request, below the folder where it runs. */
+  writes(files: Partial<Record<"claude" | "codex", Record<string, string>>>) {
+    fs.writeFileSync(path.join(this.home, "writes.json"), JSON.stringify(files));
   }
 
   /** What makes the shells find them. */

@@ -22,6 +22,7 @@ export function savedLayout(tabs: Tab[], activeTabId: string, tabHistory: string
     sessionRemoteUrls: each((s) => s.remoteUrl || undefined),
     sessionsInApp: each((s) => s.inApp),
     sessionsFrom: each((s) => s.from),
+    sessionAttempts: each((s) => s.attempt),
     sessionTitles: each((s) => s.title),
     sessionTitleLocked: each((s) => s.titleLocked || undefined),
   };

@@ -66,7 +66,7 @@ import { useSuggestions } from "./useSuggestions";
 import { whoSees } from "./whoSees";
 import { Working } from "./Working";
 
-const ORDER: (Act | null)[] = [null, "run", "agent", "ask", "plan", "suggest"];
+const ORDER: (Act | null)[] = [null, "run", "agent", "ask", "plan", "suggest", "two"];
 const CHIPS = 3;
 const NO_MODEL = "Add a model to ask questions. Commands work without one.";
 /** What an empty line passes on, as in any shell: stop, end of input, set aside, quit. */
@@ -134,6 +134,14 @@ interface BoxProps {
   /** Files are held over it, or over what stands above. */
   offered: boolean;
   approval: Approval | null;
+  /** Two agents that try the same for this session. */
+  two?: ReactNode;
+  /** Which of the two is kept, in the place of everything else. */
+  verdict?: ReactNode;
+  /** Both are through. */
+  compares: boolean;
+  /** Two can try something here. */
+  canTwo: boolean;
   queue: BoxQueue;
   onDraft: (text: string | undefined) => void;
   onFocus: () => void;
@@ -153,6 +161,9 @@ interface BoxProps {
   /** Something was sent to the agent in the terminal, whose conversation lies over it. */
   onTold?: (text: string, images?: AttachedImage[]) => void;
   onNew: () => void;
+  /** Lets two agents try it, and gives back what was in the way. */
+  onTwo: (request: string, along: Omit<Told, "text">) => Promise<string | null>;
+  onCompare: () => void;
 }
 
 const together = (texts: Attachment[]): Attachment | null =>
@@ -160,7 +171,7 @@ const together = (texts: Attachment[]): Attachment | null =>
 
 /** The one place to type. What is typed runs in the terminal or goes to the agent, and the key says which. */
 export const Box = memo(function Box(props: BoxProps) {
-  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue } = props;
+  const { sessionId, height, there, hidden, short, active, terminalFocused, reads, holds, working, replying, online, trouble, abilities, offered, approval, queue, two, verdict, compares, canTwo } = props;
   const { onRun, onAsk, onSteer, onStop, onSlash, onFocus } = props;
   const { hotkeys, config: settings } = useConfig();
   const { sessions, openSettingsTab, updateSessionConfig } = useLayout();
@@ -363,9 +374,23 @@ export const Box = memo(function Box(props: BoxProps) {
     await tellAgent(sessionId, paths, typed, together(texts));
   };
 
+  const letTwoTry = async (request: string, gone: boolean) => {
+    const sent = { texts, images: images.images };
+    addToHistory(request);
+    if (!gone) empty();
+    setChoice(null);
+    const problem = await props.onTwo(request, { attachment: together(sent.texts), images: sent.images });
+    if (!problem) return;
+    setText((now) => now || request);
+    setTexts((now) => (now.length ? now : sent.texts));
+    images.put(sent.images);
+    setProblem(problem);
+  };
+
   const deliver = useHandler((command: string, act: Act, steer: boolean, gone = false) => {
     const value = command.trim();
     if (act === "suggest") return void find(value);
+    if (act === "two") return void letTwoTry(value, !!gone);
     if (act !== "run") return void ask(value, act, steer, value, gone ? command : undefined);
     if (talks && along) return void tell(command);
     if (!gone) empty();
@@ -452,6 +477,7 @@ export const Box = memo(function Box(props: BoxProps) {
     if (isBare) return field.current?.focus();
     if (working && !filled && !notes.waiting) return onStop();
     if (busy && !filled) return pressKeys(sessionId, ESC);
+    if (state.does === "compare") return props.onCompare();
     send();
   };
   const search = () => {
@@ -551,7 +577,8 @@ export const Box = memo(function Box(props: BoxProps) {
     }
     if (matchesHotkey(e, hotkeys.cycleMode)) {
       done();
-      return setChoice(ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length]);
+      const order = canTwo ? ORDER : ORDER.filter((act) => act !== "two");
+      return setChoice(order[(order.indexOf(choice) + 1) % order.length]);
     }
     if (ctrl && e.key === "c" && lookup.busy) {
       done();
@@ -587,7 +614,7 @@ export const Box = memo(function Box(props: BoxProps) {
       done();
       if (e.repeat) return;
       if (e.altKey && filled) return send(undefined, true);
-      if (filled || searching || notes.waiting || asked) press();
+      if (filled || searching || notes.waiting || asked || state.does === "compare") press();
       else if (!working) wantText();
       return;
     }
@@ -649,7 +676,7 @@ export const Box = memo(function Box(props: BoxProps) {
     tell: async ({ text: words, attachment, images: pictures }) => {
       const lay = () => {
         setText((now) => (now.trim() ? `${now.trimEnd()}\n${words}` : words));
-        setTexts((now) => [...now, attachment]);
+        if (attachment) setTexts((now) => [...now, attachment]);
         images.put(pictures);
         return false;
       };
@@ -675,7 +702,7 @@ export const Box = memo(function Box(props: BoxProps) {
     : isBare ? { word: "", does: "focus", strong: false }
     : isBegun ? { word: "Use", does: "pick", strong: false }
     : busy && !filled ? { word: "Stop", does: "stop", strong: false }
-    : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0 });
+    : keyState({ act, fixed: !!choice, filled, working, replying, searching, looking: lookup.busy, here, taken, asked, marking: !!notes.marked, notes: notes.waiting > 0, compares });
   const keys = touch && !reads && (terminalFocused || (!filled && (fullScreen || (talks && !short))));
   /** The agent there has commands to choose from, and one can begin. */
   const calls = toAgent && !text.trim() ? agentToRead(sessionId) : null;
@@ -711,9 +738,10 @@ export const Box = memo(function Box(props: BoxProps) {
     >
       <div ref={inner} className="box-inner">
         {trouble}
+        {!approval && (verdict ?? two)}
         {approval && <Decision approval={approval} machine={approval.here ? thisComputer : machine} decision={decision} />}
         {!approval && talks && !text && !along && !short && <AgentChoices sessionId={sessionId} />}
-        {!approval && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
+        {!approval && !verdict && queue.items.length > 0 && <Queue items={queue.items} paused={queue.paused} working={working} actions={queue.actions} />}
         {!approval && lines.open && !chips.length && (
           <SuggestionList id={listId} items={lines.items} at={lines.at} searching={searching} onPick={accept} />
         )}
@@ -729,7 +757,7 @@ export const Box = memo(function Box(props: BoxProps) {
           />
         )}
         {!approval && note}
-        <div className="box-fields" data-away={!!approval || undefined}>
+        <div className="box-fields" data-away={!!approval || !!verdict || undefined}>
           {hiding ? (
             <Secret ref={secretField} placeholder={said.text} value={secret} autoFocus={touch && here} onText={setSecret} onKeyDown={onSecretKeyDown} onFocus={onFocus} />
           ) : <Composer
@@ -792,6 +820,7 @@ export const Box = memo(function Box(props: BoxProps) {
                       state={state}
                       choice={choice}
                       to={taken ? program : null}
+                      two={canTwo}
                       filled={filled}
                       working={working}
                       onPress={onPress}

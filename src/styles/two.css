@@ -1,0 +1,56 @@
+/* Two agents that try the same request, seen in the box where they were asked for it. */
+.two-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: var(--edge) var(--edge) 0; }
+.two-card {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 60px;
+  padding: 9px calc(var(--text) + 1px);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  font-size: 14px;
+  line-height: 21px;
+  text-align: left;
+  animation: arrive .18s ease-out;
+}
+.two-card:not(:disabled):active { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.two-card > b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.two-card > time { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.two-card svg { width: 14px; height: 14px; stroke-width: 2.4; color: var(--ink-2); }
+.two-says { grid-column: 2 / -1; overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+.two-says[data-needs] { color: var(--ink); }
+.two-work .change-line { cursor: text; user-select: text; }
+.two-asks { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.two-asks > h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
+.two-asks > .text-button { margin: -6px calc(var(--text) - 7px) -6px 0; }
+.two-keep > .choice-list { margin-top: 13px; }
+
+/* What the two did, in the place of the sheets. */
+.two-compare {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  height: calc(100% + var(--kb) - var(--foot) - var(--floor));
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  background: var(--side);
+  animation: arrive var(--cover-time) ease-out;
+}
+.two-work { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg) padding-box; overflow: hidden; }
+.two-work > header { display: flex; align-items: baseline; gap: 12px; flex-shrink: 0; padding: 14px var(--inset) 0; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; }
+.two-work > header > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.two-work h2 { flex-shrink: 0; max-width: 60%; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 24px; }
+.two-work > header > .change-count { flex-shrink: 0; margin-left: auto; font-size: 13.5px; }
+.two-said { flex-shrink: 0; max-height: 34%; margin: 8px 0 10px; padding: 0 var(--inset); overflow: hidden auto; font-size: 14.5px; line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.terminal-pane:not([data-layout="beside"]) > .two-compare { grid-auto-flow: row; grid-template-rows: auto minmax(0, 1fr); gap: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--bg) padding-box; overflow: hidden; }
+.terminal-pane:not([data-layout="beside"]) .two-work { border: 0; border-radius: 0; }
+.two-which { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 10px 0; padding: 3px; border-radius: 10px; background: var(--field); }
+.two-which > button { min-height: 32px; padding: 4px 12px; overflow: hidden; border-radius: 7px; color: var(--ink-2); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.two-which > [aria-selected="true"] { background: var(--raised); box-shadow: var(--rest); color: var(--ink); }
+@media (pointer: coarse) {
+  .two-which > button { min-height: 44px; font-size: 16px; }
+  .two-card { min-height: 66px; font-size: 15px; }
+}

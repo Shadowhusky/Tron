@@ -240,6 +240,23 @@ export interface AppMachine {
   colour: LineColour;
 }
 
+/** One of two agents that try the same request, each in a copy of the project. */
+export interface Attempt {
+  /** Both have the same. */
+  id: string;
+  /** The session that they were asked for in. */
+  of: string;
+  /** The first or the second of them. */
+  side: number;
+  agent: "Claude Code" | "Codex";
+  request: string;
+  /** The folder of its copy. */
+  copy: string;
+  /** When it got the request, and when it was through with it. */
+  toldAt?: number;
+  doneAt?: number;
+}
+
 export interface TerminalSession {
   id: string; // PTY Session ID
   title: string;
@@ -260,6 +277,7 @@ export interface TerminalSession {
   };
   /** In the app: the device that it was begun on, until somebody opens it here. */
   from?: { id: string; name: string; kind: string };
+  attempt?: Attempt;
   reconnected?: boolean; // true if session was reconnected to an existing PTY (page refresh)
   /** On a page of a browser: it is there already, and its shell is still on the way. What is typed waits for it. */
   isStarting?: boolean;

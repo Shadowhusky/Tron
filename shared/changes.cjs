@@ -8,6 +8,7 @@ const { change } = require("./changesUndo.cjs");
 const { Copies } = require("./changesCopies.cjs");
 
 const MINUTE = 60_000;
+const KEPT_COPY_MS = 7 * 24 * HOUR;
 /** New files past this are not compared one by one. */
 const NEW_FILES = 3000;
 /** What is sent at once. The other files come when somebody opens them. */
@@ -84,8 +85,11 @@ class Changes {
     for (const timer of this.timers) timer.unref();
   }
 
-  tidy(now) {
-    return this.store.tidy(() => [...this.folders.values()].flatMap((folder) => folder.inUse()), now);
+  async tidy(now) {
+    await this.copies.tidy(now);
+    // What a copy began with or gave back is what both sides are compared with later.
+    const shared = (await this.copies.all()).flatMap(({ brought }) => Object.values(brought).flatMap(({ entry }) => entry?.oid ?? []));
+    return this.store.tidy(() => [...shared, ...[...this.folders.values()].flatMap((folder) => folder.inUse())], now);
   }
 
   /** What the person set for all their projects: how line ends are written, what git ignores and which filters there are. */
@@ -169,6 +173,7 @@ class Changes {
     return this.latest(top, async () => {
       const view = await this.view(place);
       const [branch, copy] = await Promise.all([view.branch(), this.copies.at(top)]);
+      if (copy?.until) await this.copies.letGo(copy);
       const about = { top, branch, files: 0, added: 0, removed: 0, ...(copy && { copy: { name: copy.name, origin: copy.origin } }) };
       if (isTooWide(top, this.home) || this.isSlow(top)) return { ...about, unread: true };
       try {
@@ -189,15 +194,15 @@ class Changes {
           return true;
         },
       );
-      const [more, head, main] = await Promise.all([include, view.head(), withLines ? view.main() : null]);
-      const base = against === "main" ? main?.base : (head ?? view.noTree);
+      const [more, head, main, copy] = await Promise.all([include, view.head(), withLines ? view.main() : null, against === "copy" ? this.copies.at(view.place.top) : null]);
+      const base = against === "main" ? main?.base : against === "copy" ? copy?.base : (head ?? view.noTree);
       if (!base) throw new GitError("gone");
       const diff = (options) => view.diff(index, base, options);
       return { files: withLines ? await withContents(diff, names) : await diff(), ...(more && { more }), ...(main && { main: main.name }) };
     });
   }
 
-  /** Files with their lines: since the last commit, against the main branch, or of one request. */
+  /** Files with their lines: since the last commit, against the main branch, since a copy was made, or of one request. */
   async read(cwd, { against = "commit", id, names } = {}) {
     await this.ready();
     if (against === "request") {
@@ -210,7 +215,12 @@ class Changes {
     }
     const place = await locate(cwd);
     if (!place || isTooWide(place.top, this.home)) throw new GitError("gone");
-    const read = await this.compare(await this.view(place), against, names, true);
+    const view = await this.view(place);
+    const read = await this.compare(view, against, names, true);
+    if (against === "copy") {
+      const onTop = await this.copies.onTop(await this.copies.at(place.top), view);
+      read.files = [...read.files.filter((file) => !onTop.names.has(file.path)), ...(await withContents(onTop.diff, names))].sort((a, b) => (a.path < b.path ? -1 : 1));
+    }
     return { ...sum(read.files), ...read };
   }
 
@@ -361,11 +371,11 @@ class Changes {
     return Promise.all((await this.copies.of(place.top)).map(async ({ path: top, name, branch, ...copy }) => ({ path: top, name, branch, ...(await this.copies.size({ path: top, ...copy }).catch(() => null)) })));
   }
 
-  async makeCopy(cwd, name) {
+  async makeCopy(cwd, name, asItIs) {
     await this.ready();
     const place = await locate(cwd);
     if (!place || isTooWide(place.top, this.home)) throw new GitError("gone");
-    const { path: top, branch, missing, name: called } = await this.copies.make(place, name);
+    const { path: top, branch, missing, name: called } = await this.copies.make(place, name, asItIs);
     return { path: top, branch, missing, name: called };
   }
 
@@ -390,13 +400,21 @@ class Changes {
     return this.copies.onlyThere(await this.copyAt(cwd));
   }
 
-  /** From the copy, or by its path from another session: on Windows a folder cannot go while a shell stands in it. */
-  async throwAway(cwd, named) {
-    if (!named) return this.copies.throwAway(await this.copyAt(cwd));
+  async copyNamed(named) {
     await this.ready();
     const copy = (await this.copies.all()).find((one) => one.path === named);
     if (!copy) throw new GitError("gone");
-    await this.copies.throwAway(copy);
+    return copy;
+  }
+
+  /** From the copy, or by its path from another session: on Windows a folder cannot go while a shell stands in it. */
+  async throwAway(cwd, named) {
+    await this.copies.throwAway(named ? await this.copyNamed(named) : await this.copyAt(cwd));
+  }
+
+  /** Nobody wants this copy any more, but a wrong press costs nothing: it stays for a week. */
+  async letGo(named) {
+    await this.copies.letGo(await this.copyNamed(named), Date.now() + KEPT_COPY_MS);
   }
 
   get isBusy() {
@@ -444,10 +462,11 @@ const CALLS = {
   undo: (changes, { id }) => changes.undo(id),
   redo: (changes, { id }) => changes.redo(id),
   copies: async (changes, _, cwd) => changes.copiesOf(await here(cwd)),
-  makeCopy: async (changes, { name }, cwd) => changes.makeCopy(await here(cwd), String(name).slice(0, 200)),
+  makeCopy: async (changes, { name, asItIs }, cwd) => changes.makeCopy(await here(cwd), String(name).slice(0, 200), asItIs === true),
   bringBack: async (changes, { id }, cwd) => changes.bringBack(await here(cwd), id),
   onlyThere: async (changes, _, cwd) => changes.onlyThere(await here(cwd)),
   throwAway: async (changes, { path: named }, cwd) => changes.throwAway(await here(cwd), text(named) ? named : undefined),
+  letGo: (changes, { path: named }) => changes.letGo(named),
 };
 
 const withoutContent = ({ files }) => Object.entries(files).filter(([, { before, after }]) => (before && !before.oid) || (after && !after.oid)).map(([name]) => name);

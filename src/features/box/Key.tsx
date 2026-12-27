@@ -21,6 +21,7 @@ const CHOICES: { act: Act | null; label: string }[] = [
   { act: "ask", label: "Answer only, change nothing" },
   { act: "plan", label: "Make a plan first" },
   { act: "suggest", label: "Suggest a command" },
+  { act: "two", label: "Let two agents try it" },
 ];
 
 interface KeyProps {
@@ -28,6 +29,8 @@ interface KeyProps {
   choice: Act | null;
   /** The program that gets a line instead of the shell. */
   to: string | null;
+  /** Two agents can try something here. */
+  two: boolean;
   filled: boolean;
   working: boolean;
   onPress: () => void;
@@ -38,7 +41,7 @@ interface KeyProps {
 }
 
 /** Says what happens next and does it. The small key beside it changes what that is. */
-export const Key = memo(function Key({ state, choice, to, filled, working, onPress, onChoose, onSteer, onStop, onAway }: KeyProps) {
+export const Key = memo(function Key({ state, choice, to, two, filled, working, onPress, onChoose, onSteer, onStop, onAway }: KeyProps) {
   const { hotkeys } = useConfig();
   const hints: Partial<Record<Act, string>> = {
     run: formatHotkey(hotkeys.forceCommand),
@@ -79,7 +82,7 @@ export const Key = memo(function Key({ state, choice, to, filled, working, onPre
             <MenuItem hint={formatHotkey(hotkeys.stopAgent)} testId="key-option-stop" onSelect={onStop}>Stop</MenuItem>
           </>
         ) : (
-          CHOICES.map(({ act, label }) => (
+          CHOICES.filter(({ act }) => two || act !== "two").map(({ act, label }) => (
             <MenuItem key={label} checked={choice === act} hint={act ? hints[act] : undefined} testId={`key-option-${act ?? "auto"}`} onSelect={() => onChoose(act)}>
               {act === "run" && to ? `Send it to ${to}` : label}
             </MenuItem>

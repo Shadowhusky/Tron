@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useCallback } from "react";
 import type {
+  Attempt,
   LayoutNode,
   Tab,
   TerminalSession,
@@ -167,7 +168,10 @@ interface LayoutContextType {
   toggleMaximizePane: (sessionId?: string) => void;
   renameTab: (sessionId: string, title: string, opts?: { force?: boolean }) => void;
   /** A new session in a folder on the machine of another, in a tab right after its own. A title is kept for good. */
-  openFolder: (besideId: string, cwd?: string, title?: string, way?: "there" | "below" | "beside") => Promise<string>;
+  /** `attempt`: with an agent in it that tries something. */
+  openFolder: (besideId: string, cwd?: string, title?: string, way?: "there" | "below" | "beside", attempt?: Attempt) => Promise<string>;
+  /** How far an agent is that tries something. */
+  noteAttempt: (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt">) => void;
   openForDevice: (wish: DeviceWish) => Promise<{ id: string; cwd?: string }>;
   /** Whether that works on the machine of this session without asking for a password. */
   canOpenBelow: (sessionId: string) => Promise<boolean>;
@@ -340,6 +344,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
           remoteUrl: (parsed.sessionRemoteUrls || {})[id],
           inApp: (parsed.sessionsInApp || {})[id],
           from: (parsed.sessionsFrom || {})[id],
+          attempt: (parsed.sessionAttempts || {})[id],
         });
       } else if (node.children) {
         node.children.forEach(collectSessions);
@@ -547,6 +552,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
                 remoteUrl,
                 inApp: inApp ?? fromApp.current.get(newId),
                 from: (parsed.sessionsFrom || {})[oldId],
+                attempt: (parsed.sessionAttempts || {})[oldId],
                 disconnected,
                 // Mark as reconnected only if we reattached to a live PTY
                 // (server confirmed the PTY was still alive). This avoids false
@@ -782,7 +788,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** One more shell on the computer that a session is on. */
-  const shellBeside = async (besideId: string, cwd?: string): Promise<Pick<TerminalSession, "id" | "title" | "remoteUrl" | "sshProfileId" | "inApp" | "exited" | "noShell">> => {
+  const shellBeside = async (besideId: string, cwd?: string, begins?: string): Promise<Pick<TerminalSession, "id" | "title" | "remoteUrl" | "sshProfileId" | "inApp" | "exited" | "noShell">> => {
     const { remoteUrl, sshProfileId, inApp, title = "Remote" } = sessionsRef.current.get(besideId) ?? {};
     if (inApp?.machine) {
       const { sessionId: id } = (await window.electron!.ipcRenderer.invoke(IPC.APP_ANOTHER, { sessionId: besideId, cwd })) as { sessionId: string };
@@ -792,7 +798,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
       const made = await connectSavedHost(sshProfileId, undefined, cwd);
       return { id: made.sessionId, title: made.title, sshProfileId };
     }
-    if (!remoteUrl) return shellHere(cwd);
+    if (!remoteUrl) return shellHere(cwd, begins);
     const connection = getRemoteConnectionId(besideId);
     if (!connection) throw new Error("This machine cannot be reached now.");
     return { id: (await createRemotePTY(connection, cwd)).sessionId, title, remoteUrl };
@@ -1311,6 +1317,9 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   const clearInteractions = (sessionId: string) =>
     updateSession(sessionId, { interactions: [], contextSummary: undefined, contextSummarySourceLength: undefined });
 
+  const noteAttempt = (sessionId: string, now: Pick<Attempt, "toldAt" | "doneAt">) =>
+    updateSession(sessionId, ({ attempt }) => ({ attempt: attempt && { ...attempt, ...now } }));
+
   const markSessionDirty = (sessionId: string) => updateSession(sessionId, { dirty: true });
 
   const updateSplitSizes = (path: number[], newSizes: number[]) => {
@@ -1467,11 +1476,11 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   /** `way`: whoever opens it goes there, or an agent has it below its own session or in a split beside it, and nobody is taken away. */
-  const openFolder = async (besideId: string, cwd?: string, title?: string, way: "there" | "below" | "beside" = "there") => {
-    const made = await shellBeside(besideId, cwd);
+  const openFolder = async (besideId: string, cwd?: string, title?: string, way: "there" | "below" | "beside" = "there", attempt?: Attempt) => {
+    const made = await shellBeside(besideId, cwd, attempt && referenceToAgent(attempt.agent));
     const sessionId = made.id;
     const named = { title: title ?? "Terminal", ...(title && { titleLocked: true }) };
-    setSessions((prev) => new Map(prev).set(sessionId, { ...made, ...named, cwd, aiConfig: prev.get(besideId)?.aiConfig || aiService.getConfig() }));
+    setSessions((prev) => new Map(prev).set(sessionId, { ...made, ...named, cwd, attempt, aiConfig: prev.get(besideId)?.aiConfig || aiService.getConfig() }));
     const root: LayoutNode = { type: "leaf", sessionId };
     if (way === "beside") {
       setTabs((prev) => prev.map((t) => (subtreeContainsSession(t.root, besideId) ? { ...t, root: splitBeside(t.root, besideId, root) } : t)));
@@ -2226,6 +2235,7 @@ export const LayoutProvider: React.FC<{ children: React.ReactNode }> = ({
         toggleMaximizePane,
         renameTab,
         openFolder,
+        noteAttempt,
         openForDevice,
         canOpenBelow,
         showBeside,

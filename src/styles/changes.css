@@ -19,10 +19,8 @@
 
 /* Changes. What is new is bright on a field, what is gone is faint. They lie over the conversation, which keeps its place. */
 .sheet[data-face="changes"] > .thread { visibility: hidden; transition: visibility 0s var(--cover-time); }
+:is(.changes, .two-work) { --size: 12.5px; --line: 20px; --row-head: 34px; }
 .changes {
-  --size: 12.5px;
-  --line: 20px;
-  --row-head: 34px;
   position: absolute;
   inset: 0;
   z-index: 4;
@@ -38,7 +36,7 @@
 .changes-scope svg { flex-shrink: 0; width: 14px; height: 14px; color: var(--ink-3); }
 .changes-head > .icon-button { margin-left: auto; }
 .changes-scroll { position: relative; flex: 1; min-height: 0; padding-bottom: calc(48px + var(--grow, 0px)); overflow: hidden auto; overscroll-behavior: contain; outline: none; }
-.changes ::-webkit-scrollbar-thumb { background: var(--thumb); }
+.changes-scroll::-webkit-scrollbar-thumb { background: var(--thumb); }
 .changes-rows { position: relative; width: 100%; animation: arrive .16s ease-out; }
 .changes-rows > * { position: absolute; top: 0; left: 0; width: 100%; }
 .changes-rows > [data-stuck] { position: sticky; z-index: 2; }
@@ -113,7 +111,7 @@
 @media (pointer: coarse) {
   .made { margin: 6px -14px -50px; }
   .made-note { padding-top: 56px; font-size: 15px; line-height: 22px; }
-  .changes { --size: 13px; --line: 24px; --row-head: 44px; }
+  :is(.changes, .two-work) { --size: 13px; --line: 24px; --row-head: 44px; }
   .changes-scope { height: 44px; font-size: 16px; }
   .change-name { font-size: 15px; }
   .change-gap { height: 36px; font-size: 13px; }

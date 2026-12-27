@@ -4,7 +4,7 @@ import type { AttachedImage } from "../types";
 /** Something that was said elsewhere in Tron, for whoever is in a session. */
 export interface Told {
   text: string;
-  attachment: Attachment;
+  attachment: Attachment | null;
   images: AttachedImage[];
 }
 

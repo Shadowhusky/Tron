@@ -179,6 +179,73 @@ describe("work in a copy", () => {
     expect(p.git("branch", "--list").trim()).toBe("* main");
   });
 
+  it("shows everything since it was made, committed or not", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const copy = await p.changes.makeCopy(p.top, "copy");
+    fs.writeFileSync(path.join(copy.path, "a.txt"), "work\n");
+    p.git("-C", copy.path, "commit", "-qam", "work");
+    fs.writeFileSync(path.join(copy.path, "b.txt"), "more\n");
+    expect((await p.changes.read(copy.path)).files.map((file: { path: string }) => file.path)).toEqual(["b.txt"]);
+    expect(await p.changes.read(copy.path, { against: "copy" })).toMatchObject({ added: 2, removed: 1, files: [{ path: "a.txt" }, { path: "b.txt" }] });
+    await expect(p.changes.read(p.top, { against: "copy" })).rejects.toMatchObject({ why: "gone" });
+  });
+
+  it("can begin with what is not committed yet, and only what comes on top is its work", async () => {
+    const lines = (...more: string[]) => ["1", "2", "3", "4", "5", "6", "7", "8", "9", ...more, ""].join("\n");
+    const p = start({ files: { "mine.txt": lines(), "clean.txt": "c\n", "gone.txt": "g\n", "still.txt": "s\n" } });
+    p.write("mine.txt", lines().replace("1\n", "one\n"));
+    p.write("new.txt", "new\n");
+    p.write("still.txt", "still mine\n");
+    fs.rmSync(p.at("gone.txt"));
+    fs.symlinkSync("mine.txt", p.at("link"));
+    const copy = await p.changes.makeCopy(p.top, "copy", true);
+    const inCopy = (name: string, text?: string) => (text === undefined ? read(copy.path, name) : fs.writeFileSync(path.join(copy.path, name), text));
+    expect([inCopy("mine.txt"), inCopy("new.txt"), inCopy("still.txt")]).toEqual([lines().replace("1\n", "one\n"), "new\n", "still mine\n"]);
+    expect(fs.existsSync(path.join(copy.path, "gone.txt"))).toBe(false);
+    expect(fs.readlinkSync(path.join(copy.path, "link"))).toBe("mine.txt");
+    const sizeOf = async () => (await p.changes.copiesOf(p.top))[0];
+    expect(await sizeOf()).toMatchObject({ files: 0, added: 0 });
+    expect(await p.changes.onlyThere(copy.path)).toEqual({ files: [], commits: 0 });
+    expect(await bring(p, copy)).toMatchObject({ state: "nothing" });
+
+    inCopy("mine.txt", lines().replace("1\n", "one\n").replace("9\n", "nine\n"));
+    inCopy("clean.txt", "changed\n");
+    p.git("-C", copy.path, "add", "-A");
+    p.git("-C", copy.path, "commit", "-qm", "work");
+    inCopy("new.txt", "new and more\n");
+    expect(await sizeOf()).toMatchObject({ files: 3, added: 3, removed: 3 });
+    const seen = await p.changes.read(copy.path, { against: "copy" });
+    expect(seen).toMatchObject({ added: 3, removed: 3, files: [{ path: "clean.txt" }, { path: "mine.txt", kind: "M" }, { path: "new.txt", kind: "M" }] });
+    expect(seen.files[1].hunks![0].lines.filter((line: string) => line[0] !== " ")).toEqual(["-9", "+nine"]);
+
+    // Meanwhile somebody goes on here, in the same file.
+    p.write("mine.txt", lines().replace("1\n", "one\n").replace("5\n", "five\n"));
+    const id = randomUUID();
+    expect(await p.changes.bringBack(copy.path, id)).toMatchObject({ state: "done", names: [{ name: "clean.txt" }, { name: "mine.txt" }, { name: "new.txt" }] });
+    expect(read(p.top, "mine.txt")).toBe(lines().replace("1\n", "one\n").replace("5\n", "five\n").replace("9\n", "nine\n"));
+    expect([read(p.top, "clean.txt"), read(p.top, "new.txt"), read(p.top, "still.txt")]).toEqual(["changed\n", "new and more\n", "still mine\n"]);
+    await p.changes.undo(id);
+    expect([read(p.top, "clean.txt"), read(p.top, "new.txt")]).toEqual(["c\n", "new\n"]);
+    expect(read(p.top, "mine.txt")).toBe(lines().replace("1\n", "one\n").replace("5\n", "five\n"));
+    expect(fs.existsSync(p.at("gone.txt"))).toBe(false);
+  });
+
+  it("goes a week after nobody wanted it any more, but not when somebody is in it again", async () => {
+    const p = start({ files: { "a.txt": "a\n" } });
+    const [one, two, three] = [await p.changes.makeCopy(p.top, "one"), await p.changes.makeCopy(p.top, "two"), await p.changes.makeCopy(p.top, "three")];
+    await p.changes.letGo(one.path);
+    await p.changes.letGo(two.path);
+    await expect(p.changes.letGo(p.top)).rejects.toMatchObject({ why: "gone" });
+    const there = () => [one, two, three].map((copy) => fs.existsSync(copy.path));
+    const days = (n: number) => Date.now() + n * 24 * 3_600_000;
+    await p.changes.tidy(days(6));
+    expect(there()).toEqual([true, true, true]);
+    await p.changes.summary(two.path);
+    await p.changes.tidy(days(8));
+    expect(there()).toEqual([false, true, true]);
+    expect((await p.changes.copiesOf(p.top)).map((copy: { name: string }) => copy.name)).toEqual(["two", "three"]);
+  });
+
   it("starts nothing a repository brings along", async () => {
     const p = start({ files: { "a.txt": "one\n", "b.txt": "two\n" } });
     const ran = makeHostile(p);

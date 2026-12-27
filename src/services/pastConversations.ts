@@ -38,7 +38,7 @@ export function lookInside(words: string, show: (found: Past[], isAll: boolean, 
 /** A piece of one of them, without opening it. */
 export const readPast = (about: PartOf): Promise<Part | null> => window.electron!.ipcRenderer.invoke(IPC.TERMINAL_PAST_SAID, about).catch(() => null) as Promise<Part | null>;
 
-const PROGRAMS: Record<Agent, string> = { "Claude Code": "claude", Codex: "codex" };
+export const PROGRAMS: Record<Agent, string> = { "Claude Code": "claude", Codex: "codex" };
 /** What a new session is to begin with, see `lineOf` in shared/pastConversations.cjs. */
 export const referenceTo = ({ agent, id, isElsewhere }: Past) => `conversation:${PROGRAMS[agent]}:${id}${isElsewhere ? ":copy" : ""}`;
 export const referenceToAgent = (agent: Agent) => `agent:${PROGRAMS[agent]}`;

@@ -1,5 +1,5 @@
 /** What the box can do with a text. */
-export type Act = "run" | "agent" | "ask" | "plan" | "suggest";
+export type Act = "run" | "agent" | "ask" | "plan" | "suggest" | "two";
 
 export const ACT_WORDS: Record<Act, string> = {
   run: "Run",
@@ -7,6 +7,7 @@ export const ACT_WORDS: Record<Act, string> = {
   ask: "Answer",
   plan: "Plan",
   suggest: "Suggest",
+  two: "Let two try",
 };
 
 interface Situation {
@@ -33,12 +34,14 @@ interface Situation {
   marking?: boolean;
   /** Comments on the changes wait to be sent. */
   notes?: boolean;
+  /** Two agents are through with the same request. */
+  compares?: boolean;
 }
 
 export interface KeyState {
   /** Empty when there is nothing to do yet. Then only the return sign shows. */
   word: string;
-  does: "send" | "queue" | "stop" | "pick" | "focus";
+  does: "send" | "queue" | "stop" | "pick" | "focus" | "compare";
   /** Filled with the colour of the machine. */
   strong: boolean;
   /** Nothing else to choose. */
@@ -46,13 +49,14 @@ export interface KeyState {
 }
 
 /** The key says what happens next. Enter does the same, except for a stop: that takes a deliberate press. */
-export function keyState({ act, fixed, filled, working, replying, searching, looking, here, taken, asked, marking, notes }: Situation): KeyState {
+export function keyState({ act, fixed, filled, working, replying, searching, looking, here, taken, asked, marking, notes, compares }: Situation): KeyState {
   if (looking) return { word: "Stop", does: "stop", strong: false };
   if (searching) return { word: "Use", does: "pick", strong: false };
   if (marking) return { word: "Add", does: "send", strong: filled && here, plain: true };
   // A command still runs while comments wait. Anything else goes with them.
   if (notes && (!filled || act !== "run")) return working ? { word: "Queue", does: "queue", strong: false } : { word: "Send", does: "send", strong: here };
   if (working) return filled ? { word: "Queue", does: "queue", strong: false } : { word: "Stop", does: "stop", strong: false };
+  if (compares && !filled && !asked && !fixed) return { word: "Compare", does: "compare", strong: here };
   const word = taken && act === "run" ? "Send" : ACT_WORDS[act];
   if (!filled) return asked && here ? { word: "Send", does: "send", strong: true } : { word: fixed ? word : "", does: "focus", strong: false };
   return { word: replying ? "Reply" : word, does: "send", strong: here };

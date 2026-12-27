@@ -47,7 +47,8 @@ const SAID: Partial<Record<changes.Why, string>> = {
   empty: "This repository has no commits yet, so there is nothing to copy.",
   partial: "This repository shows only some of its files, so it cannot be copied.",
 };
-const fail = (error: unknown, otherwise: string) => toast((error instanceof ChangesError && SAID[error.why]) || otherwise);
+export const sayCopyError = (error: unknown, otherwise: string) => (error instanceof ChangesError && SAID[error.why]) || otherwise;
+const fail = (error: unknown, otherwise: string) => toast(sayCopyError(error, otherwise));
 
 const IN_THE_WAY: Record<Why, [one: string, more: string]> = {
   changed: ["was changed in both places", "were changed in both places"],
@@ -65,6 +66,10 @@ export function sayInTheWay(names: { name: string; why?: Why }[]): string {
   for (const { name, why = "failed" } of names) by.set(why, [...(by.get(why) ?? []), name]);
   return [...by].map(([why, list]) => `${sayNames(list)} ${IN_THE_WAY[why][list.length > 1 ? 1 : 0]}.`).join(" ");
 }
+
+/** What was brought into the folder of a session can be taken back from there. `name`: where it was made. */
+export const tellBrought = ({ id, sessionId, name, files }: { id: string; sessionId: string; name: string; files: number }) =>
+  put({ id, sessionId, name, text: `${sayFiles(files)} brought back`, kind: "brought", around: [sessionId] });
 
 export async function undoBringing(id: string) {
   const notice = notices.find((one) => one.id === id);

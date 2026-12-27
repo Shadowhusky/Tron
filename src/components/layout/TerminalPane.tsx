@@ -24,6 +24,10 @@ import { configFor } from "../../features/box/useSessionContext";
 import { answerAsk, useAsk } from "../../features/command/asks";
 import { commandAt, goToCommand, outputOf } from "../../features/terminal/commandLines";
 import Terminal from "../../features/terminal/components/Terminal";
+import { KeepWhich } from "../../features/two/KeepWhich";
+import { isDone } from "../../features/two/tries";
+import { TwoCards } from "../../features/two/TwoCards";
+import { useTwo } from "../../features/two/useTwo";
 import { useAgentRunner } from "../../hooks/useAgentRunner";
 import { useBoxPlace } from "../../hooks/useBoxPlace";
 import { useFileDrop } from "../../hooks/useFileDrop";
@@ -69,6 +73,7 @@ import { writeClipboardText } from "../../utils/clipboard";
 import { sayError } from "../../utils/sayError";
 
 const ConnectPage = onDemand(() => import("../../features/connect/ConnectPage").then((m) => ({ default: m.ConnectPage })));
+const CompareTwo = onDemand(() => import("../../features/two/CompareTwo").then((m) => ({ default: m.CompareTwo })));
 const ChangesSheet = onDemand(() => import("../../features/changes/components/ChangesSheet").then((m) => ({ default: m.ChangesSheet })));
 
 const CHANGES_FOLDER = /^\s*(?:(?:cd|pushd|popd|z|j)\s|cd\s*$)/i;
@@ -448,6 +453,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
     offerMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const two = useTwo(sessionId, session);
   const silent = useSlow(!online, NO_ANSWER_MS);
   const notKept = useNotKept();
   const retry = () => (session?.remoteUrl ? void checkRemoteConnection(sessionId) : reconnectNow());
@@ -505,7 +511,7 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
       onPointerDownCapture={focusPane}
       onFocusCapture={() => setFocusedSession(sessionId)}
     >
-      <motion.div className="sheets" style={{ y }} onPointerDown={swipe} onPointerDownCapture={noteUse} onWheelCapture={noteUse} onFocusCapture={noteUse} onContextMenu={onContextMenu}>
+      <motion.div className="sheets" style={{ y }} inert={!!two.compared} onPointerDown={swipe} onPointerDownCapture={noteUse} onWheelCapture={noteUse} onFocusCapture={noteUse} onContextMenu={onContextMenu}>
         <PaneHead
           sessionId={sessionId}
           away={tight}
@@ -652,6 +658,13 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
           )}
         </motion.section>
       </motion.div>
+      {two.compared && (
+        <ErrorBoundary name="The comparison" fallback={(retry) => <Trouble actions={[{ label: "Try again", run: retry }, { label: "Close", run: () => two.compare(false) }]}>The two could not be compared.</Trouble>}>
+          <Suspense fallback={null}>
+            <CompareTwo tries={two.compared} single={layout !== "beside"} covered={threadCovered} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       <Box
         ref={box}
@@ -673,6 +686,10 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         abilities={abilities}
         offered={files.over}
         approval={approval}
+        two={two.tries && <TwoCards sessionId={sessionId} tries={two.tries} />}
+        verdict={two.compared && <KeepWhich sessionId={sessionId} tries={two.compared} active={active} onKeep={two.keep} onLater={() => two.compare(false)} />}
+        compares={isDone(two.tries) && !two.compared}
+        canTwo={two.canTry}
         queue={queue}
         onDraft={onDraft}
         onFocus={keys.onBoxFocus}
@@ -688,6 +705,8 @@ function SessionPane({ sessionId, layout, short, tall, tight }: TerminalPaneProp
         onShowTerminal={toScreen}
         onTold={reads ? theirs?.onTold : undefined}
         onNew={startOver}
+        onTwo={two.letTwoTry}
+        onCompare={() => two.compare(true)}
       />
       <PaneMenu sessionId={sessionId} asked={asked} onClose={() => setAsked(null)} onSelectText={() => setSelecting(readViewportText(sessionId))} />
     </div>

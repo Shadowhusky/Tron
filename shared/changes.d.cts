@@ -1,5 +1,5 @@
 declare namespace changes {
-  type Against = "commit" | "main" | "request";
+  type Against = "commit" | "main" | "request" | "copy";
 
   interface Hunk {
     /** The number of the first line, before and now. */
@@ -84,11 +84,14 @@ declare namespace changes {
     undo(request: { id: string }): Made;
     redo(request: { id: string }): Made;
     copies(): Copy[];
-    makeCopy(copy: { name: string }): Copy & { missing: string[] };
+    /** `asItIs`: also with what is not committed yet. */
+    makeCopy(copy: { name: string; asItIs?: boolean }): Copy & { missing: string[] };
     bringBack(request: { id: string }): { state: "done" | "nothing" | "blocked"; names: { name: string; why?: LeftAlone["why"] }[]; row?: Made };
     onlyThere(): { files: string[]; commits: number };
     /** By the path of the copy, from any session on its machine. */
     throwAway(copy: { path: string }): void;
+    /** The same a week later, unless somebody works in it again. */
+    letGo(copy: { path: string }): void;
   }
 
   /** Why something could not be done. */
