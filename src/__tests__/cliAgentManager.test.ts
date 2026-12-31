@@ -13,7 +13,7 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const log = (extra) => fs.writeFileSync("fake-log.json", JSON.stringify({ args, apiKey: process.env.ANTHROPIC_API_KEY ?? null, ...extra }));
 let buf = "";
 if (args[0] === "debug") {
-  fs.appendFileSync(process.argv[1] + "-asked.log", "codex\\n");
+  fs.appendFileSync(require("node:path").join(__dirname, "asked.log"), "codex\\n");
   out({ models: [
     { slug: "gpt-old", display_name: "GPT-Old", visibility: "list", priority: 2 },
     { slug: "reviewer", display_name: "Reviewer", visibility: "hide", priority: 0 },
@@ -160,7 +160,7 @@ describe("CliAgentManager with a fake CLI", () => {
     expect(both[0]).toEqual([{ id: "gpt-new", name: "GPT-New" }, { id: "gpt-old", name: "GPT-Old" }]);
     expect(both[1]).toEqual(both[0]);
     await m.models("codex");
-    const asked = () => fs.readFileSync(`${fake}-asked.log`, "utf8").trim().split("\n").length;
+    const asked = () => fs.readFileSync(path.join(dir, "asked.log"), "utf8").trim().split("\n").length;
     expect(asked()).toBe(1);
     await m.detect(true);
     await m.models("codex");
