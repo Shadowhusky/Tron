@@ -18,6 +18,8 @@ export function useCallsOffer(): TronNotice | null {
   // An agent stops for a moment between two steps, and nothing may vanish under a finger.
   const [isDue, setIsDue] = useState(isInstalled);
   if (isBusy && !isDue) setIsDue(true);
+  // Somebody who has seen the way to the home screen is not shown it again.
+  if (state === "home" && memory.get(STORAGE_KEYS.HOME_OFFERED) === "shown") return null;
   if (wasOffered || !isTouchDevice() || (state !== "off" && state !== "home") || !isDue) return null;
 
   const over = () => {

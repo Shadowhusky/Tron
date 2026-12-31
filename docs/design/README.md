@@ -333,6 +333,8 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A browser signs in on a page that works like everything else: the text above, one box below, and the key says what Enter does. The eighth character sends the code.
 - A wrong code makes the next try wait. A wait of up to four seconds is sat out without a word; only a longer one is shown.
 - "Add a device" shows a picture to scan, an address and a code that works once, for ten minutes. When the device is in, the dialog changes in place.
+- **One code is enough for a device.** The browser stays signed in when it empties its storage, and the app on the home screen of an iPhone is signed in from its first moment, as the same device, however it was added. Removing the device ends both.
+- In the browser of a phone Tron says once that it can be on the home screen, where it has the full screen. The offer lies over a terminal at most, never over a conversation or a page, and waits while somebody types. In the list of sessions it stands below them until it is answered. Where the browser can add it itself, one press is enough; elsewhere the steps are shown.
 - A device that came in is ready. It uses the models that are set up on the computer, without seeing a key, and follows when somebody chooses another one there. What is chosen on the device itself stays its own.
 - On a device that is signed in, the terminals open in the app stand under this computer's name and are marked "In the app". Opening one shows the same shell, not a copy, in the size of the screen where somebody is. Closing it there only lets go of it.
 - **A terminal begun on a device is one of the app from its first moment.** There it stands in the list, behind what is on the screen, with "On iPhone" beside its name until somebody opens it. Until then the device closes it for good, as its own. After that it is the computer's like all others.
@@ -349,7 +351,7 @@ Models think faster than anybody reads, and most of it is not worth reading. So 
 - A device whose page is closed is told when an agent needs somebody, and when one that has worked for a while has finished. The title is the name of the session, the text says what is up and on which computer, and a press opens that session. Where the question is known, the text is the question itself and what it is about, like the command. Nobody has to open Tron to find out whether it can wait. A command that took long says that it has ended, how, and after how long. What somebody ends with a key is no news.
 - **Nobody is called about what they can see**: not while they sit at the computer, look at the page or have just touched one. As long as an agent waits, this is looked at again, so a call comes when they have left. Whoever left just before something ended hears of it a minute later.
 - A phone is asked once, while an agent works or when Tron has just come onto the home screen. After that the switch is in the settings. The first notification comes at once and says how they look.
-- Where something is missing, the switch says what in one line, and a press shows the way: an address with HTTPS, or the home screen of an iPhone. There the icon takes a code along, so the app is signed in when it opens.
+- Where something is missing, the switch says what in one line, and a press shows the way: an address with HTTPS, or the home screen of an iPhone. There the app is signed in when it opens.
 
 ## Machines
 

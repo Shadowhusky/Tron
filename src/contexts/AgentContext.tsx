@@ -576,6 +576,13 @@ export const useAgentContext = () => {
   };
 };
 
+/** Whether its conversation is open. Nothing else of an agent draws again who asks this. */
+export const useIsReading = (sessionId: string) => {
+  const store = useContext(AgentContext)!;
+  const subscribe = useCallback((changed: () => void) => store.subscribeToSession(sessionId)(changed), [store, sessionId]);
+  return useSyncExternalStore(subscribe, () => store.getSessionSnapshot(sessionId).isOverlayVisible);
+};
+
 export const useAgent = (sessionId: string) => {
   const store = useContext(AgentContext);
   if (!store) {

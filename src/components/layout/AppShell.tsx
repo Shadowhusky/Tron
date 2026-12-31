@@ -44,7 +44,7 @@ import { Toast } from "../ui/Toast";
 import { FileMenu } from "./FileMenu";
 import { LinkMenu } from "./LinkMenu";
 import { KeepsFixing } from "../../features/checks/KeepsFixing";
-import { Notices } from "./Notices";
+import { HomeOffer, Notices } from "./Notices";
 import { Overview } from "./Overview";
 import { Sidebar } from "./Sidebar";
 import { WindowClose } from "./WindowClose";
@@ -271,7 +271,7 @@ export function AppShell() {
         </div>
       ) : (
         <Drawer open={drawerOpen} onClose={closeDrawer} label="Sessions">
-          <Sidebar roomy onDone={closeDrawer} {...sidebar} />
+          <Sidebar roomy onDone={closeDrawer} {...sidebar} notices={<HomeOffer onDone={closeDrawer} />} />
         </Drawer>
       )}
       <main className="workspace" inert={drawerOpen || overview}>
@@ -299,7 +299,7 @@ export function AppShell() {
             </Suspense>
           </div>
         )}
-        {!beside && <Notices hidden={onScreen} place="corner" />}
+        {!beside && <Notices hidden={onScreen} place="corner" overPage={connecting || settings.active} />}
       </main>
 
       <AnimatePresence>

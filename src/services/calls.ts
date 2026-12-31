@@ -1,5 +1,5 @@
 import { IPC } from "../constants/ipc";
-import { isElectronApp } from "../utils/platform";
+import { isElectronApp, isTouchDevice } from "../utils/platform";
 import { onConnectionChange } from "./ws-bridge";
 
 // Notifications on this device while no page of Tron is open here. The browser gives an address for them, and the
@@ -14,6 +14,9 @@ export type CallsState = "on" | "off" | "blocked" | "home" | "https" | "never";
 const ask = <T,>(channel: string, data?: unknown) => window.electron.ipcRenderer.invoke(channel, data) as Promise<T>;
 const bytesOf = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (letter) => letter.charCodeAt(0));
 const isSame = (key: ArrayBuffer | null, other: Uint8Array) => !!key && key.byteLength === other.length && new Uint8Array(key).every((byte, i) => byte === other[i]);
+
+/** An iPhone or iPad. No other browser has a word for this. */
+export const isApple = () => "standalone" in navigator;
 
 /** Tron was opened from the home screen or as a program of its own, and not in a browser. */
 export const isInstalled = () => (navigator as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -66,12 +69,30 @@ export async function refuseCalls(): Promise<CallsState> {
   return "off";
 }
 
+interface InstallEvent extends Event {
+  prompt: () => Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+let install: InstallEvent | null = null;
+/** Lets the browser itself ask whether to add Tron. False where it cannot, and somebody has to find it in the menu. */
+export function installHere() {
+  if (!install) return false;
+  void install.prompt().catch(() => {});
+  // It asks once.
+  install = null;
+  return true;
+}
+
 /**
  * What a browser needs to keep Tron as an app. An iPhone gets none: without it the icon takes along the address of the
  * page as it is, with the code that HomeScreen has put there.
  */
 export function offerInstall() {
-  if (isElectronApp() || "standalone" in navigator) return;
+  if (isElectronApp() || isApple()) return;
+  window.addEventListener("beforeinstallprompt", (event) => {
+    if (!isTouchDevice()) return;
+    event.preventDefault();
+    install = event as InstallEvent;
+  });
   document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "/manifest.webmanifest" }));
 }
 

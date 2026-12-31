@@ -1,11 +1,13 @@
 import { AnimatePresence } from "framer-motion";
-import { useAgentContext } from "../../contexts/AgentContext";
+import { useAgentContext, useIsReading } from "../../contexts/AgentContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useMachines, useSessionNames } from "../../contexts/MachineContext";
 import { dropCopyNotice, undoBringing, useCopyNotices } from "../../features/changes/copies";
 import { ChecksNotice } from "../../features/checks/ChecksNotice";
+import { useHomeOffer } from "../../features/calls/useHomeOffer";
 import { useUnseenFailures } from "../../features/checks/useChecks";
 import { useTronNotices } from "../../features/settings/useTronNotices";
+import { useTries } from "../../features/two/tries";
 import { panesOf, type Closed } from "../../utils/closedTabs";
 import { Notice } from "./Notice";
 import { Place, type WAYS } from "./noticePlace";
@@ -15,15 +17,20 @@ interface NoticesProps {
   hidden: Set<string>;
   /** Next to the sessions they are about, where they cover nothing, or over the sheets when there is no sidebar. */
   place: keyof typeof WAYS;
+  /** A page like the settings is in front, and not a session. */
+  overPage?: boolean;
 }
 
 /** What finished, failed or waits for you in a session you cannot see, and what you closed a moment ago. */
-export function Notices({ hidden, place }: NoticesProps) {
-  const { revealSession, closed, bringBack, letGo } = useLayout();
+export function Notices({ hidden, place, overPage = false }: NoticesProps) {
+  const { activeSessionId, revealSession, closed, bringBack, letGo } = useLayout();
   const { machineOf } = useMachines();
   const { crossTabNotifications, dismissNotification } = useAgentContext();
   const names = useSessionNames();
-  const own = useTronNotices();
+  const isReading = useIsReading(activeSessionId ?? "");
+  const tries = useTries(activeSessionId ?? "");
+  // An offer may lie on a terminal, but not on something to read.
+  const own = useTronNotices(place === "sidebar" || !(overPage || isReading || tries));
   const copies = useCopyNotices();
   const failures = useUnseenFailures(hidden);
   const nameOf = (item: Closed) => (item.tabs.length > 1 ? `${item.tabs.length} sessions` : names.get(panesOf(item)[0].sessionId) || "Session");
@@ -68,6 +75,22 @@ export function Notices({ hidden, place }: NoticesProps) {
             </Notice>
           ))}
         </AnimatePresence>
+      </Place>
+    </div>
+  );
+}
+
+/** In the list of sessions on a phone, where the offer covers nothing. */
+export function HomeOffer({ onDone }: { onDone: () => void }) {
+  const offer = useHomeOffer();
+  return (
+    <div className="notices" data-place="sidebar">
+      <Place value="sidebar">
+        {offer && (
+          <Notice name={offer.name} text={offer.text} kind={offer.kind} onDismiss={offer.onDismiss}>
+            <button type="button" className="button" data-kind="ghost" onClick={() => (onDone(), offer.action!.run())}>{offer.action!.label}</button>
+          </Notice>
+        )}
       </Place>
     </div>
   );

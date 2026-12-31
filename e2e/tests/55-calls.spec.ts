@@ -12,6 +12,7 @@ import { GitHub } from "../helpers/github";
 import { expectScreen } from "../helpers/screen";
 import { freePort, TestServer } from "../helpers/server";
 import { closeSettings, openSettings } from "../helpers/settings";
+import { expectTidy } from "../helpers/tidy";
 import { sel } from "../helpers/selectors";
 import { onWindows, runsAs, runsNode } from "../helpers/shell";
 import { makeShop } from "../helpers/shop";
@@ -149,6 +150,13 @@ test.describe("on a server of its own", () => {
     await page.goto(await server.invite("?skip-setup=true"));
     await expectScreen(shell(page)).toMatch(/\S/);
     await expect(notice(page)).toHaveCount(0);
+    const offer = page.locator(".notice", { hasText: "Home Screen" });
+    await offer.getByRole("button", { name: "Add" }).tap();
+    await expect(page.getByTestId("home-screen")).toBeVisible();
+    await page.getByTestId("home-screen").getByRole("button", { name: "Done" }).tap();
+    await page.reload();
+    await expectScreen(shell(page)).toMatch(/\S/);
+    await expect(offer).toHaveCount(0);
 
     await (await agentSettings(page)).tap();
     const steps = page.getByTestId("home-screen");
@@ -167,6 +175,68 @@ test.describe("on a server of its own", () => {
     await opened.goto(address);
     await expectScreen(shell(opened)).toMatch(/\S/);
     await expect(notice(opened).getByRole("button", { name: "Turn on" })).toBeVisible();
+    await expect(opened.locator(".notice", { hasText: "Home Screen" })).toHaveCount(0);
+
+    // With the cookies that iOS takes along, it is the same device, also when the code is no longer good.
+    const later = await browser.newContext(PHONE);
+    await later.addCookies(await context.cookies(`${server.url}/api/device`));
+    const again = await later.newPage();
+    await again.goto(address);
+    await expectScreen(shell(again)).toMatch(/\S/);
+    expect(await again.evaluate(() => localStorage.getItem("tron_device_token"))).toBe(await page.evaluate(() => localStorage.getItem("tron_device_token")));
+  });
+
+  test("an Android phone asks itself whether to add Tron", async ({ browser }) => {
+    const context = await browser.newContext({ ...PHONE, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" });
+    const address = await server.invite("?skip-setup=true");
+    const page = await context.newPage();
+    await page.goto(address);
+    await expectScreen(shell(page)).toMatch(/\S/);
+    await page.evaluate(() => {
+      const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => ((document.title = "asked"), { outcome: "dismissed" }) });
+      window.dispatchEvent(event);
+    });
+    const offer = page.locator(".notice", { hasText: "Home Screen" });
+    await offer.getByRole("button", { name: "Add" }).tap();
+    await expect(page).toHaveTitle("asked");
+    await expect(page.getByTestId("home-screen")).toHaveCount(0);
+    await expect(offer).toHaveCount(0);
+    await page.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    await expect(page.locator(sel.tabSettings)).toBeVisible();
+    await expect(offer).toHaveCount(0);
+    await context.close();
+  });
+
+  test("the way to the home screen covers nothing that somebody reads, and stands in the list of sessions", async ({ browser }) => {
+    const context = await browser.newContext(PHONE);
+    const page = await context.newPage();
+    await page.goto(await server.invite("?skip-setup=true"));
+    const offer = page.locator('.notices[data-place="corner"] .notice', { hasText: "Home Screen" });
+    await expect(offer).toBeVisible();
+    await page.getByTestId("toggle-agent").locator("visible=true").first().tap();
+    await expect(offer).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Sessions", exact: true }).first().tap();
+    await page.locator('.notices[data-place="sidebar"]').getByRole("button", { name: "Add" }).tap();
+    const steps = page.getByTestId("home-screen");
+    await expectTidy(page, "how Tron gets onto the home screen");
+    await steps.getByRole("button", { name: "Done" }).tap();
+    await page.getByTestId("toggle-agent").locator("visible=true").first().tap();
+    await expect(page.locator(".notice", { hasText: "Home Screen" })).toHaveCount(0);
+    await context.close();
+  });
+
+  test("an Android phone without a question of its own shows where Tron is added", async ({ browser }) => {
+    const context = await browser.newContext({ ...PHONE, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" });
+    const page = await context.newPage();
+    await page.goto(await server.invite("?skip-setup=true"));
+    await expectScreen(shell(page)).toMatch(/\S/);
+
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("tron:homeScreen")));
+    await expect(page.getByTestId("home-screen")).toContainText("Install app");
+    await expect(page.getByTestId("home-code")).toHaveCount(0);
+    expect(new URL(page.url()).hash).toBe("");
+    await context.close();
   });
 
   test("without HTTPS a press on the switch says what is missing", async ({ browser }) => {

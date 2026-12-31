@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   /** This device has been shown what is open in the app. */
   LOOKED_IN_APP: "tron_looked_in_app",
   CALLS_OFFERED: "tron_calls_offered",
+  HOME_OFFERED: "tron_home_offered",
   /** Where something has ended that nobody has seen yet. */
   NEWS: "tron_news",
   /** Somebody knows that closing the window ends nothing. */

@@ -5,7 +5,9 @@ import { useConfig } from "../../contexts/ConfigContext";
 import { useLayout } from "../../contexts/LayoutContext";
 import { useKeychain } from "../../hooks/useKeychain";
 import { isElectronApp, isTouchDevice } from "../../utils/platform";
+import { useKeyboard } from "../../hooks/useAppHeight";
 import { useCallsOffer } from "../calls/useCallsOffer";
+import { useHomeOffer } from "../calls/useHomeOffer";
 import { useLimits } from "../limits/useLimits";
 import { useUpdateNotices } from "../updates/useUpdateNotices";
 import { isWatchingJoins, onDevicesChanged, type Joined } from "./useDevices";
@@ -26,7 +28,7 @@ export interface TronNotice {
 const fileName = (kept: string) => kept.split(/[\\/]/).pop()!.replace(/\.broken-[\d-T]+$/, "");
 
 /** What Tron itself has to say: who came in, what changed with this version, and what it could not read. */
-export function useTronNotices(): TronNotice[] {
+export function useTronNotices(mayOffer: boolean): TronNotice[] {
   const { config, isLoaded, updateConfig } = useConfig();
   const { openSettingsTab } = useLayout();
   const keychain = useKeychain();
@@ -42,7 +44,11 @@ export function useTronNotices(): TronNotice[] {
 
   useEffect(() => onDevicesChanged((device) => device && !isWatchingJoins() && setJoined((now) => [...now, device])), []);
 
-  const offer = useCallsOffer();
+  const home = useHomeOffer();
+  const calls = useCallsOffer();
+  // An offer can wait until nobody types and nothing else is there to read, for a phone has no room for both.
+  const isTyping = useKeyboard() > 0;
+  const offer = mayOffer && !isTyping ? (home ?? calls) : null;
   const limits = useLimits();
   const app = isElectronApp();
   const server = webServerOf(config);
