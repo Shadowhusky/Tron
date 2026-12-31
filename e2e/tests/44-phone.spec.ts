@@ -95,3 +95,22 @@ for (const [name, { keyboard: keys, ...screen }] of Object.entries(PHONES)) {
     await context.close();
   });
 }
+
+test("a phone that names a wrong height still shows the app", async ({ browser }) => {
+  const { page, context, keyboard } = await openPhone(browser, { width: 382, height: 580 });
+  await page.goto(await server.invite("?skip-setup=true"));
+  await expect(shown(page, ".xterm-screen")).toBeVisible({ timeout: 15_000 });
+  const height = async () => (await boxOf(page, ".app")).height;
+  const text = shown(page, sel.boxText);
+
+  // An iPhone Duo that is folded or unfolded says less than nothing.
+  await text.click();
+  await keyboard(33_554_432);
+  await expect.poll(height).toBe(580);
+  // Safari goes on naming the height above a keyboard that is gone.
+  await keyboard(290);
+  await expect.poll(height).toBe(290);
+  await text.blur();
+  await expect.poll(height).toBe(580);
+  await context.close();
+});

@@ -14,6 +14,7 @@ import { SignInPage } from './features/signin/SignInPage'
 import { ignoreStrayDrops } from './hooks/useFileDrop'
 import { leaveWordsAlone } from './services/keys'
 import { tabMemory } from './services/memory'
+import { dropPhantomBar } from './utils/phantomBar'
 
 const queryClient = new QueryClient()
 
@@ -39,6 +40,7 @@ initWebSocketBridge()
 installRemoteRouting()
 
 leaveWordsAlone()
+dropPhantomBar()
 ignoreStrayDrops()
 
 /** While the page still loads, its screen says when it waits for the connection. */
