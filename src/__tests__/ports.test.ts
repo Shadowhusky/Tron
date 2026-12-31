@@ -57,7 +57,7 @@ describe("a page of this computer, on another device", () => {
     const { at, first, get, cookie } = await comeIn(ports, site.url);
     expect(first).toMatchObject({ status: 302, headers: { location: "/start?a=1" } });
     expect(String(first.headers["set-cookie"])).toMatch(/HttpOnly; SameSite=Lax$/);
-    expect(await get("/start?a=1", { headers: { cookie: `theme=dark; ${cookie}`, origin: at, referer: `${at}/x` } })).toMatchObject({ status: 200, body: "you asked for /start?a=1" });
+    expect(await get("/start?a=1", { headers: { cookie: `theme=dark; ${cookie}; tron-http-3888=secret`, origin: at, referer: `${at}/x` } })).toMatchObject({ status: 200, body: "you asked for /start?a=1" });
     // To the program it is a page of its own computer, and it never sees what opened the door.
     expect(heard).toHaveLength(1);
     expect(heard[0]).toMatchObject({ host: new URL(site.url).host, origin: site.url, referer: `${site.url}/x`, cookie: "theme=dark" });

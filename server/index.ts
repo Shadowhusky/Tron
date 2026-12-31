@@ -29,7 +29,7 @@ import { addressesOf, inContainer, invitation } from "./addresses.js";
 import { callDevices } from "./callDevices.js";
 import { answerApp, askApp, inApp } from "./desktop.js";
 import type { Device } from "./devices.js";
-import { firstWords, openDoor } from "./door.js";
+import { firstWords, KNOWN_AT, openDoor } from "./door.js";
 import { changeSettings, settingsWith, withItsKey, withKey } from "./lent.js";
 import { placeOf, Ports } from "./ports.js";
 import { certificateSource, keepCertificate, openFront } from "./secure.js";
@@ -134,6 +134,7 @@ function isAllowed(req: http.IncomingMessage) {
   return false;
 }
 
+app.post(KNOWN_AT, door.know);
 app.use("/api", (req, res, next) => void (isAllowed(req) ? next() : res.status(403).json({ error: "This page may not use Tron." })), door.guard);
 
 // ---------------------------------------------------------------------------

@@ -22,6 +22,16 @@ const parsed = <T>(text: string | null) => {
 
 export const deviceToken = () => memory.get(TOKEN) ?? "";
 export const keepToken = (given: string) => memory.set(TOKEN, given);
+
+const askKnown = (token?: string) =>
+  fetch("/api/device", { method: "POST", headers: token ? { "x-tron-token": token } : {}, signal: AbortSignal.timeout(4_000) });
+/** The computer keeps it for this browser also in a cookie, which outlives this storage and goes along to the home screen. */
+export const rememberDevice = () => void askKnown(deviceToken()).catch(() => {});
+export async function recallDevice() {
+  const known: { token?: unknown } | null = await askKnown().then((answer) => (answer.status === 200 ? answer.json() : null)).catch(() => null);
+  if (typeof known?.token === "string" && !deviceToken()) keepToken(known.token);
+}
+
 /** What this browser will be known by once its code has let it in. */
 interface Coming {
   token: string;

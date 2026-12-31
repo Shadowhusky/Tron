@@ -7,7 +7,7 @@
 import { StreamCursor, tellOutputMissing } from "./streamCursor";
 import { setMode, setSshOnly, setFromApp, setHostName, setKeepsDevices } from "./mode";
 import type { TronMode } from "./mode";
-import { comeWith, coming, deviceToken, forgetDevice, hasCome, keepToken, loadAgain, onTokenElsewhere, settlePage, tabPage } from "./page";
+import { comeWith, coming, deviceToken, forgetDevice, hasCome, keepToken, loadAgain, onTokenElsewhere, recallDevice, rememberDevice, settlePage, tabPage } from "./page";
 import { hearProgram } from "./program";
 import { codeInAddress, describeBrowser, waitsBriefly, type Refusal } from "./signIn";
 import { onWake, WAKE_ANSWER_MS } from "./wake";
@@ -182,10 +182,15 @@ const hasPass = () => !!(deviceToken() || coming() || entered);
 
 /** The server says what it needs. Whoever has that has given it already. */
 function hearNeeds(socket: WebSocket, { host = "", needs = null, app = false }: { host?: string; needs?: Door["needs"] | null; app?: boolean }) {
-  asked = needs ? { host, needs, app } : null;
+  const next = (asked = needs ? { host, needs, app } : null);
   if (introduced === socket) return;
-  if (asked && !hasPass()) return turnBack(asked);
-  introduce(socket);
+  if (!next || deviceToken() || coming()) return introduce(socket);
+  // Also with a code: the one in the address of an icon has long run out when somebody opens it later.
+  void recallDevice().then(() => {
+    if (ws !== socket || introduced === socket) return;
+    if (hasPass()) introduce(socket);
+    else turnBack(next);
+  });
 }
 
 /** Back to the door, without a socket. A page that was in use loads again, so that nothing of it stays on the screen. */
@@ -236,7 +241,8 @@ function connect() {
   ws.onopen = () => {
     if (ws !== socket) return;
     lastRx = Date.now();
-    if (hasPass()) introduce(socket);
+    // A code from the address waits, for this device may be known without it.
+    if (deviceToken() || coming() || (entered && door)) introduce(socket);
   };
 
   ws.onmessage = (event) => {
@@ -261,6 +267,7 @@ function connect() {
       if (msg.token) keepToken(msg.token);
       sent = "";
       hasCome();
+      if (!modeResolved && asked) rememberDevice();
       if (!settlePage(msg.page)) return loadAgain();
       setKeepsDevices(!!msg.devices);
       hearProgram(msg.program);

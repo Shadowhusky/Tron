@@ -332,6 +332,32 @@ test.describe("The front door", () => {
     expect(await kept.client.invoke("devices.remove", device.id)).toBe(false);
   });
 
+  test("a browser is known again by its cookie, on the page of Tron only", async () => {
+    const { client, token } = await letIn();
+    const ask = (headers: Record<string, string>) => fetch(`${server.url}/api/device`, { method: "POST", headers });
+    const own = { origin: server.url };
+    const kept = await ask({ ...own, "x-tron-token": token });
+    expect(kept.status).toBe(204);
+    const cookie = kept.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/; Path=\/api\/device; Max-Age=34560000; HttpOnly; SameSite=Strict$/);
+    const brought = { cookie: `other=1; ${cookie.split(";")[0]}` };
+    expect(await (await ask({ ...own, ...brought })).json()).toEqual({ token });
+
+    // Whoever is not that page learns nothing, and neither does one that brings nothing.
+    for (const headers of [brought, { ...brought, origin: "http://localhost:1" }, { ...brought, origin: "https://example.com" }, own, { ...own, "x-tron-token": "wrong" }]) {
+      const answer = await ask(headers);
+      expect(await answer.text()).toBe("");
+      expect(answer.headers.get("set-cookie")).toBeNull();
+    }
+
+    const [{ id }] = await client.invoke("devices.list");
+    const other = await letIn();
+    await other.client.invoke("devices.remove", id);
+    const gone = await ask({ ...own, ...brought });
+    expect(await gone.text()).toBe("");
+    expect(gone.headers.get("set-cookie")).toMatch(/=; .*Max-Age=0/);
+  });
+
   test("the api passes requests on without the token", async () => {
     const { token } = await letIn();
     const seen: http.IncomingHttpHeaders[] = [];

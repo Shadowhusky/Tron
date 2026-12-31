@@ -40,6 +40,8 @@ const behind = (text: string) =>
   });
 /** The address of a page itself, and of nothing that it loads. */
 const isForPage = ({ method, headers }: IncomingMessage) => method === "GET" && /^(document|iframe)$/.test(String(headers["sec-fetch-dest"] ?? (headers.accept?.includes("text/html") ? "document" : "")));
+/** What browsers bring for Tron itself, here (see `know` in door.ts) and at the other ports. */
+const OWN_COOKIE = /^tron-(?:\d+|https?-\w+)=/;
 /** Time to press the link. */
 const TICKET_MS = 10 * 60_000;
 const ANSWER_MS = 2_000;
@@ -236,7 +238,7 @@ class Door {
     const { host, port, secure, name } = this.#place;
     const own = `${secure ? "https" : "http"}://${name}`;
     const headers: OutgoingHttpHeaders = { ...req.headers, host: name };
-    const cookies = req.headers.cookie?.split("; ").filter((one) => !one.startsWith(`${this.#cookie}=`)).join("; ");
+    const cookies = req.headers.cookie?.split("; ").filter((one) => !OWN_COOKIE.test(one)).join("; ");
     if (cookies) headers.cookie = cookies;
     else delete headers.cookie;
     if (isPlain) headers["accept-encoding"] = "identity";

@@ -61,6 +61,11 @@ function isOwnPage({ headers }: http.IncomingMessage) {
   const { origin = "", host, "x-forwarded-host": forwarded } = headers;
   return URL.canParse(origin) && [host, String(forwarded).split(",")[0].trim()].includes(new URL(origin).host);
 }
+/** Where a browser brings its cookie, and nowhere else: one is sent to every port of a computer. */
+export const KNOWN_AT = "/api/device";
+/** As long as browsers keep one. */
+const KNOWN_FOR = 400 * 86_400;
+const cookieIn = (all = "", name: string) => all.split("; ").find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1);
 const text = (value: unknown, most: number) => (typeof value === "string" && value.length <= most ? value : "");
 
 export function openDoor({ gateway, greeting, onJoin }: House) {
@@ -204,10 +209,29 @@ export function openDoor({ gateway, greeting, onJoin }: House) {
     next();
   };
 
+  /**
+   * Keeps the token also in a cookie, and gives it back to a page that has lost its own. Safari empties the storage of a
+   * page after a week without it, and an app on the home screen starts with an empty one, but with the cookies.
+   */
+  const know: RequestHandler = async (req, res) => {
+    if (!gate.needs || !isOwnPage(req)) return void res.status(204).end();
+    const { protocol, port } = new URL(req.headers.origin!);
+    const isSecure = protocol === "https:";
+    const name = `tron-${isSecure ? "https" : "http"}-${port || "usual"}`;
+    const own = String(req.headers["x-tron-token"] ?? "");
+    const kept = cookieIn(req.headers.cookie, name);
+    const isKnown = !!(await devices.find(own));
+    const token = isKnown ? own : (await devices.find(kept)) ? kept : "";
+    if (token || kept) res.setHeader("Set-Cookie", `${name}=${token}; Path=${KNOWN_AT}; Max-Age=${token ? KNOWN_FOR : 0}; HttpOnly; SameSite=Strict${isSecure ? "; Secure" : ""}`);
+    res.setHeader("Cache-Control", "no-store");
+    if (isKnown || !token) res.status(204).end();
+    else res.json({ token });
+  };
+
   /** Ends what a device that was removed is still being sent. */
   function hangUp(device: string) {
     for (const [res, id] of requests) if (id === device) res.destroy();
   }
 
-  return { gate, devices, code, letIn, refuse, guard, hangUp };
+  return { gate, devices, code, letIn, refuse, guard, know, hangUp };
 }

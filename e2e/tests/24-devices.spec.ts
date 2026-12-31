@@ -111,6 +111,34 @@ test("loading again brings the same sessions back, and a second tab has its own"
   expect(await screenText(shell(page))).not.toContain("second-tab");
 });
 
+test("a browser that has lost its storage is still signed in, as the same device, until it is removed", async ({ browser }) => {
+  const page = await device(browser);
+  await page.goto(await server.invite());
+  await signedIn(page);
+  await expect.poll(async () => (await page.context().cookies(`${server.url}/api/device`)).length).toBe(1);
+  // An app on the home screen of an iPhone starts like this: with the cookies of Safari, and nothing else.
+  const app = await device(browser);
+  await app.context().addCookies(await page.context().cookies(`${server.url}/api/device`));
+  // It is also known when the computer could not be reached at first.
+  let isAway = true;
+  await app.route("**/api/device", (route) => (isAway ? route.abort() : route.fallback()));
+  await app.routeWebSocket(/\/ws/, (socket) => (isAway ? socket.close() : void socket.connectToServer()));
+  await app.goto(server.url);
+  await app.waitForTimeout(1_500);
+  isAway = false;
+  await signedIn(app);
+  await openSettings(app, "remote-access");
+  await expect(app.getByTestId("device")).toHaveCount(1);
+
+  await app.getByTestId("device").getByRole("button", { name: /^Remove/ }).click();
+  await app.getByTestId("remove-device").click();
+  for (const one of [app, page]) {
+    await expect(one.getByRole("heading", { name: /^Sign in to / })).toBeVisible({ timeout: 10_000 });
+    await one.reload();
+    await expect(one.getByRole("heading", { name: /^Sign in to / })).toBeVisible();
+  }
+});
+
 test("a signed-in browser lets the next device in, and can remove it", async ({ browser }) => {
   const page = await device(browser);
   await page.goto(await server.invite());
