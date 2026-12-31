@@ -76,12 +76,15 @@ export function readSight(): string[] {
     }
   };
 
-  for (const el of document.querySelectorAll<HTMLElement>(CONTROLS)) {
+  /** How far the ring of what is open or in use reaches. */
+  const ring = (el: Element) => Number(/ 0px 0px 0px ([\d.]+)px$/.exec(getComputedStyle(el).boxShadow)?.[1] ?? 0);
+  for (const el of document.querySelectorAll<HTMLElement>(`${CONTROLS}, .field`)) {
     if (el.closest(OWN) || !shown(el)) continue;
     const real = el.getBoundingClientRect();
     // A link in a line of text wraps, and its line may end in dots.
     if (real.width < 1 || real.height < 1 || (el.tagName === "A" && getComputedStyle(el).display === "inline")) continue;
-    look(cutters(el), real, nameOf(el), el.getAttribute("aria-label") || el.textContent || el.getAttribute("placeholder") || el.title || "", 0.6);
+    const r = ring(el);
+    look(cutters(el), { left: real.left - r, top: real.top - r, right: real.right + r, bottom: real.bottom + r }, nameOf(el), el.getAttribute("aria-label") || el.textContent || el.getAttribute("placeholder") || el.title || "", 0.6);
   }
 
   /** Code and tables may be wider than their place, and so may a row of chips. */
