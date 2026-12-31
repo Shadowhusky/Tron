@@ -27,7 +27,7 @@ const CHARS_PER_TOKEN = 3.5;
 const KNOWN_CONTEXT_TOKENS: Array<[RegExp, number]> = [
   [/claude|anthropic/i, 200_000],
   // OpenAI
-  [/^o[1-9]|gpt-5|gpt-4\.1/i, 128_000],
+  [/^o[1-9]|gpt-([5-9]|\d\d)|gpt-4\.1/i, 128_000],
   [/gpt-4o|gpt-4/i, 128_000],
   // Google
   [/gemini.*(1\.5|2|3)/i, 1_000_000],

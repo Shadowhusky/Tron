@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect } from "../fixtures/app";
+import { launchTron, quitTron, test, expect, VERSION } from "../fixtures/app";
+import { installClis } from "../helpers/cli";
 import { startModel } from "../helpers/model";
 import { sel } from "../helpers/selectors";
+import { removeFolder } from "../helpers/shell";
+import { expectInSight } from "../helpers/sight";
 import { closeSettings, openProvider, openSettings } from "../helpers/settings";
 
 const SECTIONS = ["models", "agent", "appearance", "machines", "remote-access", "shortcuts", "updates", "storage"];
@@ -116,4 +119,29 @@ test.describe("Settings", () => {
     await expect(row.locator(sel.apiKeyInput)).toHaveValue("test-draft");
     expect(await stored()).toEqual(before);
   });
+});
+
+test("Claude Code and Codex offer the models that they have", async () => {
+  const profile = fs.mkdtempSync(path.join(import.meta.dirname, "../.test-profile-"));
+  const { env } = installClis(path.join(profile, "home"));
+  const ai = { provider: "codex-cli", model: "default" };
+  fs.writeFileSync(path.join(profile, "tron.config.json"), JSON.stringify({
+    configured: true, tutorialCompleted: true, webServer: { enabled: false }, lastVersion: VERSION, ai, providerConfigs: { "codex-cli": ai },
+  }));
+  const app = await launchTron(profile, env);
+  try {
+    const page = await app.firstWindow();
+    await openSettings(page);
+    for (const [id, models] of [["codex-cli", ["Default model", "GPT-9-Sol"]], ["claude-code", ["Default model", "Opus 9"]]] as const) {
+      // The one in use is always open.
+      const row = id === ai.provider ? page.locator(sel.provider(id)) : await openProvider(page, id);
+      await row.getByTestId("cli-model-select").click();
+      await expect(page.locator(".model-menu [role=option]")).toHaveText([...models]);
+      await expectInSight(page, `the open list of ${id}`);
+      await page.keyboard.press("Escape");
+    }
+  } finally {
+    await quitTron(app);
+    removeFolder(profile);
+  }
 });

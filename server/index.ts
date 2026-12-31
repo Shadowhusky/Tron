@@ -967,6 +967,7 @@ const SSH_ONLY_BLOCKED_CHANNELS = new Set([
   "terminal.scanCommands",
   "log.saveSessionLog",
   "cliAgent.detect",
+  "cliAgent.models",
   "cliAgent.start",
   "cliAgent.respond",
   "cliAgent.stop",
@@ -1203,6 +1204,8 @@ async function answerInvoke(
       return webFetchImpl(data?.url || "");
     case "cliAgent.detect":
       return cliAgents.detect(data === true);
+    case "cliAgent.models":
+      return cliAgents.models(data);
     case "cliAgent.start":
       claim(String(data?.runId), device, false);
       return cliAgents.start(data, (ev) => pushEvent("cliAgent.event", ev), clientId);

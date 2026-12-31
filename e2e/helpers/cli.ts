@@ -16,6 +16,10 @@ const say = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 if (args[0] === "--version") { console.log(claude ? "2.1.294 (Claude Code)" : "codex-cli 0.140.0"); process.exit(0); }
 if (args[0] === "auth") { console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
 if (args[0] === "login") { console.log("Logged in using ChatGPT"); process.exit(0); }
+if (args[0] === "debug") {
+  console.log(JSON.stringify({ models: [{ slug: "gpt-9-hidden", visibility: "hide" }, { slug: "gpt-9-sol", display_name: "GPT-9-Sol", visibility: "list" }] }));
+  process.exit(0);
+}
 if (!args.length && process.stdin.isTTY) {
   const log = require("node:path").join(__dirname, name + "-typed.log");
   process.stdout.write("\\x1b]0;✳ Claude Code\\x07\\x1b[?2004h✻ Welcome to Claude Code!\\r\\n\\r\\n> ");
@@ -48,7 +52,7 @@ process.stdin.on("data", (part) => {
   for (let end = input.indexOf("\\n"); end >= 0; end = input.indexOf("\\n")) {
     const message = JSON.parse(input.slice(0, end) || "{}");
     input = input.slice(end + 1);
-    if (message.type === "control_request") say({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: {} } });
+    if (message.type === "control_request") say({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { models: [{ value: "default", displayName: "Default (recommended)" }, { value: "opus", displayName: "Opus 9" }] } } });
     if (message.type !== "user") continue;
     say({ type: "system", subtype: "init", session_id: "11111111-1111-4111-8111-111111111111", model: "fake" });
     think(() => {

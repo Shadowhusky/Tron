@@ -10,6 +10,7 @@ const stopRuns = (owner: string) => manager.stopAll(owner);
 
 export function registerCliAgentHandlers() {
   ipcMain.handle("cliAgent.detect", (_event, force) => manager.detect(force === true));
+  ipcMain.handle("cliAgent.models", (_event, kind) => manager.models(kind));
   ipcMain.handle("cliAgent.start", (event, data) => {
     const wc = event.sender;
     return manager.start(data, (ev) => {

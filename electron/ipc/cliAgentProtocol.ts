@@ -262,3 +262,43 @@ export function extractCompletion(kind: CliKind, stdout: string): string | null 
   }
   return last;
 }
+
+/** A model that a CLI offers, with the name it shows people. */
+export interface CliModel {
+  id: string;
+  name: string;
+}
+
+/** Both list their models without asking one. `--restricted` keeps the hooks of the user from running for it. */
+export function buildModelsArgs(kind: CliKind): string[] {
+  return kind === "claude"
+    ? ["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--tools", "", "--restricted", "--strict-mcp-config", "--no-session-persistence"]
+    : ["debug", "models"];
+}
+
+/** Claude Code answers this with what it can do, and its models are part of that. */
+export const MODELS_REQUEST = JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } }) + "\n";
+
+/** Null when it gave no list, as older versions do. */
+export function parseModels(kind: CliKind, stdout: string): CliModel[] | null {
+  let listed: { id: unknown; name: unknown }[] = [];
+  if (kind === "claude") {
+    const answer = new JsonLineSplitter().push(stdout + "\n").find((o) => o.type === "control_response");
+    const models: unknown = answer?.response?.response?.models;
+    if (Array.isArray(models)) listed = models.map((m: Json | null) => ({ id: m?.value, name: m?.displayName }));
+  } else {
+    try {
+      const models: unknown = JSON.parse(stdout.slice(stdout.indexOf("{"))).models;
+      if (Array.isArray(models)) {
+        listed = (models as (Json | null)[])
+          .filter((m) => m?.visibility === "list")
+          .sort((a, b) => (a?.priority ?? 0) - (b?.priority ?? 0))
+          .map((m) => ({ id: m?.slug, name: m?.display_name }));
+      }
+    } catch { /* no list in this version */ }
+  }
+  const found = listed.flatMap(({ id, name }) =>
+    typeof id === "string" && MODEL_RE.test(id) ? [{ id, name: (typeof name === "string" && name.trim().slice(0, 80)) || id }] : [],
+  );
+  return found.length ? found : null;
+}

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AIConfig, AIModel } from "../types";
-import { aiService, type Abilities } from "../services/ai";
+import type { AIConfig, AIModel, AIProvider } from "../types";
+import { aiService, isProviderUsable, type Abilities } from "../services/ai";
 import { useConfig } from "../contexts/ConfigContext";
 
 /** Asks again once a model has shown that it thinks, or that it takes no pictures. */
@@ -30,6 +30,12 @@ export function useAbilities(session: AIConfig | undefined): Abilities | undefin
   }).data;
 }
 
+/** What is set up, while the providers are still being asked. A slow one must not look like none. */
+function chosenModels(saved: Record<string, Partial<AIConfig>> = {}): AIModel[] | undefined {
+  const chosen = Object.entries(saved).flatMap(([id, own]) => (own.model && isProviderUsable(id, own) ? [{ name: own.model, provider: id as AIProvider }] : []));
+  return chosen.length ? chosen : undefined;
+}
+
 /**
  * Fetch models from ALL configured providers (for ContextBar model popover).
  * Reads provider configs from ConfigContext (persisted in config.json).
@@ -45,7 +51,7 @@ export function useAllConfiguredModels() {
     queryFn: () => aiService.getAllConfiguredModels(config.providerConfigs),
     staleTime: 10 * 60_000, // 10 min — cloud providers are now fetched live
     refetchOnWindowFocus: false,
-    placeholderData: (prev) => prev, // keep previous models visible while refetching
+    placeholderData: (prev) => prev ?? chosenModels(config.providerConfigs), // keep previous models visible while refetching
     retry: 0,
   });
 }

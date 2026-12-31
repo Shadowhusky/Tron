@@ -14,20 +14,24 @@ import {
   buildClaudeUserMessage,
   buildCodexArgs,
   buildCompleteArgs,
+  buildModelsArgs,
   extractCompletion,
   IMAGE_TYPES,
   isTrustedDir,
   JsonLineSplitter,
   MAX_PROMPT_CHARS,
+  MODELS_REQUEST,
   parseClaudeAuth,
   parseCodexLogin,
   parseCommandV,
+  parseModels,
   parseVersion,
   pickWindowsBinary,
   quoteCmdArg,
   validateControlResponse,
   validateStartOptions,
   type CliKind,
+  type CliModel,
   type Json,
 } from "./cliAgentProtocol.js";
 
@@ -71,6 +75,7 @@ interface Run {
 
 const isWin = process.platform === "win32";
 const RESOLVE_TTL_MS = 30_000;
+const MODELS_TTL_MS = 60_000;
 
 /** Install locations to try when the login shell's PATH doesn't have the CLI. */
 function fallbackPaths(kind: CliKind): string[] {
@@ -211,6 +216,7 @@ export class CliAgentManager {
   private runs = new Map<string, Run>();
   private cached: { env: LoginEnv; at: number } | null = null;
   private inflight: Promise<LoginEnv> | null = null;
+  private lists = new Map<CliKind, { asked: Promise<CliModel[] | null>; at: number }>();
 
   private readonly resolveEnv: () => Promise<LoginEnv>;
 
@@ -235,7 +241,33 @@ export class CliAgentManager {
     return this.inflight;
   }
 
+  /** The models of a CLI, as it lists them itself. Kept for a minute, so opening a menu starts no program each time. */
+  async models(kind: unknown): Promise<CliModel[] | null> {
+    if (kind !== "claude" && kind !== "codex") return null;
+    const known = this.lists.get(kind);
+    if (known && Date.now() - known.at < MODELS_TTL_MS) return known.asked;
+    const entry = { asked: this.askForModels(kind), at: Date.now() };
+    this.lists.set(kind, entry);
+    const models = await entry.asked;
+    if (!models && this.lists.get(kind) === entry) this.lists.delete(kind);
+    return models;
+  }
+
+  private async askForModels(kind: CliKind): Promise<CliModel[] | null> {
+    const env = await this.loginEnv();
+    const bin = env.bins[kind];
+    if (!bin) return null;
+    const { stdout } = await run(bin.path, buildModelsArgs(kind), {
+      timeoutMs: 15_000,
+      env: childEnv(env.path),
+      cwd: os.tmpdir(),
+      input: kind === "claude" ? MODELS_REQUEST : undefined,
+    }, bin);
+    return parseModels(kind, stdout);
+  }
+
   async detect(force = false): Promise<Record<CliKind, CliDetection | null>> {
+    if (force) this.lists.clear();
     const env = await this.loginEnv(force);
     const one = async (kind: CliKind): Promise<CliDetection | null> => {
       const bin = env.bins[kind];

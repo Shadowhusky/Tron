@@ -107,6 +107,7 @@ const ALLOWED_INVOKE_CHANNELS = [
   "project.files",
   "agent.findResumeSession",
   "cliAgent.detect",
+  "cliAgent.models",
   "cliAgent.start",
   "cliAgent.respond",
   "cliAgent.stop",

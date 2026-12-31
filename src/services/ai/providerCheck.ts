@@ -1,7 +1,7 @@
 import { IPC } from "../../constants/ipc";
 import type { AIConfig, AIProvider } from "../../types";
-import type { CliKind } from "./cliAgent/providers";
-import type { CliDetection } from "./cliAgent/runner";
+import { isCliAgentProvider, type CliKind } from "./cliAgent/providers";
+import { listCliModels, type CliDetection } from "./cliAgent/runner";
 import { getCloudProvider, proxyFetch } from "./index";
 
 export type Connection = Pick<AIConfig, "provider" | "baseUrl" | "apiKey">;
@@ -46,6 +46,10 @@ function names(provider: AIProvider, body: { models?: Listed[]; data?: Listed[] 
 
 /** Asks a provider which models it has. Says why when it cannot, instead of an empty list. */
 export async function checkProvider(connection: Connection, signal?: AbortSignal): Promise<ProviderCheck> {
+  if (isCliAgentProvider(connection.provider)) {
+    const models = await listCliModels(connection.provider);
+    return models ? { state: "ready", models } : { state: "unlisted" };
+  }
   const list = modelList(connection);
   if (!list) return { state: "unlisted" };
   const limit = AbortSignal.timeout(TIMEOUT_MS);

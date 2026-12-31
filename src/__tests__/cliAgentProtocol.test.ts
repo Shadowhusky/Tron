@@ -8,12 +8,14 @@ import {
   buildCodexArgs,
   buildClaudeUserMessage,
   buildCompleteArgs,
+  buildModelsArgs,
   extractCompletion,
   isTrustedDir,
   JsonLineSplitter,
   parseClaudeAuth,
   parseCodexLogin,
   parseCommandV,
+  parseModels,
   parseVersion,
   pickWindowsBinary,
   quoteCmdArg,
@@ -283,6 +285,28 @@ describe("one-shot completion", () => {
     ].join("\n");
     expect(extractCompletion("codex", codex)).toBe("final");
     expect(extractCompletion("claude", JSON.stringify({ type: "result", result: "boom", is_error: true }))).toBeNull();
+  });
+});
+
+describe("lists of models", () => {
+  it("are asked for without hooks, tools or a request to a model", () => {
+    const args = buildModelsArgs("claude");
+    expect(args).toContain("--restricted");
+    expect(args).toContain("--no-session-persistence");
+    expect(buildModelsArgs("codex")).toEqual(["debug", "models"]);
+  });
+
+  it("leave out what could not be started or was not meant for people", () => {
+    const claude = (models: unknown) => JSON.stringify({ type: "control_response", response: { subtype: "success", response: { models } } });
+    expect(parseModels("claude", `noise\n${claude([{ value: "opus[1m]", displayName: "Opus" }, { value: "--evil" }, null, { value: "x" }])}\n`)).toEqual([
+      { id: "opus[1m]", name: "Opus" },
+      { id: "x", name: "x" },
+    ]);
+    expect(parseModels("claude", claude([]))).toBeNull();
+    expect(parseModels("claude", "")).toBeNull();
+    expect(parseModels("codex", "error: unrecognized subcommand")).toBeNull();
+    expect(parseModels("codex", JSON.stringify({ models: [{ slug: "a", visibility: "hide" }] }))).toBeNull();
+    expect(parseModels("codex", JSON.stringify({ models: [{ slug: "a", visibility: "list" }] }, null, 2))).toEqual([{ id: "a", name: "a" }]);
   });
 });
 

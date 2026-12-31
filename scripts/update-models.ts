@@ -71,7 +71,7 @@ async function fetchOpenAI(apiKey: string): Promise<string[]> {
     });
     const models = data.data
         .filter((m: any) => m.id.startsWith("gpt") || m.id.startsWith("o"))
-        .filter((m: any) => !m.id.includes("audio") && !m.id.includes("realtime") && !m.id.includes("tts") && !m.id.includes("transcribe") && !m.id.includes("embedding"))
+        .filter((m: any) => !m.id.includes("audio") && !m.id.includes("realtime") && !m.id.includes("tts") && !m.id.includes("transcribe") && !m.id.includes("embedding") && !m.id.includes("image") && !m.id.includes("moderation") && !m.id.includes("instruct"))
         .sort((a: any, b: any) => b.created - a.created)
         .slice(0, 10)
         .map((m: any) => m.id);
@@ -93,9 +93,10 @@ async function fetchAnthropic(apiKey: string): Promise<string[]> {
 
 async function fetchGemini(apiKey: string): Promise<string[]> {
     console.log("Fetching Gemini models...");
-    const data = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    const data = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${apiKey}`);
     const models = data.models
-        .filter((m: any) => m.name.includes("gemini"))
+        .filter((m: any) => m.name.includes("gemini") && m.supportedGenerationMethods?.includes("generateContent") !== false)
+        .filter((m: any) => !/(embedding|image|tts|audio|robotics|computer-use)/.test(m.name))
         .sort((a: any, b: any) => b.name.localeCompare(a.name))
         .map((m: any) => m.name.replace("models/", ""));
     return models;
@@ -183,44 +184,14 @@ async function fetchGLM(apiKey: string): Promise<string[]> {
 
 async function fetchMiniMax(apiKey: string): Promise<string[]> {
     console.log("Fetching MiniMax models...");
-    // MiniMax does not provide a /v1/models API endpoint.
-    // Returning latest hardcoded models.
-    return ["MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2", "M2-her"];
+    const data = await fetchJson("https://api.minimax.io/v1/models", {
+        Authorization: `Bearer ${apiKey}`,
+    });
+    const models = data.data
+        .sort((a: any, b: any) => b.created - a.created)
+        .map((m: any) => m.id);
+    return models;
 }
-
-// ---------------------------------------------------------------------------
-// Hardcoded fallbacks (used when no API key is provided)
-// ---------------------------------------------------------------------------
-
-const FALLBACK_MODELS: Record<string, string[]> = {
-    openai: [
-        "gpt-5.2",
-        "o3-mini",
-        "o1",
-        "gpt-4.5-preview",
-        "gpt-4o",
-        "gpt-4o-mini",
-    ],
-    anthropic: [
-        "claude-sonnet-4-6",
-        "claude-opus-4-6",
-        "claude-haiku-4-5-20251001",
-        "claude-3-7-sonnet-20250219",
-        "claude-3-5-sonnet-20241022",
-    ],
-    gemini: [
-        "gemini-3.1-pro-preview",
-        "gemini-3-pro-preview",
-        "gemini-3-flash-preview",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash",
-    ],
-    deepseek: ["deepseek-chat", "deepseek-reasoner"],
-    kimi: ["kimi-k2.5", "kimi-k2", "moonshot-v1-128k"],
-    qwen: ["qwen3.5-plus", "qwen3-max", "qwen-plus-latest"],
-    glm: ["glm-5", "glm-4.5", "glm-4-plus"],
-    minimax: ["MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2", "M2-her"],
-};
 
 // ---------------------------------------------------------------------------
 // Main
@@ -252,15 +223,13 @@ async function updateModels() {
                 console.log(`${name} models:`, newModels);
             } catch (err: any) {
                 console.error(`${name} failed:`, err.message);
-                console.log(`Using fallback ${name} models`);
-                newModels = FALLBACK_MODELS[name];
+                console.log(`Keeping the ${name} models as they are`);
             }
         } else {
-            console.log(`No API key for ${name}, using fallback models`);
-            newModels = FALLBACK_MODELS[name];
+            console.log(`No API key for ${name}, keeping its models as they are`);
         }
 
-        if (newModels && JSON.stringify(modelsJson[name]) !== JSON.stringify(newModels)) {
+        if (newModels?.length && JSON.stringify(modelsJson[name]) !== JSON.stringify(newModels)) {
             modelsJson[name] = newModels;
             changed = true;
         }

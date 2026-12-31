@@ -87,6 +87,7 @@ export const IPC = {
 
   // CLI agent backends (Claude Code / Codex) — invoke
   CLI_AGENT_DETECT: "cliAgent.detect",
+  CLI_AGENT_MODELS: "cliAgent.models",
   CLI_AGENT_START: "cliAgent.start",
   CLI_AGENT_RESPOND: "cliAgent.respond",
   CLI_AGENT_STOP: "cliAgent.stop",

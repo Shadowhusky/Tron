@@ -5,6 +5,7 @@ import { Reveal } from "../../../components/ui/Reveal";
 import { Select } from "../../../components/ui/Select";
 import { getCloudProvider } from "../../../services/ai";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider, resolveCliMode } from "../../../services/ai/cliAgent/providers";
+import { isStarred, withStar } from "../../../services/ai/favourites";
 import { PROVIDER_NAMES, presetName } from "../../../services/ai/providerNames";
 import type { AIConfig } from "../../../types";
 import { kindOf } from "../providers";
@@ -36,8 +37,9 @@ export function ProviderControls({ draft, provider, models, onConnected }: Provi
   // What is in use keeps its controls, also while it does not answer.
   const usable =
     models.inUse === id || (kind === "cloud" ? !!draft.apiKey : provider.ready || provider.check?.state === "ready");
-  const favourites = models.ai.favoritedModels ?? [];
+  const starred = models.ai.favoritedModels ?? [];
   const listed = provider.models.length ? provider.models : (getCloudProvider(id)?.defaultModels ?? []);
+  const favourites = [draft.model, ...listed].filter((model) => isStarred(starred, { provider: id, name: model }));
 
   const stopEditing = () => {
     setEditing(false);
@@ -66,13 +68,9 @@ export function ProviderControls({ draft, provider, models, onConnected }: Provi
                   : { trigger: "model-select", input: "custom-model-input" }
               }
               nameOf={kind === "plan" ? presetName : undefined}
-              onOpen={() => kind === "cloud" && void client.invalidateQueries({ queryKey: ["provider-check", id] })}
+              onOpen={() => kind !== "local" && void client.invalidateQueries({ queryKey: ["provider-check", id] })}
               onChoose={(model) => models.save(id, { model })}
-              onFavourite={(model) =>
-                models.limit({
-                  favoritedModels: favourites.includes(model) ? favourites.filter((m) => m !== model) : [...favourites, model],
-                })
-              }
+              onFavourite={(model) => models.limit({ favoritedModels: withStar(starred, { provider: id, name: model }) })}
             />
             {isCliAgentProvider(id) && (
               <Select

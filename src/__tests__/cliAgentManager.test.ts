@@ -12,7 +12,14 @@ const args = process.argv.slice(2);
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const log = (extra) => fs.writeFileSync("fake-log.json", JSON.stringify({ args, apiKey: process.env.ANTHROPIC_API_KEY ?? null, ...extra }));
 let buf = "";
-if (args[0] === "exec") {
+if (args[0] === "debug") {
+  fs.appendFileSync(process.argv[1] + "-asked.log", "codex\\n");
+  out({ models: [
+    { slug: "gpt-old", display_name: "GPT-Old", visibility: "list", priority: 2 },
+    { slug: "reviewer", display_name: "Reviewer", visibility: "hide", priority: 0 },
+    { slug: "gpt-new", display_name: "GPT-New", visibility: "list", priority: 1 },
+  ] });
+} else if (args[0] === "exec") {
   process.stdin.on("data", (d) => (buf += d));
   process.stdin.on("end", () => {
     const images = args.flatMap((a, i) => (a === "--image" ? [args[i + 1]] : []));
@@ -36,7 +43,7 @@ if (args[0] === "exec") {
 }
 function onMessage(m) {
   if (m.type === "control_request" && m.request.subtype === "initialize") {
-    return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+    return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { models: [{ value: "default", displayName: "Default (recommended)" }, { value: "opus", displayName: "Opus 9" }] } } });
   }
   if (m.type === "user") {
     const text = m.message.content.find((c) => c.type === "text").text;
@@ -144,6 +151,28 @@ describe("CliAgentManager with a fake CLI", () => {
     });
     const result = events.find((e) => (e.message as { type?: string })?.type === "result")?.message as { result: string };
     expect(result.result).toBe("permission:deny");
+  });
+
+  it("asks each CLI which models it has, and not again for every menu that opens", async () => {
+    const m = new CliAgentManager(async () => env());
+    expect(await m.models("claude")).toEqual([{ id: "default", name: "Default (recommended)" }, { id: "opus", name: "Opus 9" }]);
+    const both = await Promise.all([m.models("codex"), m.models("codex")]);
+    expect(both[0]).toEqual([{ id: "gpt-new", name: "GPT-New" }, { id: "gpt-old", name: "GPT-Old" }]);
+    expect(both[1]).toEqual(both[0]);
+    await m.models("codex");
+    const asked = () => fs.readFileSync(`${fake}-asked.log`, "utf8").trim().split("\n").length;
+    expect(asked()).toBe(1);
+    await m.detect(true);
+    await m.models("codex");
+    expect(asked()).toBe(2);
+    expect(await m.models("rm")).toBeNull();
+  });
+
+  it("has no list when a CLI is missing or too old to give one", async () => {
+    const none = new CliAgentManager(async () => ({ path: "", bins: { claude: null, codex: null } }));
+    expect(await none.models("codex")).toBeNull();
+    const old = new CliAgentManager(async () => ({ path: process.env.PATH || "", bins: { claude: null, codex: { path: "/usr/bin/false", viaShell: false } } }));
+    expect(await old.models("codex")).toBeNull();
   });
 
   it("stops a running turn", async () => {

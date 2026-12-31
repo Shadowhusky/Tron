@@ -14,7 +14,7 @@ export interface CliMode {
 export interface CliAgentProviderInfo {
   kind: CliKind;
   shortLabel: string;
-  /** "default" = whatever the CLI is configured to use (no --model flag). */
+  /** Offered until the CLI has listed its own. "default" = whatever it is configured to use (no --model flag). */
   models: string[];
   modes: CliMode[];
   defaultMode: string;
@@ -60,10 +60,6 @@ export const CLI_AGENT_PROVIDERS: Record<CliAgentProvider, CliAgentProviderInfo>
 };
 
 export const CLI_AGENT_PROVIDER_IDS = Object.keys(CLI_AGENT_PROVIDERS) as CliAgentProvider[];
-
-/** Both CLIs' models have ~200k-token windows. The presets ("sonnet",
- *  "default") name no size, so the context gauge would assume a tiny 16k. */
-export const CLI_CONTEXT_TOKENS = 200_000;
 
 export function isCliAgentProvider(provider: string | undefined | null): provider is CliAgentProvider {
   return !!provider && provider in CLI_AGENT_PROVIDERS;

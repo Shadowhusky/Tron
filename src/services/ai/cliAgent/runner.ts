@@ -7,6 +7,7 @@ import { onConnectionChange } from "../../ws-bridge";
 import { isElectronApp } from "../../../utils/platform";
 import { createClaudeNormalizer, createCodexNormalizer, type CliAgentEvent } from "./normalize";
 import { CLI_AGENT_PROVIDERS, type CliAgentProvider, type CliKind } from "./providers";
+import { rememberNames } from "../providerNames";
 import { newId } from "../../../utils/id";
 
 export interface CliPermissionRequest {
@@ -213,6 +214,18 @@ export async function detectCliAgents(force = false): Promise<Record<CliKind, Cl
     return await ipc().invoke(IPC.CLI_AGENT_DETECT, force);
   } catch {
     return { claude: null, codex: null };
+  }
+}
+
+/** The models that the installed CLI offers, the default one first. Null when it does not say. */
+export async function listCliModels(provider: CliAgentProvider): Promise<string[] | null> {
+  try {
+    const models: { id: string; name: string }[] | null = await ipc().invoke(IPC.CLI_AGENT_MODELS, CLI_AGENT_PROVIDERS[provider].kind);
+    if (!models?.length) return null;
+    rememberNames(models);
+    return [...new Set(["default", ...models.map(({ id }) => id)])];
+  } catch {
+    return null;
   }
 }
 

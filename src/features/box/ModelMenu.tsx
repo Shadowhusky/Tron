@@ -9,6 +9,7 @@ import { useFocusReturn } from "../../hooks/useFocusReturn";
 import { useAllConfiguredModels } from "../../hooks/useModels";
 import { useRealMove } from "../../hooks/useRealMove";
 import { aiService } from "../../services/ai";
+import { isStarred } from "../../services/ai/favourites";
 import { PROVIDER_NAMES, shortName } from "../../services/ai/providerNames";
 import type { AIModel } from "../../types";
 import { isTouchDevice } from "../../utils/platform";
@@ -35,10 +36,10 @@ function groupModels(models: AIModel[], query: string, current: Pick<AIModel, "n
     }));
   const wanted = query.trim().toLowerCase();
   if (wanted) {
-    const found = models.filter((m) => `${m.name} ${PROVIDER_NAMES[m.provider]}`.toLowerCase().includes(wanted));
+    const found = models.filter((m) => `${m.name} ${shortName(m)} ${PROVIDER_NAMES[m.provider]}`.toLowerCase().includes(wanted));
     return byProvider(found.slice(0, MOST_FOUND), MOST_FOUND);
   }
-  const first = models.filter((m) => same(m, current) || starred.includes(m.name));
+  const first = models.filter((m) => same(m, current) || isStarred(starred, m));
   const rest = models.filter((m) => !first.includes(m));
   return [...(first.length ? [{ name: "", models: first }] : []), ...byProvider(rest, MOST_OF_EACH)];
 }

@@ -41,7 +41,7 @@ import { getRecentCompletedBlocks } from "../blocks";
 import { isRemoteSession } from "../remote-bridge";
 import { AGENT_TOOLS, AGENT_TOOL_NAMES, OTHER_PROGRAMS_TOOLS, ToolCallAssembler, missingToolArgs, invalidToolFields } from "./toolSchemas";
 import { CLI_AGENT_PROVIDERS, isCliAgentProvider } from "./cliAgent/providers";
-import { cliComplete } from "./cliAgent/runner";
+import { cliComplete, listCliModels } from "./cliAgent/runner";
 import { deviceToken } from "../page";
 import { withoutKeys } from "./storedKeys";
 import { isCall, parseAction } from "./agent/parse";
@@ -140,7 +140,7 @@ const CLOUD_PROVIDERS: Record<string, ProviderInfo> = {
     filterModels: (models) =>
       models
         .filter((m) => (m.id.startsWith("gpt") || m.id.startsWith("o")) &&
-          !/(audio|realtime|tts|transcribe|embedding)/i.test(m.id))
+          !/(audio|realtime|tts|transcribe|embedding|image|moderation|instruct)/i.test(m.id))
         .sort((a, b) => (b.created || 0) - (a.created || 0))
         .map((m) => m.id),
   },
@@ -163,10 +163,11 @@ const CLOUD_PROVIDERS: Record<string, ProviderInfo> = {
     defaultModels: (DEFAULT_MODELS as Record<string, string[]>).gemini || [],
     placeholder: "gemini-flash-latest",
     label: "Gemini (Google)",
-    modelsUrl: (apiKey) => `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
+    modelsUrl: (apiKey) => `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${apiKey}`,
     filterModels: (models) =>
       models
-        .filter((m) => m.name?.includes("gemini"))
+        .filter((m) => m.name?.includes("gemini") && m.supportedGenerationMethods?.includes("generateContent") !== false &&
+          !/(embedding|image|tts|audio|robotics|computer-use)/i.test(m.name))
         .sort((a, b) => (b.name || "").localeCompare(a.name || ""))
         .map((m) => (m.name || "").replace("models/", "")),
   },
@@ -234,7 +235,9 @@ const CLOUD_PROVIDERS: Record<string, ProviderInfo> = {
     defaultModels: (DEFAULT_MODELS as Record<string, string[]>).minimax || [],
     placeholder: "MiniMax-M2.5",
     label: "MiniMax",
-    // MiniMax has no /v1/models API — uses static defaults only
+    modelsUrl: "https://api.minimax.io/v1/models",
+    filterModels: (models) =>
+      models.sort((a, b) => (b.created || 0) - (a.created || 0)).map((m) => m.id),
   },
   lmstudio: {
     chatUrl: "http://127.0.0.1:1234/v1/chat/completions",
@@ -666,7 +669,7 @@ class AIService {
     const effectiveApiKey = apiKey ?? ((!provider || provider===this.config.provider) && (!baseUrl || baseUrl===this.config.baseUrl) ? this.config.apiKey : undefined);
 
     if (isCliAgentProvider(provider)) {
-      const names = [...CLI_AGENT_PROVIDERS[provider].models];
+      const names = [...((await listCliModels(provider)) ?? CLI_AGENT_PROVIDERS[provider].models)];
       if (provider === this.config.provider && this.config.model && !names.includes(this.config.model)) {
         names.push(this.config.model);
       }
